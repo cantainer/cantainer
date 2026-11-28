@@ -174,7 +174,8 @@ CI: check the run after every push (`gh run list`); it was red unnoticed after d
 execution plan (phases, done criteria, decisions, open questions, working notes) and supersedes
 the order of steps 4-7 below where they overlap. Read it before any cans or MCP work; tick steps
 there as they land. **0.0.5 released 2026-11-28** (`$CAN` in `entrypoint.args`, stamp-based
-verification of installed cans) through every channel. Next: Phase 1, `cant merge`.
+verification of installed cans) through every channel. **0.0.6 released 2026-11-29**
+(`cant merge`, one manifest for every platform). Next: Phase 2, the Canfile spec.
 
 Earlier list (as of 2026-11-16):
 

@@ -9,8 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 1 in progress: `cant merge` landed (50d1933); waiting on CI,
-then release 0.0.6.**
+Status as of 2026-11-29: **Phase 1 done (0.0.6 released). Next is Phase 2, the Canfile spec.**
 
 ## Goal
 
@@ -71,7 +70,7 @@ programs, long-running services with their own network. Cans are for one tool wi
 - [x] Stamp-based verification: startup overhead ~50 ms to ~3-5 ms. 9502f86.
 - [x] **0.0.5 released** 2026-11-28 on every channel (48d1912, tag v0.0.5).
 
-## Phase 1: `cant merge` (multi-platform cans) → release 0.0.6
+## Phase 1: `cant merge` (multi-platform cans) → release 0.0.6 (done)
 
 **What:** `cant merge a.can b.can … -o out.can` combines single-platform layouts into one layout
 whose index lists every platform. `cant push` then pushes it once; `pull`/`run` already pick this
@@ -99,10 +98,12 @@ Progress:
       Landlock syscalls are unavailable to x86_64 programs there (see working notes).
 - [x] CI jobs `cans-cant-arm64`, `cans-pack-arm64`, `cans-merge`, `cans-run-merged` (x86_64
       and arm64 runners). 50d1933.
-- [ ] CI green on 50d1933, including the new jobs.
-- [ ] Push a merged can to GHCR (private), pull and run it on both architectures. Folded into
-      Phase 4's workflow if a manual push from here isn't possible.
-- [ ] 0.0.6 released.
+- [x] CI green (19 jobs, including the merged cans run on x86_64 and arm64 runners). b55e33c.
+- [x] **0.0.6 released** 2026-11-29 on every channel (2f988f3, tag v0.0.6). The published
+      binary merges the Node cans to the same index digest as a local build.
+- Moved to Phase 4: pushing a merged can to GHCR and pulling it on both architectures. A push
+  from here would create a new `ghcr.io/cantainer` package whose visibility can't be checked
+  first; the `cans` workflow pushes into packages that are private and linked to the repo.
 
 ## Phase 2: the Can file format (spec only)
 
@@ -159,7 +160,8 @@ file list) from the Canfile alone, and two builds give the same digest.
 artifact; a final job runs `cant merge`, pushes to `ghcr.io/cantainer/<name>:<version>`
 (**private**), pulls into an empty store and runs `[test]` on both architectures.
 
-**Done when:** a manual run is green for `server-memory` on both architectures.
+**Done when:** a manual run is green for `server-memory` on both architectures, including the
+GHCR push of the merged can and `cant pull` + run of it on both (moved here from Phase 1).
 
 ## Phase 5: more recipes, testing the format
 
