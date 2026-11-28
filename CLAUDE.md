@@ -168,7 +168,16 @@ come with step 3. Decided 2026-11-16: `/proc/self/exe` (uutils coreutils) and `g
 the git cant are documented limitations for 0.1.0, both backlogged (CANS.md §14, VISION.md).
 CI: check the run after every push (`gh run list`); it was red unnoticed after d45a30c.
 
-## Next steps (as of 2026-11-16)
+## Next steps (as of 2026-11-29)
+
+**MCP servers as cans: follow [docs/PLAN-MCP-CANS.md](docs/PLAN-MCP-CANS.md).** It is the
+execution plan (phases, done criteria, decisions, open questions, working notes) and supersedes
+the order of steps 4-7 below where they overlap. Read it before any cans or MCP work; tick steps
+there as they land. **0.0.5 released 2026-11-28** (`$CAN` in `entrypoint.args`, stamp-based
+verification of installed cans) through every channel. Next: Phase 1, `cant merge`.
+
+Earlier list (as of 2026-11-16):
+
 
 1. **0.0.4 released 2026-11-16** through every channel (crates.io: all 7 crates; GitHub release
    with static binaries, .deb, .rpm, signed SHA256SUMS; APT and RPM repos; Homebrew tap).

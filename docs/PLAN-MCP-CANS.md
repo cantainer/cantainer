@@ -1,0 +1,165 @@
+# Plan: MCP servers as cans
+
+The execution plan for getting MCP servers (Node, Python, Go) into cans and building a community
+around contributed cans. Background, survey and measurements: [MCP-RUNTIMES.md](MCP-RUNTIMES.md).
+Format design: [CANS.md](CANS.md), [spec/can-format.md](../spec/can-format.md).
+
+**How to use this file:** it is the single source of truth for this work. Before starting any
+step, read its entry, propose the step's plan to the maintainer and wait for an OK (CLAUDE.md).
+When a step is done, tick it here in the same commit series, with the commit hashes. If reality
+forces a change, change this file first and say so; don't drift from it silently.
+
+Status as of 2026-11-29: **Phase 0 done, next is Phase 1 (`cant merge`).**
+
+## Goal
+
+A contributor adds an MCP server by sending one small PR to `cantainer/cans`: a `Canfile.toml`
+and its generated `Canfile.lock`. CI builds the can for amd64 and arm64, merges them into one
+multi-platform can, pushes it, pulls it back into an empty store and runs an MCP smoke test.
+Users run it with `cant run ghcr.io/cantainer/<name>:<version>` and see a label they can trust:
+"can't read `~/.ssh`, can't touch your files, its network access is on the label".
+
+## Decisions made
+
+| Date | Decision | Where recorded |
+|---|---|---|
+| 2026-11-16 | Go servers first, then Node, then Python; per-package bundles; base cans backlogged | CANS.md Decision B |
+| 2026-11-22 | Lead adoption with MCP servers as cans; community through contributed recipes | MCP-RUNTIMES.md §1 |
+| 2026-11-22 | Runtime is one more per-package bundle, not a base can (`FROM node`) | MCP-RUNTIMES.md §5 |
+| 2026-11-28 | `$CAN` expands in `entrypoint.args` (6c5f64f) | MANIFEST.md, spec §3 |
+| 2026-11-28 | Re-hash an installed file only when its stat stamp changes (9502f86) | ARCHITECTURE.md "Installed cans" |
+| 2026-11-28 | Cans ship stripped: no debug info, no symbol tables ("bare bones") | this file, Phase 3 |
+| 2026-11-29 | Multi-arch through a local `cant merge`, not tags per architecture or registry append | this file, Phase 1 |
+| 2026-11-29 | A declarative Can file: hand-written `Canfile.toml` + generated `Canfile.lock`, no `RUN` steps, no patches, runtime presets, `[test]` smoke test | this file, Phase 2 |
+
+## Open decisions (ask the maintainer; don't assume)
+
+1. **Where stripping happens.** Proposed: in staging (the builder), so `cant pack` stays
+   byte-faithful and the SBOM can record the upstream digest as `pedigree`. Not yet confirmed.
+2. **Language of the builder v0 in `cantainer/cans`** (Phase 3): proposed bash + `jq`, or
+   Python 3 stdlib only. CLAUDE.md's "Rust only" covers `cantainer`; confirm for `cans`.
+3. **`Canfile.toml` name and location** (`recipes/<name>/Canfile.toml` proposed).
+4. **Ruleset bypass:** the maintainer added the org owner as a bypass actor on the `main`
+   ruleset for one force-push (2026-11-28); remove it if it was only for that.
+
+## Phase 0: proof (done)
+
+- [x] Survey of MCP server packaging: 90% of registry entries remote-only; npm ~76% pure JS;
+      every Python server needs native wheels (MCP-RUNTIMES.md §2). 2026-11-22.
+- [x] Node server packed by hand and run as a can on Ubuntu 26.04 and Fedora 42
+      (`server-memory` 2.2.1 on Node 24.22.3, arm64). 6dc263b. 2026-11-28.
+- [x] `$CAN` in `entrypoint.args`. 6c5f64f, spec 4aaac2d.
+- [x] Stripped and slimmed: 1,627 files / 146 MB to 729 files / 115 MB. 7bf3f11.
+- [x] Stamp-based verification: startup overhead ~50 ms to ~3-5 ms. 9502f86.
+- [x] **0.0.5 released** 2026-11-28 on every channel (48d1912, tag v0.0.5).
+
+## Phase 1: `cant merge` (multi-platform cans) → release 0.0.6
+
+**What:** `cant merge a.can b.can … -o out.can` combines single-platform layouts into one layout
+whose index lists every platform. `cant push` then pushes it once; `pull`/`run` already pick this
+machine's platform.
+
+**Rules:** every input has the same name and version and a **byte-identical manifest**
+(`config.toml`), so the label can't differ by architecture; platforms are distinct; blobs are
+copied once (shared files dedupe); the output index is deterministic (platforms sorted).
+
+**Where:** `crates/cant-pack` (layout read/write, merge), `crates/cantainer` (CLI command, man
+page, completions), `spec/can-format.md` (an index MAY list several platforms; their configs
+MUST be identical), `docs/USING-CANS.md`, CHANGELOG.
+
+**Done when:** unit tests (merge two layouts; refuse differing manifests, names, versions,
+duplicate platforms); a can merged from an amd64 and an arm64 pack pushes to GHCR (private),
+and pulls and runs on both architectures; `dev/check.sh` and CI green; 0.0.6 released through
+`dev/release.sh` with the maintainer's approval at the `release` gate.
+
+## Phase 2: the Can file format (spec only)
+
+**What:** `docs/CANFILE.md` defines:
+
+- `Canfile.toml`, written by a person: `name`, `version`, `description`; `[build]` with
+  `runtime` (a preset: `node@<ver>`, later `python@<ver>`, `binary`), the package (`npm = …` /
+  `pypi = …` / `url = …` for a release binary), `run` (script inside the package), `license`
+  (source URL when the package lacks one); the label as in a manifest (`[capabilities]`, `[args]`,
+  `[env]`); `[test]` (`mcp = true`: `initialize` + `tools/list` from an empty store).
+- `Canfile.lock`, generated (`--lock`): runtime tarball URL + SHA-256 per architecture, the
+  license file's SHA-256, the npm `package-lock.json` or the Python hashes embedded verbatim.
+- **Presets** carry what every can of that runtime needs. `node`: verified official tarball,
+  strip `node`, `OPENSSL_CONF=/dev/null`, pass `HOME`, exclude `**/*.map`, `**/*.ts`,
+  `**/*.mts`, `**/*.cts`, `**/*.md`, `npm ci --ignore-scripts`, stage under `/opt/can/<name>`.
+- **Not in the format:** build steps (`RUN`), patches to upstream code.
+
+**Done when:** the maintainer approves the spec, with `server-memory` and `github-mcp-server`
+written in it as examples.
+
+## Phase 3: builder v0 in `cantainer/cans`
+
+**What:** a script that reads `recipes/<name>/Canfile.toml` + `.lock` and produces the staging
+directory and the pack manifest, then calls `cant pack`. `--lock` regenerates the lock. Strips
+ELF files (`strip --strip-all` for executables, `--strip-unneeded` for libraries). First recipe:
+`server-memory`, with its MIT `LICENSE` fetched from `modelcontextprotocol/servers` (the npm
+tarball has none).
+
+**Done when:** on both OrbStack VMs, the builder reproduces the Phase 0 can (same label, same
+file list) from the recipe alone.
+
+## Phase 4: CI in `cantainer/cans`
+
+**What:** `pack.yml` gets a recipe matrix × `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm`
+(arm64): build `cant` from a tag, run the builder, upload each single-platform can as an
+artifact; a final job runs `cant merge`, pushes to `ghcr.io/cantainer/<name>:<version>`
+(**private**), pulls into an empty store and runs `[test]` on both architectures.
+
+**Done when:** a manual run is green for `server-memory` on both architectures.
+
+## Phase 5: more recipes, testing the format
+
+In order, each a separate PR in `cans`, fixing the format (Phase 2) when a recipe doesn't fit:
+
+1. `@modelcontextprotocol/server-filesystem` (Node; the file grants come from arguments).
+2. `@modelcontextprotocol/server-sequential-thinking` (Node, trivial).
+3. `github-mcp-server` (Go, static, `binary` preset; needs network: label says unrestricted,
+   CANS.md Decision A).
+4. `mcp-server-fetch` (Python, `python` preset with python-build-standalone, wheels only,
+   precompiled `.pyc`, `.so` closure scan). Expect new problems; record them in MCP-RUNTIMES.md.
+
+**Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
+their code; trees large enough to need per-package bundles (the packer writes none yet, spec
+§4.3), which would become their own step.
+
+## Phase 6: `cant build` in Rust
+
+**What:** move the builder into `cant` once the format survived Phase 5. Staging runs inside a
+cant, with network only for pinned downloads. Contributors build and test locally with the same
+tool CI uses. Needs its own plan and design note (ARCHITECTURE.md) before building.
+
+## Phase 7: public (existing CLAUDE.md steps 4-7)
+
+1. Signing and approval (CLAUDE.md step 4): Sigstore keyless in `cans`, verification in `cant`,
+   first-run approval prompt, diff on update, `--approve-if-within`.
+2. `cant inspect REF`, `cant gc`, `cant audit` (step 5).
+3. Licensing (step 6): GPL/LGPL sources as referrers (glibc, libstdc++ are in every Node can),
+   licenses in the SBOM. Then make the GHCR packages public.
+4. `docs/MCP.md`, the demo (an agent tries to read `~/.ssh` through an MCP can and fails),
+   README, 0.1.0 (step 7). Then the community pieces: a can directory with label cards, the
+   "add a can" contributor guide, the "break the can" challenge.
+
+## Backlog touched by this plan
+
+- `cant run --paranoid` (documented as planned, not implemented).
+- Per-package bundles and per-package SBOM components (spec §4.3).
+- Decision C fix (user namespaces) if a server needs re-exec.
+- Browser-launching servers (Playwright, Puppeteer, chrome-devtools): out of scope.
+- macOS path beyond Lima.
+
+## Working notes (for whoever executes this)
+
+- **Git identity:** commits must be `Arie Radle <arieradle@gmail.com>`; set it in each clone's
+  `.git/config` before the first commit (this Mac has no global identity; 2026-11-28).
+- **Linux checks:** OrbStack VMs `cant-ubuntu` (Ubuntu 26.04) and `cant-fedora` (Fedora 42),
+  arm64. Run `dev/check.sh` in `cant-ubuntu` with `CARGO_TARGET_DIR=$HOME/target`; the repo is
+  visible there at the same path. x86_64 and riscv64 are checked by CI only.
+- **After every push:** check CI (`env -u GITHUB_TOKEN gh run list`), per CLAUDE.md.
+- **Releases:** `dev/release.sh X.Y.Z` in `cant-ubuntu` with `RELEASE_SKIP_CI_CHECK=1` after
+  confirming CI on HEAD from the Mac (the VM has no `gh`); push `main` and the tag; the
+  maintainer approves the `release` gate. Never `cargo publish` by hand without asking.
+- **`main` is protected** against force-pushes by a ruleset; don't plan on rewriting history.
