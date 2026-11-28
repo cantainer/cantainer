@@ -151,6 +151,52 @@ than a home directory; add a Node defaults block to the recipe (`OPENSSL_CONF`, 
 `node` or use a smaller build; measure where the 60 ms startup goes before cans of 2,000+ files.
 Not done yet: an x86_64 run, the CI `cans-*` flow, and a server with more dependencies.
 
+### Step 1b (2026-11-28): `$CAN` in `entrypoint.args`, stripped and slimmed
+
+`$CAN` expansion in `entrypoint.args` landed (10dd677), so the manifest now runs the script
+directly, with no `-e` workaround:
+
+```toml
+[entrypoint]
+path = "/opt/can/server-memory/bin/node"
+args = ["$CAN/opt/can/server-memory/app/node_modules/@modelcontextprotocol/server-memory/dist/index.js"]
+
+[pack]
+include = ["/opt/can/server-memory/app/node_modules"]
+exclude = ["**/*.map", "**/*.ts", "**/*.mts", "**/*.cts", "**/*.md"]
+```
+
+Staged under `/opt/can/<name>` instead of a home directory. Same result on Ubuntu 26.04 and
+Fedora 42 (with a static musl `cant` built from main).
+
+| | files | size | start |
+|---|---|---|---|
+| Step 1 (as shipped by Node and npm) | 1,627 | 145.7 MB | ~120 ms |
+| Stripped `node`, no maps/TypeScript/READMEs | 729 | 115.0 MB | ~114 ms |
+| Bare `node`, no can | | | ~65 ms |
+
+- **`strip --strip-all` on `node`:** 118 MB to 99 MB (16%), and it still runs. Debug info was
+  only ~2 MB (`--strip-debug` gives 116 MB); the rest is the symbol table. Most of the remaining
+  99 MB is V8, its snapshot and full ICU data, which stripping can't remove: going further means
+  a Node built with `--with-intl=small-icu` or `none`, built from source, not the official binary.
+- **Distro libraries** (libc, libstdc++, libm, libgcc_s, ld.so) are already stripped: no change.
+- **The app tree:** of 16 MB, about 10 MB is never used at runtime: source maps (4.6 MB),
+  TypeScript sources and declarations (~5.7 MB), READMEs. Excluded by pattern. LICENSE files
+  are kept.
+- **Startup overhead is hashing the entrypoint.** `open_installed` (crates/cant-pack/src/install.rs)
+  SHA-256s the entrypoint and the loader on every run. `sha256sum` of the stripped `node` takes
+  55 ms, which is the whole overhead; it went down only because the file got smaller. The design
+  assumed critical files are small. Options: record (inode, size, mtime, ctime) at install and
+  hash only when they change, like the other files; fs-verity (already on the roadmap); or keep
+  it and accept ~0.5 ms per MB of entrypoint. This is a security decision for the maintainer.
+
+Where stripping should happen is also a decision. Stripping changes the file's digest, so the
+SBOM no longer matches the upstream release checksum unless it records the original (CycloneDX
+`pedigree`). Options: (a) the staging recipe strips, and `cant pack` stays byte-faithful;
+(b) `cant pack` strips ELF files itself (`[pack] strip = true`), either by running the host's
+`strip` (a binutils dependency, and running a host tool) or with its own ELF rewriter (more
+code in security software).
+
 Open questions: where staging lives (proposed: `cantainer/cans`, so `cant` knows nothing about
 npm or pip); one pinned CPython build or a few.
 
