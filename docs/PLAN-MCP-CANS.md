@@ -9,8 +9,8 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 2: draft spec [CANFILE.md](CANFILE.md) written, waiting for the
-maintainer's review (its §8 has three open questions).**
+Status as of 2026-11-29: **Phase 2 done ([CANFILE.md](CANFILE.md) approved). Next is Phase 3:
+its plan and design note, for approval before code.**
 
 ## Goal
 
@@ -37,6 +37,7 @@ Users run it with `cant run ghcr.io/cantainer/<name>:<version>` and see a label 
 | 2026-11-29 | The builder is Rust from the start (`cant build`), not a script in `cans` that would be thrown away; npm/pip stay external tools run inside a cant | this file, Phase 3 |
 | 2026-11-29 | Recipes live at `recipes/<name>/Canfile` in `cantainer/cans`; the manifest is no longer called "Cantfile" anywhere | this file |
 | 2026-11-29 | The org-owner bypass on the `main` ruleset stays (maintainer's choice) | working notes |
+| 2026-11-29 | Canfile spec approved; CA trust store in the runtime base; Docker tag conventions; preset additions shown | CANFILE.md §3.5, §8 |
 
 ## Open decisions (ask the maintainer; don't assume)
 
@@ -106,7 +107,7 @@ Progress:
   from here would create a new `ghcr.io/cantainer` package whose visibility can't be checked
   first; the `cans` workflow pushes into packages that are private and linked to the repo.
 
-## Phase 2: the Can file format (spec only)
+## Phase 2: the Can file format (spec only) (done)
 
 **What:** `docs/CANFILE.md` defines one file, `Canfile` (TOML; `.gitattributes`
 `Canfile linguist-language=TOML` for highlighting), in two parts:
@@ -138,7 +139,9 @@ Progress:
 - [ ] Not verified: `github-mcp-server` running in a can. Running the downloaded release binary
       with network access was blocked by the session's safety classifier (2026-11-29); it needs
       the maintainer's go-ahead, or it waits for Phase 5 (CI runs it).
-- [ ] Maintainer's review and answers to CANFILE.md §8.
+- [x] Approved 2026-11-29 with answers to CANFILE.md §8: CA certificates join the runtime base;
+      Docker tag conventions (upstream version, moving tags, `image.revision` = Canfile commit);
+      preset additions shown by `--explain` and `inspect`.
 
 ## Phase 3: `cant build` (Rust), first recipe
 

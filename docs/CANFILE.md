@@ -1,6 +1,6 @@
 # The Canfile
 
-**Status: draft for review (2026-11-29), `canfile_version = 0` (experimental).** Nothing here is
+**Status: approved by the maintainer 2026-11-29, `canfile_version = 0` (experimental).** Nothing here is
 implemented yet; `cant build` comes in Phase 3 of [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md). The
 format is frozen as version 1 only after the recipes of Phase 5 fit it.
 
@@ -60,8 +60,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 |---|---|---|
 | `canfile_version` | yes | `0` while the format is experimental. |
 | `name` | yes | The can's name (manifest rules: lowercase letters, digits, `.`, `_`, `-`). Usually the upstream program's name. |
-| `version` | yes | The upstream version being packed, e.g. `"2.2.1"`. |
-| `revision` | no | Default `1`. Raise it when the Canfile changes but upstream didn't (a new label, a newer runtime). The can is tagged `VERSION-REVISION`, e.g. `server-memory:2.2.1-1`, so a corrected label is a newer version and downgrade protection applies (spec §9). |
+| `version` | yes | The upstream version being packed, exactly: `"2.2.1"`. It becomes the can's `org.opencontainers.image.version`. A Canfile change without a new upstream version (a corrected label, a newer runtime) is a rebuild of the same version (§3.5). |
 | `description` | yes | One line. |
 
 ### 3.2 `[build]`
@@ -106,6 +105,22 @@ What CI runs after pulling the built can into an empty store, on every architect
 | `run` | Instead of `mcp`: arguments to run with, which must exit 0: `["--version"]`. |
 
 A Canfile without `[test]` is refused in `cantainer/cans`.
+
+### 3.5 Versions and tags (Docker conventions)
+
+- **The version is upstream's.** No can-specific suffix.
+- **Tags move, as with Docker Official Images:** a build of `2.2.1` is pushed as `2.2.1`, `2.2`,
+  `2` and `latest` (the last three only if no newer upstream version is already published). A
+  rebuild of the same version, for example with a corrected label, replaces those tags.
+- **Every build is traceable:** `org.opencontainers.image.source` is the recipe's repository
+  (`https://github.com/cantainer/cans`) and `org.opencontainers.image.revision` the git commit of
+  the Canfile that built it.
+- **Pin by digest.** Docs and MCP configuration examples use `NAME@sha256:…` or an exact
+  version, never `latest`.
+- **Why moving tags are safe enough:** downgrade protection compares signed times, not version
+  strings (spec §9), so a rebuild is newer than the build it replaces. And a rebuild that asks
+  for more than the approved label is caught by the approval prompt, which shows only the
+  difference ([CANS.md](CANS.md) §5). Until signing and approval exist, the packages stay private.
 
 ## 4. The generated part: `[lock]`
 
@@ -242,8 +257,8 @@ run = "github-mcp-server"
 args = ["stdio"]
 
 [capabilities]
-network = true            # unrestricted until host limits exist (CANS.md, Decision A)
-fs.ro = ["/etc/ssl/certs"] # the host's CA certificates, for TLS to api.github.com (see §8)
+network = true   # unrestricted until host limits exist (CANS.md, Decision A)
+# No grant for CA certificates: the host's trust store is in every cant's runtime base (§8).
 
 [env]
 pass = ["GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST", "GITHUB_TOOLSETS", "GITHUB_MCP_*"]
@@ -267,18 +282,12 @@ the binary reads `GITHUB_PERSONAL_ACCESS_TOKEN` and `GITHUB_MCP_*` variables. **
 verified:** that it starts in a can, which files it reads (CA certificates, a config file in
 `~`), and whether `tools/list` answers with a dummy token and no network. Phase 5 runs it.
 
-## 8. Open questions for review
+## 8. Decisions (2026-11-29)
 
-1. **CA certificates for cans with network access.** Go, Python and Node with system certs read
-   the host's trust store. Options: (a) grant it read-only in the label (`fs.ro =
-   ["/etc/ssl/certs"]` on Debian and Ubuntu; Fedora uses `/etc/pki/tls/certs`), so corporate CAs
-   work and the label says so; (b) bundle Mozilla's CA list in the can and point
-   `SSL_CERT_FILE` at it: hermetic, but stale and blind to corporate CAs; (c) add both host
-   paths to the runtime base `cant` grants every cant, like time zone data. Proposed: **(c)**,
-   because a public trust store isn't a secret and every network program needs it, so it belongs
-   with locale and time-zone data rather than in each label. It is a `cant` change (cant-launch's
-   runtime base) with a SECURITY.md note.
-2. **Tags `VERSION-REVISION`** (`2.2.1-1`): fine as the can's version, or keep `version` equal
-   to upstream and put the revision in an annotation?
-3. **Where the label additions of presets are shown.** Proposed: `cant build --explain` and
-   `cant inspect` list them under "added by the node preset", so a reviewer isn't surprised.
+1. **CA certificates:** the host's public trust store becomes part of the runtime base every
+   cant may read, like locale and time-zone data (a `cant-launch` change with a SECURITY.md
+   note). Rejected: a grant in every label (noise in every network can) and a CA list bundled in
+   each can (goes stale, and ignores the company CAs a host trusts).
+2. **Versions and tags:** Docker conventions (§3.5). Rejected: `VERSION-REVISION` tags.
+3. **Preset additions are shown** by `cant build --explain` and `cant inspect`, under "added by
+   the node preset" (or `binary`, `python`).
