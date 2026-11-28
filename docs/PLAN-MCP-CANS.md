@@ -9,7 +9,48 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 3 in progress (plan approved): step 3a next.**
+Status as of 2026-11-29: **Phase 3: 3a-3f done and pushed (last: 6789023). 3g half done,
+uncommitted. Paused for usage limits; see "Resume here".**
+
+## Resume here (2026-11-29)
+
+Work in progress, **not committed**, in `cantainer` (working tree):
+
+- 3g, SBOM: `cant-pack/src/sbom.rs` has `SourcePackage` and `build_with` (known packages with
+  purl and license, longest prefix wins; `pedigree` ancestors for stripped files) and a test;
+  `pack.rs` `PackOptions` has `packages` and `pedigree`; `build/make.rs` `strip()` returns the
+  upstream digest per can path and `build()` passes packages and pedigree; `build/node.rs` has
+  `sbom_packages` and a test; `canfile.rs` has `preset_additions` and a test.
+- **Known compile error to fix first:** `crates/cant-pack/src/lib.rs` line 17 says `mod sbom;`;
+  it must be `pub mod sbom;` (make.rs uses `cant_pack::sbom::SourcePackage`). Then
+  `cargo fmt --all`, clippy and tests in `cant-ubuntu`.
+- 3g, still to write: `cant inspect` on a can reads `org.cantainer.can.preset` from the
+  installed `manifest.json` (`<data>/cans/<hex>/`) and lists `canfile::preset_additions` with
+  the reasons, as `--explain` does. Add a test in `tests/build.rs`
+  (`a_binary_can_is_locked_built_stripped_and_runs` already runs `inspect`).
+- Then tick 3g here, CHANGELOG (SBOM packages and pedigree; inspect shows preset additions),
+  `dev/check.sh`, commit, push, check CI.
+
+`cantainer/cans` (`../cans`): commit 8a0455d (`.gitattributes`, `recipes/server-memory/Canfile`,
+locked) is **local, not pushed**.
+
+Remaining, in order:
+
+1. Finish 3g (above).
+2. 3h: push `../cans`; add a README section there (what a recipe is, `cant build --lock`,
+   `cant build`, "add a can" in short).
+3. Documentation at the end of the phase (maintainer's request): README (cant build, Canfile,
+   Node cans, the cans repo), docs/USING-CANS.md (building from a Canfile), docs/AGENTS.md (MCP
+   servers as cans: what works now), MCP-RUNTIMES.md (Phase 3 results), this file.
+4. Release 0.0.7 (`dev/release.sh` in `cant-ubuntu`, maintainer approves the gate).
+5. Phase 4 (CI in `cans`).
+
+Facts found in Phase 3 to keep: `npm ci` needs dependency edges in a rebuilt lock; npm reads a
+`file:` path without `.tgz` as a directory; npm needs `chmod_by_path`; GNU tar under Rosetta
+can't extract, and x86_64 programs there have no Landlock; `Path::components` drops a middle `.`;
+`server-memory` builds reproducibly (same digest twice, and from an empty cache), 727 files,
+115 MB; network cans need the resolver files (decision before `github-mcp-server`, Phase 5).
+
 
 ## Goal
 
