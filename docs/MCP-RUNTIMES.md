@@ -1,6 +1,7 @@
 # MCP servers and language runtimes in cans: session notes
 
-Status: **proposal, nothing built.** Written 2026-11-22 from a design and survey session. It
+Status: **proposal; step 1 (a hand-packed Node server) done 2026-11-28, no code changed.**
+Written 2026-11-22 from a design and survey session. It
 follows CANS.md Decision B (Go servers first, then Node, then Python) and refines the Node/Python
 part. Per CLAUDE.md, each step below needs the maintainer's OK before it is built.
 
@@ -80,6 +81,75 @@ code. Browser servers need a host browser or a download at runtime and stay out 
    re-exec, single-file builds that read `/proc/self/exe`). This forces the user-namespace design
    and needs the maintainer's sign-off first. Not checked yet: whether the reference servers
    re-exec (grep `execPath`, `fork`, `spawn` in their tarballs).
+
+### Step 1 result (2026-11-28): a Node MCP server runs as a can
+
+`@modelcontextprotocol/server-memory` 2.2.1 on official Node v24.22.3, packed with `cant` 0.0.4
+(release binary) on Ubuntu 26.04 and run on Fedora 42, which has no Node and no staging
+directory. Both were OrbStack VMs, arm64, kernel 7.0. **No Rust changes.** The server answered
+`initialize`, `tools/list` (9 tools), `create_entities` and `read_graph`, and wrote only its
+declared memory file.
+
+- **Size:** 1,627 files, 145.7 MB, 1,416 blobs. The `node` binary alone is 118 MB, unstripped,
+  with debug info (`strip` was not installed in the VM, so the stripped size is unmeasured). The
+  app tree is 1,617 files, 20 MB.
+- **Startup:** about 120 to 150 ms per start as a can, against about 63 ms for the same server
+  under bare Node on the same VM: roughly 60 ms of overhead, once per MCP session. That is far
+  above the ~1.4 ms measured for `cat`. The cause is not measured; per-file checks of 1,627 store
+  files are the likely suspect.
+- **Sandbox probe** (a script packed in the same tree with the same label): `~/.ssh/id_rsa`,
+  another file in `~`, and `/etc/passwd` denied (EACCES); writing the can's own code denied;
+  `connect` to 1.1.1.1:443 denied (EPERM); the declared memory file readable and writable.
+- **Re-exec (Decision C):** nothing in the server or its dependencies uses `process.execPath`,
+  `child_process` or `/proc/self`. Decision C did not bite for this server.
+
+Problems found, in the order they hit:
+
+1. **Node reads the host's `/etc/ssl/openssl.cnf` at startup**, is denied, and exits
+   ("OpenSSL configuration error"). Fixed in the manifest with `OPENSSL_CONF = "/dev/null"`, which
+   also keeps the can independent of the host's OpenSSL config. A Node can should always set it.
+2. **`$CAN` is not expanded in `entrypoint.args`** (it is in `[env] set` and in `fs.*`). An
+   interpreter can't be pointed at its script inside the can. Worked around by putting the script
+   path in `CAN_ENTRY` and running `node --input-type=module -e "…import(process.env.CAN_ENTRY)…"`,
+   which works only because this server exports `run()`. **This needs a `cant` fix:** expand
+   `$CAN` in `entrypoint.args`.
+3. **`os.homedir()` fails** when `HOME` is not passed: libuv falls back to `/etc/passwd`, which is
+   denied. Fixed with `[env] pass = ["HOME"]`. Many Node servers call `os.homedir()`.
+4. **The server's default data file is inside its own package** (next to `dist/index.js`), which is
+   read-only in a can. Fixed with `MEMORY_FILE_PATH` and `fs.rw` on one directory, which must
+   already exist (`fs.ensure_dirs` takes only `$CWD` names). Expect this class of problem: servers
+   that write next to their code.
+
+The manifest that worked (host paths are the staging machine's; `$CAN` paths are inside the can):
+
+```toml
+manifest_version = 2
+name = "server-memory"
+version = "2.2.1"
+description = "MCP knowledge-graph memory server (stdio)"
+
+[entrypoint]
+path = "/home/aryehradle/stage/node/bin/node"
+args = ["--input-type=module", "-e", "const m = await import(process.env.CAN_ENTRY); await m.run(process.argv.slice(1));"]
+
+[capabilities]
+network = false
+fs.ro = ["$CAN/home/aryehradle/stage/app"]
+fs.rw = ["~/.local/share/mcp-memory"]
+
+[env]
+pass = ["HOME"]
+set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl", OPENSSL_CONF = "/dev/null", CAN_ENTRY = "$CAN/home/aryehradle/stage/app/node_modules/@modelcontextprotocol/server-memory/dist/index.js" }
+
+[pack]
+include = ["/home/aryehradle/stage/app/node_modules"]
+```
+
+Changes to the plan this suggests: add `$CAN` expansion in `entrypoint.args` before step 2 (small,
+and every interpreter can needs it); stage under a neutral path such as `/opt/can/<name>` rather
+than a home directory; add a Node defaults block to the recipe (`OPENSSL_CONF`, `HOME`); strip
+`node` or use a smaller build; measure where the 60 ms startup goes before cans of 2,000+ files.
+Not done yet: an x86_64 run, the CI `cans-*` flow, and a server with more dependencies.
 
 Open questions: where staging lives (proposed: `cantainer/cans`, so `cant` knows nothing about
 npm or pip); one pinned CPython build or a few.
