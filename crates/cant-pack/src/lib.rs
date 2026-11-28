@@ -441,6 +441,181 @@ mod roundtrip {
         assert!(e.to_string().contains("different manifests"), "{e}");
     }
 
+    /// Rewrites the can index of the layout at `dir` (and `index.json`) with `edit`.
+    fn edit_index(dir: &Path, edit: impl FnOnce(&mut serde_json::Value, &mut serde_json::Value)) {
+        let mut top: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("index.json")).expect("read"))
+                .expect("json");
+        let mut index = read_blob(dir, top["manifests"][0]["digest"].as_str().expect("d"));
+        edit(&mut top, &mut index);
+        let (d, n) = blob(dir, &serde_json::to_vec(&index).expect("json"));
+        top["manifests"][0]["digest"] = d.into();
+        top["manifests"][0]["size"] = n.into();
+        std::fs::write(
+            dir.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("write");
+    }
+
+    #[test]
+    fn merge_refuses_inputs_that_are_not_cans() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let a = pack_grep(&tmp);
+        let out = |n: &str| tmp.join(n);
+        let msg = |inputs: &[std::path::PathBuf], o: &str| {
+            let e = crate::layout::merge(inputs, &out(o))
+                .expect_err("refused")
+                .to_string();
+            assert!(!out(o).exists(), "{o} left behind");
+            e
+        };
+        assert!(msg(&[], "none.can").contains("nothing to merge"));
+
+        let copy = |name: &str, arch: &str| {
+            let p = tmp.join(name);
+            variant(&a.dir, &p, arch, None, None);
+            p
+        };
+        let b = copy("noname.can", other_arch());
+        edit_index(&b, |top, _| {
+            top["manifests"][0]["annotations"] = serde_json::json!({});
+        });
+        assert!(msg(&[b], "1.can").contains("the can has no name"));
+
+        let c = copy("noplatform.can", other_arch());
+        edit_index(&c, |_, index| {
+            index["manifests"][0]
+                .as_object_mut()
+                .expect("obj")
+                .remove("platform");
+        });
+        assert!(msg(&[a.dir.clone(), c], "2.can").contains("not a platform manifest"));
+
+        // Not format 1: a manifest annotation says another format.
+        let d = copy("format2.can", other_arch());
+        edit_index(&d, |_, index| {
+            let digest = index["manifests"][0]["digest"]
+                .as_str()
+                .expect("d")
+                .to_string();
+            let mut m = read_blob(&tmp.join("format2.can"), &digest);
+            m["annotations"][crate::layout::FORMAT_ANNOTATION] = "2".into();
+            let (nd, nn) = blob(
+                &tmp.join("format2.can"),
+                &serde_json::to_vec(&m).expect("json"),
+            );
+            index["manifests"][0]["digest"] = nd.into();
+            index["manifests"][0]["size"] = nn.into();
+        });
+        assert!(msg(&[a.dir.clone(), d], "3.can").contains("not a format 1 can manifest"));
+
+        // A file blob damaged in an input: noticed while copying, nothing left behind.
+        let e = copy("damaged.can", other_arch());
+        let m: serde_json::Value = {
+            let top: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(e.join("index.json")).expect("read"))
+                    .expect("json");
+            let index = read_blob(&e, top["manifests"][0]["digest"].as_str().expect("d"));
+            read_blob(&e, index["manifests"][0]["digest"].as_str().expect("d"))
+        };
+        let layer = m["layers"][2]["digest"]
+            .as_str()
+            .expect("d")
+            .trim_start_matches("sha256:");
+        let path = e.join("blobs/sha256").join(layer);
+        let mut bytes = std::fs::read(&path).expect("read");
+        bytes[10] ^= 0xff;
+        std::fs::write(&path, bytes).expect("write");
+        assert!(msg(&[a.dir.clone(), e], "4.can").contains("doesn't match its descriptor"));
+
+        // index.json that doesn't point at exactly one can index.
+        let f = copy("two.can", other_arch());
+        let mut top: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(f.join("index.json")).expect("read"))
+                .expect("json");
+        let entry = top["manifests"][0].clone();
+        top["manifests"].as_array_mut().expect("arr").push(entry);
+        std::fs::write(
+            f.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("w");
+        assert!(msg(std::slice::from_ref(&f), "5.can").contains("exactly one can"));
+        top["manifests"].as_array_mut().expect("arr").pop();
+        top["manifests"][0]["mediaType"] = crate::layout::MANIFEST_MEDIA_TYPE.into();
+        std::fs::write(
+            f.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("w");
+        assert!(msg(std::slice::from_ref(&f), "6.can").contains("expected a can index"));
+        let g = copy("notacan.can", other_arch());
+        edit_index(&g, |_, index| {
+            index["artifactType"] = "application/x-other".into();
+        });
+        assert!(msg(&[g], "7.can").contains("not a can"));
+    }
+
+    #[test]
+    fn pack_with_maps_a_staging_root_and_adds_annotations() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let stage = tmp.join("stage");
+        std::fs::create_dir_all(stage.join("opt/can/grep")).expect("mkdir");
+        std::fs::write(stage.join("opt/can/grep/LICENSE"), "GPL\n").expect("write");
+        let mut m = Manifest::from_toml_str(GREP).expect("manifest");
+        m.manifest_version = cant_manifest::CAN_MANIFEST_VERSION;
+        m.pack = Some(cant_manifest::PackSpec {
+            include: vec![stage.join("opt/can/grep").to_string_lossy().into_owned()],
+            ..Default::default()
+        });
+        let opts = crate::pack::PackOptions {
+            stage_root: Some(stage.clone()),
+            created: Some("2026-01-01T00:00:00Z".into()),
+            annotations: [("org.cantainer.can.preset".to_string(), "binary".to_string())].into(),
+        };
+        let packed =
+            crate::pack::pack_with(&m, &tmp, &tmp.join("staged.can"), &opts).expect("pack");
+        let can = crate::layout::Reader::open(&packed.dir)
+            .expect("open")
+            .can()
+            .expect("can");
+        let tree: crate::tree::Tree = serde_json::from_slice(&can.tree).expect("tree");
+        assert!(
+            tree.entries
+                .iter()
+                .any(|e| e.path == "opt/can/grep/LICENSE"),
+            "staged path mapped"
+        );
+        assert!(
+            !tree.entries.iter().any(|e| e.path.contains("stage/")),
+            "no host staging path"
+        );
+        assert_eq!(
+            can.manifest.annotations["org.cantainer.can.preset"],
+            "binary"
+        );
+        assert_eq!(
+            can.manifest.annotations["org.opencontainers.image.created"],
+            "2026-01-01T00:00:00Z"
+        );
+
+        // An annotation cant pack writes itself can't be replaced.
+        let clash = crate::pack::PackOptions {
+            annotations: [(
+                "org.opencontainers.image.title".to_string(),
+                "other".to_string(),
+            )]
+            .into(),
+            ..opts
+        };
+        let e =
+            crate::pack::pack_with(&m, &tmp, &tmp.join("clash.can"), &clash).expect_err("clash");
+        assert!(e.to_string().contains("written by cant pack itself"), "{e}");
+    }
+
     #[test]
     fn a_can_manifest_cannot_be_packed_again() {
         let m = Manifest::from_toml_str(

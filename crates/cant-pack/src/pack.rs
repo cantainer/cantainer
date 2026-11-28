@@ -33,6 +33,21 @@ pub struct Packed {
     pub notes: Vec<String>,
 }
 
+/// How [`pack_with`] differs from a plain `cant pack`.
+#[derive(Debug, Clone, Default)]
+pub struct PackOptions {
+    /// A directory on this machine that stands for the can's root: a file at
+    /// `<stage_root>/opt/x` is `/opt/x` in the can. `cant build` stages there, so it needs no
+    /// write access to `/opt`. Paths outside it (system libraries) keep their own path.
+    pub stage_root: Option<PathBuf>,
+    /// The `created` time (RFC 3339) for the SBOM and the manifest; default: now, or
+    /// `SOURCE_DATE_EPOCH`.
+    pub created: Option<String>,
+    /// More manifest annotations (`org.cantainer.can.preset`, …). They can't replace the ones
+    /// `cant pack` writes.
+    pub annotations: BTreeMap<String, String>,
+}
+
 /// One file of the can and where it comes from.
 #[derive(Debug, Clone)]
 struct Source {
@@ -57,11 +72,24 @@ struct Files {
     map: BTreeMap<String, Source>,
     exclude: Vec<String>,
     notes: Vec<String>,
+    stage_root: Option<PathBuf>,
 }
 
 impl Files {
+    /// The path in the can of a file at `at` on this machine.
+    fn rel(&self, at: &Path) -> Result<String, Error> {
+        match self
+            .stage_root
+            .as_deref()
+            .and_then(|s| at.strip_prefix(s).ok())
+        {
+            Some(inside) => rel(&Path::new("/").join(inside)),
+            None => rel(at),
+        }
+    }
+
     fn add(&mut self, at: &Path, host: &Path, mode: &'static str) -> Result<(), Error> {
-        let r = rel(at)?;
+        let r = self.rel(at)?;
         if self.exclude.iter().any(|p| glob::matches(p, &r)) {
             return Ok(());
         }
@@ -98,7 +126,7 @@ impl Files {
         for (found, canonical) in &r.found {
             self.add(found, canonical, "0644")?;
             if let Some(parent) = found.parent() {
-                let d = rel(parent)?;
+                let d = self.rel(parent)?;
                 if !dirs.contains(&d) {
                     dirs.push(d);
                 }
@@ -107,7 +135,7 @@ impl Files {
         match (&r.interpreter_literal, &r.interpreter) {
             (Some(literal), Some(canonical)) => {
                 self.add(literal, canonical, "0755")?;
-                Ok(Some((rel(literal)?, dirs)))
+                Ok(Some((self.rel(literal)?, dirs)))
             }
             _ => Ok(None),
         }
@@ -168,6 +196,16 @@ fn is_elf(path: &Path) -> bool {
 
 /// Packs `manifest` (version 1 or 2, with a host entrypoint) into a new layout directory.
 pub fn pack(manifest: &Manifest, home: &Path, out: &Path) -> Result<Packed, Error> {
+    pack_with(manifest, home, out, &PackOptions::default())
+}
+
+/// [`pack`], with a staging root, a fixed `created` time or extra annotations.
+pub fn pack_with(
+    manifest: &Manifest,
+    home: &Path,
+    out: &Path,
+    opts: &PackOptions,
+) -> Result<Packed, Error> {
     if manifest.entrypoint.path.starts_with("$CAN") {
         return Err(Error::Invalid(vec![format!(
             "{} is already a can's manifest (entrypoint {})",
@@ -181,9 +219,10 @@ pub fn pack(manifest: &Manifest, home: &Path, out: &Path) -> Result<Packed, Erro
         map: BTreeMap::new(),
         exclude: pack.exclude.clone(),
         notes: Vec::new(),
+        stage_root: opts.stage_root.clone(),
     };
     files.add(&program, &canonical, "0755")?;
-    let program_rel = rel(&program)?;
+    let program_rel = files.rel(&program)?;
     let launch = files.closure(&canonical)?;
     let mut budget = MAX_INCLUDED;
     for raw in &pack.include {
@@ -279,7 +318,7 @@ pub fn pack(manifest: &Manifest, home: &Path, out: &Path) -> Result<Packed, Erro
         }
     }
 
-    let created = timestamp();
+    let created = opts.created.clone().unwrap_or_else(timestamp);
     let shipped_refs: Vec<sbom::Shipped<'_>> = shipped
         .iter()
         .map(|(p, h, d)| sbom::Shipped {
@@ -306,6 +345,14 @@ pub fn pack(manifest: &Manifest, home: &Path, out: &Path) -> Result<Packed, Erro
         manifest.version.clone(),
     );
     annotations.insert("org.opencontainers.image.created".into(), created);
+    for (k, v) in &opts.annotations {
+        if annotations.contains_key(k) {
+            return Err(Error::Invalid(vec![format!(
+                "annotation {k} is written by cant pack itself"
+            )]));
+        }
+        annotations.insert(k.clone(), v.clone());
+    }
     let image = ImageManifest {
         schema_version: 2,
         media_type: MANIFEST_MEDIA_TYPE.into(),

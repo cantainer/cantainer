@@ -324,6 +324,30 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
     })
 }
 
+/// The Canfile `text` with its generated part replaced by `lock`. The human part is kept
+/// byte for byte (only a missing final newline is added).
+// Used by `cant build --lock`, which exists on Linux only; tested everywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn with_lock(text: &str, lock: &Lock) -> Result<String, Vec<String>> {
+    #[derive(Serialize)]
+    struct Out<'a> {
+        lock: &'a Lock,
+    }
+    let (human, _) = split(text)?;
+    let generated = toml::to_string(&Out { lock }).map_err(|e| vec![e.to_string()])?;
+    let mut out = human.to_string();
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if !out.ends_with("\n\n") {
+        out.push('\n');
+    }
+    out.push_str(MARKER);
+    out.push('\n');
+    out.push_str(&generated);
+    Ok(out)
+}
+
 /// Splits at the marker line: (human part, generated part).
 fn split(text: &str) -> Result<(&str, Option<&str>), Vec<String>> {
     let mut at = None;
@@ -622,10 +646,10 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const MEMORY: &str = r#"canfile_version = 0
+    pub(crate) const MEMORY: &str = r#"canfile_version = 0
 name = "server-memory"
 version = "2.2.1"
 description = "MCP knowledge-graph memory server (stdio)"
@@ -647,7 +671,7 @@ set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
 mcp = true
 "#;
 
-    const GITHUB: &str = r#"canfile_version = 0
+    pub(crate) const GITHUB: &str = r#"canfile_version = 0
 name = "github-mcp-server"
 version = "2.3.0"
 description = "GitHub's MCP server (stdio)"
@@ -838,28 +862,153 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             )]),
             ..Lock::default()
         };
-        let generated = toml::to_string(&Generated2 { lock: &lock }).expect("toml");
-        let text = format!("{MEMORY}\n{MARKER}\n{generated}");
+        let text = with_lock(MEMORY, &lock).expect("with_lock");
+        assert!(
+            text.starts_with(MEMORY),
+            "the human part is kept byte for byte"
+        );
         let parsed = ok(&text);
+        // Locking again replaces the generated part, nothing else.
+        assert_eq!(with_lock(&text, &lock).expect("again"), text);
         assert_eq!(parsed.lock_state, LockState::UpToDate);
         assert_eq!(parsed.lock.as_ref(), Some(&lock));
 
         // The human part changed, the lock didn't: stale, saying what changed.
         let stale = ok(&text.replacen("node@24.22.3", "node@24.22.4", 1));
-        match stale.lock_state {
-            LockState::Stale(changed) => {
-                assert_eq!(changed, ["runtime: node@24.22.3 -> node@24.22.4"]);
-            }
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(
+            stale.lock_state,
+            LockState::Stale(vec!["runtime: node@24.22.3 -> node@24.22.4".into()])
+        );
+        // Every input is compared, the license too.
+        let relicensed = ok(&text.replacen("/abc/LICENSE", "/def/LICENSE", 1));
+        assert!(
+            matches!(&relicensed.lock_state, LockState::Stale(c) if c[0].starts_with("license:"))
+        );
         // A lock table above the marker, a second marker, or junk below it: refused.
         assert!(err(&format!("{MEMORY}\n[lock]\nx = 1\n")).contains("unknown field"));
         assert!(err(&format!("{text}\n{MARKER}\n")).contains("more than once"));
         assert!(err(&format!("{text}\nextra = 1\n")).contains("lock section"));
+        // A Canfile without a final newline still gets a clean marker line.
+        let bare = with_lock(MEMORY.trim_end(), &lock).expect("with_lock");
+        assert!(
+            bare.contains(&format!("mcp = true\n\n{MARKER}\n")),
+            "{bare}"
+        );
     }
 
-    #[derive(Serialize)]
-    struct Generated2<'a> {
-        lock: &'a Lock,
+    #[test]
+    fn more_refusals() {
+        let m = [
+            (
+                "run = \"dist/index.js\"",
+                "run = \"dist/index.js\"\ninclude = [\"../x\"]",
+                "build.include[0]",
+            ),
+            (
+                "run = \"dist/index.js\"",
+                "run = \"dist/index.js\"\nexclude = [\"\"]",
+                "empty pattern",
+            ),
+            (
+                "run = \"dist/index.js\"",
+                "run = \"dist/index.js\"\nargs = [\"a\\u0000b\"]",
+                "NUL byte",
+            ),
+            (
+                "mcp = true",
+                "env = { X = \"1\" }",
+                "needs `mcp = true` or `run",
+            ),
+            (
+                "npm = \"@modelcontextprotocol/server-memory@2.2.1\"",
+                "npm = \"@modelcontextprotocol/server-memory@2.2.1\"\narch = { amd64 = \"x\" }",
+                "go with a `url` source",
+            ),
+            (
+                "@modelcontextprotocol/server-memory@2.2.1",
+                "server-memory",
+                "name an exact version",
+            ),
+            (
+                "@modelcontextprotocol/server-memory@2.2.1",
+                "Bad_Name@2.2.1",
+                "not an npm package name",
+            ),
+            (
+                "@modelcontextprotocol/server-memory@2.2.1",
+                "@scope@2.2.1",
+                "not an npm package name",
+            ),
+            (
+                "npm = \"@modelcontextprotocol/server-memory@2.2.1\"",
+                "pypi = \"mcp==1.0.0\"",
+                "python preset isn't implemented",
+            ),
+            ("node@24.22.3", "deno@2.0.0", "is not a preset"),
+            ("node@24.22.3", "node@24.22.3-rc.1", "exact Node version"),
+        ];
+        for (from, to, expect) in m {
+            assert!(MEMORY.contains(from), "{from}");
+            let msg = err(&MEMORY.replacen(from, to, 1));
+            assert!(msg.contains(expect), "{to}: {msg}");
+        }
+        let g = [
+            (
+                "runtime = \"binary\"",
+                "runtime = \"node@24.22.3\"",
+                "needs an `npm` source",
+            ),
+            (
+                "arm64 = \"arm64\"",
+                "arm64 = \"arm 64\"",
+                "not a plain name",
+            ),
+            ("[test]\nmcp = true", "[test]\nrun = [\"--version\"]", "!"),
+        ];
+        for (from, to, expect) in g {
+            assert!(GITHUB.contains(from), "{from}");
+            let res = parse(&GITHUB.replacen(from, to, 1), Options::default());
+            match expect {
+                "!" => assert!(res.is_ok(), "{to}"),
+                e => assert!(
+                    res.map(|_| ()).expect_err(to).join("\n").contains(e),
+                    "{to}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn versions_names_and_sources() {
+        assert!(is_exact_version("1.2.3"));
+        assert!(is_exact_version("1.2.3-rc.1"));
+        for v in [
+            "1.2",
+            "1.2.x",
+            "^1.2.3",
+            "1.2.3 ",
+            "1.2.3-rc+1",
+            "latest",
+            "",
+        ] {
+            assert!(!is_exact_version(v), "{v}");
+        }
+        assert!(is_npm_name("zod"));
+        assert!(is_npm_name("@scope/pkg"));
+        for n in ["", ".hidden", "@scope", "@/pkg", "Upper", "a b"] {
+            assert!(!is_npm_name(n), "{n}");
+        }
+        // An unscoped package, and npm sources have no per-architecture URL.
+        let r = ok(&MEMORY
+            .replacen("@modelcontextprotocol/server-memory@2.2.1", "zod@2.2.1", 1)
+            .replacen("modelcontextprotocol/server-memory/dist", "zod/dist", 1));
+        assert_eq!(r.source.url_for("2.2.1", "arm64"), None);
+        assert_eq!(r.runtime.preset(), "node");
+        // The url source's lock inputs name the checksums file too.
+        let g = ok(GITHUB);
+        let i = inputs(&g.canfile, &g.runtime, &g.source);
+        assert!(i.source.contains(" checksums https://"), "{}", i.source);
+        assert_eq!(i.runtime, "binary");
+        assert_eq!(stage_dir("x"), "/opt/can/x");
     }
 }

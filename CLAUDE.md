@@ -95,6 +95,15 @@ cant run vim notes.txt            # vim works, can only touch notes.txt
 
 ## Quality bar
 - `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test` all clean.
+- **Test coverage of new code** (maintainer's guideline, 2026-11-29): every new or changed
+  function comes with tests, aiming at 100% of its lines. Measure on Linux with
+  `cargo llvm-cov --workspace --summary-only --show-missing-lines -- --include-ignored` (in the
+  `cant-ubuntu` VM; `--include-ignored` runs the network tests). Prefer tests to exceptions;
+  refactor code that can't be reached rather than test around it (no `unreachable!` for states a
+  type could rule out). Lines that truly can't run in a test (spawning `cant` itself fails, the
+  HTTPS client fails to build) are listed in the commit message, not hidden. End-to-end tests
+  that clear the environment pass `LLVM_PROFILE_FILE` through, or the `cant` processes' coverage
+  is lost. Raising the rest of the workspace is deferred work (docs/PLAN-MCP-CANS.md, Backlog).
 - CI green on GitHub Actions (ubuntu-latest), plus a job that checks the kernel's Landlock ABI and
   skips sandbox tests gracefully if missing.
 - Unit tests for manifest validation and policy intersection; Linux-gated integration tests for the sandbox.

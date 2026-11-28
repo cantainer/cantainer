@@ -690,7 +690,7 @@ fn build_can(
     canfile: &Path,
     lock: bool,
     explain: bool,
-    _output: Option<PathBuf>,
+    output: Option<PathBuf>,
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
     let recipe = build::read(canfile).map_err(Failure::new)?;
@@ -698,14 +698,63 @@ fn build_can(
         out.push_str(&build::explain(canfile, &recipe));
         return Ok(ExitCode::SUCCESS);
     }
-    let what = if lock {
-        "cant build --lock"
-    } else {
-        "cant build"
-    };
-    Err(Failure::new(format!(
-        "{what} isn't implemented yet (docs/PLAN-MCP-CANS.md, Phase 3); --explain works"
-    )))
+    build_or_lock(canfile, &recipe, lock, output, out)
+}
+
+#[cfg(target_os = "linux")]
+fn build_or_lock(
+    canfile: &Path,
+    recipe: &build::canfile::Recipe,
+    lock: bool,
+    output: Option<PathBuf>,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let home = canonical_home()?;
+    if lock {
+        let pinned =
+            build::lock(canfile, &home).map_err(|e| Failure::new(format!("can't lock: {e}")))?;
+        outln!(out, "locked {}: pinned {pinned}", canfile.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let output = output.unwrap_or_else(|| PathBuf::from(format!("{}.can", recipe.canfile.name)));
+    if output.exists() {
+        return Err(Failure::new(format!(
+            "{} already exists; remove it or choose another with -o",
+            output.display()
+        )));
+    }
+    let built = build::build(canfile, &home, &output)
+        .map_err(|e| Failure::new(format!("can't build {}: {e}", recipe.canfile.name)))?;
+    outln!(
+        out,
+        "built {} {} for linux/{} into {}: {} files ({} stripped), {:.1} MB, manifest {}",
+        recipe.canfile.name,
+        recipe.canfile.version,
+        built.arch,
+        output.display(),
+        built.packed.files,
+        built.stripped,
+        built.packed.bytes as f64 / 1e6,
+        built.packed.manifest_digest
+    );
+    for note in &built.packed.notes {
+        outln!(out, "note: {note}");
+    }
+    outln!(out, "run it with: cant run {} ARGS...", output.display());
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn build_or_lock(
+    _canfile: &Path,
+    _recipe: &build::canfile::Recipe,
+    _lock: bool,
+    _output: Option<PathBuf>,
+    _out: &mut String,
+) -> Result<ExitCode, Failure> {
+    Err(Failure::new(
+        "cant build runs on Linux only; --explain works anywhere",
+    ))
 }
 
 fn merge(cans: &[PathBuf], output: &Path, out: &mut String) -> Result<ExitCode, Failure> {

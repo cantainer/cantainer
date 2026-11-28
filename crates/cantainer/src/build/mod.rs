@@ -1,17 +1,36 @@
 //! `cant build`: makes a can from a Canfile (docs/CANFILE.md, docs/PLAN-MCP-CANS.md Phase 3).
 //!
-//! Step 3b: reading and explaining a Canfile. Downloading, locking and building follow.
+//! Reading and explaining a Canfile, `--lock`, and building with the `binary` preset. The
+//! `node` preset follows (Phase 3e).
 
+#[cfg(target_os = "linux")]
+mod archive;
+#[cfg(target_os = "linux")]
+mod binary;
 pub mod canfile;
+#[cfg(target_os = "linux")]
+mod make;
 
 use std::path::Path;
 
+#[cfg(target_os = "linux")]
+pub use make::{build, lock};
+
 use canfile::{Addition, LockState, Options, Recipe, Runtime, Source};
+
+/// Whether `file://` sources are accepted: only in debug builds, and only when asked, so tests
+/// can build from local files and a released `cant` never does.
+fn allow_file_urls() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("CANT_BUILD_ALLOW_FILE_URLS").is_some()
+}
 
 /// Reads and validates a Canfile.
 pub fn read(path: &Path) -> Result<Recipe, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    canfile::parse(&text, Options::default()).map_err(|problems| {
+    let opts = Options {
+        allow_file_urls: allow_file_urls(),
+    };
+    canfile::parse(&text, opts).map_err(|problems| {
         format!(
             "{} is not a valid Canfile:\n  {}",
             path.display(),
@@ -58,25 +77,29 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
     if let Some(l) = &c.build.license {
         line("license:", l);
     }
-    let pinned = r.lock.as_ref().map(|l| {
-        let keys = |m: &std::collections::BTreeMap<String, canfile::Pinned>| {
-            m.keys().cloned().collect::<Vec<_>>().join(", ")
-        };
-        let mut parts = Vec::new();
-        if !l.runtime.is_empty() {
-            parts.push(format!("runtime for {}", keys(&l.runtime)));
-        }
-        if !l.source.is_empty() {
-            parts.push(format!("source for {}", keys(&l.source)));
-        }
-        if !l.npm.is_empty() {
-            parts.push(format!("{} npm packages", l.npm.len()));
-        }
-        if l.license.is_some() {
-            parts.push("license".into());
-        }
-        parts.join(", ")
-    });
+    let pinned = r
+        .lock
+        .as_ref()
+        .map(|l| {
+            let keys = |m: &std::collections::BTreeMap<String, canfile::Pinned>| {
+                m.keys().cloned().collect::<Vec<_>>().join(", ")
+            };
+            let mut parts = Vec::new();
+            if !l.runtime.is_empty() {
+                parts.push(format!("runtime for {}", keys(&l.runtime)));
+            }
+            if !l.source.is_empty() {
+                parts.push(format!("source for {}", keys(&l.source)));
+            }
+            if !l.npm.is_empty() {
+                parts.push(format!("{} npm packages", l.npm.len()));
+            }
+            if l.license.is_some() {
+                parts.push("license".into());
+            }
+            parts.join(", ")
+        })
+        .filter(|p| !p.is_empty());
     line(
         "lock:",
         &match &r.lock_state {
@@ -138,4 +161,129 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canfile::tests::{GITHUB, MEMORY};
+    use super::canfile::{self, Lock, NpmPackage, Pinned};
+    use super::*;
+
+    fn explained(text: &str) -> String {
+        let r = canfile::parse(text, Options::default()).expect("valid");
+        explain(Path::new("recipes/x/Canfile"), &r)
+    }
+
+    #[test]
+    fn explain_shows_the_can_its_sources_and_the_label() {
+        let m = explained(MEMORY);
+        for want in [
+            "runtime:    node 24.22.3 (node preset)",
+            "source:     npm @modelcontextprotocol/server-memory@2.2.1",
+            "license:    https://raw.githubusercontent.com/",
+            "lock:       none yet; make it with: cant build --lock recipes/x/Canfile",
+            "test:       MCP initialize + tools/list from an empty store\n",
+            "  OPENSSL_CONF = \"/dev/null\"",
+            "added by the node preset:\n  env set OPENSSL_CONF=/dev/null: Node reads",
+            "  env pass HOME: os.homedir()",
+        ] {
+            assert!(m.contains(want), "{want}\n---\n{m}");
+        }
+        let g = explained(GITHUB);
+        for want in [
+            "runtime:    a native executable (binary preset)",
+            "amd64:      https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_x86_64.tar.gz",
+            "with GITHUB_PERSONAL_ACCESS_TOKEN set for the test only",
+            "added by the binary preset: nothing",
+        ] {
+            assert!(g.contains(want), "{want}\n---\n{g}");
+        }
+        let t = explained(&GITHUB.replacen(
+            "mcp = true\nenv = { GITHUB_PERSONAL_ACCESS_TOKEN = \"test\" }",
+            "run = [\"--version\"]",
+            1,
+        ));
+        assert!(t.contains("test:       run with [\"--version\"]"), "{t}");
+        let none = explained(&MEMORY.replacen("\n[test]\nmcp = true\n", "\n", 1));
+        assert!(
+            none.contains("none (cantainer/cans requires one)"),
+            "{none}"
+        );
+    }
+
+    #[test]
+    fn explain_says_what_the_lock_pins_or_why_it_is_stale() {
+        let r = canfile::parse(MEMORY, Options::default()).expect("valid");
+        let pin = |u: &str| Pinned {
+            url: u.into(),
+            sha256: "0".repeat(64),
+        };
+        let lock = Lock {
+            inputs: canfile::inputs(&r.canfile, &r.runtime, &r.source),
+            runtime: [
+                ("amd64".to_string(), pin("https://a")),
+                ("arm64".to_string(), pin("https://b")),
+            ]
+            .into(),
+            source: [("arm64".to_string(), pin("https://c"))].into(),
+            license: Some(pin("https://d")),
+            npm: [(
+                "node_modules/zod".to_string(),
+                NpmPackage {
+                    version: "4.2.1".into(),
+                    resolved: "https://e".into(),
+                    integrity: "sha512-x".into(),
+                },
+            )]
+            .into(),
+        };
+        let text = canfile::with_lock(MEMORY, &lock).expect("lock");
+        let up = explained(&text);
+        assert!(
+            up.contains("matches the Canfile (pins runtime for amd64, arm64, source for arm64, 1 npm packages, license)"),
+            "{up}"
+        );
+        let empty = canfile::with_lock(
+            MEMORY,
+            &Lock {
+                inputs: lock.inputs.clone(),
+                ..Lock::default()
+            },
+        )
+        .expect("lock");
+        assert!(explained(&empty).contains("matches the Canfile (pins nothing)"));
+        let stale = explained(
+            &text
+                .replacen("version = \"2.2.1\"", "version = \"2.2.2\"", 1)
+                .replacen("memory@2.2.1\"", "memory@2.2.2\"", 1),
+        );
+        assert!(
+            stale.contains("STALE (made for other inputs: version: 2.2.1 -> 2.2.2;"),
+            "{stale}"
+        );
+    }
+
+    #[test]
+    fn read_reports_every_problem_or_a_missing_file() {
+        let dir = std::env::temp_dir().join(format!("cant-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let bad = dir.join("Canfile");
+        std::fs::write(
+            &bad,
+            MEMORY
+                .replacen("canfile_version = 0", "canfile_version = 9", 1)
+                .replacen("node@24.22.3", "node@24", 1),
+        )
+        .expect("write");
+        let e = read(&bad).map(|_| ()).expect_err("invalid");
+        assert!(
+            e.contains("is not a valid Canfile:\n  canfile_version 9"),
+            "{e}"
+        );
+        assert!(e.contains("\n  build.runtime `node@24`"), "{e}");
+        let e = read(&dir.join("missing")).map(|_| ()).expect_err("missing");
+        assert!(e.contains("missing"), "{e}");
+        std::fs::remove_dir_all(&dir).expect("rm");
+        assert!(!allow_file_urls() || std::env::var_os("CANT_BUILD_ALLOW_FILE_URLS").is_some());
+    }
 }

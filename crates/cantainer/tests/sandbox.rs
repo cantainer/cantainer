@@ -75,6 +75,10 @@ impl Fixture {
             .env("HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
             .env("LANG", "C");
+        // Under `cargo llvm-cov`, keep the coverage of the `cant` processes too.
+        if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {
+            c.env("LLVM_PROFILE_FILE", v);
+        }
         c
     }
 

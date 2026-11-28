@@ -8,6 +8,17 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+- `cant build CANFILE` (experimental): builds a can from a recipe ([docs/CANFILE.md](docs/CANFILE.md)).
+  `--explain` shows the can, its sources, the lock's state and the full label, with what the
+  preset added and why. `--lock` downloads the sources, checks them against upstream's checksum
+  file, and pins their hashes in the Canfile. A build downloads only pinned files (or takes them
+  from its cache, hashed again), unpacks them refusing links and paths that leave the staging
+  directory, strips ELF files with the host's `strip` run inside a cant, and packs. This release
+  has the `binary` preset (a native executable from a release archive); `node` follows.
+- `cant pack` can pack from a staging directory that stands for the can's root, so building
+  needs no write access to `/opt`.
+
 ### Changed
 - Every cant may read the host's public CA trust store (`/etc/ssl/certs`, `/etc/pki/tls/certs`
   and the directories their entries point into), so programs that use TLS work in a cant

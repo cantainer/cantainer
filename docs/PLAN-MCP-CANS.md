@@ -163,7 +163,7 @@ Steps, one commit each, with tests:
       `cant build --explain` (label with the preset's additions). No downloads.
 - [x] **3c** Verified downloader with a content-addressed cache (`~/.cache/cantainer/build`),
       SHA-256 and npm's SHA-512 `integrity`, using `cant-registry`'s HTTPS client.
-- [ ] **3d** `binary` preset end to end (fetch, unpack, strip in a cant with the host's
+- [x] **3d** `binary` preset end to end (fetch, unpack, strip in a cant with the host's
       `strip`, manifest, pack). Test fixture: `cant`'s own static binary in a tarball from a
       `file://` URL, allowed only in tests.
 - [ ] **3e** `node` preset: first the experiment (does `npm ci` accept a lock rebuilt from
@@ -171,7 +171,9 @@ Steps, one commit each, with tests:
       offline `npm ci` in a cant without network; excludes; label additions.
 - [ ] **3f** Reproducibility: `SOURCE_DATE_EPOCH` from the Canfile's last commit; two builds,
       same digest (per build-machine image; `strip` versions differ across distros).
-- [ ] **3g** `org.cantainer.can.preset` annotation; `cant inspect` lists the preset's additions.
+- [ ] **3g** `cant inspect` lists the preset's additions (the `org.cantainer.can.preset`
+      annotation is written since 3d); the SBOM records each stripped file's upstream digest
+      (CycloneDX `pedigree`), which CANFILE.md §6 promises and 3d doesn't do yet.
 - [ ] **3h** First recipe in `../cans`: `recipes/server-memory/Canfile`, `.gitattributes`,
       README.
 
@@ -226,6 +228,19 @@ out of experimental.
    "add a can" contributor guide, the "break the can" challenge.
 
 ## Backlog touched by this plan
+
+- **Test coverage of the whole workspace (deferred 2026-11-29, maintainer's call).** New code
+  follows the guideline in CLAUDE.md (Quality bar). Baseline measured 2026-11-29 in
+  `cant-ubuntu`: 80.9% of lines (77.8% of regions) before Phase 3's tests, 84.5% (81.5%) after.
+  Lowest files then: `cant-registry/src/lib.rs` 17% (push/pull need a registry; a local
+  `registry:2` in the test would cover them), `cant-launch/src/linux/landlock.rs` 52% and
+  `linux/mod.rs` 51% (code after the fork runs in a process that `exec`s, which never writes its
+  profile: needs another way to measure, or tests that observe it), `cantainer/src/main.rs` 65%,
+  `supervise.rs` 66%, `cant-pack/src/layout.rs` 78%, `pack.rs` 77%. New Phase 3 code: `build/`
+  91-99%, `fetch.rs` 93%. A CI coverage job (and whether it gates) is a decision for the
+  maintainer. Prepared but not applied when coverage was paused: tests for a Canfile that passes
+  `HOME` itself, a truncated archive, symlinks in `walk`, `merge` with a missing input, the
+  `$CAN`-argument note in `pack`; `Env::with` is in, its test still reads the real variable.
 
 - `cant run --paranoid` (documented as planned, not implemented).
 - Per-package bundles and per-package SBOM components (spec §4.3).

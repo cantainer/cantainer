@@ -43,9 +43,20 @@ pub struct Fetched {
     pub size: u64,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub allow_file_urls: bool,
+    /// Largest file accepted (default 2 GiB).
+    pub max_bytes: u64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            allow_file_urls: false,
+            max_bytes: MAX_DOWNLOAD,
+        }
+    }
 }
 
 /// Fetches `url` into `cache` and checks it against `expect`. A cached copy that still hashes
@@ -66,9 +77,9 @@ pub fn fetch(url: &str, expect: &Expect, cache: &Path, opts: Options) -> Result<
                 return Err(msg(format!("{url}: only https:// is fetched")));
             }
             let mut f = std::fs::File::open(path).map_err(|e| io(Path::new(path), e))?;
-            copy_hashing(&mut f, &mut out, &mut hashes, &tmp)?;
+            copy_hashing(&mut f, &mut out, &mut hashes, opts.max_bytes, url)?;
         } else if url.starts_with("https://") {
-            download(url, &mut out, &mut hashes, &tmp)?;
+            download(url, &mut out, &mut hashes, opts.max_bytes, &tmp)?;
         } else {
             return Err(msg(format!("{url}: only https:// is fetched")));
         }
@@ -81,15 +92,6 @@ pub fn fetch(url: &str, expect: &Expect, cache: &Path, opts: Options) -> Result<
         let _ = std::fs::remove_file(&tmp);
     }
     result
-}
-
-/// The digests of a file, as `fetch` reports them (for files that are not downloaded).
-pub fn digests(path: &Path) -> Result<(String, String), Error> {
-    let mut f = std::fs::File::open(path).map_err(|e| io(path, e))?;
-    let mut hashes = Hashes::default();
-    copy_hashing(&mut f, &mut std::io::sink(), &mut hashes, path)?;
-    let got = hashes.finish();
-    Ok((got.sha256, got.integrity))
 }
 
 #[derive(Debug)]
@@ -157,6 +159,15 @@ struct Got {
 }
 
 impl Hashes {
+    /// Adds a chunk, refusing to go past `max` bytes in all.
+    fn add(&mut self, chunk: &[u8], max: u64, what: &str) -> Result<(), Error> {
+        if self.size + chunk.len() as u64 > max {
+            return Err(msg(format!("{what} is larger than {max} bytes")));
+        }
+        self.update(chunk);
+        Ok(())
+    }
+
     fn update(&mut self, chunk: &[u8]) {
         self.sha256.update(chunk);
         self.sha512.update(chunk);
@@ -181,22 +192,20 @@ fn copy_hashing(
     from: &mut impl Read,
     to: &mut impl Write,
     hashes: &mut Hashes,
-    path: &Path,
+    max: u64,
+    what: &str,
 ) -> Result<(), Error> {
     let mut buf = vec![0u8; 1 << 16];
     loop {
-        let n = from.read(&mut buf).map_err(|e| io(path, e))?;
+        let n = from
+            .read(&mut buf)
+            .map_err(|e| msg(format!("{what}: {e}")))?;
         if n == 0 {
             return Ok(());
         }
-        if hashes.size + n as u64 > MAX_DOWNLOAD {
-            return Err(msg(format!(
-                "{} is larger than {MAX_DOWNLOAD} bytes",
-                path.display()
-            )));
-        }
-        hashes.update(&buf[..n]);
-        to.write_all(&buf[..n]).map_err(|e| io(path, e))?;
+        hashes.add(&buf[..n], max, what)?;
+        to.write_all(&buf[..n])
+            .map_err(|e| msg(format!("{what}: {e}")))?;
     }
 }
 
@@ -204,6 +213,7 @@ fn download(
     url: &str,
     out: &mut std::fs::File,
     hashes: &mut Hashes,
+    max: u64,
     tmp: &Path,
 ) -> Result<(), Error> {
     // Errors only if a provider is already installed, which is fine.
@@ -223,14 +233,8 @@ fn download(
         if !resp.status().is_success() {
             return Err(msg(format!("{url}: HTTP {}", resp.status())));
         }
-        if resp.content_length().is_some_and(|n| n > MAX_DOWNLOAD) {
-            return Err(msg(format!("{url} is larger than {MAX_DOWNLOAD} bytes")));
-        }
         while let Some(chunk) = resp.chunk().await.map_err(|e| msg(format!("{url}: {e}")))? {
-            if hashes.size + chunk.len() as u64 > MAX_DOWNLOAD {
-                return Err(msg(format!("{url} is larger than {MAX_DOWNLOAD} bytes")));
-            }
-            hashes.update(&chunk);
+            hashes.add(&chunk, max, url)?;
             out.write_all(&chunk).map_err(|e| io(tmp, e))?;
         }
         Ok(())
@@ -249,7 +253,8 @@ fn cached(cache: &Path, wanted: &Wanted) -> Result<Option<Fetched>, Error> {
     }
     let mut f = std::fs::File::open(&path).map_err(|e| io(&path, e))?;
     let mut hashes = Hashes::default();
-    copy_hashing(&mut f, &mut std::io::sink(), &mut hashes, &path)?;
+    let what = path.display().to_string();
+    copy_hashing(&mut f, &mut std::io::sink(), &mut hashes, u64::MAX, &what)?;
     let got = hashes.finish();
     if wanted.check("cached file", &got).is_err() {
         let _ = std::fs::remove_file(&path);
@@ -330,6 +335,7 @@ mod tests {
 
     const FILES: Options = Options {
         allow_file_urls: true,
+        max_bytes: MAX_DOWNLOAD,
     };
 
     #[test]
@@ -354,14 +360,37 @@ mod tests {
         let wrong = "0".repeat(64);
         let e = fetch(&url, &Expect::Sha256(wrong), &cache, FILES).expect_err("refused");
         assert!(e.to_string().contains("doesn't match the lock"), "{e}");
-        assert!(
-            !cache.join("sha256").exists()
-                || std::fs::read_dir(cache.join("sha256"))
-                    .expect("ls")
-                    .next()
-                    .is_none()
-        );
+        assert!(!cache.join("sha256").exists(), "nothing stored");
         assert_eq!(std::fs::read_dir(cache.join("tmp")).expect("ls").count(), 0);
+    }
+
+    #[test]
+    fn integrity_mismatches_and_half_cached_files() {
+        let (dir, src, url) = setup();
+        let cache = dir.path().join("cache");
+        let (sha256, integrity) = digests_of(TEXT);
+        let (_, other) = digests_of(b"something else");
+        let e = fetch(&url, &Expect::Integrity(other), &cache, FILES).expect_err("refused");
+        assert!(e.to_string().contains("SHA-512 is"), "{e}");
+        // Cached under both names; lose the SHA-256 one: a SHA-512 lookup brings it back.
+        let got = fetch(&url, &Expect::Integrity(integrity.clone()), &cache, FILES).expect("fetch");
+        std::fs::remove_file(&got.path).expect("rm");
+        std::fs::remove_file(&src).expect("rm source");
+        let again = fetch(&url, &Expect::Integrity(integrity), &cache, FILES).expect("cached");
+        assert_eq!(again.sha256, sha256);
+        assert!(again.path.is_file());
+        // Larger than the limit: refused while copying.
+        let tiny = Options {
+            max_bytes: 4,
+            ..FILES
+        };
+        std::fs::write(&src, TEXT).expect("write");
+        let e = fetch(&url, &Expect::Anything, &dir.path().join("c2"), tiny).expect_err("big");
+        assert!(e.to_string().contains("is larger than 4 bytes"), "{e}");
+        // A file:// source that isn't there.
+        let gone = format!("file://{}/nope", dir.path().display());
+        let e = fetch(&gone, &Expect::Anything, &cache, FILES).expect_err("missing");
+        assert!(e.to_string().contains("nope"), "{e}");
     }
 
     #[test]
@@ -417,6 +446,30 @@ mod tests {
             Options::default(),
         );
         assert!(wrong.is_err());
+        // A missing release: the HTTP status is the error.
+        let e = fetch(
+            "https://github.com/github/github-mcp-server/releases/download/v0.0.0-none/x",
+            &Expect::Anything,
+            &cache,
+            Options::default(),
+        )
+        .expect_err("404");
+        assert!(e.to_string().contains("HTTP 404"), "{e}");
+        // No such host, and a download larger than the limit.
+        let e = fetch(
+            "https://nonexistent.invalid/x",
+            &Expect::Anything,
+            &cache,
+            Options::default(),
+        )
+        .expect_err("no host");
+        assert!(e.to_string().contains("nonexistent.invalid"), "{e}");
+        let tiny = Options {
+            max_bytes: 16,
+            ..Options::default()
+        };
+        let e = fetch(url, &Expect::Anything, &dir.path().join("c3"), tiny).expect_err("big");
+        assert!(e.to_string().contains("is larger than 16 bytes"), "{e}");
     }
 
     #[test]
