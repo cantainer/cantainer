@@ -154,12 +154,18 @@ referrer: sources (copyleft, §8)
 
 - **Content-addressed, verified on write and read.** `Store::put` hashes while writing and
   renames into place only when the digest matches. `Store::open(digest)` returns a handle that has
-  been verified. Verifying every file of a 30 MB closure on every launch costs tens of
-  milliseconds, so `cant run` verifies the small, security-relevant files every time (manifest,
-  tree, the loader, the entrypoint) and checks the rest by size and inode against a record made at
-  install time. `cant run --paranoid` re-hashes everything. This detects accidents, not an attacker
-  with your uid, who could rewrite the record too (SECURITY.md already says such an attacker has
-  your rights). The path to stronger guarantees is fs-verity.
+  been verified. Hashing every file on every launch is too slow (the 99 MB `node` of a Node can
+  alone takes ~55 ms), so **`cant run` hashes a file only when it changed since it was last
+  hashed**: install records each file's device, inode, size, mtime and ctime in `stamps.json`, and
+  every run compares them (one `stat` per file, which it did already for the size check). A file
+  whose stamp differs is hashed again, and refused if its digest is wrong; if it is right, the
+  record is updated. A write to a file changes its ctime, which user space can't set. A can
+  installed before stamps existed hashes its program and loader, as before, and then records
+  stamps. Implemented 2026-11-28; it replaced hashing the entrypoint and loader on every run and
+  checking only the size of the rest. *Planned, not implemented:* `cant run --paranoid`, which
+  re-hashes everything. This detects accidents, not an attacker with your uid, who could rewrite
+  the record too (SECURITY.md already says such an attacker has your rights). The path to stronger
+  guarantees is fs-verity.
 - **Why hard links.** Landlock grants attach to a directory or file and are checked along the
   path used to open a file. A can's `root/` directory is granted (read + execute), and the store
   is not, so a running can can't see other cans' files or other blobs. Hard links give each can
@@ -499,7 +505,7 @@ These also go into SECURITY.md under "Cans (planned)".
 | **Downgrade** | Signed time and version are compared with the last accepted from the same signer; refusal unless `--allow-downgrade`. | The state is local. A fresh machine has no history. |
 | **Approval fatigue** | Short plain-language label, diff-only on update, default N, no "allow all", highlights for risky capabilities, policies for repeated use. | People click yes. Policies and the `--approve-if-within` envelope exist so that agents and teams don't have to. |
 | **Prompt injection of the approval** (an agent being told to approve) | The prompt reads `/dev/tty`, never stdin. An agent's tool calls have no tty. `--approve-if-within` can only approve within an operator-written policy, in a file the cant can't write. | An agent that also controls the user's terminal is outside the model. |
-| **Local store tampering** | The store is read-only protected for cants; blobs verified on write; the small critical files verified on every run; the rest by recorded size and inode, or `--paranoid`. | Your uid can edit the store, and the approvals; so can any program you run outside a cant. fs-verity or composefs will fix this class later. |
+| **Local store tampering** | The store is read-only protected for cants; blobs verified on write; every file re-hashed when its recorded stamp (device, inode, size, mtime, ctime) changes; `--paranoid` (planned) re-hashes everything. | Your uid can edit the store, and the approvals; so can any program you run outside a cant. fs-verity or composefs will fix this class later. |
 | **Malicious archive content** (path traversal, symlink escape, huge files, hard-link tricks) | The tree format forbids them ([spec §4.1](../spec/can-format.md#41-path-and-entry-rules), §5) and the reader rejects the whole can on a violation; files are created without following symlinks and only under the can's own root. | Parser bugs; the reader is small and fuzzable (Phase 2 adds fuzz tests). |
 | **Stale dependencies** | `cant audit`, closure age in `inspect`, policy ceiling. | A publisher who never updates. |
 | **Confused label** (a manifest saying less than the program can do) | The kernel enforces the manifest; the label is not a description but the actual policy. | A bug in policy generation or in kernel enforcement. |

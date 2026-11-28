@@ -181,6 +181,59 @@ mod roundtrip {
     }
 
     #[test]
+    fn files_are_rehashed_when_their_stamp_changes() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let packed = pack_grep(&tmp);
+        let data = tmp.join("data");
+        let can = crate::install::install(&packed.dir, &data).expect("install");
+        let stamps = can.dir.join("stamps.json");
+        let recorded = std::fs::read(&stamps).expect("install records stamps");
+
+        // Opening an unchanged can leaves the record alone.
+        crate::install::open_installed(&can.dir).expect("open");
+        assert_eq!(std::fs::read(&stamps).expect("read"), recorded);
+
+        // A library (not the program or the loader) rewritten in place, same size: its ctime
+        // changed, so it is hashed, and refused. Before stamps, only its size was checked.
+        let lib = can
+            .tree
+            .entries
+            .iter()
+            .find(|e| {
+                e.kind == crate::tree::Kind::File
+                    && e.path != can.tree.entrypoint.path
+                    && Some(e.path.as_str()) != can.tree.entrypoint.loader.as_deref()
+            })
+            .map(|e| can.root.join(&e.path))
+            .expect("a library");
+        let mode = std::fs::metadata(&lib).expect("meta").permissions().mode();
+        std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let original = std::fs::read(&lib).expect("read");
+        let mut bytes = original.clone();
+        bytes[300] ^= 0xff;
+        std::fs::write(&lib, &bytes).expect("tamper");
+        assert!(crate::install::open_installed(&can.dir).is_err());
+
+        // Restored: the stamp still differs (new ctime), the hash matches, the record is updated.
+        std::fs::write(&lib, &original).expect("restore");
+        std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        crate::install::open_installed(&can.dir).expect("restored");
+        assert_ne!(std::fs::read(&stamps).expect("read"), recorded);
+
+        // No record (a can installed before stamps): opens, and writes one.
+        std::fs::remove_file(&stamps).expect("rm");
+        crate::install::open_installed(&can.dir).expect("no record");
+        assert!(stamps.is_file());
+
+        // A malformed record counts as none.
+        std::fs::write(&stamps, b"not json").expect("write");
+        crate::install::open_installed(&can.dir).expect("bad record");
+        assert_ne!(std::fs::read(&stamps).expect("read"), b"not json");
+    }
+
+    #[test]
     fn a_can_manifest_cannot_be_packed_again() {
         let m = Manifest::from_toml_str(
             "manifest_version = 2\nname = \"x\"\nversion = \"1\"\n[entrypoint]\npath = \"$CAN/usr/bin/x\"\n",

@@ -188,7 +188,9 @@ Fedora 42 (with a static musl `cant` built from main).
   55 ms, which is the whole overhead; it went down only because the file got smaller. The design
   assumed critical files are small. Options: record (inode, size, mtime, ctime) at install and
   hash only when they change, like the other files; fs-verity (already on the roadmap); or keep
-  it and accept ~0.5 ms per MB of entrypoint. This is a security decision for the maintainer.
+  it and accept ~0.5 ms per MB of entrypoint. **Decided and done 2026-11-28:** every file is
+  re-hashed when its recorded stamp changes (ARCHITECTURE.md, "Installed cans"). This can now
+  starts in ~64-69 ms against ~61-62 ms for bare Node on the same VM.
 
 Where stripping should happen is also a decision. Stripping changes the file's digest, so the
 SBOM no longer matches the upstream release checksum unless it records the original (CycloneDX

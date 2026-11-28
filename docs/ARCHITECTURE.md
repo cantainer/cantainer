@@ -322,6 +322,26 @@ unchanged.
 
 ## Cans (design only)
 
+### Installed cans: hash a file when its stamp changes (2026-11-28)
+
+`cant run` used to hash a can's entrypoint and loader on every run and check only the size of
+every other file. For a Node can that cost ~55 ms per start (hashing a 99 MB `node`) while the
+code that actually runs, the JavaScript, got only the size check. Now install records each file's
+device, inode, size, mtime and ctime (`stamps.json` beside `tree.json`), every run compares them,
+and a file whose stamp changed is hashed again: refused if wrong, re-recorded if right. Startup
+overhead for that can went from ~50 ms to ~3-5 ms.
+
+This is the comparison rejected above for sessions, so why here: timestamps are coarse, and a
+same-size rewrite in the same clock tick as the stamp would go unnoticed. For sessions that
+window is the agent's whole run, against a writer that is running right then; here it is the
+moment `cant` records a stamp, and the only writer that matters is software running as you, which
+can rewrite `stamps.json` as well (SECURITY.md: local store tampering). The check is for
+accidents; fs-verity is the fix for attackers.
+
+Rejected: hashing the entrypoint every run (cost grows with the runtime, protects the wrong file
+for interpreters); hashing at pack time only (install already verifies every blob against the
+digests from pack time; what the run-time check guards is the installed copy afterwards).
+
 Redistributable, signed cants as OCI artifacts are designed in [CANS.md](CANS.md) and
 [spec/can-format.md](../spec/can-format.md). Decisions recorded there, with rejected alternatives
 in CANS.md section 11:

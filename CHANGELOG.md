@@ -14,6 +14,10 @@ Security-relevant changes are listed under **Security**.
   argument that isn't in the can.
 
 ### Changed
+- An installed can's files are hashed again only when they changed since they were last hashed
+  (device, inode, size, mtime and ctime, recorded in `stamps.json`), instead of hashing the
+  program and loader on every run. Every file is covered, not only the program: a same-size
+  rewrite of a library or a script is now caught. A Node MCP server starts ~50 ms faster.
 - `cant inspect` on a can shows the can's program and its digest, and the bundled loader on a
   line of its own (it used to show the loader as the binary).
 

@@ -4,6 +4,7 @@
 //! ```text
 //! <data>/store/                     cant_store::FsStore
 //! <data>/cans/<manifest digest>/    manifest.json  config.toml  tree.json  sbom.json  complete
+//!                                   stamps.json   what each file looked like when last hashed
 //!                                   root/   the can's files, laid out per tree.json
 //! ```
 //!
@@ -12,7 +13,9 @@
 //! parent a directory entry), and nothing is created through a symlink, because the tree has
 //! no symlink that is also a parent.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use cant_manifest::{CAN_MANIFEST_VERSION, Manifest};
@@ -177,8 +180,41 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
     Ok(installed)
 }
 
+/// The record of what an installed can's files looked like when they were last hashed.
+const STAMPS: &str = "stamps.json";
+
+/// What `stat` says about a file. A write to the file changes `ctime`, which can't be set
+/// from user space, so a file whose stamp still matches has not been written since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Stamp {
+    dev: u64,
+    ino: u64,
+    size: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+
+impl Stamp {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        Stamp {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            size: meta.size(),
+            mtime: (meta.mtime(), meta.mtime_nsec()),
+            ctime: (meta.ctime(), meta.ctime_nsec()),
+        }
+    }
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct Stamps {
+    files: BTreeMap<String, Stamp>,
+}
+
 /// Opens an installed can and checks it before use: the manifest and tree parse and agree,
-/// the program and its loader hash to their digests, and every other file has its size.
+/// every file has its size, and every file that changed (by `stat`) since it was last hashed
+/// is hashed again. A can installed before stamps existed hashes its program and loader, as
+/// before, and then records stamps. See docs/CANS.md §2.
 pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
     let digest: Digest = format!(
         "sha256:{}",
@@ -195,6 +231,12 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
     let critical: Vec<&str> = std::iter::once(tree.entrypoint.path.as_str())
         .chain(tree.entrypoint.loader.as_deref())
         .collect();
+    // An unreadable or malformed record is no record: everything it would vouch for is hashed.
+    let recorded: Option<Stamps> = std::fs::read(dir.join(STAMPS))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    let mut seen = Stamps::default();
+    let mut changed = false;
     for e in tree.entries.iter().filter(|e| e.kind == Kind::File) {
         let at = root.join(&e.path);
         let meta = std::fs::symlink_metadata(&at).map_err(io(&at))?;
@@ -204,7 +246,15 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
                 at.display()
             )]));
         }
-        if critical.contains(&e.path.as_str()) {
+        let now = Stamp::of(&meta);
+        let unchanged = recorded
+            .as_ref()
+            .is_some_and(|r| r.files.get(&e.path) == Some(&now));
+        let hash = match &recorded {
+            Some(_) => !unchanged,
+            None => critical.contains(&e.path.as_str()),
+        };
+        if hash {
             let actual = Digest::of_file(&at).map_err(io(&at))?;
             if Some(actual) != e.file_digest() {
                 return Err(Error::Invalid(vec![format!(
@@ -213,6 +263,12 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
                 )]));
             }
         }
+        changed |= !unchanged;
+        seen.files.insert(e.path.clone(), now);
+    }
+    if changed {
+        // Best effort: without a record, the next run hashes again.
+        write_stamps(dir, &seen);
     }
     Ok(Installed {
         digest,
@@ -221,4 +277,15 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
         manifest,
         tree,
     })
+}
+
+/// Replaces the stamps file atomically, so a concurrent `cant` reads the old or the new one.
+fn write_stamps(dir: &Path, stamps: &Stamps) {
+    let Ok(bytes) = serde_json::to_vec(stamps) else {
+        return;
+    };
+    let tmp = dir.join(format!(".{STAMPS}.{}", std::process::id()));
+    if std::fs::write(&tmp, bytes).is_err() || std::fs::rename(&tmp, dir.join(STAMPS)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
