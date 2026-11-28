@@ -1,6 +1,6 @@
 # The can format
 
-**Version:** 1.0-draft (2026-11-16). This document is versioned on its own, apart from the
+**Version:** 1.0-draft (2026-11-16; `$CAN` in `entrypoint.args` added 2026-11-28). This document is versioned on its own, apart from the
 Cantainer runtime. Another runtime can implement it without implementing Cantainer. Reference
 implementation: [Cantainer](https://github.com/cantainer/cantainer) (`cant pack`, `cant run`).
 
@@ -86,6 +86,7 @@ adds to version 1:
 | Addition | Meaning |
 |---|---|
 | `$CAN` | In any path, the root directory of the can's files (§5). |
+| `$CAN` in `entrypoint.args` | An argument that is exactly `$CAN` or starts with `$CAN/` MUST be replaced by that path in the materialized root, so an interpreter can be given a script the can carries (`args = ["$CAN/opt/app/server.js"]`). Nothing else in an argument is expanded: `~`, `$CWD` and `--opt=$CAN/x` are passed as written. Cantainer before 0.0.5 does not expand them and passes the literal text. |
 | `[pack]` | Packing instructions. A runtime MAY ignore this table; it records how the can was made (see §3.1). |
 | `capabilities.network = { allow = ["api.github.com:443"] }` | Network access limited to the listed `host:port` pairs, as an alternative to `true`/`false`. See §8. |
 
