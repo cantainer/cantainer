@@ -153,7 +153,7 @@ Not done yet: an x86_64 run, the CI `cans-*` flow, and a server with more depend
 
 ### Step 1b (2026-11-28): `$CAN` in `entrypoint.args`, stripped and slimmed
 
-`$CAN` expansion in `entrypoint.args` landed (10dd677), so the manifest now runs the script
+`$CAN` expansion in `entrypoint.args` landed (6c5f64f), so the manifest now runs the script
 directly, with no `-e` workaround:
 
 ```toml
