@@ -161,7 +161,7 @@ Steps, one commit each, with tests:
       `/etc/ssl/cert.pem`), SECURITY.md note. `cant-launch`.
 - [x] **3b** Canfile parser and validation, marker split, lock/human mismatch check,
       `cant build --explain` (label with the preset's additions). No downloads.
-- [ ] **3c** Verified downloader with a content-addressed cache (`~/.cache/cantainer/build`),
+- [x] **3c** Verified downloader with a content-addressed cache (`~/.cache/cantainer/build`),
       SHA-256 and npm's SHA-512 `integrity`, using `cant-registry`'s HTTPS client.
 - [ ] **3d** `binary` preset end to end (fetch, unpack, strip in a cant with the host's
       `strip`, manifest, pack). Test fixture: `cant`'s own static binary in a tarball from a

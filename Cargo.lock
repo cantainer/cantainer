@@ -218,13 +218,17 @@ dependencies = [
 name = "cant-registry"
 version = "0.0.6"
 dependencies = [
+ "base64 0.22.1",
  "cant-pack",
  "cant-store",
  "http",
  "oci-client",
+ "reqwest",
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
 ]

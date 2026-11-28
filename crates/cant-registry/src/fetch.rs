@@ -1,0 +1,433 @@
+//! Verified downloads for `cant build` (docs/CANFILE.md §6): every file is checked against the
+//! hash a Canfile's lock pins before anything uses it, and kept in a content-addressed cache.
+//!
+//! ```text
+//! <cache>/sha256/<hex>   the file
+//! <cache>/sha512/<hex>   the same file (a hard link), for npm's `integrity` (SHA-512)
+//! ```
+//!
+//! The cache is the user's to write, so a cached file is hashed again every time it is used.
+//! Only `https://` is fetched, redirects included; `file://` only when the caller allows it
+//! (tests).
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+use sha2::{Digest as _, Sha256, Sha512};
+
+use crate::Error;
+
+/// Largest file `fetch` downloads (a Node build is ~30 MB; this leaves room).
+const MAX_DOWNLOAD: u64 = 1 << 31;
+
+/// What a download must hash to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Expect {
+    /// SHA-256, lowercase hex.
+    Sha256(String),
+    /// npm's Subresource Integrity string, `sha512-<base64>`.
+    Integrity(String),
+    /// Nothing known yet (`cant build --lock`): the caller records what it got.
+    Anything,
+}
+
+/// A downloaded (or cached) file and its digests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fetched {
+    pub path: PathBuf,
+    /// Lowercase hex.
+    pub sha256: String,
+    /// `sha512-<base64>`, as npm writes it.
+    pub integrity: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    pub allow_file_urls: bool,
+}
+
+/// Fetches `url` into `cache` and checks it against `expect`. A cached copy that still hashes
+/// correctly is used without downloading.
+pub fn fetch(url: &str, expect: &Expect, cache: &Path, opts: Options) -> Result<Fetched, Error> {
+    let wanted = Wanted::from(expect)?;
+    if let Some(hit) = cached(cache, &wanted)? {
+        return Ok(hit);
+    }
+    let tmp_dir = cache.join("tmp");
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| io(&tmp_dir, e))?;
+    let tmp = tmp_dir.join(format!("{}-{}", std::process::id(), unique()));
+    let result = (|| {
+        let mut out = std::fs::File::create(&tmp).map_err(|e| io(&tmp, e))?;
+        let mut hashes = Hashes::default();
+        if let Some(path) = url.strip_prefix("file://") {
+            if !opts.allow_file_urls {
+                return Err(msg(format!("{url}: only https:// is fetched")));
+            }
+            let mut f = std::fs::File::open(path).map_err(|e| io(Path::new(path), e))?;
+            copy_hashing(&mut f, &mut out, &mut hashes, &tmp)?;
+        } else if url.starts_with("https://") {
+            download(url, &mut out, &mut hashes, &tmp)?;
+        } else {
+            return Err(msg(format!("{url}: only https:// is fetched")));
+        }
+        out.sync_all().map_err(|e| io(&tmp, e))?;
+        let got = hashes.finish();
+        wanted.check(url, &got)?;
+        store(cache, &tmp, got)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// The digests of a file, as `fetch` reports them (for files that are not downloaded).
+pub fn digests(path: &Path) -> Result<(String, String), Error> {
+    let mut f = std::fs::File::open(path).map_err(|e| io(path, e))?;
+    let mut hashes = Hashes::default();
+    copy_hashing(&mut f, &mut std::io::sink(), &mut hashes, path)?;
+    let got = hashes.finish();
+    Ok((got.sha256, got.integrity))
+}
+
+#[derive(Debug)]
+enum Wanted {
+    Sha256(String),
+    Sha512(String),
+    Anything,
+}
+
+impl Wanted {
+    fn from(expect: &Expect) -> Result<Self, Error> {
+        Ok(match expect {
+            Expect::Sha256(h) => {
+                if h.len() != 64
+                    || !h
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                {
+                    return Err(msg(format!("`{h}` is not a lowercase SHA-256 in hex")));
+                }
+                Wanted::Sha256(h.clone())
+            }
+            Expect::Integrity(sri) => {
+                let b64 = sri
+                    .strip_prefix("sha512-")
+                    .ok_or_else(|| msg(format!("integrity `{sri}`: only sha512 is accepted")))?;
+                let raw = base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .ok()
+                    .filter(|r| r.len() == 64)
+                    .ok_or_else(|| msg(format!("integrity `{sri}` is not a SHA-512")))?;
+                Wanted::Sha512(hex(&raw))
+            }
+            Expect::Anything => Wanted::Anything,
+        })
+    }
+
+    fn check(&self, url: &str, got: &Got) -> Result<(), Error> {
+        let (kind, want, have) = match self {
+            Wanted::Sha256(w) => ("SHA-256", w, &got.sha256),
+            Wanted::Sha512(w) => ("SHA-512", w, &got.sha512_hex),
+            Wanted::Anything => return Ok(()),
+        };
+        if want != have {
+            return Err(msg(format!(
+                "{url} doesn't match the lock: {kind} is {have}, the lock says {want}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Hashes {
+    sha256: Sha256,
+    sha512: Sha512,
+    size: u64,
+}
+
+struct Got {
+    sha256: String,
+    sha512_hex: String,
+    integrity: String,
+    size: u64,
+}
+
+impl Hashes {
+    fn update(&mut self, chunk: &[u8]) {
+        self.sha256.update(chunk);
+        self.sha512.update(chunk);
+        self.size += chunk.len() as u64;
+    }
+
+    fn finish(self) -> Got {
+        let sha512 = self.sha512.finalize();
+        Got {
+            sha256: hex(&self.sha256.finalize()),
+            sha512_hex: hex(&sha512),
+            integrity: format!(
+                "sha512-{}",
+                base64::engine::general_purpose::STANDARD.encode(sha512)
+            ),
+            size: self.size,
+        }
+    }
+}
+
+fn copy_hashing(
+    from: &mut impl Read,
+    to: &mut impl Write,
+    hashes: &mut Hashes,
+    path: &Path,
+) -> Result<(), Error> {
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = from.read(&mut buf).map_err(|e| io(path, e))?;
+        if n == 0 {
+            return Ok(());
+        }
+        if hashes.size + n as u64 > MAX_DOWNLOAD {
+            return Err(msg(format!(
+                "{} is larger than {MAX_DOWNLOAD} bytes",
+                path.display()
+            )));
+        }
+        hashes.update(&buf[..n]);
+        to.write_all(&buf[..n]).map_err(|e| io(path, e))?;
+    }
+}
+
+fn download(
+    url: &str,
+    out: &mut std::fs::File,
+    hashes: &mut Hashes,
+    tmp: &Path,
+) -> Result<(), Error> {
+    // Errors only if a provider is already installed, which is fine.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder()
+        .https_only(true) // redirects too
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .user_agent(concat!("cant/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| msg(format!("HTTPS client: {e}")))?;
+    crate::runtime()?.block_on(async {
+        let mut resp = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| msg(format!("{url}: {e}")))?;
+        if !resp.status().is_success() {
+            return Err(msg(format!("{url}: HTTP {}", resp.status())));
+        }
+        if resp.content_length().is_some_and(|n| n > MAX_DOWNLOAD) {
+            return Err(msg(format!("{url} is larger than {MAX_DOWNLOAD} bytes")));
+        }
+        while let Some(chunk) = resp.chunk().await.map_err(|e| msg(format!("{url}: {e}")))? {
+            if hashes.size + chunk.len() as u64 > MAX_DOWNLOAD {
+                return Err(msg(format!("{url} is larger than {MAX_DOWNLOAD} bytes")));
+            }
+            hashes.update(&chunk);
+            out.write_all(&chunk).map_err(|e| io(tmp, e))?;
+        }
+        Ok(())
+    })
+}
+
+/// A cached copy for `wanted`, hashed again; a copy that no longer matches is removed.
+fn cached(cache: &Path, wanted: &Wanted) -> Result<Option<Fetched>, Error> {
+    let path = match wanted {
+        Wanted::Sha256(h) => cache.join("sha256").join(h),
+        Wanted::Sha512(h) => cache.join("sha512").join(h),
+        Wanted::Anything => return Ok(None),
+    };
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let mut f = std::fs::File::open(&path).map_err(|e| io(&path, e))?;
+    let mut hashes = Hashes::default();
+    copy_hashing(&mut f, &mut std::io::sink(), &mut hashes, &path)?;
+    let got = hashes.finish();
+    if wanted.check("cached file", &got).is_err() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(None);
+    }
+    // Report the SHA-256 name, and make sure it exists (a SHA-512 entry may have lost it).
+    let by256 = cache.join("sha256").join(&got.sha256);
+    if !by256.exists() {
+        let _ = std::fs::create_dir_all(cache.join("sha256"));
+        std::fs::hard_link(&path, &by256).map_err(|e| io(&by256, e))?;
+    }
+    Ok(Some(Fetched {
+        path: by256,
+        sha256: got.sha256,
+        integrity: got.integrity,
+        size: got.size,
+    }))
+}
+
+/// Moves a verified download into the cache under both names.
+fn store(cache: &Path, tmp: &Path, got: Got) -> Result<Fetched, Error> {
+    let by256 = cache.join("sha256");
+    let by512 = cache.join("sha512");
+    for d in [&by256, &by512] {
+        std::fs::create_dir_all(d).map_err(|e| io(d, e))?;
+    }
+    let path = by256.join(&got.sha256);
+    std::fs::rename(tmp, &path).map_err(|e| io(&path, e))?;
+    let alias = by512.join(&got.sha512_hex);
+    let _ = std::fs::remove_file(&alias);
+    std::fs::hard_link(&path, &alias).map_err(|e| io(&alias, e))?;
+    Ok(Fetched {
+        path,
+        sha256: got.sha256,
+        integrity: got.integrity,
+        size: got.size,
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unique() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos())
+}
+
+fn io(path: &Path, e: std::io::Error) -> Error {
+    msg(format!("{}: {e}", path.display()))
+}
+
+fn msg(s: impl Into<String>) -> Error {
+    crate::msg(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &[u8] = b"hello, can\n";
+
+    fn digests_of(bytes: &[u8]) -> (String, String) {
+        let mut h = Hashes::default();
+        h.update(bytes);
+        let g = h.finish();
+        (g.sha256, g.integrity)
+    }
+
+    fn setup() -> (tempfile::TempDir, PathBuf, String) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let src = dir.path().join("src.txt");
+        std::fs::write(&src, TEXT).expect("write");
+        let url = format!("file://{}", src.display());
+        (dir, src, url)
+    }
+
+    const FILES: Options = Options {
+        allow_file_urls: true,
+    };
+
+    #[test]
+    fn a_matching_file_is_fetched_and_cached_under_both_digests() {
+        let (dir, _src, url) = setup();
+        let cache = dir.path().join("cache");
+        let (sha256, integrity) = digests_of(TEXT);
+        let got = fetch(&url, &Expect::Sha256(sha256.clone()), &cache, FILES).expect("fetch");
+        assert_eq!(got.sha256, sha256);
+        assert_eq!(got.integrity, integrity);
+        assert_eq!(std::fs::read(&got.path).expect("read"), TEXT);
+        // By npm's integrity too, from the cache (the source is gone).
+        std::fs::remove_file(dir.path().join("src.txt")).expect("rm");
+        let again = fetch(&url, &Expect::Integrity(integrity), &cache, FILES).expect("cached");
+        assert_eq!(again.path, got.path);
+    }
+
+    #[test]
+    fn a_mismatch_is_refused_and_leaves_nothing() {
+        let (dir, _src, url) = setup();
+        let cache = dir.path().join("cache");
+        let wrong = "0".repeat(64);
+        let e = fetch(&url, &Expect::Sha256(wrong), &cache, FILES).expect_err("refused");
+        assert!(e.to_string().contains("doesn't match the lock"), "{e}");
+        assert!(
+            !cache.join("sha256").exists()
+                || std::fs::read_dir(cache.join("sha256"))
+                    .expect("ls")
+                    .next()
+                    .is_none()
+        );
+        assert_eq!(std::fs::read_dir(cache.join("tmp")).expect("ls").count(), 0);
+    }
+
+    #[test]
+    fn a_tampered_cache_entry_is_dropped_and_fetched_again() {
+        let (dir, _src, url) = setup();
+        let cache = dir.path().join("cache");
+        let (sha256, _) = digests_of(TEXT);
+        let got = fetch(&url, &Expect::Sha256(sha256.clone()), &cache, FILES).expect("fetch");
+        // Break the hard-link sharing first so the source stays intact, then tamper.
+        std::fs::remove_file(&got.path).expect("rm");
+        std::fs::write(&got.path, b"evil\n").expect("tamper");
+        let again = fetch(&url, &Expect::Sha256(sha256), &cache, FILES).expect("refetch");
+        assert_eq!(std::fs::read(&again.path).expect("read"), TEXT);
+    }
+
+    #[test]
+    fn only_https_unless_files_are_allowed() {
+        let (dir, _src, url) = setup();
+        let cache = dir.path().join("cache");
+        for u in [url.as_str(), "http://example.com/x", "ftp://example.com/x"] {
+            let e = fetch(u, &Expect::Anything, &cache, Options::default()).expect_err(u);
+            assert!(e.to_string().contains("only https://"), "{e}");
+        }
+        assert!(fetch(&url, &Expect::Anything, &cache, FILES).is_ok());
+    }
+
+    /// Needs the network: `cargo test -p cant-registry -- --ignored https`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn https_downloads_follow_redirects_and_verify() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cache = dir.path().join("cache");
+        // GitHub release assets redirect to another host, over HTTPS.
+        let url = "https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_2.3.0_checksums.txt";
+        let got = fetch(url, &Expect::Anything, &cache, Options::default()).expect("download");
+        let text = std::fs::read_to_string(&got.path).expect("read");
+        assert!(
+            text.contains("github-mcp-server_Linux_arm64.tar.gz"),
+            "{text}"
+        );
+        // Pinned now: the same digest comes from the cache; another is refused.
+        let again = fetch(
+            url,
+            &Expect::Sha256(got.sha256.clone()),
+            &cache,
+            Options::default(),
+        );
+        assert_eq!(again.expect("cached").path, got.path);
+        let wrong = fetch(
+            url,
+            &Expect::Sha256("0".repeat(64)),
+            &cache,
+            Options::default(),
+        );
+        assert!(wrong.is_err());
+    }
+
+    #[test]
+    fn bad_expectations_are_refused() {
+        for e in [
+            Expect::Sha256("ABC".into()),
+            Expect::Sha256("A".repeat(64)),
+            Expect::Integrity("sha1-abc".into()),
+            Expect::Integrity("sha512-not base64!".into()),
+        ] {
+            assert!(Wanted::from(&e).is_err(), "{e:?}");
+        }
+    }
+}

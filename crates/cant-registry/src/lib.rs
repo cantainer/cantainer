@@ -19,6 +19,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod fetch;
+
 use std::io::Read;
 use std::path::Path;
 
