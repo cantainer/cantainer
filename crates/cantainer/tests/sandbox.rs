@@ -324,6 +324,45 @@ fn sh_manifest(f: &Fixture, extra: &str) -> PathBuf {
 }
 
 #[test]
+fn ca_trust_store_is_readable_but_not_its_neighbours() {
+    if !supported() || !have("sh") {
+        return;
+    }
+    let bundle = [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+    ]
+    .into_iter()
+    .find(|p| std::fs::metadata(p).is_ok());
+    let Some(bundle) = bundle else {
+        return; // no CA bundle on this machine
+    };
+    let f = Fixture::new();
+    let m = sh_manifest(&f, "");
+    // `read` is a shell builtin: only the shell itself needs to be granted.
+    let o = f.cant(&[
+        "run",
+        m.to_str().expect("utf8"),
+        "-c",
+        &format!("read -r line < {bundle} && echo readable"),
+    ]);
+    assert_eq!(stdout(&o), "readable\n", "{}", stderr(&o));
+    // Next to the certificates, but not part of the trust store: denied.
+    if std::fs::File::open("/etc/ssl/openssl.cnf").is_ok() {
+        let o = f.cant(&[
+            "run",
+            m.to_str().expect("utf8"),
+            "-c",
+            "read -r line < /etc/ssl/openssl.cnf && echo readable",
+        ]);
+        assert!(
+            !stdout(&o).contains("readable"),
+            "/etc/ssl/openssl.cnf was readable"
+        );
+    }
+}
+
+#[test]
 fn exit_status_passes_through() {
     if !supported() || !have("sh") {
         return;

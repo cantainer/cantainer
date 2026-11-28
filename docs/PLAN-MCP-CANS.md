@@ -157,7 +157,7 @@ ARCHITECTURE.md, written with 3b.
 
 Steps, one commit each, with tests:
 
-- [ ] **3a** CA trust store in the runtime base (`/etc/ssl/certs`, `/etc/pki/tls/certs`,
+- [x] **3a** CA trust store in the runtime base (`/etc/ssl/certs`, `/etc/pki/tls/certs`,
       `/etc/ssl/cert.pem`), SECURITY.md note. `cant-launch`.
 - [ ] **3b** Canfile parser and validation, marker split, lock/human mismatch check,
       `cant build --explain` (label with the preset's additions). No downloads.

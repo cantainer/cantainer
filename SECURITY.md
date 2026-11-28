@@ -72,6 +72,10 @@ These are current gaps. Most are kernel limits, and some are planned work.
 
 - **No sandbox below Landlock ABI 3** (Linux 6.2). `cant` refuses to run there. `cant check`
   tells you what your kernel supports.
+- **Every cant can read the host's public CA trust store** (`/etc/ssl/certs`,
+  `/etc/pki/tls/certs` and where their entries point), so TLS works without a grant in each
+  label. It holds only public certificates; `/etc/ssl/private` and `/etc/pki/tls/private` are
+  not granted. A cant can therefore see which CAs the host trusts, including a company's own.
 - **Metadata reads aren't hidden.** A cant can `stat()` any path, so it learns that
   `~/.ssh/id_rsa` exists, its size and its timestamps, though not its contents. It can't list
   directories it has no read grant for.

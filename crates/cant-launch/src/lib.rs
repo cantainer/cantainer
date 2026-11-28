@@ -37,7 +37,8 @@ pub use linux::landlock::MIN_ABI;
 /// enforces the real restrictions, and a forged value cannot widen them.
 pub const POLICY_ENV: &str = "CANT_POLICY";
 
-/// Files every dynamically linked program may need to read.
+/// Files every program may need to read: the loader cache, locale, time zone, terminfo, the CA
+/// trust store and a few devices.
 pub const RUNTIME_READ: &[&str] = &[
     "/etc/ld.so.cache",
     "/etc/ld.so.preload",
@@ -50,6 +51,16 @@ pub const RUNTIME_READ: &[&str] = &[
     "/usr/lib/terminfo",
     "/lib/terminfo",
     "/etc/terminfo",
+    // The host's public CA trust store, for TLS (Debian/Ubuntu, Fedora/RHEL, Alpine, openSUSE).
+    // Only these: never `/etc/ssl` or `/etc/pki` as a whole, which hold `private/` key
+    // directories. Symlinked entries resolve into the directories listed after them.
+    "/etc/ssl/certs",
+    "/etc/ssl/cert.pem",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/tls/certs",
+    "/etc/pki/ca-trust/extracted",
+    "/usr/share/ca-certificates",
+    "/var/lib/ca-certificates",
     "/dev/zero",
     "/dev/urandom",
     "/dev/random",

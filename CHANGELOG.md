@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+- Every cant may read the host's public CA trust store (`/etc/ssl/certs`, `/etc/pki/tls/certs`
+  and the directories their entries point into), so programs that use TLS work in a cant
+  without a grant in their manifest. Private-key directories next to them are not granted.
+
 ## [0.0.6] - 2026-11-28
 
 ### Added
