@@ -32,17 +32,32 @@ Users run it with `cant run ghcr.io/cantainer/<name>:<version>` and see a label 
 | 2026-11-29 | Multi-arch through a local `cant merge`, not tags per architecture or registry append | this file, Phase 1 |
 | 2026-11-29 | A declarative Can file: no `RUN` steps, no patches, runtime presets, `[test]` smoke test | this file, Phase 2 |
 | 2026-11-29 | One file named `Canfile` (TOML, no extension); the lock is embedded as a generated section after a marker line, not a separate `Canfile.lock` (maintainer's choice) | this file, Phase 2 |
+| 2026-11-29 | Stripping happens in `cant build`, not `cant pack`: pack stays byte-faithful; the SBOM records each stripped file's upstream digest (CycloneDX `pedigree`) | this file, Phase 3 |
+| 2026-11-29 | The builder is Rust from the start (`cant build`), not a script in `cans` that would be thrown away; npm/pip stay external tools run inside a cant | this file, Phase 3 |
+| 2026-11-29 | Recipes live at `recipes/<name>/Canfile` in `cantainer/cans`; the manifest is no longer called "Cantfile" anywhere | this file |
+| 2026-11-29 | The org-owner bypass on the `main` ruleset stays (maintainer's choice) | working notes |
 
 ## Open decisions (ask the maintainer; don't assume)
 
-1. **Where stripping happens.** Proposed: in staging (the builder), so `cant pack` stays
-   byte-faithful and the SBOM can record the upstream digest as `pedigree`. Not yet confirmed.
-2. **Language of the builder v0 in `cantainer/cans`** (Phase 3): proposed bash + `jq`, or
-   Python 3 stdlib only. CLAUDE.md's "Rust only" covers `cantainer`; confirm for `cans`.
-3. **Location:** `recipes/<name>/Canfile` proposed. Rename "Cantfile" (CLAUDE.md's old word for
-   the manifest) in the docs so `Canfile` and `Cantfile` don't sit one letter apart.
-4. **Ruleset bypass:** the maintainer added the org owner as a bypass actor on the `main`
-   ruleset for one force-push (2026-11-28); remove it if it was only for that.
+None as of 2026-11-29. Add new ones here as they come up.
+
+## Better than Docker: the bar for `Canfile` + `cant build`
+
+Docker's strength is one tool that builds and runs. Ours has to match that and beat it where a
+Dockerfile is weak. Each line is a goal with a check, not a claim until the check passes:
+
+| Dockerfile | Canfile + `cant build` | Check |
+|---|---|---|
+| No lock; `FROM node:24` and `npm install` float | Every input pinned by hash in the file's lock section | build refuses an unpinned input |
+| `RUN` has the network and the whole build context | Build steps are fixed by the preset; npm/pip run inside a cant, network only to the pinned hosts | a probe in a test recipe can't reach other hosts or `~` |
+| Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (needs `SOURCE_DATE_EPOCH`, Phase 3) |
+| An image has no permission label | The label is the policy the kernel enforces, at the top of the file | already true (`cant run`) |
+| Layers dedupe only when identical | Per-file dedupe across all cans | already true (store, registry) |
+| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 7 |
+| Debug info and dev files ship by default | Stripped, maps and TypeScript excluded by the preset | size per can in the CI log |
+
+Where Docker stays better, and we don't compete: arbitrary build steps, non-Linux-native
+programs, long-running services with their own network. Cans are for one tool with a label.
 
 ## Phase 0: proof (done)
 
@@ -99,22 +114,32 @@ and pulls and runs on both architectures; `dev/check.sh` and CI green; 0.0.6 rel
 **Done when:** the maintainer approves the spec, with `server-memory` and `github-mcp-server`
 written in it as examples.
 
-## Phase 3: builder v0 in `cantainer/cans`
+## Phase 3: `cant build` (Rust), first recipe
 
-**What:** a script that reads `recipes/<name>/Canfile` and produces the staging
-directory and the pack manifest, then calls `cant pack`. `--lock` regenerates the section below
-the marker. First thing to prove: `npm ci` accepts a `package-lock.json` rebuilt from `[lock.npm]`. Strips
-ELF files (`strip --strip-all` for executables, `--strip-unneeded` for libraries). First recipe:
-`server-memory`, with its MIT `LICENSE` fetched from `modelcontextprotocol/servers` (the npm
-tarball has none).
+**What:** `cant build recipes/<name>/Canfile [-o x.can]` reads the Canfile, fetches and verifies
+the pinned inputs, stages them under `/opt/can/<name>`, writes the pack manifest and calls the
+packer in-process. `cant build --lock` regenerates the section below the marker. The format is
+marked experimental (`canfile_version = 0`) until Phase 5 is done. Needs its own plan and an
+ARCHITECTURE.md design note before building. Pieces, in order:
 
-**Done when:** on both OrbStack VMs, the builder reproduces the Phase 0 can (same label, same
-file list) from the recipe alone.
+1. **Prove the lock idea first:** `npm ci` accepts a `package-lock.json` rebuilt from
+   `[lock.npm]` lines. If not, embed npm's lock verbatim (Phase 2 fallback).
+2. **`SOURCE_DATE_EPOCH` in `cant pack`:** the SBOM timestamp and `org.opencontainers.image.created`
+   come from it when set, so the same inputs give the same can digest.
+3. **Stripping:** ELF executables `--strip-all`, libraries `--strip-unneeded`. Decide in the
+   design note between the host's `strip` (run inside a cant) and an in-process rewriter.
+4. **Sandboxed staging:** npm/pip run inside a cant: network only for the pinned downloads,
+   writes only to the staging directory.
+5. **First recipe** `server-memory` in `cantainer/cans`, with its MIT `LICENSE` fetched from
+   `modelcontextprotocol/servers` (the npm tarball has none).
+
+**Done when:** on both OrbStack VMs, `cant build` reproduces the Phase 0 can (same label, same
+file list) from the Canfile alone, and two builds give the same digest.
 
 ## Phase 4: CI in `cantainer/cans`
 
 **What:** `pack.yml` gets a recipe matrix × `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm`
-(arm64): build `cant` from a tag, run the builder, upload each single-platform can as an
+(arm64): build `cant` from a git ref, run `cant build`, upload each single-platform can as an
 artifact; a final job runs `cant merge`, pushes to `ghcr.io/cantainer/<name>:<version>`
 (**private**), pulls into an empty store and runs `[test]` on both architectures.
 
@@ -135,11 +160,11 @@ In order, each a separate PR in `cans`, fixing the format (Phase 2) when a recip
 their code; trees large enough to need per-package bundles (the packer writes none yet, spec
 §4.3), which would become their own step.
 
-## Phase 6: `cant build` in Rust
+## Phase 6: `Canfile` stable
 
-**What:** move the builder into `cant` once the format survived Phase 5. Staging runs inside a
-cant, with network only for pinned downloads. Contributors build and test locally with the same
-tool CI uses. Needs its own plan and design note (ARCHITECTURE.md) before building.
+**What:** after Phase 5's recipes, freeze the format as `canfile_version = 1`, spec it under
+`spec/`, write the "add a can" contributor guide in `cans`, and release `cant` with `cant build`
+out of experimental.
 
 ## Phase 7: public (existing CLAUDE.md steps 4-7)
 
@@ -171,4 +196,5 @@ tool CI uses. Needs its own plan and design note (ARCHITECTURE.md) before buildi
 - **Releases:** `dev/release.sh X.Y.Z` in `cant-ubuntu` with `RELEASE_SKIP_CI_CHECK=1` after
   confirming CI on HEAD from the Mac (the VM has no `gh`); push `main` and the tag; the
   maintainer approves the `release` gate. Never `cargo publish` by hand without asking.
-- **`main` is protected** against force-pushes by a ruleset; don't plan on rewriting history.
+- **`main` is protected** against force-pushes by a ruleset. The org owner can bypass it (kept
+  on purpose, 2026-11-28); never force-push without the maintainer asking for it.
