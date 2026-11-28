@@ -68,7 +68,7 @@ pass = ["TERM", "LANG", "LC_*", "HOME"]
 | Field | Required | Meaning |
 |---|---|---|
 | `path` | yes | An absolute path, `~/...` (a tool installed in your home, such as `~/.cargo/bin/cargo`), or a bare program name. Bare names are looked up in a fixed list of system directories (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin`, `/sbin`), **never** in the caller's `$PATH`. |
-| `args` | no | Arguments always placed before the user's arguments. |
+| `args` | no | Arguments always placed before the user's arguments. In a can (`manifest_version = 2`), an argument that is exactly `$CAN` or starts with `$CAN/` becomes that path inside the can, so an interpreter can be given its script: `args = ["$CAN/app/server.js"]`. Nothing else is expanded (`~`, `$CWD` and `--opt=$CAN/x` stay literal). |
 
 The program must be a native ELF executable. Scripts (`#!`) are not supported yet.
 `argv[0]` is the name as found (`vim`), even when the file is a symlink (`vim.basic`).

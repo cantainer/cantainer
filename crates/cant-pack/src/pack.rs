@@ -258,7 +258,8 @@ pub fn pack(manifest: &Manifest, home: &Path, out: &Path) -> Result<Packed, Erro
     let config_text =
         toml::to_string(&can_manifest).map_err(|e| Error::Invalid(vec![e.to_string()]))?;
     Manifest::from_toml_str(&config_text).map_err(|e| Error::Invalid(vec![e.to_string()]))?;
-    // `$CAN` paths in fs.ro/exec must exist in the can, or they'd silently grant nothing.
+    // `$CAN` paths in fs.ro/exec/entrypoint.args must exist in the can, or they'd silently
+    // grant (or run) nothing.
     let in_tree = |raw: &str| {
         let rest = raw.trim_start_matches("$CAN").trim_start_matches('/');
         rest.is_empty() || tree.entries.iter().any(|e| e.path == rest)
@@ -269,6 +270,7 @@ pub fn pack(manifest: &Manifest, home: &Path, out: &Path) -> Result<Packed, Erro
         .ro
         .iter()
         .chain(&can_manifest.capabilities.exec)
+        .chain(&can_manifest.entrypoint.args)
     {
         if matches!(PathSpec::parse(raw, true), Ok(PathSpec::Can(_))) && !in_tree(raw) {
             files

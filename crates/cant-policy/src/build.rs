@@ -131,6 +131,8 @@ pub struct Built {
     pub skipped: Vec<Skipped>,
     /// `[env] set`, with `$CWD` and `~` expanded.
     pub env_set: Vec<(String, std::ffi::OsString)>,
+    /// `entrypoint.args`, with `$CAN` and `$CAN/...` arguments expanded to paths in the can.
+    pub entry_args: Vec<std::ffi::OsString>,
 }
 
 /// Why `cant` refused to build a policy. Messages are complete sentences without the
@@ -588,6 +590,28 @@ pub fn build(
         })
         .collect::<Result<_, PolicyError>>()?;
 
+    // 6. Fixed arguments: only `$CAN` paths are expanded, so an interpreter in a can can be
+    //    given its script. `~` and `$CWD` stay literal, as they always have.
+    let entry_args = manifest
+        .entrypoint
+        .args
+        .iter()
+        .map(|arg| {
+            if !arg.starts_with("$CAN") {
+                return Ok(std::ffi::OsString::from(arg));
+            }
+            let resolved = PathSpec::parse(arg, false)
+                .and_then(|spec| spec.resolve(&ctx.home, &ctx.cwd, ctx.can.as_deref()));
+            resolved
+                .map(PathBuf::into_os_string)
+                .map_err(|e| PolicyError::Io {
+                    cant: manifest.name.clone(),
+                    shown: arg.clone(),
+                    source: io::Error::new(io::ErrorKind::InvalidInput, e),
+                })
+        })
+        .collect::<Result<_, PolicyError>>()?;
+
     Ok(Built {
         policy: b.policy,
         program,
@@ -595,6 +619,7 @@ pub fn build(
         exec_targets,
         skipped: b.skipped,
         env_set,
+        entry_args,
     })
 }
 
@@ -766,7 +791,9 @@ operands = "r"
         std::fs::create_dir_all(root.join("usr/bin")).expect("mkdir");
         std::fs::copy("/bin/cat", root.join("usr/bin/cat")).expect("copy");
         let m = "manifest_version = 2\nname = \"cat\"\nversion = \"1\"\n\
-                 [entrypoint]\npath = \"$CAN/usr/bin/cat\"\n[args]\noperands = \"r\"\n\
+                 [entrypoint]\npath = \"$CAN/usr/bin/cat\"\n\
+                 args = [\"$CAN/usr/share/x.js\", \"~/x\", \"-n\"]\n\
+                 [args]\noperands = \"r\"\n\
                  [env]\nset = { DATA = \"$CAN/usr/share\" }\n";
         let manifest = Manifest::from_toml_str(m).expect("manifest");
         let ctx = Context::new(f.home.clone(), f.work.clone()).with_can(root.clone());
@@ -775,6 +802,14 @@ operands = "r"
         assert!(built.policy.permits(&root.join("usr/bin/cat"), Access::RX));
         assert!(!built.policy.permits(&root.join("usr/bin/cat"), Access::RW));
         assert_eq!(built.env_set[0].1, root.join("usr/share").into_os_string());
+        assert_eq!(
+            built.entry_args,
+            [
+                root.join("usr/share/x.js").into_os_string(),
+                "~/x".into(),
+                "-n".into(),
+            ]
+        );
         // Without a can, `$CAN` is an error, not an empty path.
         let plain = Context::new(f.home.clone(), f.work.clone());
         assert!(build(&manifest, &plain, &[], &[]).is_err());

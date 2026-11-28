@@ -74,7 +74,9 @@ pub struct Entrypoint {
     /// Absolute path, `~/...` (for user-installed tools such as `~/.cargo/bin/cargo`), or a
     /// bare program name looked up in a fixed system search path (never the caller's `$PATH`).
     pub path: String,
-    /// Arguments always inserted before the user's arguments.
+    /// Arguments always inserted before the user's arguments. In a can, an argument that is
+    /// `$CAN` or `$CAN/...` becomes that path inside the can (so an interpreter can be given its
+    /// script); nothing else is expanded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
 }
@@ -498,6 +500,13 @@ impl Manifest {
                     .iter()
                     .map(|(k, v)| (format!("env.set.{k}"), v)),
             );
+            fields.extend(
+                self.entrypoint
+                    .args
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| (format!("entrypoint.args[{i}]"), a)),
+            );
             for (field, raw) in fields {
                 if uses_can(raw) {
                     bad(field, "`$CAN` needs manifest_version = 2".into());
@@ -575,6 +584,16 @@ impl Manifest {
                     format!("entrypoint.args[{i}]"),
                     "contains a NUL byte".into(),
                 );
+            } else if arg.starts_with("$CAN") {
+                // Expanded at run time, so it must be a well-formed path inside the can.
+                match PathSpec::parse(arg, false) {
+                    Ok(PathSpec::Can(_)) => {}
+                    Ok(_) => bad(
+                        format!("entrypoint.args[{i}]"),
+                        "must be `$CAN` or `$CAN/...`".into(),
+                    ),
+                    Err(e) => bad(format!("entrypoint.args[{i}]"), e),
+                }
             }
         }
         for key in self.args.options.keys() {
@@ -807,7 +826,8 @@ pass = ["LANG", "LC_*"]
             )
         };
         let ok = v2(
-            "[capabilities]\nfs.ro = [\"$CAN/usr/share\"]\nexec = [\"$CAN/usr/lib/git-core\"]\n\
+            "args = [\"$CAN/usr/share/git/x\", \"--literal\", \"~/not-expanded\"]\n\
+             [capabilities]\nfs.ro = [\"$CAN/usr/share\"]\nexec = [\"$CAN/usr/lib/git-core\"]\n\
              [env]\nset = { GIT_EXEC_PATH = \"$CAN/usr/lib/git-core\" }\n\
              [pack]\ninclude = [\"/usr/lib/git-core\"]\nexclude = [\"**/*.pyc\"]\nelf_roots = [\"/usr/lib/git-core\"]\n",
         );
@@ -819,6 +839,8 @@ pass = ["LANG", "LC_*"]
             "[pack]\ninclude = [\"relative\"]\n",
             "[pack]\nelf_roots = [\"$CAN/x\"]\n",
             "[pack]\nunknown = 1\n",
+            "args = [\"$CAN/../x\"]\n",
+            "args = [\"$CANDY\"]\n",
         ] {
             assert!(Manifest::from_toml_str(&v2(bad)).is_err(), "{bad}");
         }
@@ -828,6 +850,7 @@ pass = ["LANG", "LC_*"]
             "entrypoint.path",
             "capabilities.fs.ro[0]",
             "env.set.GIT_EXEC_PATH",
+            "entrypoint.args[0]",
             "pack",
         ] {
             assert!(p.iter().any(|x| x.field == field), "{field}: {p:?}");

@@ -132,12 +132,7 @@ pub fn plan(
         .file_name()
         .map(|n| n.to_os_string())
         .unwrap_or_else(|| built.program.clone().into_os_string());
-    let mut args: Vec<OsString> = manifest
-        .entrypoint
-        .args
-        .iter()
-        .map(OsString::from)
-        .collect();
+    let mut args: Vec<OsString> = built.entry_args;
     args.extend(user_args.iter().cloned());
 
     // A dynamically linked can runs as `<loader> --library-path … --argv0 NAME PROGRAM ARGS`.

@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+- `entrypoint.args` in a can expand `$CAN` and `$CAN/...` to paths inside the can, so an
+  interpreter (`node`, `python3`) can be given a script it carries. `cant pack` notes a `$CAN`
+  argument that isn't in the can.
+
 ### Changed
 - `cant inspect` on a can shows the can's program and its digest, and the bundled loader on a
   line of its own (it used to show the loader as the binary).
