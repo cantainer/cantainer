@@ -22,7 +22,8 @@ is fixed by a **preset** for its runtime. That is what makes the result checkabl
 - **Every input is pinned by hash** in the file's lock section. A Dockerfile's `FROM node:24`
   and `npm install` resolve to something new every week.
 - **No build steps.** There is no `RUN`, so there is nothing to audit but the inputs and the
-  label. npm and pip run inside a cant, with network access only to the hosts in the lock.
+  label. `cant build` downloads every input itself and checks its hash; npm and pip then run
+  inside a cant **with no network at all**, from those files.
 - **The label is the policy.** `[capabilities]`, `[args]` and `[env]` are copied into the can's
   manifest unchanged, and the kernel enforces exactly that. A reviewer reads the top of one file.
 - **Reproducible.** The same Canfile gives the same can digest (timestamps come from
@@ -150,8 +151,9 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
 1. The official Linux tarball from `nodejs.org` for each architecture, checked against
    `SHASUMS256.txt`. Only `bin/node` is kept, at `/opt/can/<name>/bin/node`, stripped
    (`--strip-all`).
-2. `npm ci --ignore-scripts` from the lock, into `/opt/can/<name>/app`, run inside a cant with
-   network access only to the registry hosts in the lock. Install scripts never run.
+2. `cant build` downloads every package tarball in `[lock.npm]` and checks its `integrity`; then
+   `npm ci --offline --ignore-scripts` (the Node archive's own npm) installs from those files
+   into `/opt/can/<name>/app`, inside a cant with **no network**. Install scripts never run.
 3. Dropped: `**/*.map`, `**/*.ts`, `**/*.mts`, `**/*.cts`, `**/*.md` (about 10 of 16 MB in
    `server-memory`). `LICENSE*` files are always kept.
 4. Entrypoint: `node` with `args = ["$CAN/opt/can/<name>/app/node_modules/<package>/<run>", …]`.
@@ -181,8 +183,13 @@ an ELF root. Label additions: `env.set.PYTHONDONTWRITEBYTECODE = "1"`, `env.set.
 
 - **Inputs:** every byte that goes into the can was downloaded from a URL in the lock and
   matched its hash, or comes from the runtime's own official archive matched the same way.
-- **Isolation:** the build runs inside a cant: writes only to its staging directory, network
-  only to the lock's hosts, no access to `~` (credentials, SSH keys) of whoever builds it.
+- **Isolation:** `cant build` downloads the lock's URLs itself and checks every hash; npm and
+  pip run inside a cant with no network, writing only to the staging directory, with no access
+  to `~` (credentials, SSH keys) of whoever builds it. Only `--lock`, which resolves a new
+  dependency tree, gives npm or pip network access (still inside a cant, still without `~`);
+  its output is the lock section a reviewer sees in the PR. (Corrected 2026-11-29: an earlier
+  draft promised "network only to the lock's hosts", which `cant` can't enforce, because Landlock
+  filters ports, not hosts.)
 - **Reproducibility:** `SOURCE_DATE_EPOCH` is the Canfile's last commit time; file order, modes
   and SBOM fields are deterministic. Two builds of the same Canfile on the same architecture give
   the same digest. (A Phase 3 check, not yet a fact.)

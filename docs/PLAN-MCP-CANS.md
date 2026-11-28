@@ -9,8 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 2 done ([CANFILE.md](CANFILE.md) approved). Next is Phase 3:
-its plan and design note, for approval before code.**
+Status as of 2026-11-29: **Phase 3 in progress (plan approved): step 3a next.**
 
 ## Goal
 
@@ -51,7 +50,7 @@ Dockerfile is weak. Each line is a goal with a check, not a claim until the chec
 | Dockerfile | Canfile + `cant build` | Check |
 |---|---|---|
 | No lock; `FROM node:24` and `npm install` float | Every input pinned by hash in the file's lock section | build refuses an unpinned input |
-| `RUN` has the network and the whole build context | Build steps are fixed by the preset; npm/pip run inside a cant, network only to the pinned hosts | a probe in a test recipe can't reach other hosts or `~` |
+| `RUN` has the network and the whole build context | Build steps are fixed by the preset; `cant build` downloads and hash-checks every input, then npm/pip run inside a cant with no network | a probe in a test recipe can't reach the network or `~` |
 | Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (`SOURCE_DATE_EPOCH` exists; Phase 3 checks the rest) |
 | An image has no permission label | The label is the policy the kernel enforces, at the top of the file | already true (`cant run`) |
 | Layers dedupe only when identical | Per-file dedupe across all cans | already true (store, registry) |
@@ -145,26 +144,44 @@ Progress:
 
 ## Phase 3: `cant build` (Rust), first recipe
 
-**What:** `cant build recipes/<name>/Canfile [-o x.can]` reads the Canfile, fetches and verifies
-the pinned inputs, stages them under `/opt/can/<name>`, writes the pack manifest and calls the
-packer in-process. `cant build --lock` regenerates the section below the marker. The format is
-marked experimental (`canfile_version = 0`) until Phase 5 is done. Needs its own plan and an
-ARCHITECTURE.md design note before building. Pieces, in order:
+**What:** `cant build recipes/<name>/Canfile [-o x.can]` reads the Canfile, downloads and
+verifies the pinned inputs, stages them under `/opt/can/<name>`, writes the pack manifest and
+calls the packer in-process. `cant build --lock` regenerates the section below the marker. The
+format stays `canfile_version = 0` until Phase 5 is done. Plan approved 2026-11-29.
 
-1. **Prove the lock idea first:** `npm ci` accepts a `package-lock.json` rebuilt from
-   `[lock.npm]` lines. If not, embed npm's lock verbatim (Phase 2 fallback).
-2. **Reproducible packing:** `cant pack` already takes its timestamps from `SOURCE_DATE_EPOCH`
-   (found 2026-11-29); check that nothing else differs between two packs of the same inputs
-   (file order, modes, SBOM fields), and have `cant build` set it from the Canfile's commit.
-3. **Stripping:** ELF executables `--strip-all`, libraries `--strip-unneeded`. Decide in the
-   design note between the host's `strip` (run inside a cant) and an in-process rewriter.
-4. **Sandboxed staging:** npm/pip run inside a cant: network only for the pinned downloads,
-   writes only to the staging directory.
-5. **First recipe** `server-memory` in `cantainer/cans`, with its MIT `LICENSE` fetched from
-   `modelcontextprotocol/servers` (the npm tarball has none).
+Design (approved): `cant build` downloads everything itself and checks every hash; npm and pip
+then run inside a cant **with no network** (`npm ci --offline` from a local cache, `pip install
+--no-index`). Only `--lock` runs npm/pip with network, inside a cant without `~`. Code lives in
+a `build` module of the `cantainer` crate (no new crate to publish). Design note in
+ARCHITECTURE.md, written with 3b.
 
-**Done when:** on both OrbStack VMs, `cant build` reproduces the Phase 0 can (same label, same
-file list) from the Canfile alone, and two builds give the same digest.
+Steps, one commit each, with tests:
+
+- [ ] **3a** CA trust store in the runtime base (`/etc/ssl/certs`, `/etc/pki/tls/certs`,
+      `/etc/ssl/cert.pem`), SECURITY.md note. `cant-launch`.
+- [ ] **3b** Canfile parser and validation, marker split, lock/human mismatch check,
+      `cant build --explain` (label with the preset's additions). No downloads.
+- [ ] **3c** Verified downloader with a content-addressed cache (`~/.cache/cantainer/build`),
+      SHA-256 and npm's SHA-512 `integrity`, using `cant-registry`'s HTTPS client.
+- [ ] **3d** `binary` preset end to end (fetch, unpack, strip in a cant with the host's
+      `strip`, manifest, pack). Test fixture: `cant`'s own static binary in a tarball from a
+      `file://` URL, allowed only in tests.
+- [ ] **3e** `node` preset: first the experiment (does `npm ci` accept a lock rebuilt from
+      `[lock.npm]`? if not, embed npm's lock verbatim); `--lock` (npm in a cant with network);
+      offline `npm ci` in a cant without network; excludes; label additions.
+- [ ] **3f** Reproducibility: `SOURCE_DATE_EPOCH` from the Canfile's last commit; two builds,
+      same digest (per build-machine image; `strip` versions differ across distros).
+- [ ] **3g** `org.cantainer.can.preset` annotation; `cant inspect` lists the preset's additions.
+- [ ] **3h** First recipe in `../cans`: `recipes/server-memory/Canfile`, `.gitattributes`,
+      README.
+
+Not in Phase 3: the `python` preset (Phase 5), CI in `cans` (Phase 4), npm packages with
+platform-specific dependencies such as `sharp` (one lock per architecture; when a recipe needs
+it).
+
+**Done when:** on the arm64 VM, `cant build recipes/server-memory/Canfile` gives a can with the
+same label and file list as the Phase 0 can, and two builds give the same digest; `dev/check.sh`
+and CI green; 0.0.7 released with the maintainer's approval at the gate.
 
 ## Phase 4: CI in `cantainer/cans`
 
