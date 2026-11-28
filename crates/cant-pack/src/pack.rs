@@ -294,6 +294,15 @@ pub fn pack_with(
     let mut can_manifest = manifest.clone();
     can_manifest.manifest_version = CAN_MANIFEST_VERSION;
     can_manifest.entrypoint.path = format!("$CAN/{program_rel}");
+    // `[pack]` records how the can was made; a staging directory is this machine's business
+    // (and differs on every build), so its paths are recorded as the can's own.
+    if let (Some(stage), Some(p)) = (&opts.stage_root, can_manifest.pack.as_mut()) {
+        for raw in p.include.iter_mut().chain(p.elf_roots.iter_mut()) {
+            if let Ok(inside) = Path::new(raw.as_str()).strip_prefix(stage) {
+                *raw = Path::new("/").join(inside).to_string_lossy().into_owned();
+            }
+        }
+    }
     let config_text =
         toml::to_string(&can_manifest).map_err(|e| Error::Invalid(vec![e.to_string()]))?;
     Manifest::from_toml_str(&config_text).map_err(|e| Error::Invalid(vec![e.to_string()]))?;

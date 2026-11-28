@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use super::canfile::{self, LockState, Options, Recipe, Runtime, Source};
-use super::{allow_file_urls, archive, binary, read};
+use super::{allow_file_urls, archive, binary, node, read};
 
 /// Where downloads are cached and builds are staged.
 pub struct Env {
@@ -51,7 +51,7 @@ pub struct Staged {
 }
 
 impl Staged {
-    fn new(env: &Env, name: &str) -> Result<Self, String> {
+    pub fn new(env: &Env, name: &str) -> Result<Self, String> {
         let dir = env.cache.join("stage");
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let nanos = std::time::SystemTime::now()
@@ -118,48 +118,100 @@ pub fn check_elf(path: &Path, arch: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Runs a tool through `cant` itself, under a manifest written for it (`body` is everything
+/// after the name and version), from `cwd`. The tool gets what the manifest grants, nothing
+/// more: this is how `cant build` runs `strip` and npm.
+pub fn run_in_cant(
+    staged: &Staged,
+    name: &str,
+    body: &str,
+    args: &[impl AsRef<std::ffi::OsStr>],
+    cwd: &Path,
+) -> Result<std::process::Output, String> {
+    let manifest = staged.root.join(format!("{name}.toml"));
+    let text = format!("manifest_version = 1\nname = \"{name}\"\nversion = \"1\"\n{body}");
+    std::fs::write(&manifest, text).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    let cant = std::env::current_exe().map_err(|e| format!("can't find cant itself: {e}"))?;
+    std::process::Command::new(&cant)
+        .arg("run")
+        .arg(&manifest)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("running {name}: {e}"))
+}
+
+/// Whether an ELF file asks for a program interpreter (`PT_INTERP`): executables do, shared
+/// libraries and Node's native addons (`*.node`) don't.
+fn has_interpreter(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut h = [0u8; 64];
+    if f.read_exact(&mut h).is_err() {
+        return false;
+    }
+    let phoff = u64::from_le_bytes(h[32..40].try_into().unwrap_or_default());
+    let phentsize = u64::from(u16::from_le_bytes([h[54], h[55]]));
+    let phnum = u16::from_le_bytes([h[56], h[57]]);
+    (0..u64::from(phnum)).any(|i| {
+        let mut t = [0u8; 4];
+        f.seek(SeekFrom::Start(phoff + i * phentsize)).is_ok()
+            && f.read_exact(&mut t).is_ok()
+            && u32::from_le_bytes(t) == 3 // PT_INTERP
+    })
+}
+
 /// Strips every ELF file under `staged.app`, running the host's `strip` (binutils) through
-/// `cant` itself: it may write the staging directory and nothing else, and has no network.
-/// Executables lose all symbols (`--strip-all`), shared libraries what they don't need to
-/// link (`--strip-unneeded`).
+/// `cant`: it may write the staging directory and nothing else, and has no network.
+/// Executables lose all symbols (`--strip-all`); shared objects, which other code links
+/// against, keep what linking needs (`--strip-unneeded`).
 fn strip(staged: &Staged) -> Result<usize, String> {
-    let manifest = staged.root.join("strip.toml");
-    let text = format!(
-        "manifest_version = 1\nname = \"strip\"\nversion = \"1\"\n\
-         description = \"strip, for cant build\"\n[entrypoint]\npath = \"strip\"\n\
+    let body = format!(
+        "description = \"strip, for cant build\"\n[entrypoint]\npath = \"strip\"\n\
          [capabilities]\nfs.rw = [{}]\n",
         toml_string(&staged.app.to_string_lossy())
     );
-    std::fs::write(&manifest, text).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let cant = std::env::current_exe().map_err(|e| format!("can't find cant itself: {e}"))?;
     let mut n = 0;
     for rel in archive::walk(&staged.app)? {
         let file = staged.app.join(&rel);
         let Some((_, kind)) = elf_header(&file) else {
             continue;
         };
-        // ET_EXEC = 2; ET_DYN = 3 is a library, or a PIE executable when its name has no `.so`.
-        let library = kind == 3 && rel.to_string_lossy().contains(".so");
+        // ET_EXEC = 2 is an executable; ET_DYN = 3 is one too (PIE) only with an interpreter.
+        let library = kind == 3 && !has_interpreter(&file);
         let flag = if library {
             "--strip-unneeded"
         } else {
             "--strip-all"
         };
-        let out = std::process::Command::new(&cant)
-            .arg("run")
-            .arg(&manifest)
-            .arg(flag)
-            .arg(&file)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map_err(|e| format!("running strip: {e}"))?;
+        let args: [&std::ffi::OsStr; 2] = [flag.as_ref(), file.as_os_str()];
+        let out = run_in_cant(staged, "strip", &body, &args, &staged.root)?;
         if !out.status.success() {
             return Err(strip_failed(&rel, &String::from_utf8_lossy(&out.stderr)));
         }
         n += 1;
     }
-    let _ = std::fs::remove_file(&manifest);
     Ok(n)
+}
+
+/// Checks that `url`'s file is listed in a `sha256sum`-style checksum file with `sha256`.
+pub fn check_listed(sums: &str, url: &str, sha256: &str) -> Result<(), String> {
+    let file = url.rsplit('/').next().unwrap_or(url);
+    let listed = sums.lines().find_map(|l| {
+        let mut parts = l.split_whitespace();
+        let (hash, name) = (parts.next()?, parts.next()?);
+        (name.trim_start_matches('*') == file).then(|| hash.to_ascii_lowercase())
+    });
+    match listed {
+        Some(h) if h == sha256 => Ok(()),
+        Some(h) => Err(format!(
+            "upstream lists {file} with SHA-256 {h}, but the download is {sha256}"
+        )),
+        None => Err(format!("{file} isn't listed")),
+    }
 }
 
 /// What to say when `strip` failed, from what `cant run` printed.
@@ -188,7 +240,11 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
                 arch, checksums, ..
             },
         ) => binary::lock(&r, arch, checksums.as_deref(), &env)?,
-        _ => return Err("cant build --lock for the node preset comes next (Phase 3e)".into()),
+        (Runtime::Node { version }, Source::Npm { package, .. }) => {
+            let arch = cant_pack::layout::this_platform().architecture;
+            node::lock(&r, package, version, &arch, &env)?
+        }
+        _ => return Err("this Canfile's runtime and source don't go together".into()),
     };
     lock.inputs = canfile::inputs(&r.canfile, &r.runtime, &r.source);
     if let Some(url) = &r.canfile.build.license {
@@ -260,13 +316,23 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     let arch = cant_pack::layout::this_platform().architecture;
     let env = Env::new(home);
     let staged = Staged::new(&env, &r.canfile.name)?;
-    match &r.runtime {
-        Runtime::Binary => binary::stage(&r, &lock, &arch, &env, &staged)?,
-        Runtime::Node { .. } => {
-            return Err("cant build for the node preset comes next (Phase 3e)".into());
+    let mut exclude = r.canfile.build.exclude.clone();
+    let own = match (&r.runtime, &r.source) {
+        (Runtime::Node { version }, Source::Npm { package, .. }) => {
+            node::stage(&r, &lock, package, version, &arch, &env, &staged)?;
+            exclude.extend(node::EXCLUDE.iter().map(|s| (*s).to_string()));
+            vec![node::package_dir(&staged, package)]
         }
-    }
-    add_license(&r, &lock, &env, &staged)?;
+        _ => {
+            binary::stage(&r, &lock, &arch, &env, &staged)?;
+            let run_dir = staged.app.join(&r.canfile.build.run);
+            vec![
+                staged.app.clone(),
+                run_dir.parent().unwrap_or(&staged.app).to_path_buf(),
+            ]
+        }
+    };
+    add_license(&r, &lock, &env, &staged, &own)?;
     let stripped = strip(&staged)?;
 
     // The pack manifest: the can's label, with the program at its staged path.
@@ -280,12 +346,20 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     m.entrypoint.path = staged.root.join(rest).to_string_lossy().into_owned();
     m.pack = Some(cant_manifest::PackSpec {
         include: vec![staged.app.to_string_lossy().into_owned()],
-        exclude: r.canfile.build.exclude.clone(),
+        exclude,
         elf_roots: Vec::new(),
     });
+    let (created, reproducible) = source_date(path);
+    if !reproducible {
+        staged.notes.borrow_mut().push(
+            "not reproducible: the Canfile isn't committed in git and SOURCE_DATE_EPOCH isn't set, \
+             so the can's time is now"
+                .into(),
+        );
+    }
     let opts = cant_pack::pack::PackOptions {
         stage_root: Some(staged.root.clone()),
-        created: None,
+        created,
         annotations: std::collections::BTreeMap::from([(
             "org.cantainer.can.preset".to_string(),
             r.runtime.preset().to_string(),
@@ -303,11 +377,60 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     })
 }
 
-/// Puts the license file in place: the one fetched from `build.license`, or the source's own.
-fn add_license(r: &Recipe, lock: &canfile::Lock, env: &Env, staged: &Staged) -> Result<(), String> {
-    let has_own = archive::walk(&staged.app)?
-        .iter()
-        .any(|p| is_license_name(&p.to_string_lossy()));
+/// The can's `created` time (docs/CANFILE.md §6): `SOURCE_DATE_EPOCH` if set, else the
+/// Canfile's last commit time, else now. Returns whether the time is reproducible.
+fn source_date(canfile: &Path) -> (Option<String>, bool) {
+    if std::env::var_os("SOURCE_DATE_EPOCH").is_some() {
+        return (None, true); // cant pack reads it
+    }
+    match commit_time(canfile) {
+        Some(secs) => (Some(cant_pack::rfc3339(secs)), true),
+        None => (None, false),
+    }
+}
+
+/// The last commit time of `file` in its git repository. git runs with hooks and filesystem
+/// monitors switched off, so it can't run the repository's own code.
+fn commit_time(file: &Path) -> Option<u64> {
+    let dir = file
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .arg("-C")
+        .arg(dir)
+        .args(["log", "-1", "--format=%ct", "--"])
+        .arg(file.file_name()?)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+}
+
+/// Puts the license file in place: the one fetched from `build.license`, or the program's own,
+/// looked for directly in `own` (the archive's top and the program's directory, or the npm
+/// package's directory; a dependency's license is not the program's).
+fn add_license(
+    r: &Recipe,
+    lock: &canfile::Lock,
+    env: &Env,
+    staged: &Staged,
+    own: &[PathBuf],
+) -> Result<(), String> {
+    let has_own = own.iter().any(|d| {
+        std::fs::read_dir(d).is_ok_and(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .any(|e| e.path().is_file() && is_license_name(&e.file_name().to_string_lossy()))
+        })
+    });
     match (&lock.license, has_own) {
         (Some(pinned), false) => {
             let got = env.fetch(
@@ -373,6 +496,63 @@ mod tests {
             assert!(e.contains("is not a 64-bit Linux executable"), "{e}");
         }
         assert_eq!(elf_header(&dir.path().join("missing")), None);
+    }
+
+    #[test]
+    fn checksum_files_are_read_like_sha256sum() {
+        let sums = "abc123  tool_Linux_x86_64.tar.gz\nDEF456 *tool_Linux_arm64.tar.gz\n";
+        let url = "https://x/v1/tool_Linux_arm64.tar.gz";
+        assert!(check_listed(sums, url, "def456").is_ok());
+        assert!(
+            check_listed(sums, url, "000")
+                .expect_err("refused")
+                .contains("upstream lists")
+        );
+        assert!(
+            check_listed(sums, "https://x/other.tar.gz", "abc123")
+                .expect_err("refused")
+                .contains("isn't listed")
+        );
+    }
+
+    #[test]
+    fn commit_times_come_from_git_only() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let f = dir.path().join("Canfile");
+        std::fs::write(&f, "x").expect("write");
+        assert_eq!(commit_time(&f), None, "outside git");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir.path())
+                .args(args)
+                .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
+                .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if !git(&["init", "-q"]) {
+            return; // no git here
+        }
+        assert!(git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "add",
+            "Canfile"
+        ]));
+        assert!(git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "-m",
+            "x"
+        ]));
+        assert_eq!(commit_time(&f), Some(1_700_000_000));
     }
 
     #[test]

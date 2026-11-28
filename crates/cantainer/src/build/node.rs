@@ -1,0 +1,549 @@
+//! The `node` preset (docs/CANFILE.md §5): an npm package on the official Node build.
+//!
+//! `--lock` pins Node's archive for every architecture (checked against nodejs.org's
+//! `SHASUMS256.txt`) and resolves the package's tree with npm inside a cant that has the
+//! network but not `~`. A build downloads every package itself, checks its `integrity`, and runs
+//! `npm ci --offline` inside a cant with no network, from a lockfile whose `resolved` entries
+//! point at those verified files.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use cant_registry::fetch::Expect;
+use serde_json::{Value, json};
+
+use super::archive::{self, Kind};
+use super::canfile::{ARCHITECTURES, Lock, NpmPackage, PeerMeta, Pinned, Recipe};
+use super::make::{Env, Staged, check_listed, run_in_cant};
+
+/// Files a program needs to resolve host names (as the network cants grant them).
+const RESOLVER: &str =
+    r#""/etc/nsswitch.conf", "/etc/hosts", "/etc/resolv.conf", "/etc/host.conf", "/etc/gai.conf""#;
+
+/// Node's name for an architecture.
+fn node_arch(arch: &str) -> &'static str {
+    if arch == "amd64" { "x64" } else { "arm64" }
+}
+
+fn top_dir(version: &str, arch: &str) -> String {
+    format!("node-v{version}-linux-{}", node_arch(arch))
+}
+
+pub fn tarball_url(version: &str, arch: &str) -> String {
+    format!(
+        "https://nodejs.org/dist/v{version}/{}.tar.xz",
+        top_dir(version, arch)
+    )
+}
+
+/// Pins Node for every architecture and resolves the package's tree.
+pub fn lock(
+    r: &Recipe,
+    package: &str,
+    node_version: &str,
+    arch: &str,
+    env: &Env,
+) -> Result<Lock, String> {
+    let sums_url = format!("https://nodejs.org/dist/v{node_version}/SHASUMS256.txt");
+    let sums = env.fetch(&sums_url, &Expect::Anything)?;
+    let sums = std::fs::read_to_string(&sums.path).map_err(|e| format!("{sums_url}: {e}"))?;
+    let mut runtime = BTreeMap::new();
+    for a in ARCHITECTURES {
+        let url = tarball_url(node_version, a);
+        let got = env.fetch(&url, &Expect::Anything)?;
+        check_listed(&sums, &url, &got.sha256).map_err(|e| format!("{sums_url}: {e}"))?;
+        runtime.insert(
+            (*a).to_string(),
+            Pinned {
+                url,
+                sha256: got.sha256,
+            },
+        );
+    }
+    let tools = tools(env, node_version, arch, &runtime[arch])?;
+
+    // npm resolves the tree in a scratch project, inside a cant: the network, but not `~`.
+    let staged = Staged::new(env, &r.canfile.name)?;
+    let project = staged.root.join("resolve");
+    let home = staged.root.join("home");
+    for d in [&project, &home] {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    write_json(
+        &project.join("package.json"),
+        &package_json(package, &r.canfile.version),
+    )?;
+    let manifest = npm_manifest(&tools, &[&project, &home], &home, true);
+    let out = run_in_cant(
+        &staged,
+        "npm-resolve",
+        &manifest,
+        &[
+            "install",
+            "--package-lock-only",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+            "--save-exact",
+        ],
+        &project,
+    )?;
+    if !out.status.success() {
+        return Err(format!(
+            "npm couldn't resolve {package}@{}: {}",
+            r.canfile.version,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let text = std::fs::read_to_string(project.join("package-lock.json"))
+        .map_err(|e| format!("npm wrote no package-lock.json: {e}"))?;
+    let json: Value = serde_json::from_str(&text).map_err(|e| format!("package-lock.json: {e}"))?;
+    Ok(Lock {
+        runtime,
+        npm: npm_entries(&json)?,
+        ..Lock::default()
+    })
+}
+
+/// Stages Node and the package's tree for `arch` under `staged.app`.
+pub fn stage(
+    r: &Recipe,
+    lock: &Lock,
+    package: &str,
+    node_version: &str,
+    arch: &str,
+    env: &Env,
+    staged: &Staged,
+) -> Result<(), String> {
+    let pinned = lock
+        .runtime
+        .get(arch)
+        .ok_or_else(|| format!("the lock has no Node for {arch}; remake it with --lock"))?;
+    let tools = tools(env, node_version, arch, pinned)?;
+    let bin = staged.app.join("bin");
+    std::fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+    std::fs::copy(tools.join("bin/node"), bin.join("node"))
+        .map_err(|e| format!("{}: {e}", bin.display()))?;
+
+    // Every package, downloaded and checked here; npm then installs from these files only.
+    // npm reads a `file:` path as a directory unless it ends in `.tgz`, so each verified file
+    // is linked into the staging root under such a name.
+    let tarballs = staged.root.join("tarballs");
+    std::fs::create_dir_all(&tarballs).map_err(|e| format!("{}: {e}", tarballs.display()))?;
+    let mut local = BTreeMap::new();
+    for (i, (key, p)) in lock.npm.iter().enumerate() {
+        let got = env.fetch(&p.resolved, &Expect::Integrity(p.integrity.clone()))?;
+        let at = tarballs.join(format!("{i}.tgz"));
+        if std::fs::hard_link(&got.path, &at).is_err() {
+            std::fs::copy(&got.path, &at).map_err(|e| format!("{}: {e}", at.display()))?;
+        }
+        local.insert(key.clone(), at);
+    }
+    let app = staged.app.join("app");
+    let home = staged.root.join("home");
+    for d in [&app, &home] {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    write_json(
+        &app.join("package.json"),
+        &package_json(package, &r.canfile.version),
+    )?;
+    write_json(
+        &app.join("package-lock.json"),
+        &rebuilt_lock(package, &r.canfile.version, &lock.npm, &local),
+    )?;
+    let mut manifest = npm_manifest(&tools, &[&app, &home], &home, false);
+    manifest.push_str(&format!(
+        "fs.ro = [{}, {}]\n",
+        toml_path(&tools),
+        toml_path(&tarballs)
+    ));
+    let out = run_in_cant(
+        staged,
+        "npm-ci",
+        &manifest,
+        &[
+            "ci",
+            "--offline",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+        ],
+        &app,
+    )?;
+    if !out.status.success() {
+        return Err(format!(
+            "npm ci failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    // npm's own files name this machine's paths; the `.bin` links point back into the tree.
+    for f in [
+        "package.json",
+        "package-lock.json",
+        "node_modules/.package-lock.json",
+    ] {
+        let _ = std::fs::remove_file(app.join(f));
+    }
+    let _ = std::fs::remove_dir_all(app.join("node_modules/.bin"));
+    let program = app
+        .join("node_modules")
+        .join(package)
+        .join(&r.canfile.build.run);
+    if !program.is_file() {
+        return Err(format!(
+            "{package} has no `{}` (build.run)",
+            r.canfile.build.run
+        ));
+    }
+    Ok(())
+}
+
+/// Where the package's own files are in the staged tree (its license is looked for there).
+pub fn package_dir(staged: &Staged, package: &str) -> PathBuf {
+    staged.app.join("app/node_modules").join(package)
+}
+
+/// The patterns the preset drops: source maps, TypeScript and Markdown (docs/CANFILE.md §5).
+pub const EXCLUDE: &[&str] = &["**/*.map", "**/*.ts", "**/*.mts", "**/*.cts", "**/*.md"];
+
+/// This machine's Node and npm for running npm, unpacked once per pinned archive.
+fn tools(env: &Env, version: &str, arch: &str, pinned: &Pinned) -> Result<PathBuf, String> {
+    let dir = env.cache.join("tools").join(&pinned.sha256);
+    if dir.join("complete").is_file() {
+        return Ok(dir);
+    }
+    let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
+    let tmp = env
+        .cache
+        .join("tools")
+        .join(format!(".{}-{}", pinned.sha256, std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let top = top_dir(version, arch);
+    archive::unpack(&got.path, Kind::TarXz, Some(&top), &tmp, |p| {
+        p == "bin/node" || p.starts_with("lib/node_modules/npm/")
+    })?;
+    if !tmp.join("bin/node").is_file() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(format!("{} has no {top}/bin/node", pinned.url));
+    }
+    std::fs::write(tmp.join("complete"), b"").map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(&tmp, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+/// A manifest that runs npm with this Node: may write `rw`, reads its own files, and has the
+/// network only when resolving. `chmod_by_path`: npm marks packages' `bin` scripts executable
+/// (safe modes only, and only where it may write).
+fn npm_manifest(tools: &Path, rw: &[&Path], home: &Path, network: bool) -> String {
+    let rw: Vec<String> = rw.iter().map(|p| toml_path(p)).collect();
+    let mut m = format!(
+        "description = \"npm, for cant build\"\n[entrypoint]\npath = {}\nargs = [{}]\n\
+         [env]\nset = {{ HOME = {}, npm_config_cache = {}, npm_config_update_notifier = \"false\", OPENSSL_CONF = \"/dev/null\" }}\n\
+         [capabilities]\nnetwork = {network}\nchmod_by_path = true\nfs.rw = [{}]\n",
+        toml_path(&tools.join("bin/node")),
+        toml_path(&tools.join("lib/node_modules/npm/bin/npm-cli.js")),
+        toml_path(home),
+        toml_path(&home.join(".npm")),
+        rw.join(", "),
+    );
+    if network {
+        m.push_str(&format!("fs.ro = [{}, {RESOLVER}]\n", toml_path(tools)));
+    }
+    m
+}
+
+fn toml_path(p: &Path) -> String {
+    toml::Value::String(p.to_string_lossy().into_owned()).to_string()
+}
+
+fn package_json(package: &str, version: &str) -> Value {
+    json!({
+        "name": "can",
+        "version": "0.0.0",
+        "private": true,
+        "dependencies": { package: version },
+    })
+}
+
+fn write_json(path: &Path, v: &Value) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The `[lock.npm]` entries of npm's `package-lock.json`: every package, with what `npm ci`
+/// needs to rebuild the tree. Refuses links, non-https sources and keys outside `node_modules`.
+pub fn npm_entries(lock: &Value) -> Result<BTreeMap<String, NpmPackage>, String> {
+    let packages = lock
+        .get("packages")
+        .and_then(Value::as_object)
+        .ok_or("package-lock.json has no `packages` (npm 7 or later writes them)")?;
+    let mut out = BTreeMap::new();
+    for (key, v) in packages {
+        if key.is_empty() {
+            continue; // the scratch project itself
+        }
+        if !valid_key(key) {
+            return Err(format!(
+                "package-lock.json: `{key}` is not a node_modules path"
+            ));
+        }
+        let s = |f: &str| v.get(f).and_then(Value::as_str).map(str::to_owned);
+        if v.get("link").and_then(Value::as_bool) == Some(true) {
+            return Err(format!(
+                "{key} is a link; cans take packages from the registry only"
+            ));
+        }
+        let resolved = s("resolved").unwrap_or_default();
+        if !resolved.starts_with("https://") {
+            return Err(format!(
+                "{key}: `{resolved}` is not an https:// package source"
+            ));
+        }
+        let integrity = s("integrity").unwrap_or_default();
+        if !integrity.starts_with("sha512-") {
+            return Err(format!("{key} has no sha512 integrity"));
+        }
+        let map = |f: &str| -> BTreeMap<String, String> {
+            v.get(f)
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let list = |f: &str| -> Vec<String> {
+            v.get(f)
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let peer_meta = v
+            .get("peerDependenciesMeta")
+            .and_then(Value::as_object)
+            .map(|o| {
+                o.iter()
+                    .map(|(k, m)| {
+                        let optional = m.get("optional").and_then(Value::as_bool) == Some(true);
+                        (k.clone(), PeerMeta { optional })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.insert(
+            key.clone(),
+            NpmPackage {
+                version: s("version").ok_or_else(|| format!("{key} has no version"))?,
+                resolved,
+                integrity,
+                license: s("license"),
+                dependencies: map("dependencies"),
+                optional_dependencies: map("optionalDependencies"),
+                peer_dependencies: map("peerDependencies"),
+                peer_dependencies_meta: peer_meta,
+                optional: v.get("optional").and_then(Value::as_bool) == Some(true),
+                peer: v.get("peer").and_then(Value::as_bool) == Some(true),
+                os: list("os"),
+                cpu: list("cpu"),
+                bin: map("bin"),
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// `node_modules/a`, `node_modules/@s/b/node_modules/c`: only plain components, starting with
+/// `node_modules`, never `..`.
+fn valid_key(key: &str) -> bool {
+    // By segment: `Path::components` would quietly drop a `.` in the middle.
+    key.starts_with("node_modules/")
+        && !key.contains('\\')
+        && key
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != ".." && !s.contains('\0'))
+}
+
+/// npm's `package-lock.json` again, from `[lock.npm]`, with every `resolved` pointing at the
+/// verified local file (`file:`), so `npm ci --offline` needs neither the network nor a cache.
+pub fn rebuilt_lock(
+    package: &str,
+    version: &str,
+    entries: &BTreeMap<String, NpmPackage>,
+    local: &BTreeMap<String, PathBuf>,
+) -> Value {
+    let mut packages = serde_json::Map::new();
+    packages.insert(
+        String::new(),
+        json!({ "name": "can", "version": "0.0.0", "dependencies": { package: version } }),
+    );
+    for (key, p) in entries {
+        let mut e = serde_json::to_value(p).unwrap_or_default();
+        if let (Some(obj), Some(path)) = (e.as_object_mut(), local.get(key)) {
+            obj.insert("resolved".into(), format!("file:{}", path.display()).into());
+        }
+        packages.insert(key.clone(), e);
+    }
+    json!({
+        "name": "can",
+        "version": "0.0.0",
+        "lockfileVersion": 3,
+        "requires": true,
+        "packages": packages,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOCK: &str = r#"{
+      "name": "can", "lockfileVersion": 3, "requires": true,
+      "packages": {
+        "": { "name": "can", "dependencies": { "@m/server": "2.2.1" } },
+        "node_modules/@m/server": {
+          "version": "2.2.1",
+          "resolved": "https://registry.npmjs.org/@m/server/-/server-2.2.1.tgz",
+          "integrity": "sha512-AAAA",
+          "license": "MIT",
+          "dependencies": { "zod": "^4.2.0" },
+          "bin": { "server": "dist/index.js" },
+          "engines": { "node": ">=24" }
+        },
+        "node_modules/zod": {
+          "version": "4.2.1",
+          "resolved": "https://registry.npmjs.org/zod/-/zod-4.2.1.tgz",
+          "integrity": "sha512-BBBB",
+          "peerDependencies": { "x": "*" },
+          "peerDependenciesMeta": { "x": { "optional": true } },
+          "optional": true, "peer": true, "os": ["linux"], "cpu": ["arm64"],
+          "funding": { "url": "https://example.com" }
+        }
+      }
+    }"#;
+
+    #[test]
+    fn npm_lockfiles_become_lock_entries_and_back() {
+        let lock: Value = serde_json::from_str(LOCK).expect("json");
+        let e = npm_entries(&lock).expect("entries");
+        assert_eq!(e.len(), 2);
+        let s = &e["node_modules/@m/server"];
+        assert_eq!(s.license.as_deref(), Some("MIT"));
+        assert_eq!(s.dependencies["zod"], "^4.2.0");
+        assert_eq!(s.bin["server"], "dist/index.js");
+        let z = &e["node_modules/zod"];
+        assert!(z.optional && z.peer && z.peer_dependencies_meta["x"].optional);
+        assert_eq!(
+            (z.os.as_slice(), z.cpu.as_slice()),
+            (
+                ["linux".to_string()].as_slice(),
+                ["arm64".to_string()].as_slice()
+            )
+        );
+
+        let local: BTreeMap<String, PathBuf> = [(
+            "node_modules/zod".to_string(),
+            PathBuf::from("/cache/sha256/abc"),
+        )]
+        .into();
+        let back = rebuilt_lock("@m/server", "2.2.1", &e, &local);
+        assert_eq!(back["lockfileVersion"], 3);
+        assert_eq!(back["packages"][""]["dependencies"]["@m/server"], "2.2.1");
+        let z = &back["packages"]["node_modules/zod"];
+        assert_eq!(z["resolved"], "file:/cache/sha256/abc");
+        assert_eq!(z["peerDependenciesMeta"]["x"]["optional"], true);
+        assert_eq!(z["integrity"], "sha512-BBBB");
+        // Without a local file the registry URL stays (npm would then refuse offline).
+        assert_eq!(
+            back["packages"]["node_modules/@m/server"]["resolved"],
+            "https://registry.npmjs.org/@m/server/-/server-2.2.1.tgz"
+        );
+        // The entries survive the trip through the Canfile's TOML.
+        let lock = Lock {
+            npm: e.clone(),
+            ..Lock::default()
+        };
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct G {
+            lock: Lock,
+        }
+        let text = toml::to_string(&G { lock: lock.clone() }).expect("toml");
+        assert!(text.contains("peerDependenciesMeta"), "{text}");
+        let again: G = toml::from_str(&text).expect("parse");
+        assert_eq!(again.lock, lock);
+    }
+
+    #[test]
+    fn unsafe_or_unpinned_lockfiles_are_refused() {
+        let bad = |edit: &dyn Fn(&mut Value)| {
+            let mut v: Value = serde_json::from_str(LOCK).expect("json");
+            edit(&mut v);
+            npm_entries(&v).expect_err("refused")
+        };
+        let p = |v: &mut Value| v["packages"].as_object_mut().expect("obj").clone();
+        let e = bad(&|v| {
+            let mut ps = p(v);
+            let z = ps.remove("node_modules/zod").expect("zod");
+            ps.insert("node_modules/../../etc".into(), z);
+            v["packages"] = ps.into();
+        });
+        assert!(e.contains("not a node_modules path"), "{e}");
+        let e = bad(&|v| v["packages"]["node_modules/zod"]["link"] = true.into());
+        assert!(e.contains("is a link"), "{e}");
+        let e = bad(&|v| v["packages"]["node_modules/zod"]["resolved"] = "git+ssh://x".into());
+        assert!(e.contains("not an https:// package source"), "{e}");
+        let e = bad(&|v| v["packages"]["node_modules/zod"]["integrity"] = "sha1-x".into());
+        assert!(e.contains("no sha512 integrity"), "{e}");
+        let e = bad(&|v| {
+            v["packages"]["node_modules/zod"]
+                .as_object_mut()
+                .expect("obj")
+                .remove("version");
+        });
+        assert!(e.contains("has no version"), "{e}");
+        let e = bad(&|v| {
+            v.as_object_mut().expect("obj").remove("packages");
+        });
+        assert!(e.contains("has no `packages`"), "{e}");
+        for k in ["node_modules/a", "node_modules/@s/b/node_modules/c"] {
+            assert!(valid_key(k), "{k}");
+        }
+        for k in [
+            "a",
+            "node_modules/./a",
+            "/node_modules/a",
+            "node_modules\\a",
+        ] {
+            assert!(!valid_key(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn node_names_its_builds_its_own_way() {
+        assert_eq!(
+            tarball_url("24.22.3", "amd64"),
+            "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz"
+        );
+        assert_eq!(top_dir("24.22.3", "arm64"), "node-v24.22.3-linux-arm64");
+        let m = npm_manifest(Path::new("/t"), &[Path::new("/w")], Path::new("/h"), true);
+        assert!(
+            m.contains("network = true") && m.contains("/etc/resolv.conf"),
+            "{m}"
+        );
+        let m = npm_manifest(Path::new("/t"), &[Path::new("/w")], Path::new("/h"), false);
+        assert!(
+            m.contains("network = false") && !m.contains("resolv.conf"),
+            "{m}"
+        );
+        assert_eq!(
+            package_json("@m/s", "1.0.0")["dependencies"]["@m/s"],
+            "1.0.0"
+        );
+    }
+}

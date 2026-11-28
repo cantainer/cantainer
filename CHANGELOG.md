@@ -15,7 +15,11 @@ Security-relevant changes are listed under **Security**.
   file, and pins their hashes in the Canfile. A build downloads only pinned files (or takes them
   from its cache, hashed again), unpacks them refusing links and paths that leave the staging
   directory, strips ELF files with the host's `strip` run inside a cant, and packs. This release
-  has the `binary` preset (a native executable from a release archive); `node` follows.
+  has two presets: `binary` (a native executable from a release archive, `.tar.gz`, `.tar.xz` or
+  a plain file) and `node` (an npm package on the official Node build: `--lock` resolves the
+  tree with npm inside a cant; a build downloads and checks every package and runs
+  `npm ci --offline` inside a cant without network). Builds of a Canfile committed in git are
+  reproducible: the can's time is the Canfile's last commit.
 - `cant pack` can pack from a staging directory that stands for the can's root, so building
   needs no write access to `/opt`.
 

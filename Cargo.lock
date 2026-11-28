@@ -262,8 +262,10 @@ dependencies = [
  "clap_complete",
  "clap_mangen",
  "flate2",
+ "lzma-rust2",
  "rustix",
  "serde",
+ "serde_json",
  "signal-hook",
  "tar",
  "tempfile",
@@ -1136,6 +1138,15 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lzma-rust2"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "memchr"

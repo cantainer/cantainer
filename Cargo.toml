@@ -34,6 +34,8 @@ sha2 = "0.11.1"
 # Release archives for `cant build` (verified 2026-11-29 on crates.io).
 tar = { version = "0.4.46", default-features = false }
 flate2 = "1.1.11"
+# .tar.xz (Node's releases): pure Rust, not the C liblzma (verified 2026-11-29 on crates.io).
+lzma-rust2 = { version = "0.26.0", default-features = false, features = ["std", "xz"] }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = "1.1.8"

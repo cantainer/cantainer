@@ -166,10 +166,10 @@ Steps, one commit each, with tests:
 - [x] **3d** `binary` preset end to end (fetch, unpack, strip in a cant with the host's
       `strip`, manifest, pack). Test fixture: `cant`'s own static binary in a tarball from a
       `file://` URL, allowed only in tests.
-- [ ] **3e** `node` preset: first the experiment (does `npm ci` accept a lock rebuilt from
+- [x] **3e** `node` preset: first the experiment (does `npm ci` accept a lock rebuilt from
       `[lock.npm]`? if not, embed npm's lock verbatim); `--lock` (npm in a cant with network);
       offline `npm ci` in a cant without network; excludes; label additions.
-- [ ] **3f** Reproducibility: `SOURCE_DATE_EPOCH` from the Canfile's last commit; two builds,
+- [x] **3f** Reproducibility: `SOURCE_DATE_EPOCH` from the Canfile's last commit; two builds,
       same digest (per build-machine image; `strip` versions differ across distros).
 - [ ] **3g** `cant inspect` lists the preset's additions (the `org.cantainer.can.preset`
       annotation is written since 3d); the SBOM records each stripped file's upstream digest
@@ -202,7 +202,10 @@ In order, each a separate PR in `cans`, fixing the format (Phase 2) when a recip
 1. `@modelcontextprotocol/server-filesystem` (Node; the file grants come from arguments).
 2. `@modelcontextprotocol/server-sequential-thinking` (Node, trivial).
 3. `github-mcp-server` (Go, static, `binary` preset; needs network: label says unrestricted,
-   CANS.md Decision A).
+   CANS.md Decision A). **Decide first** (found 2026-11-29): a cant with `network = true` can't
+   resolve host names unless it may read `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf`,
+   `/etc/host.conf` and `/etc/gai.conf` (the network cants list them in `fs.ro`). Either the
+   runtime base grants them to every cant with network access, or each such Canfile lists them.
 4. `mcp-server-fetch` (Python, `python` preset with python-build-standalone, wheels only,
    precompiled `.pyc`, `.so` closure scan). Expect new problems; record them in MCP-RUNTIMES.md.
 

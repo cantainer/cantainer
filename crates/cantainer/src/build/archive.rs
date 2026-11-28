@@ -23,6 +23,7 @@ pub const LIMITS: Limits = Limits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     TarGz,
+    TarXz,
     /// Not an archive: the file is the program itself.
     Plain,
 }
@@ -31,6 +32,8 @@ pub fn kind(url: &str) -> Kind {
     let name = url.rsplit('/').next().unwrap_or(url);
     if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         Kind::TarGz
+    } else if name.ends_with(".tar.xz") {
+        Kind::TarXz
     } else {
         Kind::Plain
     }
@@ -44,24 +47,34 @@ pub struct Unpacked {
     pub notes: Vec<String>,
 }
 
-/// Unpacks the members of a `.tar.gz` for which `wanted(path)` is true into `dest`, where
-/// `path` is the member's normalized relative path (`./` removed).
-pub fn unpack_tar_gz(
+/// Unpacks the wanted members of a `.tar.gz` or `.tar.xz`. With `strip`, only members under
+/// that top directory count, and they are written without it (`node-v24/bin/node` is
+/// `bin/node`); `wanted` sees the stripped path.
+pub fn unpack(
     archive: &Path,
+    kind: Kind,
+    strip: Option<&str>,
     dest: &Path,
     wanted: impl Fn(&str) -> bool,
 ) -> Result<Unpacked, String> {
-    unpack_tar_gz_limited(archive, dest, wanted, LIMITS)
+    unpack_tar(archive, kind, strip, dest, wanted, LIMITS)
 }
 
-fn unpack_tar_gz_limited(
+fn unpack_tar(
     archive: &Path,
+    kind: Kind,
+    strip: Option<&str>,
     dest: &Path,
     wanted: impl Fn(&str) -> bool,
     limits: Limits,
 ) -> Result<Unpacked, String> {
     let f = std::fs::File::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(f));
+    let reader: Box<dyn Read> = match kind {
+        Kind::TarGz => Box::new(flate2::read::GzDecoder::new(f)),
+        Kind::TarXz => Box::new(lzma_rust2::XzReader::new(f, true)),
+        Kind::Plain => return Err(format!("{} is not an archive", archive.display())),
+    };
+    let mut tar = tar::Archive::new(reader);
     let mut out = Unpacked::default();
     let mut total = 0u64;
     let entries = tar
@@ -79,6 +92,13 @@ fn unpack_tar_gz_limited(
                 archive.display(),
                 raw.display()
             ));
+        };
+        let path = match strip {
+            Some(top) => match path.strip_prefix(top).and_then(|r| r.strip_prefix('/')) {
+                Some(rest) => rest.to_string(),
+                None => continue,
+            },
+            None => path,
         };
         if path.is_empty() || !wanted(&path) {
             continue;
@@ -220,7 +240,7 @@ pub(crate) mod tests {
         )
         .expect("write");
         let dest = dir.path().join("out");
-        let u = unpack_tar_gz(&a, &dest, |p| p != "docs/README.md").expect("unpack");
+        let u = unpack(&a, Kind::TarGz, None, &dest, |p| p != "docs/README.md").expect("unpack");
         assert_eq!(u.files, ["tool", "LICENSE"]);
         use std::os::unix::fs::PermissionsExt;
         let mode = |p: &str| {
@@ -241,12 +261,12 @@ pub(crate) mod tests {
         let dest = dir.path().join("out");
         let a = dir.path().join("a.tar.gz");
         std::fs::write(&a, tar_gz(&[("../evil", 0o644, b"x")])).expect("write");
-        let e = unpack_tar_gz(&a, &dest, |_| true).expect_err("refused");
+        let e = unpack(&a, Kind::TarGz, None, &dest, |_| true).expect_err("refused");
         assert!(e.contains("would leave the destination"), "{e}");
         assert!(!dir.path().join("evil").exists());
 
         std::fs::write(&a, tar_gz(&[("tool", 0o755, b"->/etc/passwd")])).expect("write");
-        let e = unpack_tar_gz(&a, &dest, |_| true).expect_err("refused");
+        let e = unpack(&a, Kind::TarGz, None, &dest, |_| true).expect_err("refused");
         assert!(e.contains("is a link"), "{e}");
     }
 
@@ -259,15 +279,22 @@ pub(crate) mod tests {
             bytes: 4,
             files: 10,
         };
-        let e =
-            unpack_tar_gz_limited(&a, &dir.path().join("o1"), |_| true, small).expect_err("bytes");
+        let e = unpack_tar(
+            &a,
+            Kind::TarGz,
+            None,
+            &dir.path().join("o1"),
+            |_| true,
+            small,
+        )
+        .expect_err("bytes");
         assert!(e.contains("too large to unpack"), "{e}");
         let one = Limits {
             bytes: 100,
             files: 1,
         };
-        let e =
-            unpack_tar_gz_limited(&a, &dir.path().join("o2"), |_| true, one).expect_err("files");
+        let e = unpack_tar(&a, Kind::TarGz, None, &dir.path().join("o2"), |_| true, one)
+            .expect_err("files");
         assert!(e.contains("too large to unpack"), "{e}");
     }
 
@@ -297,16 +324,25 @@ pub(crate) mod tests {
         let a = dir.path().join("a.tar.gz");
         std::fs::write(&a, bytes).expect("write");
         let dest = dir.path().join("out");
-        let u = unpack_tar_gz(&a, &dest, |_| true).expect("unpack");
+        let u = unpack(&a, Kind::TarGz, None, &dest, |_| true).expect("unpack");
         assert_eq!(u.files, ["lib/x.so"]);
         assert_eq!(u.notes, ["skipped `lib/pipe` (not a regular file)"]);
         // Unpacking again over the same files: never through an existing name.
-        let e = unpack_tar_gz(&a, &dest, |_| true).expect_err("exists");
+        let e = unpack(&a, Kind::TarGz, None, &dest, |_| true).expect_err("exists");
         assert!(e.contains("x.so"), "{e}");
         // Not a gzip file at all, or no file.
         std::fs::write(&a, b"not gzip").expect("write");
-        assert!(unpack_tar_gz(&a, &dest, |_| true).is_err());
-        assert!(unpack_tar_gz(&dir.path().join("missing"), &dest, |_| true).is_err());
+        assert!(unpack(&a, Kind::TarGz, None, &dest, |_| true).is_err());
+        assert!(
+            unpack(
+                &dir.path().join("missing"),
+                Kind::TarGz,
+                None,
+                &dest,
+                |_| true
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -326,6 +362,41 @@ pub(crate) mod tests {
         let files = walk(&dir.path().join("app")).expect("walk");
         assert_eq!(files, [PathBuf::from("LICENSE"), PathBuf::from("bin/tool")]);
         assert!(walk(&dir.path().join("missing")).is_err());
+    }
+
+    #[test]
+    fn tar_xz_with_a_top_directory() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        // The same members as a .tar, then xz-compressed.
+        let gz = tar_gz(&[
+            ("node-v1/bin/node", 0o755, b"\x7fELF"),
+            ("node-v1/lib/node_modules/npm/index.js", 0o644, b"npm"),
+            ("node-v1/README.md", 0o644, b"readme"),
+            ("other/file", 0o644, b"x"),
+        ]);
+        let mut tar = Vec::new();
+        flate2::read::GzDecoder::new(&gz[..])
+            .read_to_end(&mut tar)
+            .expect("gunzip");
+        let mut xz =
+            lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::default()).expect("xz");
+        std::io::Write::write_all(&mut xz, &tar).expect("write");
+        let a = dir.path().join("node.tar.xz");
+        std::fs::write(&a, xz.finish().expect("finish")).expect("write");
+        let dest = dir.path().join("out");
+        let u = unpack(
+            &a,
+            kind("https://x/node.tar.xz"),
+            Some("node-v1"),
+            &dest,
+            |p| p == "bin/node" || p.starts_with("lib/"),
+        )
+        .expect("unpack");
+        assert_eq!(u.files, ["bin/node", "lib/node_modules/npm/index.js"]);
+        assert!(dest.join("bin/node").is_file());
+        assert!(!dest.join("other").exists(), "outside the top directory");
+        let e = unpack(&a, Kind::Plain, None, &dest, |_| true).expect_err("plain");
+        assert!(e.contains("not an archive"), "{e}");
     }
 
     #[test]

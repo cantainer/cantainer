@@ -10,6 +10,8 @@ mod binary;
 pub mod canfile;
 #[cfg(target_os = "linux")]
 mod make;
+#[cfg(target_os = "linux")]
+mod node;
 
 use std::path::Path;
 
@@ -233,6 +235,7 @@ mod tests {
                     version: "4.2.1".into(),
                     resolved: "https://e".into(),
                     integrity: "sha512-x".into(),
+                    ..NpmPackage::default()
                 },
             )]
             .into(),

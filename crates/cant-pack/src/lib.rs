@@ -53,8 +53,9 @@ pub(crate) fn timestamp() -> String {
     rfc3339(secs)
 }
 
+/// Seconds since 1970 as RFC 3339 UTC (`2026-11-29T00:00:00Z`).
 #[cfg(target_os = "linux")]
-fn rfc3339(secs: u64) -> String {
+pub fn rfc3339(secs: u64) -> String {
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
@@ -597,6 +598,9 @@ mod roundtrip {
             can.manifest.annotations["org.cantainer.can.preset"],
             "binary"
         );
+        let config = String::from_utf8(can.config.clone()).expect("utf8");
+        assert!(config.contains("include = [\"/opt/can/grep\"]"), "{config}");
+        assert!(!config.contains(&stage.display().to_string()), "{config}");
         assert_eq!(
             can.manifest.annotations["org.opencontainers.image.created"],
             "2026-01-01T00:00:00Z"

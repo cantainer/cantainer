@@ -477,11 +477,57 @@ fn other_architectures_broken_programs_and_pack_failures() {
     assert!(out(&o).contains("already exists"), "{}", out(&o));
 }
 
+fn manifest_digest(o: &Output) -> String {
+    let text = out(o);
+    let at = text.find("manifest sha256:").expect("digest in output");
+    text[at..at + 16 + 64].to_string()
+}
+
 #[test]
-fn the_node_preset_says_it_is_not_there_yet() {
+fn builds_of_a_committed_canfile_are_reproducible() {
     if !supported() {
         return;
     }
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"MIT\n");
+    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    let canfile = f.canfile("");
+    let canfile = canfile.to_str().expect("utf8");
+    assert!(f.cant(&["build", "--lock", canfile]).status.success());
+
+    // Outside git: built, but the time is now, and it says so.
+    let o = f.cant(&["build", canfile, "-o", "now.can"]);
+    assert!(out(&o).contains("not reproducible"), "{}", out(&o));
+
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .arg("-C")
+            .arg(&f.root)
+            .args(args)
+            .env("GIT_AUTHOR_DATE", "@1700000000 +0000")
+            .env("GIT_COMMITTER_DATE", "@1700000000 +0000")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !(git(&["init", "-q"]) && git(&["add", "Canfile"]) && git(&["commit", "-q", "-m", "x"])) {
+        return; // no git here
+    }
+    let one = f.cant(&["build", canfile, "-o", "one.can"]);
+    let two = f.cant(&["build", canfile, "-o", "two.can"]);
+    assert!(
+        one.status.success() && two.status.success(),
+        "{}",
+        out(&one)
+    );
+    assert!(!out(&one).contains("not reproducible"), "{}", out(&one));
+    assert_eq!(manifest_digest(&one), manifest_digest(&two));
+    let index = |n: &str| std::fs::read(f.root.join(n).join("index.json")).expect("index");
+    assert_eq!(index("one.can"), index("two.can"));
+}
+
+#[test]
+fn a_node_canfile_explains_without_the_network() {
     let f = Fixture::new();
     let path = f.root.join("Canfile");
     std::fs::write(
@@ -490,9 +536,66 @@ fn the_node_preset_says_it_is_not_there_yet() {
          [build]\nruntime = \"node@24.22.3\"\nnpm = \"m@1.0.0\"\nrun = \"index.js\"\n",
     )
     .expect("write");
+    let o = f.cant(&["build", "--explain", path.to_str().expect("utf8")]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("added by the node preset:"), "{}", out(&o));
+}
+
+/// Needs the network (nodejs.org, registry.npmjs.org, GitHub):
+/// `cargo test -p cantainer --test build -- --ignored node`.
+#[test]
+#[ignore = "needs the network"]
+fn a_node_mcp_server_is_locked_built_and_answers() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let path = f.root.join("Canfile");
+    std::fs::write(
+        &path,
+        "canfile_version = 0\nname = \"server-memory\"\nversion = \"2.2.1\"\n\
+         description = \"MCP memory server\"\n[build]\nruntime = \"node@24.22.3\"\n\
+         npm = \"@modelcontextprotocol/server-memory@2.2.1\"\nrun = \"dist/index.js\"\n\
+         license = \"https://raw.githubusercontent.com/modelcontextprotocol/servers/b502fd9fc711de7285977396db3b8a732d1c9f64/LICENSE\"\n\
+         [capabilities]\nfs.rw = [\"~/data\"]\n\
+         [env]\nset = { MEMORY_FILE_PATH = \"~/data/memory.jsonl\" }\n",
+    )
+    .expect("write");
     let canfile = path.to_str().expect("utf8");
     let o = f.cant(&["build", "--lock", canfile]);
-    assert!(out(&o).contains("node preset comes next"), "{}", out(&o));
-    let o = f.cant(&["build", "--explain", canfile]);
     assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("npm packages"), "{}", out(&o));
+    let o = f.cant(&["build", canfile, "-o", "mem.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+
+    std::fs::create_dir_all(f.home.join("data")).expect("mkdir");
+    let mut child = Command::new(CANT)
+        .args(["run", "mem.can"])
+        .current_dir(&f.root)
+        .env_clear()
+        .env("HOME", &f.home)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run");
+    use std::io::Write;
+    let mut stdin = child.stdin.take().expect("stdin");
+    stdin
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"0\"}}}\n\
+              {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\
+              {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
+        )
+        .expect("write");
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    drop(stdin);
+    let o = child.wait_with_output().expect("wait");
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        stdout.contains("\"id\":2") && stdout.contains("create_entities"),
+        "{}",
+        out(&o)
+    );
 }

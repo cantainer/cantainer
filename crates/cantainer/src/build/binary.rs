@@ -7,7 +7,7 @@ use cant_registry::fetch::Expect;
 
 use super::archive::{self, Kind};
 use super::canfile::{Lock, Pinned, Recipe};
-use super::make::{Env, Staged, check_elf, is_license_name};
+use super::make::{Env, Staged, check_elf, check_listed, is_license_name};
 
 /// Resolves the sources of every architecture the Canfile builds and pins them.
 pub fn lock(
@@ -42,23 +42,6 @@ pub fn lock(
     })
 }
 
-/// Checks that `url`'s file is listed in a `sha256sum`-style checksum file with `sha256`.
-fn check_listed(sums: &str, url: &str, sha256: &str) -> Result<(), String> {
-    let file = url.rsplit('/').next().unwrap_or(url);
-    let listed = sums.lines().find_map(|l| {
-        let mut parts = l.split_whitespace();
-        let (hash, name) = (parts.next()?, parts.next()?);
-        (name.trim_start_matches('*') == file).then(|| hash.to_ascii_lowercase())
-    });
-    match listed {
-        Some(h) if h == sha256 => Ok(()),
-        Some(h) => Err(format!(
-            "upstream lists {file} with SHA-256 {h}, but the download is {sha256}"
-        )),
-        None => Err(format!("{file} isn't listed")),
-    }
-}
-
 /// Stages this architecture's build under `staged.app`.
 pub fn stage(
     r: &Recipe,
@@ -78,11 +61,11 @@ pub fn stage(
     let run = &r.canfile.build.run;
     let include = &r.canfile.build.include;
     match archive::kind(&pinned.url) {
-        Kind::TarGz => {
+        kind @ (Kind::TarGz | Kind::TarXz) => {
             let run_dir = Path::new(run)
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned());
-            let u = archive::unpack_tar_gz(&got.path, &staged.app, |p| {
+            let u = archive::unpack(&got.path, kind, None, &staged.app, |p| {
                 p == run
                     || include
                         .iter()
@@ -109,26 +92,4 @@ pub fn stage(
     }
     check_elf(&program, arch)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn checksum_files_are_read_like_sha256sum() {
-        let sums = "abc123  tool_Linux_x86_64.tar.gz\nDEF456 *tool_Linux_arm64.tar.gz\n";
-        let url = "https://x/v1/tool_Linux_arm64.tar.gz";
-        assert!(check_listed(sums, url, "def456").is_ok());
-        assert!(
-            check_listed(sums, url, "000")
-                .expect_err("refused")
-                .contains("upstream lists")
-        );
-        assert!(
-            check_listed(sums, "https://x/other.tar.gz", "abc123")
-                .expect_err("refused")
-                .contains("isn't listed")
-        );
-    }
 }

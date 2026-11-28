@@ -31,12 +31,16 @@ clap_complete.workspace = true
 clap_mangen.workspace = true
 rustix = { workspace = true, features = ["process"] }
 flate2.workspace = true
+lzma-rust2.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 signal-hook.workspace = true
 tar.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+# The encoder, to make .tar.xz fixtures.
+lzma-rust2 = { workspace = true, features = ["encoder"] }
 tempfile.workspace = true
 
 # `cargo binstall cantainer` downloads the static binary from the GitHub release

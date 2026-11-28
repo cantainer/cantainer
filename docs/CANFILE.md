@@ -134,12 +134,13 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.runtime.<arch>]` | `url` and `sha256` of the runtime's official archive, per architecture (not for `binary`). |
 | `[lock.source.<arch>]` | `url` and `sha256` of the `url` source, per architecture. |
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |
-| `[lock.npm]` | One line per package in the tree: `"node_modules/zod" = { version = "4.2.1", resolved = "https://registry.npmjs.org/zod/-/zod-4.2.1.tgz", integrity = "sha512-…" }`. |
+| `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
 | `[lock.pypi.<arch>]` | One line per wheel: `name = { version, url, sha256 }`. Wheels only, never source distributions. |
 
-**Open risk, checked first in Phase 3:** `npm ci` accepts only npm's own `package-lock.json`.
-`cant build` rebuilds one from `[lock.npm]`; if npm refuses a rebuilt lock, the fallback is to
-embed npm's lock verbatim as a string in `[lock.npm]`.
+**Checked 2026-11-29:** `npm ci` accepts a `package-lock.json` rebuilt from `[lock.npm]`, and
+installs the same tree as from npm's own lock, provided the dependency edges are kept (with only
+`version`, `resolved` and `integrity`, npm installed 1 of 7 packages, the rest counting as
+unused).
 
 ## 5. Presets
 
@@ -151,14 +152,19 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
 
 1. The official Linux tarball from `nodejs.org` for each architecture, checked against
    `SHASUMS256.txt`. Only `bin/node` is kept, at `/opt/can/<name>/bin/node`, stripped
-   (`--strip-all`).
-2. `cant build` downloads every package tarball in `[lock.npm]` and checks its `integrity`; then
-   `npm ci --offline --ignore-scripts` (the Node archive's own npm) installs from those files
-   into `/opt/can/<name>/app`, inside a cant with **no network**. Install scripts never run.
-3. Dropped: `**/*.map`, `**/*.ts`, `**/*.mts`, `**/*.cts`, `**/*.md` (about 10 of 16 MB in
+   (`--strip-all`). The same archive's `npm` runs the install steps; it isn't in the can.
+2. `--lock` resolves the tree with `npm install --package-lock-only --ignore-scripts` inside a
+   cant with the network (and the resolver files), but without `~`.
+3. A build downloads every package in `[lock.npm]`, checks its `integrity`, links each into the
+   staging root as a `.tgz`, rewrites the lock's `resolved` entries to those files, and runs
+   `npm ci --offline --ignore-scripts` inside a cant with **no network**, writing only the
+   staging directory (`chmod_by_path`, for the executable bit npm sets on `bin` scripts).
+   Install scripts never run. npm's own files (`package*.json`, `node_modules/.package-lock.json`,
+   which name the build machine's paths) and `node_modules/.bin` links are removed.
+4. Dropped: `**/*.map`, `**/*.ts`, `**/*.mts`, `**/*.cts`, `**/*.md` (about 10 of 16 MB in
    `server-memory`). `LICENSE*` files are always kept.
-4. Entrypoint: `node` with `args = ["$CAN/opt/can/<name>/app/node_modules/<package>/<run>", …]`.
-5. Label additions: `env.set.OPENSSL_CONF = "/dev/null"` (Node reads the host's
+5. Entrypoint: `node` with `args = ["$CAN/opt/can/<name>/app/node_modules/<package>/<run>", …]`.
+6. Label additions: `env.set.OPENSSL_CONF = "/dev/null"` (Node reads the host's
    `/etc/ssl/openssl.cnf` at startup and exits when it's denied), `env.pass = ["HOME"]`
    (`os.homedir()` otherwise reads `/etc/passwd`, which is denied).
 
@@ -193,7 +199,10 @@ an ELF root. Label additions: `env.set.PYTHONDONTWRITEBYTECODE = "1"`, `env.set.
   filters ports, not hosts.)
 - **Reproducibility:** `SOURCE_DATE_EPOCH` is the Canfile's last commit time; file order, modes
   and SBOM fields are deterministic. Two builds of the same Canfile on the same architecture give
-  the same digest. (A Phase 3 check, not yet a fact.)
+  the same digest: checked 2026-11-29 for `server-memory` on Ubuntu 26.04, including from an
+  empty cache. Across distributions the host's `strip` version can differ; the guarantee is per
+  build-machine image. A Canfile outside git (no commit time) builds with the current time, and
+  `cant build` says it isn't reproducible.
 - **Provenance:** the SBOM lists every package with its `purl` and license, and for a stripped
   file the upstream file's digest (CycloneDX `pedigree`), so the can traces back to
   `nodejs.org`'s published checksums.
