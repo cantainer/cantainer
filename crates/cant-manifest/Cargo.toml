@@ -1,6 +1,6 @@
 [package]
 name = "cant-manifest"
-description = "Manifest (Cantfile) types and strict validation for Cantainer capsules."
+description = "Manifest types and strict validation for Cantainer capsules."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

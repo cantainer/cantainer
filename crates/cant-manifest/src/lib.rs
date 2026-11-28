@@ -1,4 +1,4 @@
-//! Manifest ("Cantfile") types and strict validation for Cantainer.
+//! Manifest types and strict validation for Cantainer.
 //!
 //! A manifest describes one *cant*: which executable to run, which of its arguments name files
 //! (so the launcher can grant exactly those files), and what else the cant may touch.

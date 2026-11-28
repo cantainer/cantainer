@@ -56,7 +56,7 @@ sigstore signing, cached sandboxes, shell integration, bootable OS image, Docker
 Cargo.toml                 # workspace
 crates/
   cantainer/               # published crate: `cant` binary (thin CLI)
-  cant-manifest/           # Cantfile / manifest types + validation
+  cant-manifest/           # manifest types + validation
   cant-launch/             # sandbox setup + exec (Landlock, seccomp, namespaces)
   cant-policy/             # capability model, attenuation, powerbox arg grants
   cant-store/              # content digests + FsStore (verified content-addressed store)

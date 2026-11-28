@@ -1,6 +1,6 @@
 # cant-manifest
 
-Manifest (`Cantfile`) types and strict validation for [Cantainer](https://github.com/cantainer/cantainer), which runs every executable as a least-privilege capsule.
+Manifest types and strict validation for [Cantainer](https://github.com/cantainer/cantainer), which runs every executable as a least-privilege capsule.
 
 This is an internal crate of the `cant` tool (crate `cantainer`). Its API is not stable.
 
