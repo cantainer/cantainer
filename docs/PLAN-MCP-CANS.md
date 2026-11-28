@@ -9,7 +9,8 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 1 done (0.0.6 released). Next is Phase 2, the Canfile spec.**
+Status as of 2026-11-29: **Phase 2: draft spec [CANFILE.md](CANFILE.md) written, waiting for the
+maintainer's review (its §8 has three open questions).**
 
 ## Goal
 
@@ -129,6 +130,15 @@ Progress:
 
 **Done when:** the maintainer approves the spec, with `server-memory` and `github-mcp-server`
 written in it as examples.
+
+Progress:
+
+- [x] Draft [CANFILE.md](CANFILE.md), both examples, three open questions (CA certificates,
+      `VERSION-REVISION` tags, where preset label additions are shown). 2026-11-29.
+- [ ] Not verified: `github-mcp-server` running in a can. Running the downloaded release binary
+      with network access was blocked by the session's safety classifier (2026-11-29); it needs
+      the maintainer's go-ahead, or it waits for Phase 5 (CI runs it).
+- [ ] Maintainer's review and answers to CANFILE.md §8.
 
 ## Phase 3: `cant build` (Rust), first recipe
 
