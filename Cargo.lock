@@ -252,8 +252,10 @@ dependencies = [
  "clap_complete",
  "clap_mangen",
  "rustix",
+ "serde",
  "signal-hook",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

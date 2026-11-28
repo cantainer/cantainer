@@ -159,7 +159,7 @@ Steps, one commit each, with tests:
 
 - [x] **3a** CA trust store in the runtime base (`/etc/ssl/certs`, `/etc/pki/tls/certs`,
       `/etc/ssl/cert.pem`), SECURITY.md note. `cant-launch`.
-- [ ] **3b** Canfile parser and validation, marker split, lock/human mismatch check,
+- [x] **3b** Canfile parser and validation, marker split, lock/human mismatch check,
       `cant build --explain` (label with the preset's additions). No downloads.
 - [ ] **3c** Verified downloader with a content-addressed cache (`~/.cache/cantainer/build`),
       SHA-256 and npm's SHA-512 `integrity`, using `cant-registry`'s HTTPS client.

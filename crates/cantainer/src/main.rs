@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+mod build;
 mod catalog;
 mod compose;
 mod scaffold;
@@ -61,6 +62,21 @@ enum Command {
         cant: String,
         /// Where to write the can (default: ./NAME.can)
         #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+    },
+    /// Build a can from a Canfile (docs/CANFILE.md; experimental). `--explain` shows what it
+    /// would build and the full label without building anything
+    Build {
+        /// The Canfile
+        canfile: PathBuf,
+        /// Resolve and download the sources and rewrite the Canfile's lock section
+        #[arg(long, conflicts_with = "explain")]
+        lock: bool,
+        /// Show the can, its inputs, the lock's state and the label; build nothing
+        #[arg(long)]
+        explain: bool,
+        /// Where to write the can (default: ./NAME.can)
+        #[arg(short = 'o', long = "output", conflicts_with_all = ["lock", "explain"])]
         output: Option<PathBuf>,
     },
     /// Merge builds of one can for different platforms (from `cant pack` on each) into one
@@ -219,6 +235,12 @@ fn main() -> ExitCode {
         Command::Run(args) => run(args, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
         Command::Pack { cant, output } => pack(&cant, output, &mut out),
+        Command::Build {
+            canfile,
+            lock,
+            explain,
+            output,
+        } => build_can(&canfile, lock, explain, output, &mut out),
         Command::Merge { cans, output } => merge(&cans, &output, &mut out),
         Command::Push { can, reference } => push(&can, &reference, &mut out),
         Command::Pull { reference } => pull(&reference, &mut out),
@@ -662,6 +684,28 @@ fn pack(name: &str, output: Option<PathBuf>, out: &mut String) -> Result<ExitCod
         packed.dir.display()
     );
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_can(
+    canfile: &Path,
+    lock: bool,
+    explain: bool,
+    _output: Option<PathBuf>,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let recipe = build::read(canfile).map_err(Failure::new)?;
+    if explain {
+        out.push_str(&build::explain(canfile, &recipe));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let what = if lock {
+        "cant build --lock"
+    } else {
+        "cant build"
+    };
+    Err(Failure::new(format!(
+        "{what} isn't implemented yet (docs/PLAN-MCP-CANS.md, Phase 3); --explain works"
+    )))
 }
 
 fn merge(cans: &[PathBuf], output: &Path, out: &mut String) -> Result<ExitCode, Failure> {

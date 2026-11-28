@@ -130,6 +130,7 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 
 | Table | What |
 |---|---|
+| `[lock.inputs]` | What the lock was made from: `version`, `runtime`, `source` and `license`, as written above the marker. `cant build` refuses a lock whose inputs differ from the human part (a *stale* lock) and `--explain` says what changed. |
 | `[lock.runtime.<arch>]` | `url` and `sha256` of the runtime's official archive, per architecture (not for `binary`). |
 | `[lock.source.<arch>]` | `url` and `sha256` of the `url` source, per architecture. |
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |

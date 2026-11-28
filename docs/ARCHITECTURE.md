@@ -322,6 +322,30 @@ unchanged.
 
 ## Cans (design only)
 
+### `cant build`: recipes for cans (2026-11-29, in progress)
+
+`cant build` turns a Canfile ([CANFILE.md](CANFILE.md)) into a can. Decisions, with the
+maintainer's approval (docs/PLAN-MCP-CANS.md, Phase 3):
+
+- **Declarative, presets instead of build steps.** A Canfile names pinned inputs and the label;
+  a preset (`node`, `binary`, later `python`) is fixed code that knows how to stage that runtime.
+  A preset may set environment variables and pass `HOME`, never widen the label (file grants
+  outside the can, network, programs); `--explain` and `inspect` show what it added and why.
+- **`cant build` downloads everything itself and checks every hash; npm and pip then run inside
+  a cant with no network** (`npm ci --offline`, `pip install --no-index`). Only `--lock`, which
+  resolves a new tree, runs them with network, still inside a cant and without `~`. Rejected:
+  "network only to the lock's hosts", which can't be enforced (Landlock filters ports, not
+  hosts); running npm on the host (install scripts and the network with the builder's rights).
+- **One file, lock embedded** after a marker line, with `[lock.inputs]` recording what it was
+  made from; a lock made from other inputs is stale and refused. Rejected: a separate
+  `Canfile.lock` (maintainer's choice); a format-preserving TOML rewrite (the generator owns
+  everything below the marker and rewrites only that).
+- **Code in the `cantainer` crate** (`src/build/`), not a new crate: it needs the packer and the
+  sandbox, which that crate already has, and a new crate needs a first manual publish. It can
+  move out if another tool needs it.
+- **Labels with `$CAN` paths, staged under `/opt/can/<name>`** inside the can, so every can lays
+  out its files the same way.
+
 ### Installed cans: hash a file when its stamp changes (2026-11-28)
 
 `cant run` used to hash a can's entrypoint and loader on every run and check only the size of
