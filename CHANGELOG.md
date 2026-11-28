@@ -24,6 +24,9 @@ Security-relevant changes are listed under **Security**.
 ### Documentation
 - [docs/USING-CANS.md](docs/USING-CANS.md): a guide to cans. The README, AGENTS, VISION,
   ARCHITECTURE and CONTRIBUTING describe cans and watched cants.
+- [docs/MCP-RUNTIMES.md](docs/MCP-RUNTIMES.md): MCP servers and Node/Python runtimes in cans, a
+  survey of how MCP servers are packaged, and a Node MCP server packed and run as a can.
+- [spec/can-format.md](spec/can-format.md): `$CAN` in `entrypoint.args`.
 
 ## [0.0.4] - 2026-11-16
 
