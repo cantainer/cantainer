@@ -320,14 +320,27 @@ fn pull_into(
                     platform.os, platform.architecture
                 ))
             })?;
-        let (manifest_bytes, _) = manifest_at(
-            &client,
-            &reference.clone_with_digest(mdesc.digest.clone()),
-            auth,
-            Some(&mdesc.digest),
-            &[MANIFEST_MEDIA_TYPE],
-        )
-        .await?;
+        // Every platform must carry the same manifest (spec §2.1), so fetch each platform's
+        // (small) image manifest and compare their configs; blobs come only for this one.
+        let mut manifest_bytes = None;
+        let mut configs = Vec::with_capacity(top.manifests.len());
+        for m in &top.manifests {
+            let (bytes, _) = manifest_at(
+                &client,
+                &reference.clone_with_digest(m.digest.clone()),
+                auth,
+                Some(&m.digest),
+                &[MANIFEST_MEDIA_TYPE],
+            )
+            .await?;
+            let doc: ImageManifest = json(&bytes, "manifest")?;
+            configs.push(doc.config.digest);
+            if m.digest == mdesc.digest {
+                manifest_bytes = Some(bytes);
+            }
+        }
+        cant_pack::layout::same_config(&configs).map_err(|e| msg(format!("{reference}: {e}")))?;
+        let manifest_bytes = manifest_bytes.expect("this platform's manifest is in the index");
         let manifest: ImageManifest = json(&manifest_bytes, "manifest")?;
         let hex = |d: &str| d.trim_start_matches("sha256:").to_string();
         write(&blobs.join(hex(&top_digest)), &top_bytes)?;

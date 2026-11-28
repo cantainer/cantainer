@@ -233,6 +233,214 @@ mod roundtrip {
         assert_ne!(std::fs::read(&stamps).expect("read"), b"not json");
     }
 
+    /// Writes `bytes` as a blob of `layout` and returns (digest, size).
+    fn blob(layout: &Path, bytes: &[u8]) -> (String, u64) {
+        let d = cant_store::Digest::of_bytes(bytes);
+        std::fs::write(layout.join("blobs/sha256").join(d.hex()), bytes).expect("blob");
+        (d.to_string(), bytes.len() as u64)
+    }
+
+    fn read_blob(layout: &Path, digest: &str) -> serde_json::Value {
+        let hex = digest.trim_start_matches("sha256:");
+        serde_json::from_slice(&std::fs::read(layout.join("blobs/sha256").join(hex)).expect("read"))
+            .expect("json")
+    }
+
+    /// A copy of the single-platform can `src` at `dst`, claiming platform `arch`, with an
+    /// extra manifest annotation (so its manifest differs, as another build's would), and
+    /// optionally another config or another name.
+    fn variant(src: &Path, dst: &Path, arch: &str, config: Option<&[u8]>, name: Option<&str>) {
+        let status = std::process::Command::new("cp")
+            .arg("-a")
+            .arg(src)
+            .arg(dst)
+            .status()
+            .expect("cp");
+        assert!(status.success());
+        let mut top: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dst.join("index.json")).expect("read"))
+                .expect("json");
+        let mut index = read_blob(dst, top["manifests"][0]["digest"].as_str().expect("digest"));
+        let mut manifest = read_blob(
+            dst,
+            index["manifests"][0]["digest"].as_str().expect("digest"),
+        );
+        if let Some(config) = config {
+            let (d, n) = blob(dst, config);
+            manifest["config"]["digest"] = d.into();
+            manifest["config"]["size"] = n.into();
+        }
+        manifest["annotations"]["org.example.build"] = arch.into();
+        let (d, n) = blob(dst, &serde_json::to_vec(&manifest).expect("json"));
+        index["manifests"][0]["digest"] = d.into();
+        index["manifests"][0]["size"] = n.into();
+        index["manifests"][0]["platform"]["architecture"] = arch.into();
+        let (d, n) = blob(dst, &serde_json::to_vec(&index).expect("json"));
+        top["manifests"][0]["digest"] = d.into();
+        top["manifests"][0]["size"] = n.into();
+        if let Some(name) = name {
+            top["manifests"][0]["annotations"][crate::layout::REF_ANNOTATION] = name.into();
+        }
+        std::fs::write(
+            dst.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("write");
+    }
+
+    fn other_arch() -> &'static str {
+        if crate::layout::this_platform().architecture == "arm64" {
+            "amd64"
+        } else {
+            "arm64"
+        }
+    }
+
+    #[test]
+    fn merge_combines_platforms_and_runs_this_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let a = pack_grep(&tmp);
+        let b = tmp.join("other.can");
+        variant(&a.dir, &b, other_arch(), None, None);
+
+        let out = tmp.join("merged.can");
+        let merged = crate::layout::merge(&[b.clone(), a.dir.clone()], &out).expect("merge");
+        assert_eq!(merged.name, "grep:1.0");
+        let mut archs: Vec<&str> = merged
+            .platforms
+            .iter()
+            .map(|p| p.architecture.as_str())
+            .collect();
+        assert_eq!(archs.len(), 2);
+        let sorted = archs.clone();
+        archs.sort_unstable();
+        assert_eq!(archs, sorted, "platforms are sorted");
+
+        // This machine's build is the same manifest as before, and it installs and runs.
+        let reader = crate::layout::Reader::open(&out).expect("open");
+        assert_eq!(
+            reader.can().expect("can").manifest_digest.to_string(),
+            a.manifest_digest
+        );
+        let data = tmp.join("data");
+        let can = crate::install::install(&out, &data).expect("install");
+        assert!(can.root.join(&can.tree.entrypoint.path).is_file());
+
+        // Shared files are stored once: the merged layout has only a few more blobs than
+        // one input (the other build's manifest and SBOM, and the new index).
+        let count = |p: &Path| {
+            std::fs::read_dir(p.join("blobs/sha256"))
+                .expect("ls")
+                .count()
+        };
+        assert!(
+            count(&out) <= count(&a.dir) + 3,
+            "{} vs {}",
+            count(&out),
+            count(&a.dir)
+        );
+
+        // Deterministic, whatever the input order.
+        let again = crate::layout::merge(&[a.dir.clone(), b.clone()], &tmp.join("again.can"))
+            .expect("merge again");
+        assert_eq!(again.index_digest, merged.index_digest);
+
+        // A merged can merges again (with nothing new it's a duplicate, so refused).
+        assert!(crate::layout::merge(&[out.clone(), b.clone()], &tmp.join("x.can")).is_err());
+        assert!(
+            !tmp.join("x.can").exists(),
+            "a failed merge leaves nothing behind"
+        );
+    }
+
+    #[test]
+    fn merge_refuses_different_cans() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let a = pack_grep(&tmp);
+        let err = |inputs: &[std::path::PathBuf], out: &str| {
+            let e = crate::layout::merge(inputs, &tmp.join(out)).expect_err("refused");
+            assert!(!tmp.join(out).exists());
+            e.to_string()
+        };
+
+        // The same build twice: the platform appears twice.
+        let msg = err(&[a.dir.clone(), a.dir.clone()], "dup.can");
+        assert!(msg.contains("appears twice"), "{msg}");
+
+        // Another manifest (label) on the other platform.
+        let mut changed = reader_config(&a.dir);
+        changed.extend_from_slice(b"# a different label\n");
+        let c = tmp.join("other-label.can");
+        variant(&a.dir, &c, other_arch(), Some(&changed), None);
+        let msg = err(&[a.dir.clone(), c], "label.can");
+        assert!(msg.contains("manifests differ"), "{msg}");
+
+        // Another can.
+        let d = tmp.join("other-name.can");
+        variant(&a.dir, &d, other_arch(), None, Some("sed:1.0"));
+        let msg = err(&[a.dir.clone(), d], "name.can");
+        assert!(msg.contains("only builds of the same can merge"), "{msg}");
+    }
+
+    /// The config bytes of a can for this platform.
+    fn reader_config(layout: &Path) -> Vec<u8> {
+        crate::layout::Reader::open(layout)
+            .expect("open")
+            .can()
+            .expect("can")
+            .config
+    }
+
+    #[test]
+    fn a_can_whose_platforms_differ_is_refused_when_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let a = pack_grep(&tmp);
+        let mut changed = reader_config(&a.dir);
+        changed.extend_from_slice(b"# a different label\n");
+        let c = tmp.join("other-label.can");
+        variant(&a.dir, &c, other_arch(), Some(&changed), None);
+
+        // Hand-build what merge refuses: one index listing both platforms.
+        let top: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(a.dir.join("index.json")).expect("read"))
+                .expect("json");
+        let mut index = read_blob(&a.dir, top["manifests"][0]["digest"].as_str().expect("d"));
+        let ctop: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(c.join("index.json")).expect("read"))
+                .expect("json");
+        let cindex = read_blob(&c, ctop["manifests"][0]["digest"].as_str().expect("d"));
+        index["manifests"]
+            .as_array_mut()
+            .expect("array")
+            .push(cindex["manifests"][0].clone());
+        // Bring the other build's blobs over, then point index.json at the new index.
+        for entry in std::fs::read_dir(c.join("blobs/sha256")).expect("ls") {
+            let entry = entry.expect("entry");
+            let to = a.dir.join("blobs/sha256").join(entry.file_name());
+            if !to.exists() {
+                std::fs::copy(entry.path(), to).expect("copy");
+            }
+        }
+        let (d, n) = blob(&a.dir, &serde_json::to_vec(&index).expect("json"));
+        let mut top = top;
+        top["manifests"][0]["digest"] = d.into();
+        top["manifests"][0]["size"] = n.into();
+        std::fs::write(
+            a.dir.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("write");
+
+        let e = crate::layout::Reader::open(&a.dir)
+            .expect("open")
+            .can()
+            .expect_err("refused");
+        assert!(e.to_string().contains("different manifests"), "{e}");
+    }
+
     #[test]
     fn a_can_manifest_cannot_be_packed_again() {
         let m = Manifest::from_toml_str(

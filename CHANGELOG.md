@@ -8,6 +8,16 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+- `cant merge A.can B.can … -o OUT.can` combines builds of one can for different
+  architectures into one multi-platform can, so one tag serves amd64 and arm64. It refuses
+  builds whose name, version or manifest differ.
+
+### Security
+- A can whose platforms carry different manifests is refused, by `cant merge`, by `cant run` on
+  a local can and by `cant pull`, so what a can may do can't depend on the machine it runs on
+  (spec §2.1). `cant pull` now fetches every platform's image manifest (small) to check this.
+
 ## [0.0.5] - 2026-11-28
 
 ### Added

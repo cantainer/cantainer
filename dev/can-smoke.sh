@@ -7,13 +7,14 @@
 # grep rather than cat: on Ubuntu 26.04 cat is a uutils multi-call program that refuses to run
 # when /proc/self/exe isn't itself, as happens through a can's loader (docs/CANS.md, Decision C).
 #   dev/can-smoke.sh run DIR    # run the cans in DIR here
+#   dev/can-smoke.sh merge DIR A B   # merge the cans packed in A and B (two architectures) into DIR
 #
 # Uses `cant` from PATH, or $CANT.
 set -euo pipefail
 
 cant=${CANT:-cant}
-cmd=${1:?usage: can-smoke.sh pack|run DIR}
-mkdir -p "${2:?usage: can-smoke.sh pack|run DIR}"
+cmd=${1:?usage: can-smoke.sh pack|run|merge DIR}
+mkdir -p "${2:?usage: can-smoke.sh pack|run|merge DIR}"
 dir=$(cd "$2" && pwd)
 . /etc/os-release
 here=$PRETTY_NAME
@@ -29,12 +30,26 @@ pack)
     rm -rf "$dir/$c.can"
     "$cant" pack "$c" -o "$dir/$c.can"
   done
-  echo "$here" >"$dir/packed-on"
+  echo "$here ($(uname -m))" >"$dir/packed-on"
+  ;;
+merge)
+  a=${3:?usage: can-smoke.sh merge DIR A B}
+  b=${4:?usage: can-smoke.sh merge DIR A B}
+  for c in grep git; do
+    rm -rf "$dir/$c.can"
+    "$cant" merge "$a/$c.can" "$b/$c.can" -o "$dir/$c.can"
+  done
+  # The same build twice is refused: a platform may appear only once.
+  if "$cant" merge "$a/grep.can" "$a/grep.can" -o "$dir/dup.can" 2>/dev/null; then
+    fail "merging a can with itself was accepted"
+  fi
+  [ ! -e "$dir/dup.can" ] || fail "a refused merge left $dir/dup.can behind"
+  echo "merged: $(cat "$a/packed-on") + $(cat "$b/packed-on")" >"$dir/packed-on"
   ;;
 run)
   packed_on=$(cat "$dir/packed-on")
   echo "cans packed on: $packed_on"
-  echo "running on:     $here"
+  echo "running on:     $here ($(uname -m))"
   "$cant" check
   work=$(mktemp -d)
   cd "$work"

@@ -170,3 +170,62 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: cans-fedora, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
+
+  # ---- Cans across architectures -------------------------------------------------------------
+  # One can for amd64 and arm64: pack on each architecture, `cant merge` the builds, and run the
+  # merged can on both. Each runner uses its own static `cant`.
+
+  cans-cant-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show && rustup target add aarch64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - run: cargo build --release --locked --target aarch64-unknown-linux-musl -p cantainer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cant-musl-arm64
+          path: target/aarch64-unknown-linux-musl/release/cant
+
+  cans-pack-arm64:
+    needs: cans-cant-arm64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: cant-musl-arm64, path: bin }
+      - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh pack cans
+      - uses: actions/upload-artifact@v4
+        with: { name: cans-arm64, path: cans }
+
+  cans-merge:
+    needs: [cans-pack-ubuntu, cans-pack-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: cant-musl, path: bin }
+      - uses: actions/download-artifact@v4
+        with: { name: cans-ubuntu, path: amd64 }
+      - uses: actions/download-artifact@v4
+        with: { name: cans-arm64, path: arm64 }
+      - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh merge cans amd64 arm64
+      - uses: actions/upload-artifact@v4
+        with: { name: cans-merged, path: cans }
+
+  cans-run-merged:
+    needs: [cans-merge, cans-cant-arm64]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, cant: cant-musl }
+          - { runner: ubuntu-24.04-arm, cant: cant-musl-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "${{ matrix.cant }}", path: bin }
+      - uses: actions/download-artifact@v4
+        with: { name: cans-merged, path: cans }
+      - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans

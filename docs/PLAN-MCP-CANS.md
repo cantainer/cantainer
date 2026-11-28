@@ -50,7 +50,7 @@ Dockerfile is weak. Each line is a goal with a check, not a claim until the chec
 |---|---|---|
 | No lock; `FROM node:24` and `npm install` float | Every input pinned by hash in the file's lock section | build refuses an unpinned input |
 | `RUN` has the network and the whole build context | Build steps are fixed by the preset; npm/pip run inside a cant, network only to the pinned hosts | a probe in a test recipe can't reach other hosts or `~` |
-| Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (needs `SOURCE_DATE_EPOCH`, Phase 3) |
+| Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (`SOURCE_DATE_EPOCH` exists; Phase 3 checks the rest) |
 | An image has no permission label | The label is the policy the kernel enforces, at the top of the file | already true (`cant run`) |
 | Layers dedupe only when identical | Per-file dedupe across all cans | already true (store, registry) |
 | SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 7 |
@@ -124,8 +124,9 @@ ARCHITECTURE.md design note before building. Pieces, in order:
 
 1. **Prove the lock idea first:** `npm ci` accepts a `package-lock.json` rebuilt from
    `[lock.npm]` lines. If not, embed npm's lock verbatim (Phase 2 fallback).
-2. **`SOURCE_DATE_EPOCH` in `cant pack`:** the SBOM timestamp and `org.opencontainers.image.created`
-   come from it when set, so the same inputs give the same can digest.
+2. **Reproducible packing:** `cant pack` already takes its timestamps from `SOURCE_DATE_EPOCH`
+   (found 2026-11-29); check that nothing else differs between two packs of the same inputs
+   (file order, modes, SBOM fields), and have `cant build` set it from the Canfile's commit.
 3. **Stripping:** ELF executables `--strip-all`, libraries `--strip-unneeded`. Decide in the
    design note between the host's `strip` (run inside a cant) and an in-process rewriter.
 4. **Sandboxed staging:** npm/pip run inside a cant: network only for the pinned downloads,

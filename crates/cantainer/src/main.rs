@@ -63,6 +63,18 @@ enum Command {
         #[arg(short = 'o', long = "output")]
         output: Option<PathBuf>,
     },
+    /// Merge builds of one can for different platforms (from `cant pack` on each) into one
+    /// multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build
+    /// must have the same name, version and manifest, so the can declares the same rights on
+    /// every platform
+    Merge {
+        /// The cans to merge (layout directories), at least two
+        #[arg(required = true, num_args = 2..)]
+        cans: Vec<PathBuf>,
+        /// Where to write the merged can
+        #[arg(short = 'o', long = "output", required = true)]
+        output: PathBuf,
+    },
     /// Push a can (a directory made by `cant pack`) to a registry:
     /// `cant push grep.can ghcr.io/you/grep:3.11`. Credentials: CANT_REGISTRY_USER and
     /// CANT_REGISTRY_TOKEN
@@ -207,6 +219,7 @@ fn main() -> ExitCode {
         Command::Run(args) => run(args, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
         Command::Pack { cant, output } => pack(&cant, output, &mut out),
+        Command::Merge { cans, output } => merge(&cans, &output, &mut out),
         Command::Push { can, reference } => push(&can, &reference, &mut out),
         Command::Pull { reference } => pull(&reference, &mut out),
         Command::Show { cant } => show(&cant, &mut out),
@@ -647,6 +660,31 @@ fn pack(name: &str, output: Option<PathBuf>, out: &mut String) -> Result<ExitCod
         out,
         "run it with: cant run {} ARGS...",
         packed.dir.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn merge(cans: &[PathBuf], output: &Path, out: &mut String) -> Result<ExitCode, Failure> {
+    if output.exists() {
+        return Err(Failure::new(format!(
+            "{} already exists; remove it or choose another with -o",
+            output.display()
+        )));
+    }
+    let merged = cant_pack::layout::merge(cans, output)
+        .map_err(|e| Failure::new(format!("can't merge: {e}")))?;
+    let platforms: Vec<String> = merged
+        .platforms
+        .iter()
+        .map(|p| format!("{}/{}", p.os, p.architecture))
+        .collect();
+    outln!(
+        out,
+        "merged {} into {}: {} ({})",
+        merged.name,
+        merged.dir.display(),
+        platforms.join(", "),
+        merged.index_digest
     );
     Ok(ExitCode::SUCCESS)
 }

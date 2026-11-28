@@ -281,6 +281,13 @@ impl Reader {
                 if index.artifact_type.as_deref() != Some(ARTIFACT_TYPE) {
                     return Err(Error::Invalid(vec!["not a can (artifactType)".into()]));
                 }
+                // Every platform must carry the same manifest (spec §2.1): read them all.
+                let mut configs = Vec::with_capacity(index.manifests.len());
+                for m in &index.manifests {
+                    let doc: ImageManifest = Self::parse(&self.read_doc(m)?, "manifest")?;
+                    configs.push(doc.config.digest);
+                }
+                same_config(&configs)?;
                 index
                     .manifests
                     .into_iter()
@@ -346,5 +353,198 @@ impl Reader {
             tree,
             sbom,
         })
+    }
+}
+
+/// Refuses a can whose platforms carry different manifests (configs), so what a can may do
+/// can't depend on the machine it runs on (spec §2.1).
+pub fn same_config(config_digests: &[String]) -> Result<(), Error> {
+    match config_digests.split_first() {
+        Some((first, rest)) if rest.iter().any(|d| d != first) => Err(Error::Invalid(vec![
+            "the can's platforms carry different manifests; every platform must declare the \
+             same rights"
+                .into(),
+        ])),
+        _ => Ok(()),
+    }
+}
+
+// ---- merging ---------------------------------------------------------------------------------
+
+/// The result of [`merge`].
+#[derive(Debug)]
+pub struct Merged {
+    pub dir: PathBuf,
+    /// `NAME:VERSION`.
+    pub name: String,
+    /// The platforms in the merged can, in index order.
+    pub platforms: Vec<Platform>,
+    /// Digest of the merged can's index.
+    pub index_digest: String,
+}
+
+/// One platform's manifest in an input can.
+struct Part<'a> {
+    reader: &'a Reader,
+    desc: Descriptor,
+    bytes: Vec<u8>,
+    manifest: ImageManifest,
+}
+
+impl Reader {
+    /// The can index's descriptor in `index.json` and the can index itself.
+    fn can_index(&self) -> Result<(Descriptor, ImageIndex), Error> {
+        let index_path = self.dir.join("index.json");
+        let top_bytes = std::fs::read(&index_path).map_err(|e| io_err(&index_path, e))?;
+        let top: ImageIndex = Self::parse(&top_bytes, "index.json")?;
+        let [entry] = top.manifests.as_slice() else {
+            return Err(Error::Invalid(vec![
+                "index.json must point at exactly one can".into(),
+            ]));
+        };
+        if entry.media_type != INDEX_MEDIA_TYPE {
+            return Err(Error::Invalid(vec![
+                "expected a can index in index.json".into(),
+            ]));
+        }
+        let index: ImageIndex = Self::parse(&self.read_doc(entry)?, "can index")?;
+        if index.artifact_type.as_deref() != Some(ARTIFACT_TYPE) {
+            return Err(Error::Invalid(vec!["not a can (artifactType)".into()]));
+        }
+        Ok((entry.clone(), index))
+    }
+}
+
+/// Merges cans (`cant pack` layouts, or earlier merges) into one can at `out` whose index lists
+/// every platform. Every input must be the same can: one name and version, and a byte-identical
+/// manifest, so the label is the same on every platform. No platform may appear twice. The
+/// output is deterministic: platforms sorted by OS and architecture, blobs stored once.
+pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<Merged, Error> {
+    if inputs.is_empty() {
+        return Err(Error::Invalid(vec!["nothing to merge".into()]));
+    }
+    let readers = inputs
+        .iter()
+        .map(|p| Reader::open(p))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut name: Option<String> = None;
+    let mut parts: Vec<Part<'_>> = Vec::new();
+    for (reader, path) in readers.iter().zip(inputs) {
+        let (entry, index) = reader.can_index()?;
+        let ref_name = entry
+            .annotations
+            .get(REF_ANNOTATION)
+            .cloned()
+            .ok_or_else(|| {
+                Error::Invalid(vec![format!("{}: the can has no name", path.display())])
+            })?;
+        match &name {
+            Some(n) if *n != ref_name => {
+                return Err(Error::Invalid(vec![format!(
+                    "{} is {ref_name}, not {n}: only builds of the same can merge",
+                    path.display()
+                )]));
+            }
+            _ => name = Some(ref_name),
+        }
+        for desc in index.manifests {
+            if desc.media_type != MANIFEST_MEDIA_TYPE || desc.platform.is_none() {
+                return Err(Error::Invalid(vec![format!(
+                    "{}: a platform entry is not a platform manifest",
+                    path.display()
+                )]));
+            }
+            let bytes = reader.read_doc(&desc)?;
+            let manifest: ImageManifest = Reader::parse(&bytes, "manifest")?;
+            if manifest.artifact_type.as_deref() != Some(ARTIFACT_TYPE)
+                || manifest.config.media_type != CONFIG_MEDIA_TYPE
+                || manifest
+                    .annotations
+                    .get(FORMAT_ANNOTATION)
+                    .map(String::as_str)
+                    != Some("1")
+            {
+                return Err(Error::Invalid(vec![format!(
+                    "{}: not a format 1 can manifest",
+                    path.display()
+                )]));
+            }
+            parts.push(Part {
+                reader,
+                desc,
+                bytes,
+                manifest,
+            });
+        }
+    }
+    let configs: Vec<String> = parts
+        .iter()
+        .map(|p| p.manifest.config.digest.clone())
+        .collect();
+    same_config(&configs).map_err(|_| {
+        Error::Invalid(vec![
+            "the inputs' manifests differ; every platform of a can must declare the same \
+             rights (compare them with cant inspect)"
+                .into(),
+        ])
+    })?;
+    let platform_of = |p: &Part<'_>| p.desc.platform.clone().expect("checked above");
+    parts.sort_by(|a, b| {
+        let (pa, pb) = (platform_of(a), platform_of(b));
+        (pa.os, pa.architecture).cmp(&(pb.os, pb.architecture))
+    });
+    if let Some(w) = parts
+        .windows(2)
+        .find(|w| platform_of(&w[0]) == platform_of(&w[1]))
+    {
+        let p = platform_of(&w[0]);
+        return Err(Error::Invalid(vec![format!(
+            "{}/{} appears twice",
+            p.os, p.architecture
+        )]));
+    }
+
+    let writer = Writer::create(out)?;
+    let written = (|| {
+        for part in &parts {
+            for blob in std::iter::once(&part.manifest.config).chain(&part.manifest.layers) {
+                let d = blob.parsed_digest()?;
+                let copied = writer.put_file(&blob.media_type, &part.reader.blob_path(&d))?;
+                if copied.digest != blob.digest || copied.size != blob.size {
+                    return Err(Error::Invalid(vec![format!(
+                        "blob {} doesn't match its descriptor",
+                        blob.digest
+                    )]));
+                }
+            }
+            // The manifest's exact bytes, so its digest (and any signature over it) is kept.
+            writer.put_bytes(MANIFEST_MEDIA_TYPE, &part.bytes)?;
+        }
+        let index = ImageIndex {
+            schema_version: 2,
+            media_type: INDEX_MEDIA_TYPE.into(),
+            artifact_type: Some(ARTIFACT_TYPE.into()),
+            manifests: parts.iter().map(|p| p.desc.clone()).collect(),
+            annotations: BTreeMap::new(),
+        };
+        let mut index_desc = writer.put_json(INDEX_MEDIA_TYPE, &index)?;
+        index_desc.artifact_type = Some(ARTIFACT_TYPE.into());
+        let name = name.clone().expect("at least one input");
+        index_desc.annotations.insert(REF_ANNOTATION.into(), name);
+        let digest = index_desc.digest.clone();
+        writer.finish(index_desc)?;
+        Ok(digest)
+    })();
+    match written {
+        Ok(index_digest) => Ok(Merged {
+            dir: out.to_path_buf(),
+            name: name.expect("at least one input"),
+            platforms: parts.iter().map(platform_of).collect(),
+            index_digest,
+        }),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(out);
+            Err(e)
+        }
     }
 }

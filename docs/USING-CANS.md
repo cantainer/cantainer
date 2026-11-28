@@ -45,6 +45,7 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 |---|---|
 | `cant pack CANT [-o DIR]` | Makes a can from a cant (a built-in name, or a manifest path). The output is an OCI image layout directory (`NAME.can/`). |
 | `cant run ./NAME.can ARGS...` | Installs the can into the store, if it isn't there yet, and runs it. |
+| `cant merge A.can B.can … -o DIR` | Combines builds of one can for different architectures (each made by `cant pack` on that architecture) into one can. Refused unless every build has the same name, version and manifest, so the can declares the same rights everywhere. |
 | `cant push DIR HOST/NAME:TAG` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. |
 | `cant pull HOST/NAME:TAG` | Downloads a can and installs it. Only the files missing from your store are downloaded. `HOST/NAME@sha256:…` pins a digest. |
 | `cant run HOST/NAME:TAG ARGS...` | Runs a can you pulled. |
@@ -126,7 +127,9 @@ executable by it, never writable. Static programs (most Go programs, for example
   it fails with "Permission denied". Most git commands are built in and work.
 - **No network host limits.** A `network = { allow = [...] }` label is shown and enforced as
   unrestricted network until host filtering exists ([CANS.md](CANS.md), Decision A).
-- **Linux only**, x86_64 and aarch64. A can's libraries come from the machine it was packed on.
+- **Linux only**, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
+  so pack on each architecture and `cant merge` the builds; one tag then serves both, and
+  `cant pull` and `cant run` pick this machine's.
   `cant audit` (known vulnerabilities, closure age) isn't there yet.
 - **Licenses:** packing GPL or LGPL programs (which includes glibc) and publishing the cans makes
   you a distributor. Publish the sources too. `cant` will help with this ([CANS.md](CANS.md) §8);

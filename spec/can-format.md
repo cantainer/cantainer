@@ -1,6 +1,7 @@
 # The can format
 
-**Version:** 1.0-draft (2026-11-16; `$CAN` in `entrypoint.args` added 2026-11-28). This document is versioned on its own, apart from the
+**Version:** 1.0-draft (2026-11-16; `$CAN` in `entrypoint.args` added 2026-11-28; one manifest
+for every platform 2026-11-29). This document is versioned on its own, apart from the
 Cantainer runtime. Another runtime can implement it without implementing Cantainer. Reference
 implementation: [Cantainer](https://github.com/cantainer/cantainer) (`cant pack`, `cant run`).
 
@@ -31,6 +32,11 @@ image manifest per platform.
 - Each entry in `manifests` MUST have `platform.os` and `platform.architecture`
   (`linux/amd64` and `linux/arm64` at the time of writing; GOARCH names as in the OCI spec).
   A runtime MUST select the entry matching its own platform and MUST refuse a can that has none.
+- **Every platform carries the same manifest.** The `config` of every entry's image manifest
+  MUST have the same digest, so what a can may do doesn't depend on the machine it runs on. A
+  runtime MUST check this before running any platform's build (fetching every entry's image
+  manifest is enough; their blobs are not needed) and MUST refuse a can that breaks it. Builds
+  for different platforms are otherwise independent: their trees, files and SBOMs differ.
 - A can for a single platform MAY be published as a bare image manifest.
 
 ### 2.2 Image manifest (per platform)
