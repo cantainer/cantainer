@@ -9,7 +9,8 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 0 done, next is Phase 1 (`cant merge`).**
+Status as of 2026-11-29: **Phase 1 in progress: `cant merge` landed (50d1933); waiting on CI,
+then release 0.0.6.**
 
 ## Goal
 
@@ -88,6 +89,20 @@ MUST be identical), `docs/USING-CANS.md`, CHANGELOG.
 duplicate platforms); a can merged from an amd64 and an arm64 pack pushes to GHCR (private),
 and pulls and runs on both architectures; `dev/check.sh` and CI green; 0.0.6 released through
 `dev/release.sh` with the maintainer's approval at the `release` gate.
+
+Progress:
+
+- [x] `cant merge`, the same-manifest rule in the spec (§2.1) and in readers (`Reader::can`,
+      `cant pull`), unit tests (3 new, 137 total), docs, CHANGELOG. 50d1933.
+- [x] By hand: `grep` and `server-memory` packed on amd64 and arm64, merged, run on arm64; a
+      build with `network = true` refused. The amd64 VM (Rosetta) can pack but not run cans:
+      Landlock syscalls are unavailable to x86_64 programs there (see working notes).
+- [x] CI jobs `cans-cant-arm64`, `cans-pack-arm64`, `cans-merge`, `cans-run-merged` (x86_64
+      and arm64 runners). 50d1933.
+- [ ] CI green on 50d1933, including the new jobs.
+- [ ] Push a merged can to GHCR (private), pull and run it on both architectures. Folded into
+      Phase 4's workflow if a manual push from here isn't possible.
+- [ ] 0.0.6 released.
 
 ## Phase 2: the Can file format (spec only)
 
@@ -191,7 +206,9 @@ out of experimental.
 - **Git identity:** commits must be `Arie Radle <arieradle@gmail.com>`; set it in each clone's
   `.git/config` before the first commit (this Mac has no global identity; 2026-11-28).
 - **Linux checks:** OrbStack VMs `cant-ubuntu` (Ubuntu 26.04) and `cant-fedora` (Fedora 42),
-  arm64. Run `dev/check.sh` in `cant-ubuntu` with `CARGO_TARGET_DIR=$HOME/target`; the repo is
+  arm64. `cant-ubuntu-amd64` (Ubuntu 26.04, x86_64 under Rosetta) builds and **packs** amd64
+  cans, but can't **run** cants (no Landlock for x86_64 programs under Rosetta) and its GNU tar
+  can't extract (use Python `tarfile`); amd64 runs are checked in CI only. Run `dev/check.sh` in `cant-ubuntu` with `CARGO_TARGET_DIR=$HOME/target`; the repo is
   visible there at the same path. x86_64 and riscv64 are checked by CI only.
 - **After every push:** check CI (`env -u GITHUB_TOKEN gh run list`), per CLAUDE.md.
 - **Releases:** `dev/release.sh X.Y.Z` in `cant-ubuntu` with `RELEASE_SKIP_CI_CHECK=1` after
