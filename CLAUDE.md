@@ -178,7 +178,6 @@ verification of installed cans) through every channel. Next: Phase 1, `cant merg
 
 Earlier list (as of 2026-11-16):
 
-
 1. **0.0.4 released 2026-11-16** through every channel (crates.io: all 7 crates; GitHub release
    with static binaries, .deb, .rpm, signed SHA256SUMS; APT and RPM repos; Homebrew tap).
    `cant-pack` and `cant-registry` were first published by the `publish-new-crates` workflow
