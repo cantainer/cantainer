@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-11-28
+
 ### Added
 - `cant merge A.can B.can … -o OUT.can` combines builds of one can for different
   architectures into one multi-platform can, so one tag serves amd64 and arm64. It refuses
@@ -172,7 +174,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/cantainer/cantainer/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/cantainer/cantainer/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/cantainer/cantainer/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/cantainer/cantainer/compare/v0.0.1...v0.0.3
