@@ -115,6 +115,10 @@ pub struct Build {
 pub struct Test {
     #[serde(default)]
     pub mcp: bool,
+    /// Arguments for the `mcp` test, run in a new empty directory: `["."]` gives a server that
+    /// needs a directory (server-filesystem) that empty one.
+    #[serde(default)]
+    pub args: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     pub run: Option<Vec<String>>,
@@ -373,6 +377,14 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
             (true, Some(_)) => bad.push("test: choose `mcp = true` or `run`, not both".into()),
             (false, None) => bad.push("test: needs `mcp = true` or `run = [...]`".into()),
             _ => {}
+        }
+        if !t.args.is_empty() && !t.mcp {
+            bad.push("test.args go with `mcp = true` (`run` is its own argument list)".into());
+        }
+        for (i, a) in t.args.iter().chain(t.run.iter().flatten()).enumerate() {
+            if a.contains('\0') {
+                bad.push(format!("test: argument {i} contains a NUL byte"));
+            }
         }
     }
     if !bad.is_empty() {
@@ -930,6 +942,16 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
                 "mcp = true\nrun = [\"--version\"]",
                 "not both",
             ),
+            (
+                "mcp = true",
+                "run = [\"--version\"]\nargs = [\".\"]",
+                "test.args go with `mcp = true`",
+            ),
+            (
+                "mcp = true",
+                "mcp = true\nargs = [\"a\\u0000b\"]",
+                "contains a NUL byte",
+            ),
             ("https://raw.", "http://raw.", "must be an https:// URL"),
             (
                 "fs.rw = [\"~/.local",
@@ -952,6 +974,12 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             let msg = err(&MEMORY.replacen(from, to, 1));
             assert!(msg.contains(expect), "{to}: {msg}");
         }
+        let with_args = parse(
+            &MEMORY.replacen("mcp = true", "mcp = true\nargs = [\".\"]", 1),
+            Options::default(),
+        )
+        .expect("test.args with mcp");
+        assert_eq!(with_args.canfile.test.expect("test").args, ["."]);
         let g = [
             (
                 "arch = { amd64 = \"x86_64\", arm64 = \"arm64\" }",

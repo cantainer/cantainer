@@ -132,13 +132,22 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
     line(
         "test:",
         &match &c.test {
-            Some(t) if t.mcp && t.env.is_empty() => {
-                "MCP initialize + tools/list from an empty store".into()
+            Some(t) if t.mcp => {
+                let mut s = String::from("MCP initialize + tools/list from an empty store");
+                if !t.args.is_empty() {
+                    s.push_str(&format!(
+                        ", started with {:?} in an empty directory",
+                        t.args
+                    ));
+                }
+                if !t.env.is_empty() {
+                    s.push_str(&format!(
+                        ", with {} set for the test only",
+                        t.env.keys().cloned().collect::<Vec<_>>().join(", ")
+                    ));
+                }
+                s
             }
-            Some(t) if t.mcp => format!(
-                "MCP initialize + tools/list from an empty store, with {} set for the test only",
-                t.env.keys().cloned().collect::<Vec<_>>().join(", ")
-            ),
             Some(t) => format!("run with {:?}", t.run.as_deref().unwrap_or_default()),
             None => "none (cantainer/cans requires one)".into(),
         },
@@ -210,6 +219,11 @@ mod tests {
             1,
         ));
         assert!(t.contains("test:       run with [\"--version\"]"), "{t}");
+        let a = explained(&MEMORY.replacen("mcp = true\n", "mcp = true\nargs = [\".\"]\n", 1));
+        assert!(
+            a.contains("started with [\".\"] in an empty directory"),
+            "{a}"
+        );
         let none = explained(&MEMORY.replacen("\n[test]\nmcp = true\n", "\n", 1));
         assert!(
             none.contains("none (cantainer/cans requires one)"),

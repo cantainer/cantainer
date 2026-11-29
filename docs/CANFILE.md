@@ -103,6 +103,7 @@ What CI runs after pulling the built can into an empty store, on every architect
 | Field | Meaning |
 |---|---|
 | `mcp = true` | Start the can, send MCP `initialize` and `tools/list` over stdio, and require an answer to both with at least one tool. |
+| `args` | With `mcp`: arguments to start the can with, in a new empty directory, so `["."]` gives a server that needs a directory (server-filesystem) that empty one and nothing else. Added 2026-11-29 (`cant` 0.0.11) for server-filesystem, which exits without one. |
 | `env` | Variables for the test run only (never in the can): `{ GITHUB_PERSONAL_ACCESS_TOKEN = "test" }`. |
 | `run` | Instead of `mcp`: arguments to run with, which must exit 0: `["--version"]`. |
 

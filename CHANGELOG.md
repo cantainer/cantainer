@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A Canfile's `[test]` takes `args` for the MCP test, which runs in a new empty directory:
+  `args = ["."]` starts a server that needs a directory (`server-filesystem`) with that empty
+  one. `--explain` shows them.
+
 ## [0.0.10] - 2026-11-29
 
 ### Changed
