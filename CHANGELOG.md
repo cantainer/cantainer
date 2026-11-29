@@ -19,6 +19,16 @@ Security-relevant changes are listed under **Security**.
   `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf`, `/etc/gai.conf`), as part of the runtime
   base. Before, a can with network access couldn't look up a host name unless its manifest
   listed them.
+- `cant build` records where a can came from, as CANFILE.md §3.5 says:
+  `org.opencontainers.image.source` (the repository's `origin` as a plain https URL, never with
+  credentials) and `org.opencontainers.image.revision` (the Canfile's last commit, so unrelated
+  commits don't change the digest).
+
+### Fixed
+
+- `cant build` of a Canfile with uncommitted changes no longer calls the can reproducible: the
+  last commit's time and revision don't describe what was built. It says so, and leaves the
+  revision out.
 
 ## [0.0.8] - 2026-11-29
 

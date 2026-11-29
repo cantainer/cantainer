@@ -379,20 +379,34 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         elf_roots: Vec::new(),
     });
     let (created, reproducible) = source_date(path);
+    let provenance = provenance(path);
     if !reproducible {
         staged.notes.borrow_mut().push(
             "not reproducible: the Canfile isn't committed in git and SOURCE_DATE_EPOCH isn't set, \
              so the can's time is now"
                 .into(),
         );
+    } else if provenance.dirty {
+        staged.notes.borrow_mut().push(
+            "not reproducible: the Canfile has uncommitted changes, so its last commit (time and \
+             revision) doesn't describe what was built; commit it first"
+                .into(),
+        );
+    }
+    let mut annotations = std::collections::BTreeMap::from([(
+        "org.cantainer.can.preset".to_string(),
+        r.runtime.preset().to_string(),
+    )]);
+    if let Some(source) = provenance.source {
+        annotations.insert("org.opencontainers.image.source".into(), source);
+    }
+    if let Some(revision) = provenance.revision {
+        annotations.insert("org.opencontainers.image.revision".into(), revision);
     }
     let opts = cant_pack::pack::PackOptions {
         stage_root: Some(staged.root.clone()),
         created,
-        annotations: std::collections::BTreeMap::from([(
-            "org.cantainer.can.preset".to_string(),
-            r.runtime.preset().to_string(),
-        )]),
+        annotations,
         packages,
         pedigree,
     };
@@ -420,29 +434,110 @@ fn source_date(canfile: &Path) -> (Option<String>, bool) {
     }
 }
 
-/// The last commit time of `file` in its git repository. git runs with hooks and filesystem
-/// monitors switched off, so it can't run the repository's own code.
-fn commit_time(file: &Path) -> Option<u64> {
+/// Runs git in `file`'s directory with `args`, then `-- <file name>` if `with_file`; its
+/// trimmed output if it succeeded. git runs with hooks and filesystem monitors switched off,
+/// so it can't run the repository's own code.
+fn git(file: &Path, args: &[&str], with_file: bool) -> Option<String> {
     let dir = file
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let out = std::process::Command::new("git")
-        .args([
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-        ])
-        .arg("-C")
-        .arg(dir)
-        .args(["log", "-1", "--format=%ct", "--"])
-        .arg(file.file_name()?)
+    let mut cmd = std::process::Command::new("git");
+    cmd.args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+    ])
+    .arg("-C")
+    .arg(dir)
+    .args(args);
+    if with_file {
+        cmd.arg("--").arg(file.file_name()?);
+    }
+    let out = cmd
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
         .ok()?;
-    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8(out.stdout).ok()?.trim().to_string())
+}
+
+/// The last commit time of `file` in its git repository.
+fn commit_time(file: &Path) -> Option<u64> {
+    git(file, &["log", "-1", "--format=%ct"], true)?
+        .parse()
+        .ok()
+}
+
+/// Where a can was built from (docs/CANFILE.md §3.5), for the OCI `source` and `revision`
+/// annotations.
+#[derive(Debug, Default, PartialEq)]
+struct Provenance {
+    /// The repository's `origin`, as a plain https URL.
+    source: Option<String>,
+    /// The Canfile's last commit, if the Canfile has no uncommitted changes.
+    revision: Option<String>,
+    /// The Canfile has uncommitted changes.
+    dirty: bool,
+}
+
+fn provenance(canfile: &Path) -> Provenance {
+    let Some(commit) = git(canfile, &["log", "-1", "--format=%H"], true).filter(|c| !c.is_empty())
+    else {
+        return Provenance::default();
+    };
+    let dirty = git(canfile, &["status", "--porcelain"], true).is_none_or(|s| !s.is_empty());
+    Provenance {
+        source: git(canfile, &["remote", "get-url", "origin"], false)
+            .as_deref()
+            .and_then(https_url),
+        revision: (!dirty).then_some(commit),
+        dirty,
+    }
+}
+
+/// A git remote as a plain `https://host/path` URL, without credentials or `.git`:
+/// `git@github.com:o/r.git`, `ssh://git@github.com/o/r`, `https://user:token@github.com/o/r.git`
+/// all give `https://github.com/o/r`. Anything else (a local path, another scheme) gives None.
+fn https_url(remote: &str) -> Option<String> {
+    let (host, path) = if let Some(rest) = remote
+        .strip_prefix("https://")
+        .or_else(|| remote.strip_prefix("ssh://"))
+    {
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        // An ssh port (`ssh://git@host:2222/…`) isn't the web one.
+        let host = if remote.starts_with("ssh://") {
+            host.split_once(':').map_or(host, |(h, _)| h)
+        } else {
+            host
+        };
+        (host, path)
+    } else if let Some((user_host, path)) = remote.split_once(':') {
+        // scp-like `git@host:owner/repo`; not a URL with a scheme, not a local path.
+        if user_host.contains('/') || path.starts_with('/') || !user_host.contains('@') {
+            return None;
+        }
+        (
+            user_host.rsplit_once('@').map_or(user_host, |(_, h)| h),
+            path,
+        )
+    } else {
+        return None;
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._/".contains(c))
+    };
+    (ok(host) && ok(path) && !path.split('/').any(|p| p.is_empty() || p == ".."))
+        .then(|| format!("https://{host}/{path}"))
 }
 
 /// Puts the license file in place: the one fetched from `build.license`, or the program's own,
@@ -584,6 +679,54 @@ mod tests {
             "x"
         ]));
         assert_eq!(commit_time(&f), Some(1_700_000_000));
+
+        // Provenance: the commit, and the remote as https without credentials.
+        let p = provenance(&f);
+        assert_eq!(p.revision.as_deref().map(str::len), Some(40), "{p:?}");
+        assert!(!p.dirty);
+        assert_eq!(p.source, None, "no remote");
+        assert!(git(&[
+            "remote",
+            "add",
+            "origin",
+            "https://x-access-token:secret@github.com/cantainer/cans.git"
+        ]));
+        assert_eq!(
+            provenance(&f).source.as_deref(),
+            Some("https://github.com/cantainer/cans")
+        );
+        std::fs::write(&f, "changed").expect("write");
+        let p = provenance(&f);
+        assert!(p.dirty && p.revision.is_none(), "{p:?}");
+    }
+
+    #[test]
+    fn remotes_become_plain_https_urls() {
+        for (remote, url) in [
+            ("https://github.com/o/r.git", Some("https://github.com/o/r")),
+            ("https://github.com/o/r", Some("https://github.com/o/r")),
+            (
+                "https://user:token@github.com/o/r.git",
+                Some("https://github.com/o/r"),
+            ),
+            ("git@github.com:o/r.git", Some("https://github.com/o/r")),
+            (
+                "ssh://git@github.com:22/o/r.git",
+                Some("https://github.com/o/r"),
+            ),
+            (
+                "ssh://git@gitlab.example.com/group/sub/r",
+                Some("https://gitlab.example.com/group/sub/r"),
+            ),
+            ("/srv/git/r.git", None),
+            ("../r", None),
+            ("file:///srv/r", None),
+            ("C:/r", None),
+            ("https://github.com/o/../r", None),
+            ("https://github.com/o/r?x=1", None),
+        ] {
+            assert_eq!(https_url(remote).as_deref(), url, "{remote}");
+        }
     }
 
     #[test]

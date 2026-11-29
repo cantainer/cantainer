@@ -550,6 +550,59 @@ fn builds_of_a_committed_canfile_are_reproducible() {
     assert_eq!(manifest_digest(&one), manifest_digest(&two));
     let index = |n: &str| std::fs::read(f.root.join(n).join("index.json")).expect("index");
     assert_eq!(index("one.can"), index("two.can"));
+
+    // Traceable: the repository (never its credentials) and the Canfile's commit.
+    assert!(git(&[
+        "remote",
+        "add",
+        "origin",
+        "https://x-access-token:secret@github.com/cantainer/cans.git"
+    ]));
+    let o = f.cant(&["build", canfile, "-o", "traced.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let annotations = manifest_annotations(&f.root.join("traced.can"));
+    assert_eq!(
+        annotations["org.opencontainers.image.source"],
+        "https://github.com/cantainer/cans"
+    );
+    let revision = annotations["org.opencontainers.image.revision"]
+        .as_str()
+        .expect("revision");
+    assert_eq!(revision.len(), 40, "{revision}");
+    assert!(
+        !std::fs::read_to_string(f.root.join("traced.can/index.json"))
+            .expect("index")
+            .contains("secret")
+    );
+
+    // Uncommitted changes: built, but not called reproducible, and no revision.
+    let text = std::fs::read_to_string(canfile).expect("read");
+    std::fs::write(canfile, format!("{text}\n# changed, not committed\n")).expect("write");
+    let o = f.cant(&["build", canfile, "-o", "dirty.can"]);
+    assert!(out(&o).contains("uncommitted changes"), "{}", out(&o));
+    assert!(
+        manifest_annotations(&f.root.join("dirty.can"))
+            .get("org.opencontainers.image.revision")
+            .is_none()
+    );
+}
+
+/// The annotations of a single-platform can's manifest.
+fn manifest_annotations(can: &Path) -> serde_json::Map<String, serde_json::Value> {
+    let blob = |d: &serde_json::Value| -> serde_json::Value {
+        let hex = d.as_str().expect("digest").trim_start_matches("sha256:");
+        serde_json::from_slice(&std::fs::read(can.join("blobs/sha256").join(hex)).expect("blob"))
+            .expect("json")
+    };
+    let top: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(can.join("index.json")).expect("index"))
+            .expect("json");
+    let index = blob(&top["manifests"][0]["digest"]);
+    let manifest = blob(&index["manifests"][0]["digest"]);
+    manifest["annotations"]
+        .as_object()
+        .expect("annotations")
+        .clone()
 }
 
 #[test]
