@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 3 done (3a-3h); 0.0.7 released 2026-11-29 through every channel; Phase 4 next (plan proposed, awaiting OK).**
+Status as of 2026-11-29: **Phases 0-4 done; 0.0.8 released (concurrent push/pull); next: 5.0 items 2-5 (0.0.9), then 5.1 (pinned libraries), then the Phase 5 recipes.**
 
 ## Goal
 
@@ -187,7 +187,7 @@ it).
 same label and file list as the Phase 0 can, and two builds give the same digest; `dev/check.sh`
 and CI green; 0.0.7 released with the maintainer's approval at the gate.
 
-## Phase 4: CI in `cantainer/cans`
+## Phase 4: CI in `cantainer/cans` (done)
 
 **What:** `pack.yml` gets a recipe matrix × `ubuntu-24.04` (amd64) and `ubuntu-24.04-arm`
 (arm64): build `cant` from a git ref, run `cant build`, upload each single-platform can as an
@@ -196,6 +196,15 @@ artifact; a final job runs `cant merge`, pushes to `ghcr.io/cantainer/<name>:<ve
 
 **Done when:** a manual run is green for `server-memory` on both architectures, including the
 GHCR push of the merged can and `cant pull` + run of it on both (moved here from Phase 1).
+
+**Done 2026-11-29:** `cans` workflow `build.yml` (cans 4d1f2cd and e0bf99a: build, merge, push, test;
+`ci/get-cant.sh` checks the release's signed SHA256SUMS against the key fingerprint;
+`ci/can-test.py` runs `[test]`; pull requests push nothing). Run 46280128601 with released
+`cant` 0.0.8: green in 1 min 37 s, `ghcr.io/cantainer/server-memory:2.2.1` (private). Found on
+the way and fixed in 0.0.8: one-blob-at-a-time push/pull (first run cancelled after 15 min),
+merged cans failing to install after pull. Found and planned: host libraries make builds
+differ across OS images (5.1). Not done here: moving tags and source/revision annotations
+(5.0 items 4-5).
 
 ## Phase 5: more recipes, testing the format
 

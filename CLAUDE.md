@@ -187,7 +187,10 @@ verification of installed cans) through every channel. **0.0.6 released 2026-11-
 (`cant merge`, one manifest for every platform). Phase 2 (docs/CANFILE.md) and Phase 3
 (`cant build`: Canfiles, `node` and `binary` presets, reproducible builds; first recipe in
 `cantainer/cans`) done 2026-11-29. **0.0.7 released 2026-11-29** (`cant build`) through every channel (the crates.io job needed a
-re-run: the index lagged behind `cant-policy`). Next: Phase 4 (CI in `cantainer/cans`).
+re-run: the index lagged behind `cant-policy`). Phase 4 (CI in `cantainer/cans`: build,
+merge, push to GHCR, pull and test on both architectures) done 2026-11-29. **0.0.8 released
+2026-11-29** (concurrent push/pull with progress, retries, resumable pull; merged cans pull).
+Next: plan 5.0 items 2-5 (0.0.9), then 5.1 (closure libraries pinned in the lock, approved).
 
 Earlier list (as of 2026-11-16):
 
