@@ -320,7 +320,6 @@ fn parent_policy() -> Result<Option<Policy>, Failure> {
 }
 
 /// `$XDG_DATA_HOME/cantainer`, or `~/.local/share/cantainer`: the store and installed cans.
-#[cfg(target_os = "linux")]
 fn data_dir(home: &Path) -> PathBuf {
     match std::env::var_os("XDG_DATA_HOME") {
         Some(p) if Path::new(&p).is_absolute() => PathBuf::from(p).join("cantainer"),
