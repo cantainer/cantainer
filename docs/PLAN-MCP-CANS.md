@@ -210,7 +210,9 @@ differ across OS images (5.1). Not done here: moving tags and source/revision an
 
 **5.0 first: `cant` 0.0.8 and 0.0.9**, the fixes Phases 3 and 4 found (each with tests, then a
 release). Item 1 and the merged-can pull fix (`e08a583`) are 0.0.8 (done 2026-11-29: `697c503`,
-`e08a583`; 676 blobs to GHCR in about 1 min 45 s instead of over 15 min); items 2-5 are 0.0.9.
+`e08a583`; 676 blobs to GHCR in about 1 min 45 s instead of over 15 min); items 2-5 are 0.0.9
+(done 2026-11-29: `2b0f6cd`, `f2037cf`, `8bc0f67`, and in cans the moving tags; release next,
+then the `server-memory` recipe switches to `fs.ensure_dirs` and the README drops its `mkdir`).
 
 1. **Concurrent push and pull, with progress.** Done in `697c503` (the output wasn't shown for
    OK first: the maintainer asked for the fix and rebuild directly after the 15-minute stop). `cant push` and `cant pull` move one blob at a
