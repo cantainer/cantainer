@@ -202,9 +202,34 @@ GHCR push of the merged can and `cant pull` + run of it on both (moved here from
 1. **Concurrent push and pull, with progress.** `cant push` and `cant pull` move one blob at a
    time (`cant-registry/src/lib.rs`: a `blob_exists` + `push_blob` per file, in a loop). A can
    has one blob per file, so `server-memory` (about 1,450 blobs for both architectures) took
-   20-30 minutes to push to GHCR in the first Phase 4 run (2026-11-29). Fix: 8-16 transfers in
-   flight (bounded), a progress line on stderr (`pushed 312/1450 blobs`), errors still name the
-   blob. Measure before and after against GHCR and record it in MCP-RUNTIMES.md.
+   20-30 minutes to push to GHCR in the first Phase 4 run (2026-11-29), silently. Fix: 8-16
+   transfers in flight (bounded). Measure before and after against GHCR and record it in
+   MCP-RUNTIMES.md.
+
+   **UX, the same for upload (`push`) and download (`pull`)** (maintainer's requirement,
+   2026-11-29). Propose the exact output for OK before building it:
+   - **Before:** one line saying what will move: `pushing server-memory 2.2.1 (2 platforms) to
+     ghcr.io/cantainer/server-memory:2.2.1: 1,450 blobs, 230 MB`.
+   - **During, on a terminal:** one progress line on stderr, redrawn in place: phase (checking,
+     uploading or downloading, verifying, installing), blobs done/total, bytes done/total,
+     rate, ETA. Blobs the registry or the store already has count as done at once and are
+     reported as reused.
+   - **During, not on a terminal** (CI logs, pipes): no redraws or escape codes; a plain line
+     every few seconds or every 10%, so a log shows it's moving.
+   - **After:** one summary line: what was uploaded/downloaded vs reused, bytes, time, the
+     digest, and (for pull) where it was installed.
+   - **Errors:** name the blob (its file in the can) and the registry's answer in plain words
+     (`denied: the token can't write ghcr.io/cantainer/server-memory`, `429 rate limited,
+     retrying in 4 s`). Transient failures (timeouts, 5xx, 429) retry with backoff, a few times,
+     and say so; auth failures don't retry.
+   - **Interruption:** Ctrl-C stops cleanly, leaves nothing half-installed (pull writes to a
+     temporary directory and renames), and a re-run resumes: everything already moved is
+     skipped by digest.
+   - **Flags:** `--quiet` (summary and errors only); output goes to stderr, so stdout stays
+     scriptable. `NO_COLOR` respected if colour is ever used.
+   - **Tests:** the non-terminal output and the summary are tested end to end against a local
+     registry (`registry:2`, which also covers the coverage gap in `cant-registry/src/lib.rs`);
+     retry and resume with a registry that fails on purpose.
 2. **`fs.ensure_dirs` for `~/` paths**, so a can creates its own data directory
    (`~/.local/share/mcp-memory`; today the user must `mkdir` it first, README and CANFILE.md
    say so). Same rules as `$CWD`: one level under a granted parent, never a protected path.
