@@ -197,7 +197,27 @@ GHCR push of the merged can and `cant pull` + run of it on both (moved here from
 
 ## Phase 5: more recipes, testing the format
 
-In order, each a separate PR in `cans`, fixing the format (Phase 2) when a recipe doesn't fit:
+**5.0 first: `cant` 0.0.8**, the fixes Phases 3 and 4 found (each with tests, then a release):
+
+1. **Concurrent push and pull, with progress.** `cant push` and `cant pull` move one blob at a
+   time (`cant-registry/src/lib.rs`: a `blob_exists` + `push_blob` per file, in a loop). A can
+   has one blob per file, so `server-memory` (about 1,450 blobs for both architectures) took
+   20-30 minutes to push to GHCR in the first Phase 4 run (2026-11-29). Fix: 8-16 transfers in
+   flight (bounded), a progress line on stderr (`pushed 312/1450 blobs`), errors still name the
+   blob. Measure before and after against GHCR and record it in MCP-RUNTIMES.md.
+2. **`fs.ensure_dirs` for `~/` paths**, so a can creates its own data directory
+   (`~/.local/share/mcp-memory`; today the user must `mkdir` it first, README and CANFILE.md
+   say so). Same rules as `$CWD`: one level under a granted parent, never a protected path.
+3. **Resolver files for cans with network** (the decision in item 3 below; recommended: the
+   runtime base grants them read-only whenever `network = true`).
+4. **Traceability annotations** (CANFILE.md §3.5): `cant build` writes
+   `org.opencontainers.image.source` and `org.opencontainers.image.revision` (the Canfile's
+   repository URL and last commit), still reproducible.
+5. **CI, moving tags** (`cans` workflow, no `cant` change needed): push `2.2.1`, `2.2`, `2` and
+   `latest` per §3.5, the last three only if no newer version is published.
+
+Then the recipes, in order, each a separate PR in `cans`, fixing the format (Phase 2) when a
+recipe doesn't fit:
 
 1. `@modelcontextprotocol/server-filesystem` (Node; the file grants come from arguments).
 2. `@modelcontextprotocol/server-sequential-thinking` (Node, trivial).
