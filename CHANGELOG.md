@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-11-29
+
 ### Added
 
 - A Canfile's `[test]` takes `args` for the MCP test, which runs in a new empty directory:
@@ -265,7 +267,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.10...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.11...HEAD
+[0.0.11]: https://github.com/cantainer/cantainer/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/cantainer/cantainer/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/cantainer/cantainer/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/cantainer/cantainer/compare/v0.0.7...v0.0.8
