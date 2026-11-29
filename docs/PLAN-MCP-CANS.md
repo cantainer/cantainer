@@ -335,8 +335,8 @@ out of experimental.
   `linux/mod.rs` 51% (code after the fork runs in a process that `exec`s, which never writes its
   profile: needs another way to measure, or tests that observe it), `cantainer/src/main.rs` 65%,
   `supervise.rs` 66%, `cant-pack/src/layout.rs` 78%, `pack.rs` 77%. New Phase 3 code: `build/`
-  91-99%, `fetch.rs` 93%. A CI coverage job (and whether it gates) is a decision for the
-  maintainer. Prepared but not applied when coverage was paused: tests for a Canfile that passes
+  91-99%, `fetch.rs` 93%. A CI coverage job exists since 2026-11-29 (`coverage` in ci.yml, uploaded to
+  Codecov, informational only by the maintainer's choice; see codecov.yml). Prepared but not applied when coverage was paused: tests for a Canfile that passes
   `HOME` itself, a truncated archive, symlinks in `walk`, `merge` with a missing input, the
   `$CAN`-argument note in `pack`; `Env::with` is in, its test still reads the real variable.
 

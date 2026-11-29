@@ -1,0 +1,14 @@
+# Coverage is reported, never enforced (maintainer's decision, 2026-11-29): the gaps are known
+# (registry paths, code after the sandbox's fork) and listed in docs/PLAN-MCP-CANS.md, Backlog.
+# New code follows the coverage guideline in CLAUDE.md instead.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+comment:
+  layout: "diff, files"
+  require_changes: true

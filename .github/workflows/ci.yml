@@ -53,6 +53,34 @@ jobs:
           CANT_TEST_REGISTRY: 127.0.0.1:5000
         run: cargo test -p cantainer --test sandbox -- --nocapture
 
+  coverage:
+    # Line coverage of the whole workspace, unit and integration tests, uploaded to Codecov.
+    # Informational (codecov.yml): it never fails a build. Code that runs in the sandboxed child
+    # after it restricts itself can't be measured (that process execs without writing its
+    # profile); see docs/PLAN-MCP-CANS.md, Backlog.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build tests date cans by git commit times
+      - run: rustup show && rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: Programs the tests use
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends vim curl jq tree ripgrep binutils
+      - name: Local OCI registry for the push/pull tests
+        run: dev/registry.sh install && dev/registry.sh start
+      - name: Coverage
+        env:
+          CANT_TEST_REGISTRY: 127.0.0.1:5000
+        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+      - uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: lcov.info
+          fail_ci_if_error: false
+
   cross:
     # Every target we support or ship must build warning-free: libc's syscall tables differ
     # between architectures and C libraries (0.0.2's first release run failed on aarch64-musl).
