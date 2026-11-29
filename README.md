@@ -18,9 +18,12 @@ startup, and need no root.
 
 There is no cantainerd. No daemon. You cant.
 
-**New: cans.** A cant can now be packed into a **can**: the program, its libraries and the
-permissions it runs with, as one OCI artifact you push to any registry and run on any Linux
-distribution. See [Cans](#cans-tools-that-carry-their-permissions). Experimental.
+**New: MCP servers in a can.** Most MCP servers start as `npx -y some-server`: whatever npm
+resolves that day, running with all your rights, including your SSH keys, cloud credentials and
+the network. A **can** packs the server, its runtime and the permissions it runs with into one
+pinned, reproducible artifact, and the kernel enforces those permissions. The memory server
+from the official MCP servers, as a can, has no network and can write only its own data
+directory. See [MCP servers in a can](#mcp-servers-in-a-can). Experimental.
 
 ```console
 $ cant run cat ~/.ssh/id_rsa
@@ -83,6 +86,44 @@ or a company policy can read it before the tool runs. The first target is AI age
 tools they install for themselves, starting with MCP servers, which today run unsigned with all
 your rights.
 
+### MCP servers in a can
+
+An MCP server is a program your AI agent starts and talks to. The usual setup runs it with your
+full rights and fetches it fresh from npm:
+
+| | `npx -y @modelcontextprotocol/server-memory` | `cant run server-memory.can` |
+|---|---|---|
+| **What runs** | whatever npm resolves at that moment | Node 24.22.3 and 7 npm packages, each pinned by hash; rebuilding the Canfile gives the same digest |
+| **Your files** | everything you can read: `~/.ssh`, `~/.aws`, browser profiles, other projects | one directory, `~/.local/share/mcp-memory` |
+| **Network** | unrestricted | none |
+| **What's inside** | `node_modules` you didn't look at | an SBOM: every file, every npm package with its license |
+| **Who enforces it** | nobody | the kernel (Landlock and seccomp), with no daemon and no root |
+
+Build it from its recipe in [cantainer/cans](https://github.com/cantainer/cans) and add it to
+your agent:
+
+```console
+$ git clone https://github.com/cantainer/cans && cd cans
+$ cant build recipes/server-memory/Canfile    # downloads only the pinned files and checks each hash
+built server-memory 2.2.1 for linux/arm64 into server-memory.can: 727 files (1 stripped), 115.0 MB, manifest sha256:a0c338bb…
+$ mkdir -p ~/.local/share/mcp-memory          # its data directory (cant doesn't create it yet)
+$ claude mcp add memory -- cant run "$PWD/server-memory.can"
+```
+
+Any MCP client works the same way:
+
+```json
+{ "mcpServers": { "memory": {
+    "command": "cant",
+    "args": ["run", "/path/to/server-memory.can"]
+} } }
+```
+
+The server works as usual, but it can't read your keys, reach the network or start other
+programs, whatever its dependencies try. More servers are on the way: the filesystem server,
+GitHub's (network, but none of your files) and Python servers. Signed cans you can `cant pull`
+straight from `ghcr.io/cantainer` come next ([docs/AGENTS.md](docs/AGENTS.md)).
+
 ### Building cans from recipes: `cant build`
 
 A **Canfile** is a can's recipe: where the program comes from, pinned by hash, and what it may
@@ -112,7 +153,7 @@ set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
 
 ```console
 $ cant build --lock Canfile    # pins Node for amd64/arm64 and the 7 npm packages
-$ cant build Canfile           # 727 files, 115 MB; the same digest on every build
+$ cant build Canfile           # 727 files, 115 MB; the same digest every time it's rebuilt
 $ cant run ./server-memory.can # the MCP server on stdio: no network, no ~/.ssh
 ```
 
