@@ -160,6 +160,52 @@ jobs:
         with: { name: cans-ubuntu, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
+  # A can is the same wherever it's built (docs/CANFILE.md §4.4): build one locked Canfile on
+  # Ubuntu and on Fedora and require the same digest.
+  repro-ubuntu:
+    needs: cans-cant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the can is dated by the Canfile's last commit
+      - uses: actions/download-artifact@v4
+        with: { name: cant-musl, path: bin }
+      - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/repro.sh digest-ubuntu.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: repro-ubuntu, path: digest-ubuntu.txt }
+
+  repro-fedora:
+    needs: cans-cant
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:42
+      options: --security-opt seccomp=unconfined
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False git
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$PWD"
+      - uses: actions/download-artifact@v4
+        with: { name: cant-musl, path: bin }
+      - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/repro.sh digest-fedora.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: repro-fedora, path: digest-fedora.txt }
+
+  repro-compare:
+    needs: [repro-ubuntu, repro-fedora]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: repro-*, merge-multiple: true }
+      - run: |
+          cat digest-ubuntu.txt digest-fedora.txt
+          if [ "$(cat digest-ubuntu.txt)" != "$(cat digest-fedora.txt)" ]; then
+            echo "::error::the same Canfile built to different cans on Ubuntu and Fedora"
+            exit 1
+          fi
+
   cans-run-on-ubuntu:
     needs: cans-pack-fedora
     runs-on: ubuntu-latest

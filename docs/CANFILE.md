@@ -79,6 +79,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `license` | no | Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file. |
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
+| `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.
 
@@ -136,11 +137,44 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |
 | `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
 | `[lock.pypi.<arch>]` | One line per wheel: `name = { version, url, sha256 }`. Wheels only, never source distributions. |
+| `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org), `sha256`. None for a static program. See §4.4. |
+| `[lock.tools.<arch>.<package>]` | The same for the tools a build runs: `binutils-<triplet>` (`strip`) and its libraries. |
+
+`[lock.inputs]` also records the `base`; a lock made before system libraries were pinned has
+none, reads as stale, and must be remade.
 
 **Checked 2026-11-29:** `npm ci` accepts a `package-lock.json` rebuilt from `[lock.npm]`, and
 installs the same tree as from npm's own lock, provided the dependency edges are kept (with only
 `version`, `resolved` and `integrity`, npm installed 1 of 7 packages, the rest counting as
 unused).
+
+### 4.4 System libraries (decided 2026-11-29, PLAN-MCP-CANS.md 5.1)
+
+A dynamically linked program (Node, most release binaries) needs its loader and libraries. They
+come from **pinned Debian packages**, never from the machine that builds the can, so a can is the
+same wherever it's built:
+
+1. **`--lock`** reads the snapshot's `InRelease`, then `Packages` and `Contents` for each
+   architecture (each checked against the SHA-256 `InRelease` lists). It unpacks each
+   architecture's program and resolves its closure in a sysroot that grows one package at a
+   time: every library name still missing is looked up in `Contents`, its package is unpacked,
+   until nothing is missing. Those packages are `[lock.libs.<arch>]`. The program must be an ELF
+   file for that architecture, so a wrong file is refused here already.
+2. **A build** downloads exactly the locked packages (each checked against its SHA-256), unpacks
+   them into a sysroot laid out like Debian's merged `/usr`, and `cant pack` takes the loader and
+   libraries from there only. A library missing from the sysroot is an error, never looked up on
+   the host. Each package's `usr/share/doc/<package>/copyright` ships in the can, and the SBOM
+   claims every library file as `pkg:deb/debian/<package>@<version>?arch=…&distro=debian-<suite>`.
+3. **`strip`** is pinned the same way (`binutils` 2.44 from the snapshot, `[lock.tools]`) and
+   runs through the snapshot's own loader inside a cant that may read only those packages and
+   write only the staging directory.
+4. **Sharing:** cans don't layer. Every file is its own blob, so cans that use the same base
+   carry identical library files, stored and downloaded once.
+
+Trust: the snapshot is read over HTTPS and the indexes are checked against `InRelease`, whose
+PGP signature isn't verified yet (backlog); builds check every package against the SHA-256 in the
+lock. `.deb` files are untrusted input like any archive: only regular files are written, links are
+followed only inside their package, never created.
 
 ## 5. Presets
 
@@ -152,7 +186,7 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
 
 1. The official Linux tarball from `nodejs.org` for each architecture, checked against
    `SHASUMS256.txt`. Only `bin/node` is kept, at `/opt/can/<name>/bin/node`, stripped
-   (`--strip-all`). The same archive's `npm` runs the install steps; it isn't in the can.
+   (`--strip-all`, with the pinned `strip`), with its system libraries from the base (§4.4). The same archive's `npm` runs the install steps; it isn't in the can.
 2. `--lock` resolves the tree with `npm install --package-lock-only --ignore-scripts` inside a
    cant with the network (and the resolver files), but without `~`.
 3. A build downloads every package in `[lock.npm]`, checks its `integrity`, links each into the
@@ -172,7 +206,7 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
 
 1. The `url` archive for each architecture, checked against the lock (and `checksums`).
 2. `run` must be an ELF executable for that architecture. A static one runs directly; a dynamic
-   one gets its library closure from the build machine, as with `cant pack`.
+   one gets its library closure from the base's pinned packages (§4.4).
 3. Stripped (`--strip-all` for executables, `--strip-unneeded` for libraries), unless the
    archive is already stripped.
 4. The archive's license file (`LICENSE*`, `COPYING*`) is kept; if there is none, `license` is
@@ -200,9 +234,11 @@ an ELF root. Label additions: `env.set.PYTHONDONTWRITEBYTECODE = "1"`, `env.set.
 - **Reproducibility:** `SOURCE_DATE_EPOCH` is the Canfile's last commit time; file order, modes
   and SBOM fields are deterministic. Two builds of the same Canfile on the same architecture give
   the same digest: checked 2026-11-29 for `server-memory` on Ubuntu 26.04, including from an
-  empty cache. Across distributions the host's `strip` version can differ; the guarantee is per
-  build-machine image. A Canfile outside git (no commit time) builds with the current time, and
-  `cant build` says it isn't reproducible.
+  empty cache. **Across distributions too** since system libraries and `strip` are pinned
+  (§4.4): checked 2026-11-29, `server-memory` built on Ubuntu 26.04 and Fedora 42 from one lock
+  has byte-identical files and tree. The SBOM names the `cant` version that built the can, so a
+  different `cant` changes that one blob. A Canfile outside git (no commit time), or with
+  uncommitted changes, builds but `cant build` says it isn't reproducible.
 - **Provenance:** the SBOM lists every package with its `purl` and license, and for a stripped
   file the upstream file's digest (CycloneDX `pedigree`), so the can traces back to
   `nodejs.org`'s published checksums.

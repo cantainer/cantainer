@@ -8,6 +8,19 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- `cant build` takes a program's loader and system libraries (`libc`, `libstdc++`, …) from
+  pinned Debian packages instead of the build machine, and runs a pinned `strip`. The lock
+  gains `[lock.libs.<arch>]` and `[lock.tools.<arch>]` (packages from a snapshot.debian.org
+  snapshot, with their SHA-256), and the Canfile an optional `[build] base`
+  (default `debian:trixie@20261101T000000Z`). A can is now the same wherever it's built:
+  `server-memory` built on Ubuntu 26.04 and Fedora 42 has byte-identical files. Each library is
+  a `pkg:deb` package in the SBOM, and its copyright file ships in the can. **Locks made
+  before this are stale: remake them with `cant build --lock`.**
+- `cant build --lock` checks that each architecture's program is an ELF executable for that
+  architecture, so a wrong file is refused when locking rather than when building.
+
 ## [0.0.9] - 2026-11-29
 
 ### Added
