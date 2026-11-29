@@ -116,6 +116,12 @@ pub const MAX_VALUE_OPERANDS: u8 = 4;
 /// directory are covered; see SECURITY.md.
 pub const PROJECT_TRIGGER_NAMES: &[&str] = &[".git", ".envrc", ".vscode", ".idea", ".githooks"];
 
+/// Directories under `~` where `fs.ensure_dirs` may create a program's own directory
+/// (`~/.local/share/NAME`): the XDG data, state and cache directories, which hold data, never
+/// code that something runs later. `~/.config` (autostart entries, systemd units) and
+/// `~/.local/bin` (on `PATH`) are not among them.
+pub const HOME_DATA_DIRS: &[&str] = &[".local/share", ".local/state", ".cache"];
+
 /// Treatment of operands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -179,9 +185,10 @@ pub struct FsCapabilities {
     /// Read-write paths (files or whole directory trees).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rw: Vec<String>,
-    /// Directories directly inside the current directory (`$CWD/target`) that `cant` creates
-    /// if missing, before restricting itself, and grants read-write. Needed alongside
-    /// `$CWD/*`, which only covers entries that already exist.
+    /// Directories that `cant` creates if missing, before restricting itself, and grants
+    /// read-write: one directly inside the current directory (`$CWD/target`, needed alongside
+    /// `$CWD/*`, which only covers entries that already exist), or a program's own directory
+    /// in [`HOME_DATA_DIRS`] (`~/.local/share/NAME`; missing parents are created, not granted).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ensure_dirs: Vec<String>,
     /// Like `ensure_dirs`, for files (`$CWD/Cargo.lock`): created empty if missing, then
@@ -659,6 +666,29 @@ impl Manifest {
                             );
                         }
                     }
+                    Ok(PathSpec::Home(rest)) if list == "ensure_dirs" => {
+                        let base = rest.parent().unwrap_or(Path::new(""));
+                        let name = match rest.components().next_back() {
+                            Some(Component::Normal(n)) => n.to_str().unwrap_or(""),
+                            _ => "",
+                        };
+                        if name.is_empty() || !HOME_DATA_DIRS.iter().any(|d| base == Path::new(d)) {
+                            bad(
+                                field,
+                                format!(
+                                    "`{raw}`: use `$CWD/NAME`, or `~/.local/share/NAME`, \
+                                     `~/.local/state/NAME` or `~/.cache/NAME` (one directory)"
+                                ),
+                            );
+                        }
+                    }
+                    Ok(_) if list == "ensure_dirs" => bad(
+                        field,
+                        format!(
+                            "`{raw}`: use `$CWD/NAME`, or `~/.local/share/NAME`, \
+                             `~/.local/state/NAME` or `~/.cache/NAME`"
+                        ),
+                    ),
                     Ok(_) => bad(field, format!("`{raw}`: use `$CWD/NAME`")),
                     Err(e) => bad(field, e),
                 }
@@ -801,12 +831,27 @@ pass = ["LANG", "LC_*"]
             ))
             .is_ok()
         );
+        // A program's own data, state or cache directory under ~.
+        for ok in [
+            "fs.ensure_dirs = [\"~/.local/share/mcp-memory\"]",
+            "fs.ensure_dirs = [\"~/.local/state/x\"]",
+            "fs.ensure_dirs = [\"~/.cache/x\"]",
+        ] {
+            assert!(Manifest::from_toml_str(&with(ok)).is_ok(), "{ok}");
+        }
         for bad in [
             "fs.ro = [\"$CWD/*\"]",
             "exec = [\"$CWD/*\"]",
             "fs.ensure_dirs = [\"$CWD\"]",
             "fs.ensure_dirs = [\"$CWD/a/b\"]",
             "fs.ensure_dirs = [\"~/target\"]",
+            "fs.ensure_dirs = [\"~/.local/share\"]",
+            "fs.ensure_dirs = [\"~/.local/share/a/b\"]",
+            "fs.ensure_dirs = [\"~/.local/bin/x\"]",
+            "fs.ensure_dirs = [\"~/.config/autostart\"]",
+            "fs.ensure_dirs = [\"~/.ssh/x\"]",
+            "fs.ensure_dirs = [\"/var/x\"]",
+            "fs.ensure_files = [\"~/.cache/x\"]",
             "fs.ensure_dirs = [\"$CWD/.git\"]",
             "fs.ensure_files = [\"$CWD/.envrc\"]",
             "fs.ensure_files = [\"/etc/x\"]",

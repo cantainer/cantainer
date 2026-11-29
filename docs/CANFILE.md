@@ -254,8 +254,8 @@ sha256 = "…"
 
 The can's manifest then says, in full: run `node` on the server's `dist/index.js`; no network;
 read and write `~/.local/share/mcp-memory`; `MEMORY_FILE_PATH` and `OPENSSL_CONF` set; `HOME`
-passed. Known limit: `~/.local/share/mcp-memory` must already exist (`fs.ensure_dirs` takes only
-`$CWD` names today).
+passed. With `cant` 0.0.9 or later the recipe uses `fs.ensure_dirs = ["~/.local/share/mcp-memory"]`,
+so the directory is created on first run; before that it had to exist already.
 
 ### `github-mcp-server` (Go, static)
 

@@ -189,6 +189,33 @@ fn ungranted_file_is_denied_by_the_kernel() {
 }
 
 #[test]
+fn a_cant_gets_its_own_data_directory_under_home() {
+    if !supported() || !have("mkdir") {
+        return;
+    }
+    let f = Fixture::new();
+    // A fresh account: no ~/.local at all. cant creates ~/.local/share/demo (and its parents)
+    // and grants only demo; the parents stay unwritable. Operands aren't files here, so the
+    // command line grants nothing.
+    let m = f.manifest(
+        "mkdata",
+        "[entrypoint]\npath = \"mkdir\"\n\
+         [capabilities]\nfs.ensure_dirs = [\"~/.local/share/demo\"]\n",
+    );
+    let m = m.to_str().expect("utf8");
+    let data = f.home.join(".local/share/demo");
+    assert!(!f.home.join(".local").exists());
+    let inside = data.join("sub");
+    let o = f.cant(&["run", m, inside.to_str().expect("utf8")]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(inside.is_dir());
+    let beside = f.home.join(".local/share/other");
+    let o = f.cant(&["run", m, beside.to_str().expect("utf8")]);
+    assert!(!o.status.success());
+    assert!(!beside.exists(), "only the named directory is granted");
+}
+
+#[test]
 fn symlink_to_secret_is_refused() {
     if !supported() || !have("cat") {
         return;

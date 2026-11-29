@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `fs.ensure_dirs` also takes a program's own data directory under home:
+  `~/.local/share/NAME`, `~/.local/state/NAME` or `~/.cache/NAME`. `cant` creates it (and
+  missing parents, which aren't granted) before restricting itself. A can such as the MCP
+  memory server no longer needs its directory made by hand. `~/.config` and `~/.local/bin`
+  are refused: things there run later, outside any sandbox.
+
 ## [0.0.8] - 2026-11-29
 
 ### Changed

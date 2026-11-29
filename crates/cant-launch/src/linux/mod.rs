@@ -198,9 +198,17 @@ fn create_pending(path: &PathBuf) -> Result<(), LaunchError> {
     }
 }
 
-/// Creates a directory named by `fs.ensure_dirs`. `mkdir` does not follow a symlink at that
-/// name; an existing real directory is accepted.
+/// Creates a directory named by `fs.ensure_dirs`, and its missing parents (for
+/// `~/.local/share/NAME` on a fresh account; a `$CWD/NAME`'s parent exists). `mkdir` does not
+/// follow a symlink at that name; an existing real directory is accepted. The parents are only
+/// created, never granted.
 fn create_pending_dir(path: &PathBuf) -> Result<(), LaunchError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| LaunchError::Create {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
     match std::fs::create_dir(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match std::fs::symlink_metadata(path)

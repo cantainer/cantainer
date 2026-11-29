@@ -782,6 +782,33 @@ operands = "r"
         // An existing symlink at that name is refused, not followed.
         std::os::unix::fs::symlink("/etc", f.work.join("target")).expect("symlink");
         assert!(run(&m, &f, &[], &[]).is_err());
+
+        // A program's own data directory under ~, on an account that has no ~/.local yet.
+        let m = cwd_children_manifest("fs.ensure_dirs = [\"~/.local/share/mcp-memory\"]");
+        let built = run(&m, &f, &[], &[]).expect("ok");
+        let data = built
+            .policy
+            .grants
+            .iter()
+            .find(|g| g.path == f.home.join(".local/share/mcp-memory"))
+            .expect("data dir");
+        assert!(data.create && data.dir && data.access == Access::RW);
+        assert!(
+            !f.home.join(".local").exists(),
+            "building must not touch the disk"
+        );
+        // Existing: granted as it is.
+        std::fs::create_dir_all(f.home.join(".local/share/mcp-memory")).expect("mkdir");
+        let built = run(&m, &f, &[], &[]).expect("ok");
+        assert!(
+            built
+                .policy
+                .grants
+                .iter()
+                .any(|g| g.path == f.home.join(".local/share/mcp-memory")
+                    && !g.create
+                    && g.access == Access::RW)
+        );
     }
 
     #[test]
