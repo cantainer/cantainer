@@ -9,6 +9,8 @@ mod archive;
 mod binary;
 pub mod canfile;
 #[cfg(target_os = "linux")]
+mod deb;
+#[cfg(target_os = "linux")]
 mod make;
 #[cfg(target_os = "linux")]
 mod node;

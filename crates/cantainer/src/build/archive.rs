@@ -160,7 +160,7 @@ fn write_new(to: &Path, from: &mut impl Read, executable: bool) -> Result<(), St
 
 /// A member path as a relative path with only normal components, or `None` if it would leave
 /// the destination (`..`, absolute, a drive prefix).
-fn normalize(raw: &Path) -> Option<String> {
+pub(crate) fn normalize(raw: &Path) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for c in raw.components() {
         match c {
