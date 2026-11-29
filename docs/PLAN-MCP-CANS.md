@@ -246,7 +246,7 @@ release). Item 1 and the merged-can pull fix (`e08a583`) are 0.0.8 (done 2026-11
 5. **CI, moving tags** (`cans` workflow, no `cant` change needed): push `2.2.1`, `2.2`, `2` and
    `latest` per §3.5, the last three only if no newer version is published.
 
-**5.1: reproducible on any host (decided 2026-11-29, option 1; plan below needs OK).** Found by
+**5.1: reproducible on any host (decided 2026-11-29, option 1; plan below approved 2026-11-29).** Found by
 the first CI build: the arm64 `server-memory` built on GitHub's Ubuntu 24.04 and in
 `cant-ubuntu` (26.04) differ in 10 files, all native: Node's closure libraries (`libc`,
 `libstdc++`, `libm`, `libgcc_s`, `ld.so`, …) are copied from the build host, and the host's
