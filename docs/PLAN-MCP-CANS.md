@@ -245,6 +245,19 @@ out of experimental.
   `HOME` itself, a truncated archive, symlinks in `walk`, `merge` with a missing input, the
   `$CAN`-argument note in `pack`; `Env::with` is in, its test still reads the real variable.
 
+- **Documentation reorganisation (deferred 2026-11-29, maintainer's request).** Two problems:
+  `README.md` has grown section by section and needs ordering (pitch, install, quickstart, then
+  pointers out, with the details moved into the docs); and `docs/` mixes design and internal
+  notes (ARCHITECTURE, CANS, PLAN-MCP-CANS, MCP-RUNTIMES, RELEASING, VISION) with user-facing
+  guides (USING-CANS, AGENTS, MANIFEST, CANFILE), so it doesn't work as user documentation.
+  To do: split into **user docs** (install, quickstart, running cants, cans, writing a manifest,
+  writing a Canfile, agents/MCP, reference for the CLI and file formats) and **internal docs**
+  (architecture and decisions, format spec, plans, surveys, releasing), and build the user docs
+  as a site with MkDocs (Material) or similar, published to GitHub Pages. Choosing the tool, the
+  layout (e.g. `docs/` for users, `internal/` or `dev/docs/` for the rest), and where the site
+  lives is a plan for the maintainer's OK first. Note `cantainer/packages` already uses Pages for
+  the APT/RPM repos: the site needs its own place (a project page or a subpath).
+
 - `cant run --paranoid` (documented as planned, not implemented).
 - Per-package bundles and per-package SBOM components (spec §4.3).
 - Decision C fix (user namespaces) if a server needs re-exec.
