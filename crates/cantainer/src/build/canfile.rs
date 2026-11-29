@@ -24,6 +24,50 @@ pub fn stage_dir(name: &str) -> String {
     format!("/opt/can/{name}")
 }
 
+/// The snapshot a Canfile builds against unless it names one (`[build] base`). Every recipe
+/// that keeps the default shares the same library files, so they're stored and downloaded
+/// once. Moving it forward is a `cant` release and re-locking the recipes.
+pub const DEFAULT_BASE: &str = "debian:trixie@20261101T000000Z";
+
+/// A Debian suite at a snapshot time: `debian:trixie@20261101T000000Z`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Base {
+    pub suite: String,
+    pub snapshot: String,
+}
+
+impl Base {
+    pub fn parse(s: &str) -> Result<Base, String> {
+        let bad =
+            || format!("base `{s}`: expected debian:SUITE@YYYYMMDDTHHMMSSZ, e.g. {DEFAULT_BASE}");
+        let rest = s.strip_prefix("debian:").ok_or_else(bad)?;
+        let (suite, snapshot) = rest.split_once('@').ok_or_else(bad)?;
+        let suite_ok = !suite.is_empty()
+            && suite
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        let snap_ok = snapshot.len() == 16
+            && snapshot.as_bytes()[8] == b'T'
+            && snapshot.ends_with('Z')
+            && snapshot[..8].chars().all(|c| c.is_ascii_digit())
+            && snapshot[9..15].chars().all(|c| c.is_ascii_digit());
+        if !suite_ok || !snap_ok {
+            return Err(bad());
+        }
+        Ok(Base {
+            suite: suite.into(),
+            snapshot: snapshot.into(),
+        })
+    }
+
+    pub fn url(&self, rel: &str) -> String {
+        format!(
+            "https://snapshot.debian.org/archive/debian/{}/{rel}",
+            self.snapshot
+        )
+    }
+}
+
 // ---- The file, as written ---------------------------------------------------------------------
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,6 +101,8 @@ pub struct Build {
     #[serde(default)]
     pub args: Vec<String>,
     pub license: Option<String>,
+    /// The Debian snapshot the program's system libraries come from (default [`DEFAULT_BASE`]).
+    pub base: Option<String>,
     #[serde(default)]
     pub include: Vec<String>,
     #[serde(default)]
@@ -87,6 +133,21 @@ pub struct Lock {
     pub license: Option<Pinned>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub npm: BTreeMap<String, NpmPackage>,
+    /// Debian packages of the program's system libraries, by architecture, then package.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub libs: BTreeMap<String, BTreeMap<String, DebPin>>,
+    /// Debian packages of the tools a build runs (`strip`), by architecture, then package.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, BTreeMap<String, DebPin>>,
+}
+
+/// A pinned Debian package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DebPin {
+    pub version: String,
+    pub url: String,
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +158,10 @@ pub struct Inputs {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// The Debian snapshot the libraries were resolved in. A lock without it predates pinned
+    /// libraries and is stale.
+    #[serde(default)]
+    pub base: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,6 +357,11 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
     for (i, a) in canfile.build.args.iter().enumerate() {
         if a.contains('\0') {
             bad.push(format!("build.args[{i}] contains a NUL byte"));
+        }
+    }
+    if let Some(b) = &canfile.build.base {
+        if let Err(e) = Base::parse(b) {
+            bad.push(format!("build.base: {e}"));
         }
     }
     if let Some(l) = &canfile.build.license {
@@ -665,6 +735,11 @@ pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
         },
         source,
         license: c.build.license.clone(),
+        base: c
+            .build
+            .base
+            .clone()
+            .unwrap_or_else(|| DEFAULT_BASE.to_string()),
     }
 }
 
@@ -683,12 +758,42 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
         lock.license.as_deref().unwrap_or("(none)"),
         now.license.as_deref().unwrap_or("(none)"),
     );
+    cmp(
+        "base",
+        if lock.base.is_empty() {
+            "(none: locked before system libraries were pinned)"
+        } else {
+            &lock.base
+        },
+        &now.base,
+    );
     out
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn bases_parse_strictly() {
+        let b = Base::parse(DEFAULT_BASE).expect("default");
+        assert_eq!(b.suite, "trixie");
+        assert_eq!(
+            b.url("dists/trixie/InRelease"),
+            "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease"
+        );
+        for bad in [
+            "trixie@20261101T000000Z",
+            "debian:trixie",
+            "debian:@20261101T000000Z",
+            "debian:Trixie@20261101T000000Z",
+            "debian:trixie@2026-11-01",
+            "debian:trixie@20261101T000000",
+            "debian:../x@20261101T000000Z",
+        ] {
+            assert!(Base::parse(bad).is_err(), "{bad}");
+        }
+    }
 
     pub(crate) const MEMORY: &str = r#"canfile_version = 0
 name = "server-memory"
