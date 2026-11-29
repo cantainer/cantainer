@@ -398,17 +398,27 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         "{sbom}"
     );
 
-    // The loader and libraries are the pinned Debian packages', never this machine's: each is
-    // claimed by its package in the SBOM, and each package's copyright file ships with it.
-    assert!(sbom.contains("\"purl\":\"pkg:deb/debian/fx-"), "{sbom}");
+    // Every file has a source, and strip is always pinned.
     assert!(
         !sbom.contains("\"value\":\"unknown\""),
         "every file has a source: {sbom}"
     );
-    assert!(sbom.contains("usr/share/doc/fx-"), "{sbom}");
     let lock = std::fs::read_to_string(canfile).expect("canfile");
-    assert!(lock.contains("[lock.libs."), "{lock}");
     assert!(lock.contains("[lock.tools."), "{lock}");
+    // A dynamic program's loader and libraries are the pinned Debian packages', never this
+    // machine's: each is claimed by its package in the SBOM, and each package's copyright file
+    // ships with it. A static one (cant built for musl) needs none.
+    let dynamic = cant_launch::resolve_libraries(Path::new(CANT))
+        .expect("resolve")
+        .interpreter
+        .is_some();
+    assert_eq!(lock.contains("[lock.libs."), dynamic, "{lock}");
+    assert_eq!(
+        sbom.contains("\"purl\":\"pkg:deb/debian/fx-"),
+        dynamic,
+        "{sbom}"
+    );
+    assert_eq!(sbom.contains("usr/share/doc/fx-"), dynamic, "{sbom}");
 }
 
 #[test]
