@@ -190,7 +190,9 @@ verification of installed cans) through every channel. **0.0.6 released 2026-11-
 re-run: the index lagged behind `cant-policy`). Phase 4 (CI in `cantainer/cans`: build,
 merge, push to GHCR, pull and test on both architectures) done 2026-11-29. **0.0.8 released
 2026-11-29** (concurrent push/pull with progress, retries, resumable pull; merged cans pull).
-Next: plan 5.0 items 2-5 (0.0.9), then 5.1 (closure libraries pinned in the lock, approved).
+**0.0.9 released 2026-11-29** (`~/` data directories in `fs.ensure_dirs`, resolver files for
+cants with network, source/revision annotations). Next: plan 5.1 (closure libraries pinned in
+the lock, approved), then the Phase 5 recipes.
 
 Earlier list (as of 2026-11-16):
 

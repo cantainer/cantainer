@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phases 0-4 done; 0.0.8 released (concurrent push/pull); next: 5.0 items 2-5 (0.0.9), then 5.1 (pinned libraries), then the Phase 5 recipes.**
+Status as of 2026-11-29: **Phases 0-4 and step 5.0 done; 0.0.9 released; next: 5.1 (closure libraries pinned in the lock), then the Phase 5 recipes.**
 
 ## Goal
 
@@ -211,8 +211,9 @@ differ across OS images (5.1). Not done here: moving tags and source/revision an
 **5.0 first: `cant` 0.0.8 and 0.0.9**, the fixes Phases 3 and 4 found (each with tests, then a
 release). Item 1 and the merged-can pull fix (`e08a583`) are 0.0.8 (done 2026-11-29: `697c503`,
 `e08a583`; 676 blobs to GHCR in about 1 min 45 s instead of over 15 min); items 2-5 are 0.0.9
-(done 2026-11-29: `2b0f6cd`, `f2037cf`, `8bc0f67`, and in cans the moving tags; release next,
-then the `server-memory` recipe switches to `fs.ensure_dirs` and the README drops its `mkdir`).
+(done 2026-11-29: `2b0f6cd`, `f2037cf`, `8bc0f67`, and in cans the moving tags). **0.0.9
+released 2026-11-29**; the `server-memory` recipe uses `fs.ensure_dirs`, the cans CI runs on
+0.0.9 and pushes `2.2.1`, `2.2`, `2` and `latest`.
 
 1. **Concurrent push and pull, with progress.** Done in `697c503` (the output wasn't shown for
    OK first: the maintainer asked for the fix and rebuild directly after the 15-minute stop). `cant push` and `cant pull` move one blob at a
