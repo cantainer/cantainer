@@ -172,7 +172,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "cant-launch"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cant-manifest",
  "cant-policy",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "cant-manifest"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "serde",
  "thiserror",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "cant-pack"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cant-launch",
  "cant-manifest",
@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "cant-policy"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cant-manifest",
  "proptest",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "cant-registry"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "cant-store"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "sha2",
  "tempfile",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "cantainer"
-version = "0.0.9"
+version = "0.0.10"
 dependencies = [
  "cant-launch",
  "cant-manifest",
