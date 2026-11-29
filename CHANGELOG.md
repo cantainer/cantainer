@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-11-29
+
 ### Added
 - `cant build CANFILE` (experimental): builds a can from a recipe ([docs/CANFILE.md](docs/CANFILE.md)).
   `--explain` shows the can, its sources, the lock's state and the full label, with what the
@@ -198,7 +200,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/cantainer/cantainer/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/cantainer/cantainer/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/cantainer/cantainer/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/cantainer/cantainer/compare/v0.0.3...v0.0.4
