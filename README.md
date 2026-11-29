@@ -144,7 +144,7 @@ license = "https://raw.githubusercontent.com/modelcontextprotocol/servers/b502fd
 
 [capabilities]          # the label: no network, one data directory
 network = false
-fs.rw = ["~/.local/share/mcp-memory"]
+fs.ensure_dirs = ["~/.local/share/mcp-memory"]
 
 [env]
 set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
