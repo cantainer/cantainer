@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phase 3 done (3a-3h); release 0.0.7 next, then Phase 4.**
+Status as of 2026-11-29: **Phase 3 done (3a-3h); 0.0.7 released 2026-11-29 through every channel; Phase 4 next (plan proposed, awaiting OK).**
 
 ## Goal
 

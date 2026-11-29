@@ -186,7 +186,8 @@ there as they land. **0.0.5 released 2026-11-28** (`$CAN` in `entrypoint.args`, 
 verification of installed cans) through every channel. **0.0.6 released 2026-11-29**
 (`cant merge`, one manifest for every platform). Phase 2 (docs/CANFILE.md) and Phase 3
 (`cant build`: Canfiles, `node` and `binary` presets, reproducible builds; first recipe in
-`cantainer/cans`) done 2026-11-29. Next: release 0.0.7, then Phase 4 (CI in `cantainer/cans`).
+`cantainer/cans`) done 2026-11-29. **0.0.7 released 2026-11-29** (`cant build`) through every channel (the crates.io job needed a
+re-run: the index lagged behind `cant-policy`). Next: Phase 4 (CI in `cantainer/cans`).
 
 Earlier list (as of 2026-11-16):
 
