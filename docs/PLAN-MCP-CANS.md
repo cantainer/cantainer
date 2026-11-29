@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phases 0-4, 5.0 and 5.1 done; 0.0.10 released (pinned system libraries); next: the Phase 5 recipes, starting with server-filesystem.**
+Status as of 2026-11-29: **Phases 0-4, 5.0, 5.1 done; 0.0.11 released; Phase 5 recipes: server-filesystem done, server-sequential-thinking next. Coverage on Codecov (88.4%, informational).**
 
 ## Goal
 
@@ -295,6 +295,11 @@ Then the recipes, in order, each a separate PR in `cans`, fixing the format (Pha
 recipe doesn't fit:
 
 1. `@modelcontextprotocol/server-filesystem` (Node; the file grants come from arguments).
+   **Done 2026-11-29** (cans `recipes/server-filesystem`, 2.4.1): `operands = "rw"` and
+   `"--read-only-dir" = "r"`; tested through MCP (reads and writes inside, refusals for the
+   read-only directory, other directories, a symlink out and `~/.ssh`). The format needed
+   `[test] args` (the server exits without a directory), added in 0.0.11. Known limit: the
+   global `--read-only` flag is enforced by the server only; the recipe says so.
 2. `@modelcontextprotocol/server-sequential-thinking` (Node, trivial).
 3. `github-mcp-server` (Go, static, `binary` preset; needs network: label says unrestricted,
    CANS.md Decision A). **Decide first** (found 2026-11-29): a cant with `network = true` can't
