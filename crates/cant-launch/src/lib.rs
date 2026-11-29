@@ -28,7 +28,10 @@ use cant_policy::Policy;
 mod linux;
 
 #[cfg(target_os = "linux")]
-pub use linux::elf::{ElfError, Resolved, resolve as resolve_libraries};
+pub use linux::elf::{
+    ElfError, Resolved, in_merged_usr, resolve as resolve_libraries,
+    resolve_in as resolve_libraries_in,
+};
 #[cfg(target_os = "linux")]
 pub use linux::landlock::MIN_ABI;
 

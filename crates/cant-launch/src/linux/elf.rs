@@ -423,13 +423,97 @@ fn expand_origin(entry: &str, origin: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(expanded))
 }
 
+/// Where [`resolve_with`] looks for things.
+enum Search<'a> {
+    /// This machine: `/etc/ld.so.conf` and the system directories.
+    Host,
+    /// Only inside this directory (canonical), laid out like Debian's merged `/usr`.
+    Root(&'a Path),
+}
+
+/// The path under a merged-`/usr` root of an absolute path as a program names it:
+/// `/lib/ld-linux-aarch64.so.1` is `<root>/usr/lib/ld-linux-aarch64.so.1`.
+pub fn in_merged_usr(root: &Path, path: &str) -> PathBuf {
+    let rel = path.trim_start_matches('/');
+    for top in ["lib/", "lib64/", "lib32/", "bin/", "sbin/"] {
+        if rel.starts_with(top) {
+            return root.join("usr").join(rel);
+        }
+    }
+    root.join(rel)
+}
+
+/// The Debian multiarch triplet of an ELF machine.
+fn triplet(machine: u16) -> &'static str {
+    match machine {
+        62 => "x86_64-linux-gnu",
+        183 => "aarch64-linux-gnu",
+        243 => "riscv64-linux-gnu",
+        _ => "unknown",
+    }
+}
+
+impl Search<'_> {
+    fn dirs(&self, kind: Option<Kind>) -> Vec<PathBuf> {
+        match self {
+            Search::Host => system_dirs().to_vec(),
+            Search::Root(root) => {
+                let t = triplet(kind.map_or(0, |k| k.machine));
+                [format!("usr/lib/{t}"), "usr/lib64".into(), "usr/lib".into()]
+                    .iter()
+                    .map(|d| root.join(d))
+                    .collect()
+            }
+        }
+    }
+
+    /// An absolute path as written in a program (interpreter, `DT_NEEDED` with a `/`, an
+    /// `RPATH` entry), where to look for it.
+    fn place(&self, path: &str) -> PathBuf {
+        match self {
+            Search::Host => PathBuf::from(path),
+            Search::Root(root) => in_merged_usr(root, path),
+        }
+    }
+
+    /// The canonical file, if it stays inside the root.
+    fn canonical(&self, p: &Path) -> Option<PathBuf> {
+        let c = std::fs::canonicalize(p).ok()?;
+        match self {
+            Search::Host => Some(c),
+            Search::Root(root) => c.starts_with(root).then_some(c),
+        }
+    }
+}
+
 /// Resolves the interpreter and all shared libraries of `binary`.
 pub fn resolve(binary: &Path) -> Result<Resolved, ElfError> {
+    resolve_with(binary, &Search::Host)
+}
+
+/// Like [`resolve`], but only inside `root`, a sysroot laid out like Debian's merged `/usr`
+/// (`cant build` unpacks pinned packages there): nothing is looked up on this machine. The
+/// interpreter is found at `<root>/usr/lib/…` for a `/lib/…` `PT_INTERP`, and
+/// `interpreter_literal` stays as written in the program. Files that resolve outside `root`
+/// (a symlink pointing out) count as missing.
+pub fn resolve_in(binary: &Path, root: &Path) -> Result<Resolved, ElfError> {
+    let root = std::fs::canonicalize(root).map_err(|source| ElfError::Io {
+        path: root.to_path_buf(),
+        source,
+    })?;
+    resolve_with(binary, &Search::Root(&root))
+}
+
+fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError> {
     let main = read_dyn_info(binary)?;
     let kind = main.kind;
     let mut out = Resolved::default();
     if let Some(interp) = &main.interp {
-        out.interpreter = Some(std::fs::canonicalize(interp).unwrap_or_else(|_| interp.into()));
+        let placed = search.place(interp);
+        out.interpreter = match search {
+            Search::Host => Some(std::fs::canonicalize(&placed).unwrap_or(placed)),
+            Search::Root(_) => search.canonical(&placed),
+        };
         out.interpreter_literal = Some(PathBuf::from(interp));
     }
     // glibc: DT_RPATH of the executable applies to all its dependencies unless DT_RUNPATH exists.
@@ -455,14 +539,28 @@ pub fn resolve(binary: &Path) -> Result<Resolved, ElfError> {
         for e in &info.runpath {
             dirs.extend(expand_origin(e, &origin));
         }
-        dirs.extend(system_dirs().iter().cloned());
+        if let Search::Root(root) = search {
+            // `$ORIGIN` entries are already inside the root; other absolute entries name
+            // directories of the target system.
+            dirs = dirs
+                .into_iter()
+                .map(|d| {
+                    if d.starts_with(root) {
+                        d
+                    } else {
+                        search.place(&d.to_string_lossy())
+                    }
+                })
+                .collect();
+        }
+        dirs.extend(search.dirs(kind));
 
         for name in &info.needed {
             if !seen_names.insert(name.clone()) {
                 continue;
             }
             let found = if name.contains('/') {
-                Some(PathBuf::from(name)).filter(|p| p.is_file())
+                Some(search.place(name)).filter(|p| p.is_file())
             } else {
                 dirs.iter()
                     .map(|d| d.join(name))
@@ -477,7 +575,7 @@ pub fn resolve(binary: &Path) -> Result<Resolved, ElfError> {
                 for variant in glob_last_component(&dir.join("glibc-hwcaps").join("*")) {
                     let candidate = variant.join(name);
                     if candidate.is_file() {
-                        if let Ok(c) = std::fs::canonicalize(&candidate) {
+                        if let Some(c) = search.canonical(&candidate) {
                             if seen_paths.insert(c.clone()) {
                                 out.libs.push(c);
                             }
@@ -485,7 +583,16 @@ pub fn resolve(binary: &Path) -> Result<Resolved, ElfError> {
                     }
                 }
             }
-            let canonical = std::fs::canonicalize(&found).unwrap_or_else(|_| found.clone());
+            let canonical = match search {
+                Search::Host => std::fs::canonicalize(&found).unwrap_or_else(|_| found.clone()),
+                Search::Root(_) => match search.canonical(&found) {
+                    Some(c) => c,
+                    None => {
+                        out.missing.push(name.clone());
+                        continue;
+                    }
+                },
+            };
             out.found.push((found, canonical.clone()));
             if seen_paths.insert(canonical.clone()) {
                 out.libs.push(canonical.clone());
@@ -501,6 +608,91 @@ pub fn resolve(binary: &Path) -> Result<Resolved, ElfError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_inside_a_sysroot_only() {
+        let cat = std::fs::canonicalize("/bin/cat").expect("cat exists");
+        let host = resolve(&cat).expect("resolve");
+        let (Some(literal), Some(interp)) = (&host.interpreter_literal, &host.interpreter) else {
+            return; // a static cat: nothing to resolve
+        };
+        let kind = read_dyn_info(&cat).expect("elf").kind;
+        let dir = std::env::temp_dir().join(format!("cant-sysroot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("root");
+
+        // Nothing there: nothing is found, and nothing comes from the host.
+        std::fs::create_dir_all(&root).expect("mkdir");
+        let empty = resolve_in(&cat, &root).expect("resolve_in");
+        assert!(empty.interpreter.is_none(), "{empty:?}");
+        assert!(
+            !empty.missing.is_empty() && empty.libs.is_empty(),
+            "{empty:?}"
+        );
+
+        // The host's files, laid out like a merged-/usr Debian root.
+        let lib_dir = root
+            .join("usr/lib")
+            .join(triplet(kind.expect("kind").machine));
+        std::fs::create_dir_all(&lib_dir).expect("mkdir");
+        let placed = in_merged_usr(&root, &literal.to_string_lossy());
+        std::fs::create_dir_all(placed.parent().expect("parent")).expect("mkdir");
+        std::fs::copy(interp, &placed).expect("copy loader");
+        for (found, canonical) in &host.found {
+            let name = found.file_name().expect("name");
+            std::fs::copy(canonical, lib_dir.join(name)).expect("copy lib");
+        }
+        let r = resolve_in(&cat, &root).expect("resolve_in");
+        assert!(r.missing.is_empty(), "{r:?}");
+        let canonical_root = std::fs::canonicalize(&root).expect("canonical");
+        assert!(
+            r.libs.iter().all(|l| l.starts_with(&canonical_root)),
+            "{r:?}"
+        );
+        assert_eq!(
+            r.interpreter.as_deref(),
+            std::fs::canonicalize(&placed).ok().as_deref()
+        );
+        assert_eq!(r.interpreter_literal.as_ref(), Some(literal));
+
+        // A library that is a symlink pointing out of the root counts as missing.
+        let (first, _) = &host.found[0];
+        let name = first.file_name().expect("name");
+        std::fs::remove_file(lib_dir.join(name)).expect("rm");
+        std::os::unix::fs::symlink(first, lib_dir.join(name)).expect("symlink");
+        let r = resolve_in(&cat, &root).expect("resolve_in");
+        assert!(
+            r.missing.contains(&name.to_string_lossy().into_owned()),
+            "{r:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merged_usr_paths() {
+        let r = Path::new("/r");
+        assert_eq!(
+            in_merged_usr(r, "/lib/ld-linux-aarch64.so.1"),
+            Path::new("/r/usr/lib/ld-linux-aarch64.so.1")
+        );
+        assert_eq!(
+            in_merged_usr(r, "/lib64/ld-linux-x86-64.so.2"),
+            Path::new("/r/usr/lib64/ld-linux-x86-64.so.2")
+        );
+        assert_eq!(
+            in_merged_usr(r, "/usr/lib/x/libc.so.6"),
+            Path::new("/r/usr/lib/x/libc.so.6")
+        );
+        assert_eq!(in_merged_usr(r, "/opt/x"), Path::new("/r/opt/x"));
+        assert_eq!(
+            in_merged_usr(r, "/library"),
+            Path::new("/r/library"),
+            "only whole components"
+        );
+        assert_eq!(triplet(62), "x86_64-linux-gnu");
+        assert_eq!(triplet(183), "aarch64-linux-gnu");
+        assert_eq!(triplet(1), "unknown");
+    }
 
     #[test]
     fn resolves_cat_like_ldd() {
