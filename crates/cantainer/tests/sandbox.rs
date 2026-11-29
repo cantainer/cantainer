@@ -1183,8 +1183,24 @@ fn a_can_goes_through_a_registry() {
     let reference = format!("{registry}/test-{unique}/grep:1");
     let o = publisher.cant(&["push", &can, &reference]);
     assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
-    let o = publisher.cant(&["push", &can, &reference]);
+    // Progress goes to stderr, as plain lines when it isn't a terminal.
+    let progress = stderr(&o);
+    assert!(
+        progress.contains(&format!("pushing {can} to {reference}: ")),
+        "{progress}"
+    );
+    assert!(progress.contains("uploading "), "{progress}");
+    assert!(
+        !progress.contains('\x1b'),
+        "no escape codes off a terminal: {progress}"
+    );
+    assert!(
+        !stdout(&o).contains("uploading "),
+        "stdout keeps only the result"
+    );
+    let o = publisher.cant(&["push", "--quiet", &can, &reference]);
     assert!(stdout(&o).contains("0 blobs uploaded"), "{}", stdout(&o));
+    assert_eq!(stderr(&o), "", "--quiet");
 
     // Someone else, with an empty store.
     let user = Fixture::new();
@@ -1206,6 +1222,165 @@ fn a_can_goes_through_a_registry() {
     // Pulling again only fetches the small documents.
     let o = user.cant(&["pull", &reference]);
     assert!(stdout(&o).contains("3 blobs downloaded"), "{}", stdout(&o));
+    assert!(stderr(&o).contains("downloading "), "{}", stderr(&o));
+
+    // An interrupted pull left blobs behind, some of them damaged: the next pull keeps the good
+    // ones, replaces the rest, installs, and removes what was left.
+    let index = stdout(&o)
+        .split("(sha256:")
+        .nth(1)
+        .and_then(|s| s.get(..64))
+        .expect("index digest in the output")
+        .to_string();
+    let other = Fixture::new();
+    let staging = other
+        .home
+        .join(format!(".local/share/cantainer/.pull-{index}"));
+    let left = staging.join("blobs/sha256");
+    std::fs::create_dir_all(&left).expect("mkdir");
+    let blobs: Vec<_> = std::fs::read_dir(Path::new(&can).join("blobs/sha256"))
+        .expect("can blobs")
+        .map(|e| e.expect("entry").path())
+        .collect();
+    for (i, b) in blobs.iter().enumerate() {
+        let to = left.join(b.file_name().expect("name"));
+        if i % 2 == 0 {
+            std::fs::copy(b, &to).expect("copy");
+        } else {
+            std::fs::write(&to, "damaged").expect("write");
+        }
+    }
+    let o = other.cant(&["pull", "-q", &reference]);
+    assert!(
+        o.status.success(),
+        "resumed pull: {}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+    assert!(
+        !stdout(&o).contains(" 0 already here"),
+        "kept some: {}",
+        stdout(&o)
+    );
+    assert!(
+        !staging.exists(),
+        "the staging directory is removed once installed"
+    );
+    other.works(&[&reference, "hello", "notes.txt"], "hello\n");
+}
+
+/// A TCP proxy in front of `target` that waits `delay` before forwarding each read from the
+/// client: every HTTP request then costs at least `delay`, like a registry far away. Returns
+/// the proxy's address; it runs until the test process exits.
+fn slow_proxy(target: &str, delay: std::time::Duration) -> String {
+    use std::io::{Read as _, Write as _};
+    use std::net::{TcpListener, TcpStream};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr").to_string();
+    let target = target.to_string();
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let Ok(server) = TcpStream::connect(&target) else {
+                continue;
+            };
+            let pipe =
+                |mut from: TcpStream, mut to: TcpStream, wait: Option<std::time::Duration>| {
+                    std::thread::spawn(move || {
+                        let mut buf = vec![0; 64 * 1024];
+                        while let Ok(n) = from.read(&mut buf) {
+                            if n == 0 {
+                                break;
+                            }
+                            if let Some(d) = wait {
+                                std::thread::sleep(d);
+                            }
+                            if to.write_all(&buf[..n]).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Write);
+                    });
+                };
+            let (c2, s2) = (
+                client.try_clone().expect("clone"),
+                server.try_clone().expect("clone"),
+            );
+            pipe(client, server, Some(delay));
+            pipe(s2, c2, None);
+        }
+    });
+    addr
+}
+
+/// Speed: a can with hundreds of blobs must move concurrently. Through a link that adds 20 ms
+/// to every request, one blob at a time would take at least `blobs × requests × 20 ms`; the
+/// push and the pull must each take well under half of that (they take about a tenth).
+#[test]
+fn many_blobs_move_concurrently_over_a_slow_link() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let delay = std::time::Duration::from_millis(20);
+    let slow = slow_proxy(&registry, delay);
+    let publisher = Fixture::new();
+    let many = publisher.home.join("many");
+    std::fs::create_dir_all(&many).expect("mkdir");
+    let files = 300;
+    for i in 0..files {
+        // Distinct contents, so every file is its own blob.
+        std::fs::write(
+            many.join(format!("f{i}")),
+            format!("file {i}\n").repeat(100),
+        )
+        .expect("write");
+    }
+    let shown = publisher.cant(&["show", "grep"]);
+    let manifest = stdout(&shown).replacen("manifest_version = 1", "manifest_version = 2", 1)
+        + &format!("\n[pack]\ninclude = [\"{}\"]\n", many.display());
+    let path = publisher.home.join("grep-many.toml");
+    std::fs::write(&path, manifest).expect("write");
+    let can = publisher.home.join("grep-many.can");
+    let o = publisher.cant(&[
+        "pack",
+        path.to_str().expect("utf8"),
+        "-o",
+        can.to_str().expect("utf8"),
+    ]);
+    assert!(o.status.success(), "pack: {}{}", stdout(&o), stderr(&o));
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let reference = format!("{slow}/speed-{unique}/grep:1");
+
+    let blobs = files + 3; // the files, grep and its libraries share a few; config, tree, SBOM
+    let t = std::time::Instant::now();
+    let o = publisher.cant(&["push", "-q", can.to_str().expect("utf8"), &reference]);
+    let push = t.elapsed();
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    // At least a HEAD and an upload per blob.
+    let sequential_push = delay * 2 * blobs as u32;
+    eprintln!("push: {push:?} (one at a time: at least {sequential_push:?})");
+    assert!(
+        push < sequential_push / 2,
+        "push took {push:?}; one blob at a time would take {sequential_push:?}"
+    );
+
+    let user = Fixture::new();
+    let t = std::time::Instant::now();
+    let o = user.cant(&["pull", "-q", &reference]);
+    let pull = t.elapsed();
+    assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    let sequential_pull = delay * blobs as u32;
+    eprintln!("pull: {pull:?} (one at a time: at least {sequential_pull:?})");
+    assert!(
+        pull < sequential_pull / 2,
+        "pull took {pull:?}; one blob at a time would take {sequential_pull:?}"
+    );
+    user.works(&[&reference, "hello", "notes.txt"], "hello\n");
 }
 
 // ---- cargo -----------------------------------------------------------------------------------

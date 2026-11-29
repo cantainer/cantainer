@@ -14,6 +14,11 @@
 //!
 //! Pulling (which installs into the store) is Linux-only, like running cans.
 //!
+//! Blobs move [`CONCURRENT`] at a time, and both directions report [`Event`]s to a callback so
+//! the CLI can show progress. Transient failures (timeouts, connection errors, 5xx, 429) are
+//! retried with backoff and reported; authorisation failures are not. An interrupted pull
+//! resumes: its staging directory is named after the can's index and keeps verified blobs.
+//!
 //! The registry client is async; this crate runs it on a single-threaded runtime of its own, so
 //! the rest of `cant` stays synchronous. TLS is rustls with the `ring` provider.
 
@@ -23,6 +28,9 @@ pub mod fetch;
 
 use std::io::Read;
 use std::path::Path;
+use std::time::Duration;
+
+use futures_util::{StreamExt as _, TryStreamExt as _};
 
 #[cfg(target_os = "linux")]
 use cant_pack::layout::this_platform;
@@ -38,6 +46,30 @@ use oci_client::{Client, RegistryOperation};
 
 pub use oci_client::Reference;
 
+/// How many blobs are uploaded or downloaded at once.
+pub const CONCURRENT: usize = 16;
+
+/// How many times a transient failure is retried (waiting 1, 2, 4, 8 s).
+const RETRIES: u32 = 4;
+
+/// What a push or pull is doing, for progress output.
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// About to move `blobs` blobs (`bytes` in all), some of which may already be there.
+    Start { blobs: usize, bytes: u64 },
+    /// One blob is done: moved (`reused: false`), or already in the registry or the store.
+    Blob { bytes: u64, reused: bool },
+    /// A transient failure; trying again after `wait`.
+    Retry {
+        what: String,
+        error: String,
+        wait: Duration,
+    },
+}
+
+/// Receives [`Event`]s. Called on the thread that called [`push`] or [`pull`].
+pub type Report<'a> = &'a dyn Fn(Event);
+
 /// Largest manifest or index accepted from a registry.
 #[cfg(target_os = "linux")]
 const MAX_MANIFEST: usize = 4 << 20;
@@ -51,8 +83,62 @@ pub enum Error {
     Pack(#[from] cant_pack::Error),
     #[error(transparent)]
     Store(#[from] cant_store::StoreError),
-    #[error("registry: {0}")]
+    #[error("registry: {}", explain(.0))]
     Registry(#[from] oci_client::errors::OciDistributionError),
+}
+
+/// A registry error in plain words.
+fn explain(e: &oci_client::errors::OciDistributionError) -> String {
+    use oci_client::errors::OciDistributionError as E;
+    match e {
+        E::UnauthorizedError { url } => {
+            format!("not authorised (check CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN): {url}")
+        }
+        E::AuthenticationFailure(m) => {
+            format!("authentication failed (check CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN): {m}")
+        }
+        E::ServerError { code: 429, .. } => "rate limited by the registry (429)".into(),
+        E::ServerError { code, message, .. } => format!("the registry answered {code}: {message}"),
+        other => other.to_string(),
+    }
+}
+
+/// Whether trying again may help: timeouts, connection errors, 5xx and 429. Never auth errors.
+fn transient(e: &Error) -> bool {
+    use oci_client::errors::OciDistributionError as E;
+    match e {
+        Error::Registry(E::RequestError(r)) => !r.is_builder() && !r.is_redirect(),
+        Error::Registry(E::ServerError { code, .. }) => *code == 429 || *code >= 500,
+        Error::Registry(E::RegistryError { envelope, .. }) => envelope
+            .errors
+            .iter()
+            .any(|x| x.code == oci_client::errors::OciErrorCode::Toomanyrequests),
+        _ => false,
+    }
+}
+
+/// Runs `op` until it succeeds, retrying transient failures with backoff ([`RETRIES`]).
+async fn retry<T, F, Fut>(what: &str, report: Report<'_>, op: F) -> Result<T, Error>
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Result<T, Error>>,
+{
+    let mut attempt = 0;
+    loop {
+        match op().await {
+            Err(e) if attempt < RETRIES && transient(&e) => {
+                let wait = Duration::from_secs(1 << attempt);
+                report(Event::Retry {
+                    what: what.to_string(),
+                    error: e.to_string(),
+                    wait,
+                });
+                tokio::time::sleep(wait).await;
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
 }
 
 fn msg(s: impl Into<String>) -> Error {
@@ -102,6 +188,12 @@ fn is_local(registry: &str) -> bool {
 }
 
 fn client(reference: &Reference) -> Client {
+    client_with(reference, true)
+}
+
+/// `monolithic`: one POST and one PUT per blob, not POST, PATCH(es), PUT (a can has a blob per
+/// file). oci-client refuses an empty blob that way, so those go through a chunked client.
+fn client_with(reference: &Reference, monolithic: bool) -> Client {
     // Errors only if a provider is already installed, which is fine.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let registry = reference.resolve_registry().to_string();
@@ -112,6 +204,7 @@ fn client(reference: &Reference) -> Client {
     };
     Client::new(ClientConfig {
         protocol,
+        use_monolithic_push: monolithic,
         ..ClientConfig::default()
     })
 }
@@ -157,7 +250,12 @@ pub struct Pushed {
 }
 
 /// Pushes the can in the layout directory `layout` to `reference` (which needs a tag).
-pub fn push(layout: &Path, reference: &Reference, auth: &RegistryAuth) -> Result<Pushed, Error> {
+pub fn push(
+    layout: &Path,
+    reference: &Reference,
+    auth: &RegistryAuth,
+    report: Report<'_>,
+) -> Result<Pushed, Error> {
     if reference.tag().is_none() || reference.digest().is_some() {
         return Err(msg(
             "push needs a tag, e.g. ghcr.io/you/grep:3.11, and no digest",
@@ -180,39 +278,82 @@ pub fn push(layout: &Path, reference: &Reference, auth: &RegistryAuth) -> Result
         return Err(msg("not a can"));
     }
     let client = client(reference);
+    let chunked = client_with(reference, false);
     let rt = runtime()?;
     rt.block_on(async {
-        client
-            .auth(reference, auth, RegistryOperation::Push)
+        for c in [&client, &chunked] {
+            retry("signing in", report, || async {
+                Ok(c.auth(reference, auth, RegistryOperation::Push).await?)
+            })
             .await?;
-        let (mut uploaded, mut skipped) = (0, 0);
+        }
+        let mut manifests = Vec::with_capacity(index.manifests.len());
+        // Every blob once, though platforms share most of them.
+        let mut blobs: Vec<Descriptor> = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
         for m in &index.manifests {
             let manifest_bytes = read_blob(layout, m)?;
             let manifest: ImageManifest = json(&manifest_bytes, "manifest")?;
             for blob in std::iter::once(&manifest.config).chain(&manifest.layers) {
-                if client.blob_exists(reference, &blob.digest).await? {
-                    skipped += 1;
-                    continue;
+                if seen.insert(blob.digest.clone()) {
+                    blobs.push(blob.clone());
                 }
-                let bytes = read_blob(layout, blob)?;
-                client.push_blob(reference, bytes, &blob.digest).await?;
-                uploaded += 1;
             }
-            client
-                .push_manifest_raw(
-                    &reference.clone_with_digest(m.digest.clone()),
-                    manifest_bytes,
-                    http::HeaderValue::from_static(MANIFEST_MEDIA_TYPE),
-                )
-                .await?;
+            manifests.push((m, manifest_bytes));
         }
-        client
-            .push_manifest_raw(
-                reference,
-                index_bytes,
-                http::HeaderValue::from_static(INDEX_MEDIA_TYPE),
-            )
+        report(Event::Start {
+            blobs: blobs.len(),
+            bytes: blobs.iter().map(|b| b.size).sum(),
+        });
+        let (client, chunked, layout) = (&client, &chunked, layout);
+        let moved: Vec<bool> = futures_util::stream::iter(blobs.iter().map(|blob| async move {
+            let what = format!("blob {}", blob.digest);
+            let there = retry(&what, report, || async {
+                Ok(client.blob_exists(reference, &blob.digest).await?)
+            })
             .await?;
+            if !there {
+                let bytes = bytes::Bytes::from(read_blob(layout, blob)?);
+                let c = if bytes.is_empty() { chunked } else { client };
+                retry(&what, report, || async {
+                    Ok(c.push_blob(reference, bytes.clone(), &blob.digest).await?)
+                })
+                .await
+                .map_err(|e| msg(format!("uploading {what}: {e}")))?;
+            }
+            report(Event::Blob {
+                bytes: blob.size,
+                reused: there,
+            });
+            Ok::<_, Error>(!there)
+        }))
+        .buffer_unordered(CONCURRENT)
+        .try_collect()
+        .await?;
+        let uploaded = moved.iter().filter(|m| **m).count();
+        let skipped = moved.len() - uploaded;
+        for (m, manifest_bytes) in manifests {
+            retry("the platform manifest", report, || async {
+                Ok(client
+                    .push_manifest_raw(
+                        &reference.clone_with_digest(m.digest.clone()),
+                        manifest_bytes.clone(),
+                        http::HeaderValue::from_static(MANIFEST_MEDIA_TYPE),
+                    )
+                    .await?)
+            })
+            .await?;
+        }
+        retry("the can's index", report, || async {
+            Ok(client
+                .push_manifest_raw(
+                    reference,
+                    index_bytes.clone(),
+                    http::HeaderValue::from_static(INDEX_MEDIA_TYPE),
+                )
+                .await?)
+        })
+        .await?;
         Ok(Pushed {
             digest: entry.digest.clone(),
             uploaded,
@@ -239,8 +380,12 @@ async fn manifest_at(
     auth: &RegistryAuth,
     expected: Option<&str>,
     accept: &[&str],
+    report: Report<'_>,
 ) -> Result<(Vec<u8>, String), Error> {
-    let (bytes, _) = client.pull_manifest_raw(reference, auth, accept).await?;
+    let (bytes, _) = retry(&format!("the manifest of {reference}"), report, || async {
+        Ok(client.pull_manifest_raw(reference, auth, accept).await?)
+    })
+    .await?;
     if bytes.len() > MAX_MANIFEST {
         return Err(msg("manifest too large"));
     }
@@ -255,23 +400,27 @@ async fn manifest_at(
 
 #[cfg(target_os = "linux")]
 /// Pulls `reference` and installs it under the data directory `data` (`store/`, `cans/`).
-pub fn pull(reference: &Reference, data: &Path, auth: &RegistryAuth) -> Result<Pulled, Error> {
+///
+/// Blobs are downloaded into `data/.pull-<index digest>/`. If the pull fails or is
+/// interrupted, that directory stays, and pulling the same can again keeps the blobs in it that
+/// still match their digests. It is removed once the can is installed.
+pub fn pull(
+    reference: &Reference,
+    data: &Path,
+    auth: &RegistryAuth,
+    report: Report<'_>,
+) -> Result<Pulled, Error> {
     let store =
         FsStore::open(&data.join("store")).map_err(|e| msg(format!("{}: {e}", data.display())))?;
-    let staging = data.join(format!(".pull-{}", std::process::id()));
+    let (staging, digest, downloaded, reused) = pull_into(reference, &store, data, auth, report)?;
+    let can = cant_pack::install::install(&staging, data)?;
     let _ = std::fs::remove_dir_all(&staging);
-    let result =
-        pull_into(reference, &store, &staging, auth).and_then(|(digest, downloaded, reused)| {
-            let can = cant_pack::install::install(&staging, data)?;
-            Ok(Pulled {
-                can,
-                digest,
-                downloaded,
-                reused,
-            })
-        });
-    let _ = std::fs::remove_dir_all(&staging);
-    let pulled = result?;
+    let pulled = Pulled {
+        can,
+        digest,
+        downloaded,
+        reused,
+    };
     record_ref(data, reference, &pulled)?;
     Ok(pulled)
 }
@@ -282,20 +431,15 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 }
 
 #[cfg(target_os = "linux")]
-/// Downloads into a layout directory `staging`: the documents, and only the file blobs the
-/// store doesn't have.
+/// Downloads into a layout directory `data/.pull-<index digest>`: the documents, and only the
+/// file blobs the store doesn't have. Returns the directory, the index digest and the counts.
 fn pull_into(
     reference: &Reference,
     store: &FsStore,
-    staging: &Path,
+    data: &Path,
     auth: &RegistryAuth,
-) -> Result<(String, usize, usize), Error> {
-    let blobs = staging.join("blobs/sha256");
-    std::fs::create_dir_all(&blobs).map_err(|e| msg(format!("{}: {e}", blobs.display())))?;
-    write(
-        &staging.join("oci-layout"),
-        b"{\"imageLayoutVersion\":\"1.0.0\"}\n",
-    )?;
+    report: Report<'_>,
+) -> Result<(std::path::PathBuf, String, usize, usize), Error> {
     let client = client(reference);
     let rt = runtime()?;
     rt.block_on(async {
@@ -305,6 +449,7 @@ fn pull_into(
             auth,
             reference.digest(),
             &[INDEX_MEDIA_TYPE, MANIFEST_MEDIA_TYPE],
+            report,
         )
         .await?;
         let top: ImageIndex = json(&top_bytes, "can index")?;
@@ -333,6 +478,7 @@ fn pull_into(
                 auth,
                 Some(&m.digest),
                 &[MANIFEST_MEDIA_TYPE],
+                report,
             )
             .await?;
             let doc: ImageManifest = json(&bytes, "manifest")?;
@@ -345,12 +491,18 @@ fn pull_into(
         let manifest_bytes = manifest_bytes.expect("this platform's manifest is in the index");
         let manifest: ImageManifest = json(&manifest_bytes, "manifest")?;
         let hex = |d: &str| d.trim_start_matches("sha256:").to_string();
+        let staging = data.join(format!(".pull-{}", hex(&top_digest)));
+        let blobs = staging.join("blobs/sha256");
+        std::fs::create_dir_all(&blobs).map_err(|e| msg(format!("{}: {e}", blobs.display())))?;
+        write(
+            &staging.join("oci-layout"),
+            b"{\"imageLayoutVersion\":\"1.0.0\"}\n",
+        )?;
         write(&blobs.join(hex(&top_digest)), &top_bytes)?;
         write(&blobs.join(hex(&mdesc.digest)), &manifest_bytes)?;
 
-        let mut downloaded = 0;
-        let mut reused = 0;
-        // The config, tree and SBOM are always fetched; file blobs only if missing.
+        // The config, tree and SBOM are always fetched; file blobs only if the store lacks them.
+        let mut wanted = Vec::new();
         for (i, blob) in std::iter::once(&manifest.config)
             .chain(&manifest.layers)
             .enumerate()
@@ -359,25 +511,69 @@ fn pull_into(
                 .digest
                 .parse()
                 .map_err(|_| msg(format!("bad digest {}", blob.digest)))?;
-            if i > 2 && store.has(&d) {
-                reused += 1;
-                continue;
+            if !(i > 2 && store.has(&d)) && !wanted.iter().any(|(w, _): &(Digest, u64)| *w == d) {
+                wanted.push((d, blob.size));
             }
-            let path = blobs.join(d.hex());
-            let file = tokio::fs::File::create(&path)
-                .await
-                .map_err(|e| msg(format!("{}: {e}", path.display())))?;
-            client
-                .pull_blob(reference, blob.digest.as_str(), file)
-                .await?;
-            if Digest::of_file(&path).ok() != Some(d) {
-                return Err(msg(format!(
-                    "blob {} doesn't match its digest",
-                    blob.digest
-                )));
-            }
-            downloaded += 1;
         }
+        let all = manifest.layers.len() + 1;
+        report(Event::Start {
+            blobs: all,
+            bytes: std::iter::once(&manifest.config)
+                .chain(&manifest.layers)
+                .map(|b| b.size)
+                .sum(),
+        });
+        // Blobs already in the store are done at once.
+        for (i, blob) in manifest.layers.iter().enumerate() {
+            if !wanted.iter().any(|(w, _)| w.to_string() == blob.digest) {
+                debug_assert!(i > 1, "the tree and SBOM are always wanted");
+                report(Event::Blob {
+                    bytes: blob.size,
+                    reused: true,
+                });
+            }
+        }
+        let (client, blobs) = (&client, &blobs);
+        let fetched: Vec<bool> =
+            futures_util::stream::iter(wanted.iter().map(|(d, size)| async move {
+                let path = blobs.join(d.hex());
+                // Left by an interrupted pull of this can, and still right.
+                if Digest::of_file(&path).ok().as_ref() == Some(d) {
+                    report(Event::Blob {
+                        bytes: *size,
+                        reused: true,
+                    });
+                    return Ok(false);
+                }
+                let part = blobs.join(format!("{}.part", d.hex()));
+                let what = format!("blob {d}");
+                retry(&what, report, || async {
+                    let file = tokio::fs::File::create(&part)
+                        .await
+                        .map_err(|e| msg(format!("{}: {e}", part.display())))?;
+                    Ok(client
+                        .pull_blob(reference, d.to_string().as_str(), file)
+                        .await?)
+                })
+                .await
+                .map_err(|e| msg(format!("downloading {what}: {e}")))?;
+                if Digest::of_file(&part).ok().as_ref() != Some(d) {
+                    let _ = std::fs::remove_file(&part);
+                    return Err(msg(format!("{what} doesn't match its digest")));
+                }
+                std::fs::rename(&part, &path)
+                    .map_err(|e| msg(format!("{}: {e}", path.display())))?;
+                report(Event::Blob {
+                    bytes: *size,
+                    reused: false,
+                });
+                Ok::<_, Error>(true)
+            }))
+            .buffer_unordered(CONCURRENT)
+            .try_collect()
+            .await?;
+        let downloaded = fetched.iter().filter(|f| **f).count();
+        let reused = all - downloaded;
         let mut entry = Descriptor::new(
             INDEX_MEDIA_TYPE,
             top_digest.parse().map_err(|_| msg("digest"))?,
@@ -395,7 +591,7 @@ fn pull_into(
             &staging.join("index.json"),
             &serde_json::to_vec(&layout_index).map_err(|e| msg(e.to_string()))?,
         )?;
-        Ok((top_digest, downloaded, reused))
+        Ok((staging, top_digest, downloaded, reused))
     })
 }
 
@@ -479,6 +675,70 @@ mod tests {
         let r = parse("localhost:5000/grep:1").expect("parse");
         assert!(is_local(r.resolve_registry()));
         assert!(!is_local("ghcr.io"));
+    }
+
+    #[test]
+    fn registry_errors_read_plainly_and_only_transient_ones_are_retried() {
+        use oci_client::errors::OciDistributionError as E;
+        let server = |code| {
+            Error::Registry(E::ServerError {
+                code,
+                url: "u".into(),
+                message: "m".into(),
+            })
+        };
+        assert!(transient(&server(503)));
+        assert!(transient(&server(429)));
+        assert!(!transient(&server(404)));
+        let denied = Error::Registry(E::UnauthorizedError { url: "u".into() });
+        assert!(!transient(&denied));
+        assert!(!transient(&msg("bad digest")));
+        assert!(
+            denied.to_string().contains("CANT_REGISTRY_TOKEN"),
+            "{denied}"
+        );
+        assert!(server(429).to_string().contains("rate limited"));
+        assert!(server(500).to_string().contains("answered 500: m"));
+        let auth = Error::Registry(E::AuthenticationFailure("no".into()));
+        assert!(auth.to_string().contains("authentication failed"), "{auth}");
+        assert!(!transient(&auth));
+    }
+
+    #[test]
+    fn retry_retries_transient_failures_and_reports_them() {
+        let rt = runtime().expect("runtime");
+        let events = std::cell::RefCell::new(Vec::new());
+        let report = |e: Event| events.borrow_mut().push(e);
+        let tries = std::cell::Cell::new(0);
+        let got = rt.block_on(retry("blob x", &report, || async {
+            tries.set(tries.get() + 1);
+            if tries.get() == 1 {
+                Err(Error::Registry(
+                    oci_client::errors::OciDistributionError::ServerError {
+                        code: 502,
+                        url: "u".into(),
+                        message: "bad gateway".into(),
+                    },
+                ))
+            } else {
+                Ok(7)
+            }
+        }));
+        assert_eq!(got.expect("second try"), 7);
+        assert_eq!(tries.get(), 2);
+        let events = events.into_inner();
+        assert!(
+            matches!(&events[..], [Event::Retry { what, wait, .. }] if what == "blob x" && *wait == Duration::from_secs(1)),
+            "{events:?}"
+        );
+        // Not transient: no retry.
+        let tries = std::cell::Cell::new(0);
+        let got: Result<(), _> = rt.block_on(retry("blob y", &|_| {}, || async {
+            tries.set(tries.get() + 1);
+            Err(msg("bad digest"))
+        }));
+        assert!(got.is_err());
+        assert_eq!(tries.get(), 1);
     }
 
     #[cfg(target_os = "linux")]

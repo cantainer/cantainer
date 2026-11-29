@@ -225,8 +225,10 @@ name = "cant-registry"
 version = "0.0.7"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "cant-pack",
  "cant-store",
+ "futures-util",
  "http",
  "oci-client",
  "reqwest",

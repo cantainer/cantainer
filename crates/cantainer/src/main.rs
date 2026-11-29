@@ -7,6 +7,8 @@
 mod build;
 mod catalog;
 mod compose;
+#[cfg(target_os = "linux")]
+mod progress;
 mod scaffold;
 mod session;
 mod supervise;
@@ -99,11 +101,17 @@ enum Command {
         can: PathBuf,
         /// Where to push it: HOST/NAME:TAG
         reference: String,
+        /// No progress output, only the result (and retries, errors)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Download a can from a registry and install it, so `cant run REFERENCE` can run it
     Pull {
         /// HOST/NAME:TAG or HOST/NAME@sha256:...
         reference: String,
+        /// No progress output, only the result (and retries, errors)
+        #[arg(short, long)]
+        quiet: bool,
     },
     /// Show a cant's manifest, binary, digest and capabilities
     Inspect {
@@ -242,8 +250,12 @@ fn main() -> ExitCode {
             output,
         } => build_can(&canfile, lock, explain, output, &mut out),
         Command::Merge { cans, output } => merge(&cans, &output, &mut out),
-        Command::Push { can, reference } => push(&can, &reference, &mut out),
-        Command::Pull { reference } => pull(&reference, &mut out),
+        Command::Push {
+            can,
+            reference,
+            quiet,
+        } => push(&can, &reference, quiet, &mut out),
+        Command::Pull { reference, quiet } => pull(&reference, quiet, &mut out),
         Command::Show { cant } => show(&cant, &mut out),
         Command::List => list(&mut out),
         Command::New { program, force } => new(&program, force, &mut out),
@@ -826,17 +838,31 @@ fn merge(cans: &[PathBuf], output: &Path, out: &mut String) -> Result<ExitCode, 
 }
 
 #[cfg(target_os = "linux")]
-fn push(can: &Path, reference: &str, out: &mut String) -> Result<ExitCode, Failure> {
+fn push(can: &Path, reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Failure> {
     let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
-    let pushed = cant_registry::push(can, &r, &cant_registry::credentials())
-        .map_err(|e| Failure::new(format!("can't push {} to {reference}: {e}", can.display())))?;
+    let meter = progress::Meter::new(
+        format!("pushing {} to {reference}", can.display()),
+        "uploading",
+        "already there",
+        quiet,
+    );
+    let result = cant_registry::push(can, &r, &cant_registry::credentials(), &|e| meter.event(e));
+    let (state, took) = meter.finish();
+    let pushed = result.map_err(|e| {
+        Failure::new(format!(
+            "can't push {} to {reference}: {e} (running it again skips what's already there)",
+            can.display()
+        ))
+    })?;
     outln!(
         out,
-        "pushed {} to {reference} ({}): {} blobs uploaded, {} already there",
+        "pushed {} to {reference} ({}): {} blobs uploaded, {} already there, {} sent in {}",
         can.display(),
         pushed.digest,
         pushed.uploaded,
-        pushed.skipped
+        pushed.skipped,
+        progress::size(state.moved_bytes),
+        progress::duration(took)
     );
     outln!(
         out,
@@ -846,20 +872,41 @@ fn push(can: &Path, reference: &str, out: &mut String) -> Result<ExitCode, Failu
 }
 
 #[cfg(target_os = "linux")]
-fn pull(reference: &str, out: &mut String) -> Result<ExitCode, Failure> {
+fn pull(reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Failure> {
     let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
-    let pulled = cant_registry::pull(&r, &data_dir(&home), &cant_registry::credentials())
-        .map_err(|e| Failure::new(format!("can't pull {reference}: {e}")))?;
+    let data = data_dir(&home);
+    let meter = progress::Meter::new(
+        format!("pulling {reference}"),
+        "downloading",
+        "already here",
+        quiet,
+    );
+    let result = cant_registry::pull(&r, &data, &cant_registry::credentials(), &|e| {
+        meter.event(e)
+    });
+    let (state, took) = meter.finish();
+    let pulled = result.map_err(|e| {
+        Failure::new(format!(
+            "can't pull {reference}: {e} (running it again resumes)"
+        ))
+    })?;
     let m = &pulled.can.manifest;
     outln!(
         out,
-        "pulled {} {} from {reference} ({}): {} blobs downloaded, {} already here",
+        "pulled {} {} from {reference} ({}): {} blobs downloaded, {} already here, {} received in {}",
         m.name,
         m.version,
         pulled.digest,
         pulled.downloaded,
-        pulled.reused
+        pulled.reused,
+        progress::size(state.moved_bytes),
+        progress::duration(took)
+    );
+    outln!(
+        out,
+        "installed in {}",
+        display_path(&data.join("cans").join(pulled.can.digest.hex()), &home)
     );
     outln!(
         out,
@@ -870,12 +917,17 @@ fn pull(reference: &str, out: &mut String) -> Result<ExitCode, Failure> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn push(_can: &Path, _reference: &str, _out: &mut String) -> Result<ExitCode, Failure> {
+fn push(
+    _can: &Path,
+    _reference: &str,
+    _quiet: bool,
+    _out: &mut String,
+) -> Result<ExitCode, Failure> {
     Err(Failure::new("cans can be pushed on Linux only"))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn pull(_reference: &str, _out: &mut String) -> Result<ExitCode, Failure> {
+fn pull(_reference: &str, _quiet: bool, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new("cans can be pulled on Linux only"))
 }
 

@@ -8,6 +8,19 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- `cant push` and `cant pull` move 16 blobs at a time, and a push sends each blob in one upload
+  instead of chunks. A can has a blob per file, so this matters: `server-memory` (676 blobs)
+  took over 15 minutes to push to GHCR one blob at a time.
+- Both show progress on stderr: what will move, then blobs and bytes done, rate and time left
+  (one line redrawn on a terminal, plain lines every few seconds in logs), and a summary with
+  bytes and time. `--quiet` shows only the result.
+- Timeouts, connection errors, 5xx and 429 answers are retried (1, 2, 4, 8 s) and reported;
+  authorisation failures aren't, and say which variables to check.
+- An interrupted `cant pull` resumes: blobs are staged in a directory named after the can and
+  kept until it's installed, and each is checked against its digest again.
+
 ## [0.0.7] - 2026-11-29
 
 ### Added
