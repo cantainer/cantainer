@@ -178,9 +178,13 @@ Agents install tools for themselves. MCP servers are the clearest case: today th
 it may do is written on it and enforced by the kernel wherever it runs.
 
 **Today (experimental):** you can pack a tool, push it to a registry, pull it on another machine
-and run it there under its manifest. Cans are not signed yet, so a can from a registry runs only
-after *you* `cant pull` it. An agent can't install one by itself. Running a can inside agent-sh
-isn't supported yet.
+and run it there under its manifest. **Node MCP servers build as cans** from a Canfile
+(`cant build`, [CANFILE.md](CANFILE.md)): `@modelcontextprotocol/server-memory` runs as a can
+with no network and one data directory, and answers MCP requests; its recipe is in
+[cantainer/cans](https://github.com/cantainer/cans). Configure it in a client as
+`"command": "cant", "args": ["run", "/path/to/server-memory.can"]`. Cans are not signed yet, so
+a can from a registry runs only after *you* `cant pull` it. An agent can't install one by
+itself. Running a can inside agent-sh isn't supported yet.
 
 **Planned** ([CANS.md](CANS.md) §5 and §7):
 

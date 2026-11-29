@@ -244,3 +244,19 @@ a base update fixes nothing until each app can is re-packed against the new dige
 would also undermine per-file deduplication. Add base cans when a policy needs them ("only Node
 cans signed by the cantainer workflow", fleet-wide runtime updates); the recipe can then offer
 `base = "…@sha256:…"` as shorthand for including that bundle set.
+
+## 6. Phase 3 result (2026-11-29): Node MCP servers from a Canfile
+
+`cant build` builds `server-memory` from `recipes/server-memory/Canfile` in `cantainer/cans`
+alone: the official Node 24.22.3 build (checked against nodejs.org's checksums) and 7 npm
+packages (checked by `integrity`), installed by `npm ci --offline` inside a cant with no network.
+727 files, 115 MB, the same files as the hand-packed can of §4 plus the LICENSE, minus npm's own
+files. Two builds, and a build from an empty cache, give the same digest. Details and decisions:
+[CANFILE.md](CANFILE.md), [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md) Phase 3, ARCHITECTURE.md
+("`cant build`").
+
+Learned on the way: a lockfile rebuilt for `npm ci` needs the dependency edges; npm reads a
+`file:` source without `.tgz` as a directory; npm needs `chmod_by_path` for `bin` scripts;
+Node addons (`*.node`) must be stripped as libraries, judged by `PT_INTERP`; and a can with
+network access needs the resolver files to look up host names (a decision for Phase 5).
+

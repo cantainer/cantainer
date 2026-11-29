@@ -83,10 +83,48 @@ or a company policy can read it before the tool runs. The first target is AI age
 tools they install for themselves, starting with MCP servers, which today run unsigned with all
 your rights.
 
+### Building cans from recipes: `cant build`
+
+A **Canfile** is a can's recipe: where the program comes from, pinned by hash, and what it may
+do. `cant build` turns it into a can, for Node MCP servers (`npm` packages) and native release
+binaries ([docs/CANFILE.md](docs/CANFILE.md); experimental):
+
+```toml
+# recipes/server-memory/Canfile (top part; `cant build --lock` writes the lock below it)
+canfile_version = 0
+name = "server-memory"
+version = "2.2.1"
+description = "MCP knowledge-graph memory server (stdio)"
+
+[build]
+runtime = "node@24.22.3"
+npm = "@modelcontextprotocol/server-memory@2.2.1"
+run = "dist/index.js"
+license = "https://raw.githubusercontent.com/modelcontextprotocol/servers/b502fd9…/LICENSE"
+
+[capabilities]          # the label: no network, one data directory
+network = false
+fs.rw = ["~/.local/share/mcp-memory"]
+
+[env]
+set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
+```
+
+```console
+$ cant build --lock Canfile    # pins Node for amd64/arm64 and the 7 npm packages
+$ cant build Canfile           # 727 files, 115 MB; the same digest on every build
+$ cant run ./server-memory.can # the MCP server on stdio: no network, no ~/.ssh
+```
+
+Unlike a Dockerfile there are no build steps: a preset knows how to stage each runtime, every
+input is pinned, npm runs inside a cant with no network, and the label at the top of the file is
+what the kernel enforces. Recipes live in [cantainer/cans](https://github.com/cantainer/cans).
+`cant merge` joins the amd64 and arm64 builds into one can.
+
 | | |
 |---|---|
-| **Works today** (0.0.4, experimental) | `cant pack`, running local cans, `cant push`/`cant pull` with any OCI registry, per-file deduplication (libc is stored and downloaded once), an SBOM per can. CI packs cans on Ubuntu 26.04 and runs them on Fedora 42, and the reverse. |
-| **Next** | Sigstore signatures with the publisher's identity; a plain-language approval prompt on first run, showing only the difference when an update asks for more; `--approve-if-within POLICY`, so agents can install tools within limits you set; `cant audit` for known vulnerabilities; MCP servers as cans; sources for GPL programs. |
+| **Works today** (0.0.7, experimental) | `cant pack`, running local cans, `cant push`/`cant pull` with any OCI registry, per-file deduplication (libc is stored and downloaded once), an SBOM per can. `cant merge`: one can for amd64 and arm64. `cant build`: cans from Canfiles, Node MCP servers and native binaries, reproducible. CI packs cans on Ubuntu 26.04 and runs them on Fedora 42, and the reverse, and runs merged cans on both architectures. |
+| **Next** | MCP server cans built and published by CI in [cantainer/cans](https://github.com/cantainer/cans); Sigstore signatures with the publisher's identity; a plain-language approval prompt on first run, showing only the difference when an update asks for more; `--approve-if-within POLICY`, so agents can install tools within limits you set; `cant audit` for known vulnerabilities; Python MCP servers; sources for GPL programs. |
 | **Not yet** | Cans aren't signed, so a can from a registry runs only after you `cant pull` it yourself. The official cans at `ghcr.io/cantainer` are private until they're signed. |
 
 [docs/USING-CANS.md](docs/USING-CANS.md) is the guide, and [docs/CANS.md](docs/CANS.md) the
@@ -389,7 +427,9 @@ crates/cant-launch     ELF resolution, Landlock, seccomp, exec
 crates/cant-store      content digests and the verified content-addressed store
 crates/cant-pack       cans: format, packing, installing
 crates/cant-registry   cans: push and pull through OCI registries
-docs/                  VISION, ARCHITECTURE, MANIFEST, AGENTS, USING-CANS, CANS, RELEASING
+crates/cantainer/src/build  `cant build`: Canfiles, presets, staging (Linux)
+docs/                  VISION, ARCHITECTURE, MANIFEST, AGENTS, USING-CANS, CANS, CANFILE,
+                       MCP-RUNTIMES, PLAN-MCP-CANS, RELEASING
 spec/can-format.md     the open can format specification
 benches/startup.sh     startup benchmark
 dev/                   Lima VM config, kernel check, release script, local OCI registry,

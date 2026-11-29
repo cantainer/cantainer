@@ -86,6 +86,27 @@ The packed manifest's entrypoint becomes `$CAN/...`, and the result passes the s
 validation as any manifest. `cant pack` also writes a CycloneDX SBOM, with the package each file
 came from (via `dpkg` or `rpm`) and its SHA-256.
 
+## Building from a Canfile
+
+`cant build` makes a can from a recipe instead of from programs installed on your machine
+([CANFILE.md](CANFILE.md); experimental, Linux). A Canfile names the program's source pinned by
+hash (an npm package on the official Node build, or a release archive) and the label:
+
+| Command | What it does |
+|---|---|
+| `cant build --explain CANFILE` | Shows the can, its sources, the lock's state and the full label, with what the preset adds and why. Builds nothing; works on any OS. |
+| `cant build --lock CANFILE` | Downloads the sources for every architecture, checks them against upstream's checksums, resolves npm dependencies (npm runs inside a cant with network, without `~`), and rewrites the lock at the end of the Canfile. |
+| `cant build CANFILE [-o DIR]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. |
+
+- Builds of a Canfile committed in git are reproducible: the can's time is the Canfile's last
+  commit, so the same Canfile gives the same digest. Outside git, `cant build` says it isn't.
+- A stale lock (the top part changed after `--lock`) is refused, with what changed.
+- `strip` (binutils) is needed on the build machine.
+- `cant inspect` on a built can shows the preset that built it and what it added to the label;
+  its SBOM names every npm package with its license, and the upstream digest of stripped files.
+- Build each architecture on its own machine and `cant merge` the results.
+- Recipes are in [cantainer/cans](https://github.com/cantainer/cans).
+
 ## Where things live
 
 | Path | What |
