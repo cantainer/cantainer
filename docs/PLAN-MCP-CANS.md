@@ -279,7 +279,10 @@ USING-CANS say so). Draft plan:
    official `node` is the upstream's bytes, and its SBOM hash stays meaningful), or run a pinned
    `strip` (binutils from the same snapshot, inside a cant with only the pinned libraries). To
    decide with measurements: size with and without, and whether the pinned strip gives the same
-   bytes on both hosts.
+   bytes on both hosts. **Decided 2026-11-29: pinned strip** (maintainer, option A). Measured:
+   official `node` 24.22.3 arm64 is 123.4 MB, stripped 103.4 MB (`--strip-all` and
+   `--strip-unneeded` alike). The snapshot (Debian 13 trixie) has `binutils` 2.44 with
+   `libbinutils`, `libc6` 2.41, `libstdc++6`/`libgcc-s1` 14.2, all with SHA-256 in Packages.
 4. **SBOM:** each package as `pkg:deb/debian/<name>@<version>?arch=<arch>`, with its license
    from `/usr/share/doc/<name>/copyright`, which is also what the source-publishing step (CANS.md
    §8) needs.
