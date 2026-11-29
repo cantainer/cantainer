@@ -66,6 +66,17 @@ pub const RUNTIME_READ: &[&str] = &[
     "/dev/random",
 ];
 
+/// What name resolution reads, granted (read-only) to every cant with `network = true`:
+/// without them a program may reach the network but can't look up a host name. They hold no
+/// secrets. A symlinked `/etc/resolv.conf` (systemd-resolved) resolves to its target.
+pub const NETWORK_READ: &[&str] = &[
+    "/etc/resolv.conf",
+    "/etc/hosts",
+    "/etc/nsswitch.conf",
+    "/etc/host.conf",
+    "/etc/gai.conf",
+];
+
 /// Devices every program may read and write.
 pub const RUNTIME_READ_WRITE: &[&str] = &["/dev/null", "/dev/full", "/dev/tty"];
 

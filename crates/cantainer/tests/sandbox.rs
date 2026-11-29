@@ -216,6 +216,27 @@ fn a_cant_gets_its_own_data_directory_under_home() {
 }
 
 #[test]
+fn a_cant_with_network_can_resolve_host_names() {
+    if !supported() || !have("getent") {
+        return;
+    }
+    let f = Fixture::new();
+    // `localhost` resolves from /etc/hosts (through /etc/nsswitch.conf): no traffic, but the
+    // same files a lookup on the network needs.
+    let with = f.manifest(
+        "getent-net",
+        "[entrypoint]\npath = \"getent\"\n[capabilities]\nnetwork = true\n",
+    );
+    let o = f.cant(&["run", with.to_str().expect("utf8"), "hosts", "localhost"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(stdout(&o).contains("localhost"), "{}", stdout(&o));
+    // Without network they're not granted.
+    let without = f.manifest("getent-off", "[entrypoint]\npath = \"getent\"\n");
+    let o = f.cant(&["run", without.to_str().expect("utf8"), "hosts", "localhost"]);
+    assert!(!o.status.success(), "{}", stdout(&o));
+}
+
+#[test]
 fn symlink_to_secret_is_refused() {
     if !supported() || !have("cat") {
         return;

@@ -164,6 +164,8 @@ The program's own executable, its ELF interpreter and its shared libraries are g
 automatically. So is a small runtime base: the loader cache, locale, time zone and terminfo
 data, the host's public CA trust store (`/etc/ssl/certs`, `/etc/pki/tls/certs` and the
 directories their entries point into, never `/etc/ssl/private`), plus `/dev/null`, `/dev/tty`, `/dev/zero`, `/dev/full`, `/dev/random` and `/dev/urandom`.
+A cant with `network = true` also gets what name resolution reads: `/etc/resolv.conf`,
+`/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf` and `/etc/gai.conf`.
 Libraries of `exec` targets are resolved for files, but not for directories: a cant that runs
 programs from a directory must grant their libraries (the `cargo` manifest grants `/usr/lib`).
 It does get execute access to the system's dynamic loaders.

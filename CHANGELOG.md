@@ -15,6 +15,10 @@ Security-relevant changes are listed under **Security**.
   missing parents, which aren't granted) before restricting itself. A can such as the MCP
   memory server no longer needs its directory made by hand. `~/.config` and `~/.local/bin`
   are refused: things there run later, outside any sandbox.
+- A cant with `network = true` may read what name resolution needs (`/etc/resolv.conf`,
+  `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf`, `/etc/gai.conf`), as part of the runtime
+  base. Before, a can with network access couldn't look up a host name unless its manifest
+  listed them.
 
 ## [0.0.8] - 2026-11-29
 

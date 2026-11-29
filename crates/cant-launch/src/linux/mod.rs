@@ -16,7 +16,8 @@ use cant_policy::{
 };
 
 use crate::{
-    CanStart, DYNAMIC_LOADERS, LaunchError, POLICY_ENV, Plan, RUNTIME_READ, RUNTIME_READ_WRITE,
+    CanStart, DYNAMIC_LOADERS, LaunchError, NETWORK_READ, POLICY_ENV, Plan, RUNTIME_READ,
+    RUNTIME_READ_WRITE,
 };
 
 fn add_existing(policy: &mut Policy, path: &Path, access: Access, origin: Origin) {
@@ -47,6 +48,11 @@ pub fn plan(
     }
     for path in RUNTIME_READ_WRITE {
         add_existing(&mut policy, Path::new(path), Access::RW, Origin::Runtime);
+    }
+    if policy.network {
+        for path in NETWORK_READ {
+            add_existing(&mut policy, Path::new(path), Access::R, Origin::Runtime);
+        }
     }
     let executes_a_directory = policy
         .grants
