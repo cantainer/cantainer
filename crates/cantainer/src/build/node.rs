@@ -25,7 +25,7 @@ fn node_arch(arch: &str) -> &'static str {
     if arch == "amd64" { "x64" } else { "arm64" }
 }
 
-fn top_dir(version: &str, arch: &str) -> String {
+pub(crate) fn top_dir(version: &str, arch: &str) -> String {
     format!("node-v{version}-linux-{}", node_arch(arch))
 }
 

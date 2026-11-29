@@ -8,13 +8,9 @@ mod archive;
 #[cfg(target_os = "linux")]
 mod binary;
 pub mod canfile;
-// Pinned system libraries (PLAN-MCP-CANS.md 5.1), landing in steps: unused until `cant build`
-// uses them, in the next commits of this step. Remove the `allow` then.
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 mod deb;
 #[cfg(target_os = "linux")]
-#[allow(dead_code)]
 mod debian;
 #[cfg(target_os = "linux")]
 mod make;

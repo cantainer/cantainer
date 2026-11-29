@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use super::canfile::{self, LockState, Options, Recipe, Runtime, Source};
-use super::{allow_file_urls, archive, binary, node, read};
+use super::{allow_file_urls, archive, binary, debian, node, read};
 
 /// Where downloads are cached and builds are staged.
 pub struct Env {
@@ -164,16 +164,44 @@ fn has_interpreter(path: &Path) -> bool {
     })
 }
 
-/// Strips every ELF file under `staged.app`, running the host's `strip` (binutils) through
-/// `cant`: it may write the staging directory and nothing else, and has no network.
-/// Executables lose all symbols (`--strip-all`); shared objects, which other code links
-/// against, keep what linking needs (`--strip-unneeded`).
-fn strip(staged: &Staged) -> Result<std::collections::BTreeMap<String, String>, String> {
+/// Strips every ELF file under `staged.app` with the pinned `strip` (binutils from the lock's
+/// Debian snapshot, unpacked at `tools`), started through the snapshot's own loader so no
+/// host library is involved, inside a cant: it may read `tools`, write the staging directory,
+/// and nothing else; no network. Executables lose all symbols (`--strip-all`); shared objects,
+/// which other code links against, keep what linking needs (`--strip-unneeded`).
+fn strip(
+    staged: &Staged,
+    tools: &Path,
+    arch: &str,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let (_, exe) = debian::strip_tool(arch)?;
+    let exe = tools.join(exe);
+    let r = cant_launch::resolve_libraries_in(&exe, tools).map_err(|e| e.to_string())?;
+    let loader = match (&r.interpreter, r.missing.is_empty()) {
+        (Some(l), true) => l.clone(),
+        _ => {
+            return Err(format!(
+                "the pinned strip is incomplete (missing {}); remake the lock",
+                r.missing.join(", ")
+            ));
+        }
+    };
+    let mut lib_dirs: Vec<String> = Vec::new();
+    for (found, _) in &r.found {
+        if let Some(d) = found.parent().map(|d| d.to_string_lossy().into_owned()) {
+            if !lib_dirs.contains(&d) {
+                lib_dirs.push(d);
+            }
+        }
+    }
     let body = format!(
-        "description = \"strip, for cant build\"\n[entrypoint]\npath = \"strip\"\n\
-         [capabilities]\nfs.rw = [{}]\n",
+        "description = \"strip, for cant build\"\n[entrypoint]\npath = {}\n\
+         [capabilities]\nfs.ro = [{}]\nfs.rw = [{}]\n",
+        toml_string(&loader.to_string_lossy()),
+        toml_string(&tools.to_string_lossy()),
         toml_string(&staged.app.to_string_lossy())
     );
+    let lib_path = lib_dirs.join(":");
     // The upstream digest of every file stripped, by its path in the can, for the SBOM.
     let mut pedigree = std::collections::BTreeMap::new();
     for rel in archive::walk(&staged.app)? {
@@ -190,7 +218,13 @@ fn strip(staged: &Staged) -> Result<std::collections::BTreeMap<String, String>, 
         } else {
             "--strip-all"
         };
-        let args: [&std::ffi::OsStr; 2] = [flag.as_ref(), file.as_os_str()];
+        let args: [&std::ffi::OsStr; 5] = [
+            "--library-path".as_ref(),
+            lib_path.as_ref(),
+            exe.as_os_str(),
+            flag.as_ref(),
+            file.as_os_str(),
+        ];
         let out = run_in_cant(staged, "strip", &body, &args, &staged.root)?;
         if !out.status.success() {
             return Err(strip_failed(&rel, &String::from_utf8_lossy(&out.stderr)));
@@ -255,6 +289,7 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
         _ => return Err("this Canfile's runtime and source don't go together".into()),
     };
     lock.inputs = canfile::inputs(&r.canfile, &r.runtime, &r.source);
+    lock_system(&r, &mut lock, &env)?;
     if let Some(url) = &r.canfile.build.license {
         let got = env.fetch(url, &cant_registry::fetch::Expect::Anything)?;
         lock.license = Some(canfile::Pinned {
@@ -290,7 +325,93 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     if lock.license.is_some() {
         pinned.push("license".into());
     }
+    for (a, libs) in &lock.libs {
+        pinned.push(format!(
+            "{} Debian packages of system libraries for {a}",
+            libs.len()
+        ));
+    }
+    if !lock.tools.is_empty() {
+        pinned.push("strip (binutils) for each".into());
+    }
     Ok(pinned.join(", "))
+}
+
+/// Pins the system libraries of each architecture's program and the `strip` builds run, as
+/// Debian packages of the Canfile's base (docs/CANFILE.md §4.4).
+fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), String> {
+    let base = canfile::Base::parse(&lock.inputs.base)?;
+    let scratch = Staged::new(env, &r.canfile.name)?;
+    let archs: Vec<String> = match r.runtime {
+        Runtime::Node { .. } => lock.runtime.keys().cloned().collect(),
+        Runtime::Binary => lock.source.keys().cloned().collect(),
+    };
+    for a in &archs {
+        let elf = program_for_lock(r, lock, a, env, &scratch.root.join(format!("program-{a}")))?;
+        // Its libraries are resolved for `a`, so it must be a program for `a`.
+        check_elf(&elf, a)?;
+        let libs = debian::lock(
+            env,
+            &base,
+            a,
+            &[elf],
+            None,
+            &scratch.root.join(format!("libs-{a}")),
+        )?;
+        if !libs.is_empty() {
+            lock.libs.insert(a.clone(), libs);
+        }
+        let (package, path) = debian::strip_tool(a)?;
+        let tools = debian::lock(
+            env,
+            &base,
+            a,
+            &[],
+            Some((&package, &path)),
+            &scratch.root.join(format!("tools-{a}")),
+        )?;
+        lock.tools.insert(a.clone(), tools);
+    }
+    Ok(())
+}
+
+/// The program of one architecture, unpacked from its pinned source under `dest`, to read
+/// which libraries it needs.
+fn program_for_lock(
+    r: &Recipe,
+    lock: &canfile::Lock,
+    arch: &str,
+    env: &Env,
+    dest: &Path,
+) -> Result<PathBuf, String> {
+    use cant_registry::fetch::Expect;
+    match (&r.runtime, &r.source) {
+        (Runtime::Node { version }, _) => {
+            let pinned = &lock.runtime[arch];
+            let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
+            let top = node::top_dir(version, arch);
+            archive::unpack(&got.path, archive::Kind::TarXz, Some(&top), dest, |p| {
+                p == "bin/node"
+            })?;
+            Ok(dest.join("bin/node"))
+        }
+        _ => {
+            let pinned = &lock.source[arch];
+            let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
+            let run = &r.canfile.build.run;
+            match archive::kind(&pinned.url) {
+                archive::Kind::Plain => Ok(got.path),
+                kind => {
+                    archive::unpack(&got.path, kind, None, dest, |p| p == run)?;
+                    let program = dest.join(run);
+                    if !program.is_file() {
+                        return Err(format!("the source has no `{run}` (build.run)"));
+                    }
+                    Ok(program)
+                }
+            }
+        }
+    }
 }
 
 /// What [`build`] made.
@@ -361,7 +482,65 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         }
     };
     add_license(&r, &lock, &env, &staged, &own)?;
-    let pedigree = strip(&staged)?;
+
+    // System libraries and the strip tool: only the pinned Debian packages, never the host's.
+    let base = canfile::Base::parse(&lock.inputs.base)?;
+    let no_libs = std::collections::BTreeMap::new();
+    let sys = debian::sysroot(
+        &env,
+        lock.libs.get(&arch).unwrap_or(&no_libs),
+        &staged.root.join(".sysroot"),
+    )?;
+    let tool_pins = lock.tools.get(&arch).ok_or_else(|| {
+        format!(
+            "the lock has no pinned strip for {arch}; remake it: cant build --lock {}",
+            path.display()
+        )
+    })?;
+    let tools = debian::sysroot(&env, tool_pins, &staged.root.join(".tools"))?;
+    let mut packages = packages;
+    let mut include = vec![staged.app.to_string_lossy().into_owned()];
+    let doc_dir = staged.root.join("usr/share/doc");
+    for (name, file) in &sys.copyright {
+        let to = doc_dir.join(name).join("copyright");
+        std::fs::create_dir_all(to.parent().expect("parent"))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+        std::fs::copy(file, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+    }
+    if !sys.copyright.is_empty() {
+        include.push(doc_dir.to_string_lossy().into_owned());
+    }
+    let libs = lock.libs.get(&arch).unwrap_or(&no_libs);
+    let deb = |name: &str, prefix: String| {
+        let pin = &libs[name];
+        cant_pack::sbom::SourcePackage {
+            purl: format!(
+                "pkg:deb/debian/{name}@{}?arch={arch}&distro=debian-{}",
+                pin.version, base.suite
+            ),
+            name: name.to_string(),
+            version: pin.version.clone(),
+            license: None,
+            prefix,
+        }
+    };
+    for (path, name) in &sys.owner {
+        packages.push(deb(name, path.clone()));
+        // A program names its loader by its unmerged path (`/lib/ld-linux-aarch64.so.1`), and
+        // the can keeps that path: claim it there too.
+        if let Some(rest) = path.strip_prefix("usr/") {
+            if ["lib/", "lib64/", "bin/", "sbin/"]
+                .iter()
+                .any(|t| rest.starts_with(t))
+            {
+                packages.push(deb(name, rest.to_string()));
+            }
+        }
+    }
+    for name in sys.copyright.keys() {
+        packages.push(deb(name, format!("usr/share/doc/{name}")));
+    }
+    let pedigree = strip(&staged, &tools.root, &arch)?;
     let stripped = pedigree.len();
 
     // The pack manifest: the can's label, with the program at its staged path.
@@ -374,7 +553,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         .trim_start_matches('/');
     m.entrypoint.path = staged.root.join(rest).to_string_lossy().into_owned();
     m.pack = Some(cant_manifest::PackSpec {
-        include: vec![staged.app.to_string_lossy().into_owned()],
+        include,
         exclude,
         elf_roots: Vec::new(),
     });
@@ -409,6 +588,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         annotations,
         packages,
         pedigree,
+        sysroot: Some(sys.root.clone()),
     };
     let mut packed = cant_pack::pack::pack_with(&m, home, out, &opts).map_err(|e| {
         let _ = std::fs::remove_dir_all(out);

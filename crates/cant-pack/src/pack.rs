@@ -52,6 +52,11 @@ pub struct PackOptions {
     /// For files changed after they were fetched (stripped): can path → the upstream file's
     /// SHA-256, recorded as the file's pedigree in the SBOM.
     pub pedigree: BTreeMap<String, String>,
+    /// Where programs' interpreters and libraries come from, instead of this machine: a
+    /// directory laid out like Debian's merged `/usr` (`cant build` unpacks pinned packages
+    /// there). A file at `<sysroot>/usr/lib/x/libc.so.6` is `/usr/lib/x/libc.so.6` in the can;
+    /// a library it lacks is an error, never looked up on the host.
+    pub sysroot: Option<PathBuf>,
 }
 
 /// One file of the can and where it comes from.
@@ -79,11 +84,21 @@ struct Files {
     exclude: Vec<String>,
     notes: Vec<String>,
     stage_root: Option<PathBuf>,
+    /// Canonical, if set (see [`PackOptions::sysroot`]).
+    sysroot: Option<PathBuf>,
 }
 
 impl Files {
-    /// The path in the can of a file at `at` on this machine.
+    /// The path in the can of a file at `at` on this machine. The sysroot is checked first: it
+    /// may sit inside the staging root.
     fn rel(&self, at: &Path) -> Result<String, Error> {
+        if let Some(inside) = self
+            .sysroot
+            .as_deref()
+            .and_then(|s| at.strip_prefix(s).ok())
+        {
+            return rel(&Path::new("/").join(inside));
+        }
         match self
             .stage_root
             .as_deref()
@@ -119,8 +134,21 @@ impl Files {
 
     /// The program's or a library's closure.
     fn closure(&mut self, elf: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
-        let r =
-            cant_launch::resolve_libraries(elf).map_err(|e| Error::Invalid(vec![e.to_string()]))?;
+        let r = match &self.sysroot {
+            Some(root) => cant_launch::resolve_libraries_in(elf, root),
+            None => cant_launch::resolve_libraries(elf),
+        }
+        .map_err(|e| Error::Invalid(vec![e.to_string()]))?;
+        if let (Some(root), Some(literal), None) =
+            (&self.sysroot, &r.interpreter_literal, &r.interpreter)
+        {
+            return Err(Error::Invalid(vec![format!(
+                "{} needs the loader {}, which isn't in {}",
+                elf.display(),
+                literal.display(),
+                root.display()
+            )]));
+        }
         if !r.missing.is_empty() {
             return Err(Error::Invalid(vec![format!(
                 "{} needs libraries that weren't found: {}",
@@ -226,6 +254,13 @@ pub fn pack_with(
         exclude: pack.exclude.clone(),
         notes: Vec::new(),
         stage_root: opts.stage_root.clone(),
+        sysroot: match &opts.sysroot {
+            Some(s) => Some(std::fs::canonicalize(s).map_err(|e| Error::Io {
+                path: s.clone(),
+                source: e,
+            })?),
+            None => None,
+        },
     };
     files.add(&program, &canonical, "0755")?;
     let program_rel = files.rel(&program)?;

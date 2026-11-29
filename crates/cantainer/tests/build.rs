@@ -27,10 +27,176 @@ fn supported() -> bool {
     sandbox && strip
 }
 
+/// A small local stand-in for the Debian snapshot (`CANT_BUILD_DEBIAN_MIRROR`), made once per
+/// test process: one package per host file that the test program (`cant` itself) or the host's
+/// `strip` needs, `binutils-<triplet>` with the host's `strip` as `usr/bin/<triplet>-strip`, and
+/// `InRelease`, `Packages.xz` and `Contents` listing them, as the real snapshot does. So builds
+/// pin and use "Debian packages" without the network. None where there's no `strip`.
+fn debian_mirror() -> Option<String> {
+    static MIRROR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    MIRROR
+        .get_or_init(|| {
+            let strip = ["/usr/bin/strip", "/bin/strip"]
+                .iter()
+                .map(Path::new)
+                .find(|p| p.is_file())?;
+            // Kept for the whole test run.
+            let dir = tempfile::tempdir().expect("tempdir").keep();
+            let merged = |p: &str| {
+                let rel = p.trim_start_matches('/');
+                for top in ["lib/", "lib64/", "bin/", "sbin/"] {
+                    if rel.starts_with(top) {
+                        return format!("usr/{rel}");
+                    }
+                }
+                rel.to_string()
+            };
+            // Package name -> (path in the package, host file).
+            let mut packages: std::collections::BTreeMap<String, (String, PathBuf)> =
+                std::collections::BTreeMap::new();
+            // A binutils for each architecture: this machine's strip, and for the other one a
+            // static stand-in for that machine (only ever locked, never run).
+            let other = if oci_arch() == "arm64" {
+                "x86_64-linux-gnu"
+            } else {
+                "aarch64-linux-gnu"
+            };
+            let mine = if oci_arch() == "arm64" {
+                "aarch64-linux-gnu"
+            } else {
+                "x86_64-linux-gnu"
+            };
+            let mut fake = vec![0u8; 64];
+            fake[..6].copy_from_slice(b"\x7fELF\x02\x01");
+            fake[16] = 2;
+            let machine: u16 = if other.starts_with("aarch64") {
+                183
+            } else {
+                62
+            };
+            fake[18..20].copy_from_slice(&machine.to_le_bytes());
+            let fake_strip = dir.join("fake-strip");
+            std::fs::write(&fake_strip, fake).expect("write");
+            for (t, file) in [(mine, strip.to_path_buf()), (other, fake_strip)] {
+                packages.insert(
+                    format!("binutils-{}", t.replace('_', "-")),
+                    (format!("usr/bin/{t}-strip"), file),
+                );
+            }
+            for elf in [Path::new(CANT), strip] {
+                let r = cant_launch::resolve_libraries(&std::fs::canonicalize(elf).ok()?).ok()?;
+                let mut files: Vec<(String, PathBuf)> = r
+                    .found
+                    .iter()
+                    .map(|(found, canonical)| (merged(&found.to_string_lossy()), canonical.clone()))
+                    .collect();
+                if let (Some(l), Some(c)) = (&r.interpreter_literal, &r.interpreter) {
+                    files.push((merged(&l.to_string_lossy()), c.clone()));
+                }
+                for (path, host) in files {
+                    // Named after the whole path: the loader can be wanted at two paths.
+                    let name = format!(
+                        "fx-{}",
+                        path.replace(|c: char| !c.is_ascii_alphanumeric(), "-")
+                            .to_ascii_lowercase()
+                    );
+                    packages.entry(name).or_insert((path, host));
+                }
+            }
+            let pool = dir.join("pool");
+            std::fs::create_dir_all(&pool).expect("mkdir");
+            let mut index = String::new();
+            let mut contents = String::new();
+            for (name, (path, host)) in &packages {
+                let deb = deb_of(&[
+                    (path.as_str(), 0o755, std::fs::read(host).expect("read")),
+                    (
+                        &format!("usr/share/doc/{name}/copyright"),
+                        0o644,
+                        b"Fixture.\n".to_vec(),
+                    ),
+                ]);
+                let file = pool.join(format!("{name}.deb"));
+                std::fs::write(&file, &deb).expect("write");
+                index.push_str(&format!(
+                    "Package: {name}\nVersion: 1.0-1\nFilename: pool/{name}.deb\nSHA256: {}\n\n",
+                    cant_store::Digest::of_bytes(&deb).hex()
+                ));
+                contents.push_str(&format!("{path} libs/{name}\n"));
+            }
+            // The same packages for both architectures.
+            let dists = dir.join("dists/trixie/main");
+            let packages_xz = xz(index.as_bytes());
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut gz, contents.as_bytes()).expect("gz");
+            let contents_gz = gz.finish().expect("gz");
+            let mut release = String::from("Origin: Fixture\nSHA256:\n");
+            for a in ["amd64", "arm64"] {
+                let bin = dists.join(format!("binary-{a}"));
+                std::fs::create_dir_all(&bin).expect("mkdir");
+                std::fs::write(bin.join("Packages.xz"), &packages_xz).expect("write");
+                std::fs::write(dists.join(format!("Contents-{a}.gz")), &contents_gz)
+                    .expect("write");
+                release.push_str(&format!(
+                    " {} {} main/binary-{a}/Packages.xz\n {} {} main/Contents-{a}.gz\n",
+                    cant_store::Digest::of_bytes(&packages_xz).hex(),
+                    packages_xz.len(),
+                    cant_store::Digest::of_bytes(&contents_gz).hex(),
+                    contents_gz.len()
+                ));
+            }
+            std::fs::write(dir.join("dists/trixie/InRelease"), release).expect("write");
+            Some(format!("file://{}", dir.display()))
+        })
+        .clone()
+}
+
+fn xz(data: &[u8]) -> Vec<u8> {
+    let mut w =
+        lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::default()).expect("xz");
+    std::io::Write::write_all(&mut w, data).expect("xz");
+    w.finish().expect("xz")
+}
+
+/// A `.deb` holding `members` (path, mode, contents).
+fn deb_of(members: &[(&str, u32, Vec<u8>)]) -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    for (path, mode, data) in members {
+        let mut h = tar::Header::new_gnu();
+        h.set_mode(*mode);
+        h.set_size(data.len() as u64);
+        h.set_cksum();
+        b.append_data(&mut h, format!("./{path}"), data.as_slice())
+            .expect("append");
+    }
+    let data = xz(&b.into_inner().expect("tar"));
+    let mut out = b"!<arch>\n".to_vec();
+    for (name, body) in [("debian-binary", b"2.0\n".to_vec()), ("data.tar.xz", data)] {
+        out.extend(
+            format!(
+                "{name:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+                0,
+                0,
+                0,
+                "100644",
+                body.len()
+            )
+            .as_bytes(),
+        );
+        out.extend(&body);
+        if body.len() % 2 == 1 {
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
 struct Fixture {
     _tmp: tempfile::TempDir,
     root: PathBuf,
     home: PathBuf,
+    /// Use the real Debian snapshot, not the local mirror (the network tests).
+    online: bool,
 }
 
 impl Fixture {
@@ -43,6 +209,15 @@ impl Fixture {
             _tmp: tmp,
             root,
             home,
+            online: false,
+        }
+    }
+
+    /// A fixture that reads the real Debian snapshot (for the network tests).
+    fn online() -> Self {
+        Fixture {
+            online: true,
+            ..Fixture::new()
         }
     }
 
@@ -55,6 +230,11 @@ impl Fixture {
             .env("PATH", "/usr/bin:/bin")
             .env("LANG", "C")
             .env("CANT_BUILD_ALLOW_FILE_URLS", "1");
+        if !self.online {
+            if let Some(mirror) = debian_mirror() {
+                c.env("CANT_BUILD_DEBIAN_MIRROR", mirror);
+            }
+        }
         // Under `cargo llvm-cov`, keep the coverage of the `cant` processes too.
         if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {
             c.env("LLVM_PROFILE_FILE", v);
@@ -217,6 +397,18 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         sbom.contains("\"notes\":\"stripped by cant build\""),
         "{sbom}"
     );
+
+    // The loader and libraries are the pinned Debian packages', never this machine's: each is
+    // claimed by its package in the SBOM, and each package's copyright file ships with it.
+    assert!(sbom.contains("\"purl\":\"pkg:deb/debian/fx-"), "{sbom}");
+    assert!(
+        !sbom.contains("\"value\":\"unknown\""),
+        "every file has a source: {sbom}"
+    );
+    assert!(sbom.contains("usr/share/doc/fx-"), "{sbom}");
+    let lock = std::fs::read_to_string(canfile).expect("canfile");
+    assert!(lock.contains("[lock.libs."), "{lock}");
+    assert!(lock.contains("[lock.tools."), "{lock}");
 }
 
 #[test]
@@ -294,8 +486,8 @@ fn sources_without_a_license_or_an_executable_are_refused() {
     let license = f.root.join("LICENSE");
     std::fs::write(&license, "MIT\n").expect("write");
     f.archive(&[("tool", &script), ("LICENSE", &license)]);
-    assert!(f.cant(&["build", "--lock", canfile]).status.success());
-    let o = f.cant(&["build", canfile, "-o", "b.can"]);
+    // Locking reads the program (for its libraries), so it's refused there already.
+    let o = f.cant(&["build", "--lock", canfile]);
     assert!(
         out(&o).contains("is not a 64-bit Linux executable"),
         "{}",
@@ -304,8 +496,7 @@ fn sources_without_a_license_or_an_executable_are_refused() {
 
     // The program named by build.run isn't in the archive.
     f.archive(&[("other-name", Path::new(CANT)), ("LICENSE", &license)]);
-    assert!(f.cant(&["build", "--lock", canfile]).status.success());
-    let o = f.cant(&["build", canfile, "-o", "c.can"]);
+    let o = f.cant(&["build", "--lock", canfile]);
     assert!(out(&o).contains("the source has no `tool`"), "{}", out(&o));
 }
 
@@ -456,12 +647,28 @@ fn other_architectures_broken_programs_and_pack_failures() {
         "arm64"
     };
 
-    // A Canfile that builds only for the other architecture.
+    // A Canfile that builds only for the other architecture: this machine's program is refused
+    // when locking (its libraries would be resolved for the wrong machine)…
     let archive = f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
     let url = format!("file://{}", archive.display());
     let canfile = f.canfile_with(&url, &format!("{{ {other} = \"x\" }}"), "");
     let canfile = canfile.to_str().expect("utf8");
-    assert!(f.cant(&["build", "--lock", canfile]).status.success());
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(
+        out(&o).contains(&format!("is not built for {other}")),
+        "{}",
+        out(&o)
+    );
+    // …and with a program for that machine it locks, but doesn't build here.
+    let mut foreign = vec![0u8; 64];
+    foreign[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    foreign[16] = 2;
+    let machine: u16 = if other == "arm64" { 183 } else { 62 };
+    foreign[18..20].copy_from_slice(&machine.to_le_bytes());
+    let foreign = f.file("foreign", &foreign);
+    f.archive(&[("tool", &foreign), ("LICENSE", &license)]);
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
     let o = f.cant(&["build", canfile, "-o", "a.can"]);
     assert!(
         out(&o).contains(&format!("isn't built for {}", oci_arch())),
@@ -628,7 +835,7 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
     if !supported() {
         return;
     }
-    let f = Fixture::new();
+    let f = Fixture::online();
     let path = f.root.join("Canfile");
     std::fs::write(
         &path,

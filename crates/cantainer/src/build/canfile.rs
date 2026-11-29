@@ -60,6 +60,7 @@ impl Base {
         })
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // used by the Linux-only builder
     pub fn url(&self, rel: &str) -> String {
         format!(
             "https://snapshot.debian.org/archive/debian/{}/{rel}",

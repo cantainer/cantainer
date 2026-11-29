@@ -30,6 +30,18 @@ use super::make::Env;
 /// Most rounds of "resolve, add the missing packages" before giving up.
 const MAX_ROUNDS: usize = 32;
 
+/// A file of the snapshot. Debug builds can read a local mirror instead
+/// (`CANT_BUILD_DEBIAN_MIRROR=file:///…`, with `CANT_BUILD_ALLOW_FILE_URLS`), so tests don't
+/// need the network; a released `cant` always reads snapshot.debian.org.
+fn archive_url(base: &Base, rel: &str) -> String {
+    match std::env::var("CANT_BUILD_DEBIAN_MIRROR") {
+        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => {
+            format!("{}/{rel}", m.trim_end_matches('/'))
+        }
+        _ => base.url(rel),
+    }
+}
+
 /// The Debian multiarch triplet of an OCI architecture.
 pub fn triplet(arch: &str) -> Result<&'static str, String> {
     match arch {
@@ -139,7 +151,7 @@ fn parse_contents(reader: impl BufRead) -> Result<HashMap<String, String>, Strin
 }
 
 fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
-    let release_url = base.url(&format!("dists/{}/InRelease", base.suite));
+    let release_url = archive_url(base, &format!("dists/{}/InRelease", base.suite));
     let got = env.fetch(&release_url, &Expect::Anything)?;
     let release = std::fs::read_to_string(&got.path).map_err(|e| format!("{release_url}: {e}"))?;
     let pick = |name: &str| {
@@ -148,7 +160,7 @@ fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
 
     let packages_name = format!("main/binary-{arch}/Packages.xz");
     let sha = pick(&packages_name)?;
-    let url = base.url(&format!("dists/{}/{packages_name}", base.suite));
+    let url = archive_url(base, &format!("dists/{}/{packages_name}", base.suite));
     let got = env.fetch(&url, &Expect::Sha256(sha))?;
     let mut text = String::new();
     lzma_rust2::XzReader::new(
@@ -161,7 +173,7 @@ fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
 
     let contents_name = format!("main/Contents-{arch}.gz");
     let sha = pick(&contents_name)?;
-    let url = base.url(&format!("dists/{}/{contents_name}", base.suite));
+    let url = archive_url(base, &format!("dists/{}/{contents_name}", base.suite));
     let got = env.fetch(&url, &Expect::Sha256(sha))?;
     let gz = flate2::read::GzDecoder::new(
         std::fs::File::open(&got.path).map_err(|e| format!("{url}: {e}"))?,
@@ -213,9 +225,12 @@ pub fn lock(
     scratch: &Path,
 ) -> Result<BTreeMap<String, DebPin>, String> {
     let triplet = triplet(arch)?;
-    let idx = index(env, base, arch)?;
     let root = scratch.join("root");
     std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    if tool.is_none() && missing(elfs, &root)?.is_empty() {
+        return Ok(BTreeMap::new()); // static: nothing to pin, no index to read
+    }
+    let idx = index(env, base, arch)?;
     let mut pins: BTreeMap<String, DebPin> = BTreeMap::new();
     let add = |name: &str, pins: &mut BTreeMap<String, DebPin>| -> Result<(), String> {
         let p = idx
@@ -224,7 +239,7 @@ pub fn lock(
             .ok_or_else(|| format!("{name} isn't in Debian {} for {arch}", base.suite))?;
         let pin = DebPin {
             version: p.version.clone(),
-            url: base.url(&p.filename),
+            url: archive_url(base, &p.filename),
             sha256: p.sha256.clone(),
         };
         let d = unpack(env, name, &pin, &scratch.join("debs"))?;
