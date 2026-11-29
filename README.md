@@ -106,7 +106,6 @@ your agent:
 $ git clone https://github.com/cantainer/cans && cd cans
 $ cant build recipes/server-memory/Canfile    # downloads only the pinned files and checks each hash
 built server-memory 2.2.1 for linux/arm64 into server-memory.can: 727 files (1 stripped), 115.0 MB, manifest sha256:a0c338bb…
-$ mkdir -p ~/.local/share/mcp-memory          # its data directory (cant doesn't create it yet)
 $ claude mcp add memory -- cant run "$PWD/server-memory.can"
 ```
 
