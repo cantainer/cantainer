@@ -93,7 +93,7 @@ full rights and fetches it fresh from npm:
 
 | | `npx -y @modelcontextprotocol/server-memory` | `cant run server-memory.can` |
 |---|---|---|
-| **What runs** | whatever npm resolves at that moment | Node 24.22.3 and 7 npm packages, each pinned by hash; rebuilding the Canfile gives the same digest |
+| **What runs** | whatever npm resolves at that moment | Node 24.22.3 and 7 npm packages, each pinned by hash; rebuilding the Canfile on the same OS gives the same digest (any OS is next: the system libraries get pinned too) |
 | **Your files** | everything you can read: `~/.ssh`, `~/.aws`, browser profiles, other projects | one directory, `~/.local/share/mcp-memory` |
 | **Network** | unrestricted | none |
 | **What's inside** | `node_modules` you didn't look at | an SBOM: every file, every npm package with its license |
@@ -153,7 +153,7 @@ set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
 
 ```console
 $ cant build --lock Canfile    # pins Node for amd64/arm64 and the 7 npm packages
-$ cant build Canfile           # 727 files, 115 MB; the same digest every time it's rebuilt
+$ cant build Canfile           # 727 files, 115 MB; the same digest every time it's rebuilt on the same OS
 $ cant run ./server-memory.can # the MCP server on stdio: no network, no ~/.ssh
 ```
 
@@ -164,7 +164,7 @@ what the kernel enforces. Recipes live in [cantainer/cans](https://github.com/ca
 
 | | |
 |---|---|
-| **Works today** (0.0.7, experimental) | `cant pack`, running local cans, `cant push`/`cant pull` with any OCI registry, per-file deduplication (libc is stored and downloaded once), an SBOM per can. `cant merge`: one can for amd64 and arm64. `cant build`: cans from Canfiles, Node MCP servers and native binaries, reproducible. CI packs cans on Ubuntu 26.04 and runs them on Fedora 42, and the reverse, and runs merged cans on both architectures. |
+| **Works today** (0.0.7, experimental) | `cant pack`, running local cans, `cant push`/`cant pull` with any OCI registry, per-file deduplication (libc is stored and downloaded once), an SBOM per can. `cant merge`: one can for amd64 and arm64. `cant build`: cans from Canfiles, Node MCP servers and native binaries, reproducible on the same OS (the system libraries in a can still come from the build machine; pinning them is next). CI packs cans on Ubuntu 26.04 and runs them on Fedora 42, and the reverse, and runs merged cans on both architectures. |
 | **Next** | MCP server cans built and published by CI in [cantainer/cans](https://github.com/cantainer/cans); Sigstore signatures with the publisher's identity; a plain-language approval prompt on first run, showing only the difference when an update asks for more; `--approve-if-within POLICY`, so agents can install tools within limits you set; `cant audit` for known vulnerabilities; Python MCP servers; sources for GPL programs. |
 | **Not yet** | Cans aren't signed, so a can from a registry runs only after you `cant pull` it yourself. The official cans at `ghcr.io/cantainer` are private until they're signed. |
 

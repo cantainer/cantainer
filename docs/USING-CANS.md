@@ -99,7 +99,10 @@ hash (an npm package on the official Node build, or a release archive) and the l
 | `cant build CANFILE [-o DIR]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. |
 
 - Builds of a Canfile committed in git are reproducible: the can's time is the Canfile's last
-  commit, so the same Canfile gives the same digest. Outside git, `cant build` says it isn't.
+  commit, so the same Canfile gives the same digest **on the same OS image**: the system
+  libraries a dynamic program needs (`libc`, `libstdc++`, …) are still copied from the build
+  machine, and so is `strip`. Pinning them in the lock is planned (PLAN-MCP-CANS.md, 5.1).
+  Outside git, `cant build` says it isn't reproducible.
 - A stale lock (the top part changed after `--lock`) is refused, with what changed.
 - `strip` (binutils) is needed on the build machine.
 - `cant inspect` on a built can shows the preset that built it and what it added to the label;

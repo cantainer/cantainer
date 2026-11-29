@@ -37,6 +37,8 @@ Users run it with `cant run ghcr.io/cantainer/<name>:<version>` and see a label 
 | 2026-11-29 | Recipes live at `recipes/<name>/Canfile` in `cantainer/cans`; the manifest is no longer called "Cantfile" anywhere | this file |
 | 2026-11-29 | The org-owner bypass on the `main` ruleset stays (maintainer's choice) | working notes |
 | 2026-11-29 | Canfile spec approved; CA trust store in the runtime base; Docker tag conventions; preset additions shown | CANFILE.md §3.5, §8 |
+| 2026-11-29 | Push/pull fixes released alone as 0.0.8; the rest of 5.0 becomes 0.0.9 | Phase 5, 5.0 |
+| 2026-11-29 | Builds must be reproducible on any host: closure libraries pinned in the lock (option 1 of 3), not taken from the build machine | Phase 5, 5.1 |
 
 ## Open decisions (ask the maintainer; don't assume)
 
@@ -197,9 +199,12 @@ GHCR push of the merged can and `cant pull` + run of it on both (moved here from
 
 ## Phase 5: more recipes, testing the format
 
-**5.0 first: `cant` 0.0.8**, the fixes Phases 3 and 4 found (each with tests, then a release):
+**5.0 first: `cant` 0.0.8 and 0.0.9**, the fixes Phases 3 and 4 found (each with tests, then a
+release). Item 1 and the merged-can pull fix (`e08a583`) are 0.0.8 (done 2026-11-29: `697c503`,
+`e08a583`; 676 blobs to GHCR in about 1 min 45 s instead of over 15 min); items 2-5 are 0.0.9.
 
-1. **Concurrent push and pull, with progress.** `cant push` and `cant pull` move one blob at a
+1. **Concurrent push and pull, with progress.** Done in `697c503` (the output wasn't shown for
+   OK first: the maintainer asked for the fix and rebuild directly after the 15-minute stop). `cant push` and `cant pull` move one blob at a
    time (`cant-registry/src/lib.rs`: a `blob_exists` + `push_blob` per file, in a loop). A can
    has one blob per file, so `server-memory` (about 1,450 blobs for both architectures) took
    20-30 minutes to push to GHCR in the first Phase 4 run (2026-11-29), silently. Fix: 8-16
@@ -240,6 +245,36 @@ GHCR push of the merged can and `cant pull` + run of it on both (moved here from
    repository URL and last commit), still reproducible.
 5. **CI, moving tags** (`cans` workflow, no `cant` change needed): push `2.2.1`, `2.2`, `2` and
    `latest` per §3.5, the last three only if no newer version is published.
+
+**5.1: reproducible on any host (decided 2026-11-29, option 1; plan below needs OK).** Found by
+the first CI build: the arm64 `server-memory` built on GitHub's Ubuntu 24.04 and in
+`cant-ubuntu` (26.04) differ in 10 files, all native: Node's closure libraries (`libc`,
+`libstdc++`, `libm`, `libgcc_s`, `ld.so`, …) are copied from the build host, and the host's
+`strip` version changes the stripped `node`. The 727 JavaScript files, the label and the
+annotations match. Until this lands, "same digest" holds only on the same OS image (README and
+USING-CANS say so). Draft plan:
+
+1. **Lock the closure as distro packages.** `cant build --lock` reads the program's
+   `DT_NEEDED` (own ELF reader, recursively), maps each soname to the Debian package that ships
+   it (a pinned `snapshot.debian.org` timestamp, so URLs never change; Contents and Packages
+   indexes for the architecture), and writes `[lock.libs.<arch>]`: package, version, URL,
+   SHA-256, and the files taken from it. Debian because snapshot URLs are immutable and glibc's
+   ABI covers what Node's official builds need (glibc ≥ 2.28).
+2. **Build from the lock only.** Fetch each `.deb` (verified by SHA-256, cached like the other
+   inputs), read it (`ar`, then `data.tar.xz` with the existing archive code and its safety
+   checks), and stage only the locked files. Nothing is read from the host's `/lib` or `/usr`.
+3. **Strip deterministically.** Either don't strip upstream binaries that are pinned by hash (the
+   official `node` is the upstream's bytes, and its SBOM hash stays meaningful), or run a pinned
+   `strip` (binutils from the same snapshot, inside a cant with only the pinned libraries). To
+   decide with measurements: size with and without, and whether the pinned strip gives the same
+   bytes on both hosts.
+4. **SBOM:** each package as `pkg:deb/debian/<name>@<version>?arch=<arch>`, with its license
+   from `/usr/share/doc/<name>/copyright`, which is also what the source-publishing step (CANS.md
+   §8) needs.
+5. **Both presets:** `node` and dynamic `binary` cans use it; static binaries need nothing.
+6. **Proof:** a CI job (in cantainer) builds a fixture Canfile on Ubuntu and Fedora and compares
+   digests; `cans` CI compares the amd64/arm64 build digests against a second build on another
+   runner image. README goes back to "the same digest on any machine" only after that's green.
 
 Then the recipes, in order, each a separate PR in `cans`, fixing the format (Phase 2) when a
 recipe doesn't fit:
