@@ -471,6 +471,9 @@ fn pull_into(
         // (small) image manifest and compare their configs; blobs come only for this one.
         let mut manifest_bytes = None;
         let mut configs = Vec::with_capacity(top.manifests.len());
+        // Installing reads every platform's manifest (to check they're the same), so all are
+        // kept, not only this machine's.
+        let mut platform_manifests = Vec::with_capacity(top.manifests.len());
         for m in &top.manifests {
             let (bytes, _) = manifest_at(
                 &client,
@@ -484,8 +487,9 @@ fn pull_into(
             let doc: ImageManifest = json(&bytes, "manifest")?;
             configs.push(doc.config.digest);
             if m.digest == mdesc.digest {
-                manifest_bytes = Some(bytes);
+                manifest_bytes = Some(bytes.clone());
             }
+            platform_manifests.push((m.digest.clone(), bytes));
         }
         cant_pack::layout::same_config(&configs).map_err(|e| msg(format!("{reference}: {e}")))?;
         let manifest_bytes = manifest_bytes.expect("this platform's manifest is in the index");
@@ -499,7 +503,9 @@ fn pull_into(
             b"{\"imageLayoutVersion\":\"1.0.0\"}\n",
         )?;
         write(&blobs.join(hex(&top_digest)), &top_bytes)?;
-        write(&blobs.join(hex(&mdesc.digest)), &manifest_bytes)?;
+        for (digest, bytes) in &platform_manifests {
+            write(&blobs.join(hex(digest)), bytes)?;
+        }
 
         // The config, tree and SBOM are always fetched; file blobs only if the store lacks them.
         let mut wanted = Vec::new();

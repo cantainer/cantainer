@@ -21,6 +21,11 @@ Security-relevant changes are listed under **Security**.
 - An interrupted `cant pull` resumes: blobs are staged in a directory named after the can and
   kept until it's installed, and each is checked against its digest again.
 
+### Fixed
+
+- `cant pull` of a can merged from several platforms (`cant merge`) failed while installing:
+  it kept only this machine's platform manifest, and installing reads them all.
+
 ## [0.0.7] - 2026-11-29
 
 ### Added

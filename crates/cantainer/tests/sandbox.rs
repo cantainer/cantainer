@@ -1153,6 +1153,66 @@ fn git_as_a_can_works() {
     f.works(&[&can, "--version"], "git version");
 }
 
+/// Copies the can at `src` to `dst` as a build for the other architecture (same files, the
+/// same config; its manifest differs by an annotation), so `cant merge` can join the two.
+fn other_platform(src: &Path, dst: &Path) {
+    fn blob(layout: &Path, bytes: &[u8]) -> (String, usize) {
+        let o = Command::new("sha256sum")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut c| {
+                use std::io::Write as _;
+                c.stdin.take().expect("stdin").write_all(bytes)?;
+                c.wait_with_output()
+            })
+            .expect("sha256sum");
+        let hex = String::from_utf8(o.stdout).expect("utf8")[..64].to_string();
+        std::fs::write(layout.join("blobs/sha256").join(&hex), bytes).expect("write blob");
+        (format!("sha256:{hex}"), bytes.len())
+    }
+    let read = |layout: &Path, digest: &str| -> serde_json::Value {
+        let hex = digest.trim_start_matches("sha256:");
+        serde_json::from_slice(&std::fs::read(layout.join("blobs/sha256").join(hex)).expect("read"))
+            .expect("json")
+    };
+    assert!(
+        Command::new("cp")
+            .arg("-a")
+            .arg(src)
+            .arg(dst)
+            .status()
+            .expect("cp")
+            .success()
+    );
+    let arch = if std::env::consts::ARCH == "aarch64" {
+        "amd64"
+    } else {
+        "arm64"
+    };
+    let mut top: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dst.join("index.json")).expect("read"))
+            .expect("json");
+    let mut index = read(dst, top["manifests"][0]["digest"].as_str().expect("digest"));
+    let mut manifest = read(
+        dst,
+        index["manifests"][0]["digest"].as_str().expect("digest"),
+    );
+    manifest["annotations"]["org.example.build"] = arch.into();
+    let (d, n) = blob(dst, &serde_json::to_vec(&manifest).expect("json"));
+    index["manifests"][0]["digest"] = d.into();
+    index["manifests"][0]["size"] = n.into();
+    index["manifests"][0]["platform"]["architecture"] = arch.into();
+    let (d, n) = blob(dst, &serde_json::to_vec(&index).expect("json"));
+    top["manifests"][0]["digest"] = d.into();
+    top["manifests"][0]["size"] = n.into();
+    std::fs::write(
+        dst.join("index.json"),
+        serde_json::to_vec(&top).expect("json"),
+    )
+    .expect("write");
+}
+
 /// The registry to push to and pull from, if the environment provides one (CI and the dev
 /// container start one with dev/registry.sh and set CANT_TEST_REGISTRY).
 fn test_registry() -> Option<String> {
@@ -1267,6 +1327,37 @@ fn a_can_goes_through_a_registry() {
         "the staging directory is removed once installed"
     );
     other.works(&[&reference, "hello", "notes.txt"], "hello\n");
+
+    // A can merged from two platforms pulls and runs (installing reads every platform's
+    // manifest; 0.0.6 and 0.0.7 kept only this machine's and failed).
+    let foreign = publisher.home.join("grep-other.can");
+    other_platform(Path::new(&can), &foreign);
+    let merged = publisher.home.join("grep-merged.can");
+    let o = publisher.cant(&[
+        "merge",
+        &can,
+        foreign.to_str().expect("utf8"),
+        "-o",
+        merged.to_str().expect("utf8"),
+    ]);
+    assert!(o.status.success(), "merge: {}{}", stdout(&o), stderr(&o));
+    let merged_ref = format!("{registry}/test-{unique}/grep:merged");
+    let o = publisher.cant(&["push", "-q", merged.to_str().expect("utf8"), &merged_ref]);
+    assert!(
+        o.status.success(),
+        "push merged: {}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+    let fresh = Fixture::new();
+    let o = fresh.cant(&["pull", "-q", &merged_ref]);
+    assert!(
+        o.status.success(),
+        "pull merged: {}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+    fresh.works(&[&merged_ref, "hello", "notes.txt"], "hello\n");
 }
 
 /// A TCP proxy in front of `target` that waits `delay` before forwarding each read from the
