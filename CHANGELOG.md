@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-11-29
+
 ### Changed
 
 - `cant push` and `cant pull` move 16 blobs at a time, and a push sends each blob in one upload
@@ -218,7 +220,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/cantainer/cantainer/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/cantainer/cantainer/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/cantainer/cantainer/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/cantainer/cantainer/compare/v0.0.4...v0.0.5
