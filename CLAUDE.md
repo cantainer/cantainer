@@ -191,8 +191,9 @@ re-run: the index lagged behind `cant-policy`). Phase 4 (CI in `cantainer/cans`:
 merge, push to GHCR, pull and test on both architectures) done 2026-11-29. **0.0.8 released
 2026-11-29** (concurrent push/pull with progress, retries, resumable pull; merged cans pull).
 **0.0.9 released 2026-11-29** (`~/` data directories in `fs.ensure_dirs`, resolver files for
-cants with network, source/revision annotations). Next: plan 5.1 (closure libraries pinned in
-the lock, approved), then the Phase 5 recipes.
+cants with network, source/revision annotations). **0.0.10 released 2026-11-29**: system libraries and `strip` from pinned Debian packages (plan
+5.1); a can builds to the same digest on any distribution, checked in CI (`repro-*` jobs).
+Next: the Phase 5 recipes (server-filesystem first).
 
 Earlier list (as of 2026-11-16):
 

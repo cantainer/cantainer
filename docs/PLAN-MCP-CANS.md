@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phases 0-4 and step 5.0 done; 0.0.9 released; next: 5.1 (closure libraries pinned in the lock), then the Phase 5 recipes.**
+Status as of 2026-11-29: **Phases 0-4, 5.0 and 5.1 done; 0.0.10 released (pinned system libraries); next: the Phase 5 recipes, starting with server-filesystem.**
 
 ## Goal
 
@@ -258,7 +258,7 @@ released 2026-11-29**; the `server-memory` recipe uses `fs.ensure_dirs`, the can
 5. **CI, moving tags** (`cans` workflow, no `cant` change needed): push `2.2.1`, `2.2`, `2` and
    `latest` per §3.5, the last three only if no newer version is published.
 
-**5.1: reproducible on any host (decided 2026-11-29, option 1; plan below approved 2026-11-29). Done 2026-11-29** (`c5b3a65`, `d559c50`, `8e673ec`, `ccd0ef1`): CI builds `dev/repro/Canfile` on Ubuntu and in Fedora 42 and requires the same digest (first run: both `fb08cbd2…`). Released in 0.0.10; then re-lock the cans recipes. Found by
+**5.1: reproducible on any host (decided 2026-11-29, option 1; plan below approved 2026-11-29). Done 2026-11-29** (`c5b3a65`, `d559c50`, `8e673ec`, `ccd0ef1`): CI builds `dev/repro/Canfile` on Ubuntu and in Fedora 42 and requires the same digest (first run: both `fb08cbd2…`). **0.0.10 released 2026-11-29**; `server-memory` re-locked, cans CI on 0.0.10 green, and the arm64 can built in `cant-ubuntu` (Ubuntu 26.04) and on GitHub (Ubuntu 24.04) has the same digest, `bf7603f7…`. Found by
 the first CI build: the arm64 `server-memory` built on GitHub's Ubuntu 24.04 and in
 `cant-ubuntu` (26.04) differ in 10 files, all native: Node's closure libraries (`libc`,
 `libstdc++`, `libm`, `libgcc_s`, `ld.so`, …) are copied from the build host, and the host's
