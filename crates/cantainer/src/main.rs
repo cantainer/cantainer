@@ -637,6 +637,11 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
             plan.program.display()
         );
     }
+    if let catalog::Source::Can(_, digest) = &found.source {
+        if let Some(preset) = can_preset(&ctx.home, digest) {
+            print_preset(out, &preset);
+        }
+    }
     outln!(out, "capabilities (without command-line files):");
     print_policy(out, &ctx, &plan.effective);
     for s in skipped {
@@ -648,6 +653,45 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
+fn can_preset(home: &Path, digest: &str) -> Option<String> {
+    let path = data_dir(home)
+        .join("cans")
+        .join(digest.trim_start_matches("sha256:"))
+        .join("manifest.json");
+    let m: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    m["annotations"]["org.cantainer.can.preset"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// What a preset added to a can's label, and why (as `cant build --explain` shows it).
+fn print_preset(out: &mut String, preset: &str) {
+    let Some(additions) = build::canfile::preset_additions(preset) else {
+        outln!(
+            out,
+            "built by:     cant build, preset {preset} (unknown to this cant)"
+        );
+        return;
+    };
+    outln!(out, "built by:     cant build, {preset} preset");
+    if additions.is_empty() {
+        outln!(out, "added by the {preset} preset: nothing");
+    } else {
+        outln!(out, "added by the {preset} preset:");
+    }
+    for a in additions {
+        match a {
+            build::canfile::Addition::EnvSet { name, value, why } => {
+                outln!(out, "  env set {name}={value}: {why}");
+            }
+            build::canfile::Addition::EnvPass { name, why } => {
+                outln!(out, "  env pass {name}: {why}");
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]

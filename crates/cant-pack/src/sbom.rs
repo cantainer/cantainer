@@ -10,10 +10,23 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 /// A shipped file: its path in the can, the host file it came from, and its digest.
+#[derive(Debug, Clone, Copy)]
 pub struct Shipped<'a> {
     pub path: &'a str,
     pub host: &'a std::path::Path,
     pub digest: &'a str,
+}
+
+/// A package the can's files come from, as `cant build` knows it: every file at or under
+/// `prefix` (a path in the can) belongs to it, unless a longer prefix claims it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourcePackage {
+    pub purl: String,
+    pub name: String,
+    pub version: String,
+    /// An SPDX expression, as the package declares it.
+    pub license: Option<String>,
+    pub prefix: String,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +143,19 @@ fn purl(p: &Package, distro: &(String, String)) -> String {
 
 /// The SBOM document.
 pub fn build(name: &str, version: &str, files: &[Shipped<'_>], timestamp: &str) -> Value {
+    build_with(name, version, files, timestamp, &[], &BTreeMap::new())
+}
+
+/// The SBOM, with packages `cant build` knows (`known`) and the upstream digests of files it
+/// changed (`pedigree`, can path → SHA-256).
+pub fn build_with(
+    name: &str,
+    version: &str,
+    files: &[Shipped<'_>],
+    timestamp: &str,
+    known: &[SourcePackage],
+    pedigree: &BTreeMap<String, String>,
+) -> Value {
     let distro = os_release();
     let hosts: Vec<&std::path::Path> = files.iter().map(|f| f.host).collect();
     let owners = owners(&hosts);
@@ -143,7 +169,30 @@ pub fn build(name: &str, version: &str, files: &[Shipped<'_>], timestamp: &str) 
             "name": f.path,
             "hashes": [{ "alg": "SHA-256", "content": f.digest.trim_start_matches("sha256:") }],
         });
-        if let Some(p) = owner {
+        if let Some(upstream) = pedigree.get(f.path) {
+            file["pedigree"] = json!({
+                "ancestors": [{
+                    "type": "file",
+                    "name": f.path,
+                    "hashes": [{ "alg": "SHA-256", "content": upstream }],
+                }],
+                "notes": "stripped by cant build",
+            });
+        }
+        let source = known
+            .iter()
+            .filter(|p| f.path == p.prefix || f.path.starts_with(&format!("{}/", p.prefix)))
+            .max_by_key(|p| p.prefix.len());
+        if let Some(p) = source {
+            packages.entry(p.purl.clone()).or_insert_with(|| {
+                let mut c = json!({ "type": "library", "bom-ref": p.purl, "name": p.name, "version": p.version, "purl": p.purl });
+                if let Some(l) = &p.license {
+                    c["licenses"] = json!([{ "expression": l }]);
+                }
+                c
+            });
+            file["properties"] = json!([{ "name": "cantainer:package", "value": p.purl }]);
+        } else if let Some(p) = owner {
             let purl = purl(p, &distro);
             packages.entry(purl.clone()).or_insert_with(|| {
                 json!({ "type": "library", "bom-ref": purl, "name": p.name, "version": p.version, "purl": purl })
@@ -167,4 +216,74 @@ pub fn build(name: &str, version: &str, files: &[Shipped<'_>], timestamp: &str) 
         },
         "components": all,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn known_packages_and_pedigree_are_recorded() {
+        let host = std::path::Path::new("/nonexistent/x");
+        let shipped = |path| super::Shipped {
+            path,
+            host,
+            digest: "sha256:aa",
+        };
+        let files = [
+            shipped("opt/can/m/bin/node"),
+            shipped("opt/can/m/app/node_modules/zod/index.js"),
+            shipped("opt/can/m/app/node_modules/zod/node_modules/x/y.js"),
+            shipped("opt/can/m/LICENSE"),
+        ];
+        let pkg =
+            |purl: &str, name: &str, prefix: &str, license: Option<&str>| super::SourcePackage {
+                purl: purl.into(),
+                name: name.into(),
+                version: "1".into(),
+                license: license.map(Into::into),
+                prefix: prefix.into(),
+            };
+        let known = [
+            pkg(
+                "pkg:generic/node@1",
+                "node",
+                "opt/can/m/bin/node",
+                Some("MIT"),
+            ),
+            pkg(
+                "pkg:npm/zod@1",
+                "zod",
+                "opt/can/m/app/node_modules/zod",
+                Some("MIT"),
+            ),
+            pkg(
+                "pkg:npm/x@1",
+                "x",
+                "opt/can/m/app/node_modules/zod/node_modules/x",
+                None,
+            ),
+        ];
+        let pedigree = [("opt/can/m/bin/node".to_string(), "upstream".to_string())].into();
+        let s = super::build_with("m", "1", &files, "t", &known, &pedigree);
+        let comps = s["components"].as_array().expect("components");
+        let by = |r: &str| comps.iter().find(|c| c["bom-ref"] == r).expect(r).clone();
+        assert_eq!(by("pkg:npm/zod@1")["licenses"][0]["expression"], "MIT");
+        assert!(by("pkg:npm/x@1").get("licenses").is_none());
+        let owner = |f: &str| by(&format!("file:{f}"))["properties"][0]["value"].clone();
+        assert_eq!(
+            owner("opt/can/m/app/node_modules/zod/index.js"),
+            "pkg:npm/zod@1"
+        );
+        assert_eq!(
+            owner("opt/can/m/app/node_modules/zod/node_modules/x/y.js"),
+            "pkg:npm/x@1",
+            "the longest prefix wins"
+        );
+        assert_eq!(owner("opt/can/m/LICENSE"), "unknown");
+        let node = by("file:opt/can/m/bin/node");
+        assert_eq!(
+            node["pedigree"]["ancestors"][0]["hashes"][0]["content"],
+            "upstream"
+        );
+        assert!(by("file:opt/can/m/LICENSE").get("pedigree").is_none());
+    }
 }

@@ -188,9 +188,35 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         out(&o)
     );
 
-    // The can says which preset built it.
+    // The can says which preset built it, and what that preset added.
     let o = f.cant(&["inspect", can.to_str().expect("utf8")]);
     assert!(o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains("built by:     cant build, binary preset"),
+        "{}",
+        out(&o)
+    );
+    assert!(
+        out(&o).contains("added by the binary preset: nothing"),
+        "{}",
+        out(&o)
+    );
+
+    // The SBOM names the release archive as the package, and the stripped program's
+    // upstream digest as its pedigree.
+    let sbom = std::fs::read_dir(can.join("blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("\"bomFormat\":\"CycloneDX\""))
+        .expect("sbom");
+    assert!(
+        sbom.contains("pkg:generic/tool@1.0.0?download_url=file://"),
+        "{sbom}"
+    );
+    assert!(
+        sbom.contains("\"notes\":\"stripped by cant build\""),
+        "{sbom}"
+    );
 }
 
 #[test]
@@ -567,6 +593,20 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
     assert!(out(&o).contains("npm packages"), "{}", out(&o));
     let o = f.cant(&["build", canfile, "-o", "mem.can"]);
     assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["inspect", "mem.can"]);
+    assert!(
+        out(&o).contains("env set OPENSSL_CONF=/dev/null: Node reads"),
+        "{}",
+        out(&o)
+    );
+    let sbom = std::fs::read_dir(f.root.join("mem.can/blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("\"bomFormat\":\"CycloneDX\""))
+        .expect("sbom");
+    assert!(sbom.contains("\"purl\":\"pkg:npm/zod@"), "{sbom}");
+    assert!(sbom.contains("\"expression\":\"MIT\""), "{sbom}");
+    assert!(sbom.contains("pkg:generic/node@24.22.3"), "{sbom}");
 
     std::fs::create_dir_all(f.home.join("data")).expect("mkdir");
     let mut child = Command::new(CANT)

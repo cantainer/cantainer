@@ -14,7 +14,7 @@ use std::path::PathBuf;
 mod glob;
 pub mod layout;
 #[cfg(target_os = "linux")]
-mod sbom;
+pub mod sbom;
 pub mod tree;
 
 #[cfg(target_os = "linux")]
@@ -576,6 +576,7 @@ mod roundtrip {
             stage_root: Some(stage.clone()),
             created: Some("2026-01-01T00:00:00Z".into()),
             annotations: [("org.cantainer.can.preset".to_string(), "binary".to_string())].into(),
+            ..Default::default()
         };
         let packed =
             crate::pack::pack_with(&m, &tmp, &tmp.join("staged.can"), &opts).expect("pack");

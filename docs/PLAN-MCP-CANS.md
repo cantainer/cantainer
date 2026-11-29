@@ -212,7 +212,7 @@ Steps, one commit each, with tests:
       offline `npm ci` in a cant without network; excludes; label additions.
 - [x] **3f** Reproducibility: `SOURCE_DATE_EPOCH` from the Canfile's last commit; two builds,
       same digest (per build-machine image; `strip` versions differ across distros).
-- [ ] **3g** `cant inspect` lists the preset's additions (the `org.cantainer.can.preset`
+- [x] **3g** `cant inspect` lists the preset's additions (the `org.cantainer.can.preset`
       annotation is written since 3d); the SBOM records each stripped file's upstream digest
       (CycloneDX `pedigree`), which CANFILE.md §6 promises and 3d doesn't do yet.
 - [ ] **3h** First recipe in `../cans`: `recipes/server-memory/Canfile`, `.gitattributes`,

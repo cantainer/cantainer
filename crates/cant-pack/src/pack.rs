@@ -46,6 +46,12 @@ pub struct PackOptions {
     /// More manifest annotations (`org.cantainer.can.preset`, …). They can't replace the ones
     /// `cant pack` writes.
     pub annotations: BTreeMap<String, String>,
+    /// Packages the files come from, for the SBOM (`cant build` knows them; `cant pack` asks
+    /// the host's package manager instead).
+    pub packages: Vec<crate::sbom::SourcePackage>,
+    /// For files changed after they were fetched (stripped): can path → the upstream file's
+    /// SHA-256, recorded as the file's pedigree in the SBOM.
+    pub pedigree: BTreeMap<String, String>,
 }
 
 /// One file of the can and where it comes from.
@@ -336,7 +342,14 @@ pub fn pack_with(
             digest: d,
         })
         .collect();
-    let sbom = sbom::build(&manifest.name, &manifest.version, &shipped_refs, &created);
+    let sbom = sbom::build_with(
+        &manifest.name,
+        &manifest.version,
+        &shipped_refs,
+        &created,
+        &opts.packages,
+        &opts.pedigree,
+    );
 
     let tree_desc = writer.put_json(tree::MEDIA_TYPE, &tree)?;
     let sbom_desc = writer.put_json(SBOM_MEDIA_TYPE, &sbom)?;

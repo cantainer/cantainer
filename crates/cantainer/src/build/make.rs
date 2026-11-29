@@ -168,18 +168,21 @@ fn has_interpreter(path: &Path) -> bool {
 /// `cant`: it may write the staging directory and nothing else, and has no network.
 /// Executables lose all symbols (`--strip-all`); shared objects, which other code links
 /// against, keep what linking needs (`--strip-unneeded`).
-fn strip(staged: &Staged) -> Result<usize, String> {
+fn strip(staged: &Staged) -> Result<std::collections::BTreeMap<String, String>, String> {
     let body = format!(
         "description = \"strip, for cant build\"\n[entrypoint]\npath = \"strip\"\n\
          [capabilities]\nfs.rw = [{}]\n",
         toml_string(&staged.app.to_string_lossy())
     );
-    let mut n = 0;
+    // The upstream digest of every file stripped, by its path in the can, for the SBOM.
+    let mut pedigree = std::collections::BTreeMap::new();
     for rel in archive::walk(&staged.app)? {
         let file = staged.app.join(&rel);
         let Some((_, kind)) = elf_header(&file) else {
             continue;
         };
+        let upstream =
+            cant_store::Digest::of_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         // ET_EXEC = 2 is an executable; ET_DYN = 3 is one too (PIE) only with an interpreter.
         let library = kind == 3 && !has_interpreter(&file);
         let flag = if library {
@@ -192,9 +195,14 @@ fn strip(staged: &Staged) -> Result<usize, String> {
         if !out.status.success() {
             return Err(strip_failed(&rel, &String::from_utf8_lossy(&out.stderr)));
         }
-        n += 1;
+        let in_can = file
+            .strip_prefix(&staged.root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .into_owned();
+        pedigree.insert(in_can, upstream.hex().to_string());
     }
-    Ok(n)
+    Ok(pedigree)
 }
 
 /// Checks that `url`'s file is listed in a `sha256sum`-style checksum file with `sha256`.
@@ -317,23 +325,44 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     let env = Env::new(home);
     let staged = Staged::new(&env, &r.canfile.name)?;
     let mut exclude = r.canfile.build.exclude.clone();
-    let own = match (&r.runtime, &r.source) {
+    let app_in_can = canfile::stage_dir(&r.canfile.name)
+        .trim_start_matches('/')
+        .to_string();
+    let (own, packages) = match (&r.runtime, &r.source) {
         (Runtime::Node { version }, Source::Npm { package, .. }) => {
             node::stage(&r, &lock, package, version, &arch, &env, &staged)?;
             exclude.extend(node::EXCLUDE.iter().map(|s| (*s).to_string()));
-            vec![node::package_dir(&staged, package)]
+            let packages = node::sbom_packages(&lock, version, &arch, &app_in_can);
+            (vec![node::package_dir(&staged, package)], packages)
         }
         _ => {
             binary::stage(&r, &lock, &arch, &env, &staged)?;
             let run_dir = staged.app.join(&r.canfile.build.run);
-            vec![
+            let own = vec![
                 staged.app.clone(),
                 run_dir.parent().unwrap_or(&staged.app).to_path_buf(),
-            ]
+            ];
+            let source = lock
+                .source
+                .get(&arch)
+                .map(|p| p.url.clone())
+                .unwrap_or_default();
+            let packages = vec![cant_pack::sbom::SourcePackage {
+                purl: format!(
+                    "pkg:generic/{}@{}?download_url={source}",
+                    r.canfile.name, r.canfile.version
+                ),
+                name: r.canfile.name.clone(),
+                version: r.canfile.version.clone(),
+                license: None,
+                prefix: app_in_can.clone(),
+            }];
+            (own, packages)
         }
     };
     add_license(&r, &lock, &env, &staged, &own)?;
-    let stripped = strip(&staged)?;
+    let pedigree = strip(&staged)?;
+    let stripped = pedigree.len();
 
     // The pack manifest: the can's label, with the program at its staged path.
     let mut m = r.manifest.clone();
@@ -364,6 +393,8 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
             "org.cantainer.can.preset".to_string(),
             r.runtime.preset().to_string(),
         )]),
+        packages,
+        pedigree,
     };
     let mut packed = cant_pack::pack::pack_with(&m, home, out, &opts).map_err(|e| {
         let _ = std::fs::remove_dir_all(out);

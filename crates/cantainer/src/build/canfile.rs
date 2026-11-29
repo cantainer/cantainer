@@ -576,6 +576,18 @@ pub fn additions(runtime: &Runtime) -> Vec<Addition> {
     }
 }
 
+/// What the preset named in a can's `org.cantainer.can.preset` annotation adds to its label,
+/// for `cant inspect`; `None` for a name this `cant` doesn't know.
+pub fn preset_additions(preset: &str) -> Option<Vec<Addition>> {
+    match preset {
+        "node" => Some(additions(&Runtime::Node {
+            version: String::new(),
+        })),
+        "binary" => Some(additions(&Runtime::Binary)),
+        _ => None,
+    }
+}
+
 /// The can's manifest (version 2, `$CAN` paths): the Canfile's label plus the preset's
 /// additions. Validated by the manifest crate's own rules.
 fn can_manifest(
@@ -1041,5 +1053,8 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
         assert!(i.source.contains(" checksums https://"), "{}", i.source);
         assert_eq!(i.runtime, "binary");
         assert_eq!(stage_dir("x"), "/opt/can/x");
+        assert_eq!(preset_additions("node").expect("node").len(), 2);
+        assert_eq!(preset_additions("binary"), Some(Vec::new()));
+        assert_eq!(preset_additions("other"), None);
     }
 }

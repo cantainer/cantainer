@@ -20,6 +20,10 @@ Security-relevant changes are listed under **Security**.
   tree with npm inside a cant; a build downloads and checks every package and runs
   `npm ci --offline` inside a cant without network). Builds of a Canfile committed in git are
   reproducible: the can's time is the Canfile's last commit.
+- `cant inspect` on a can made by `cant build` says which preset built it and what the preset
+  added to the label, and why. The SBOM of such a can names the packages its files come from
+  (each npm package with its `purl` and license, Node, the release archive) and, for a stripped
+  file, the upstream file's SHA-256 as its pedigree.
 - `cant pack` can pack from a staging directory that stands for the can's root, so building
   needs no write access to `/opt`.
 

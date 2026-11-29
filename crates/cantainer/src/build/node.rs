@@ -204,6 +204,39 @@ pub fn package_dir(staged: &Staged, package: &str) -> PathBuf {
     staged.app.join("app/node_modules").join(package)
 }
 
+/// The SBOM's packages: Node itself and every npm package, each owning the files under its
+/// directory (`app_in_can` is `opt/can/<name>`).
+pub fn sbom_packages(
+    lock: &Lock,
+    node_version: &str,
+    arch: &str,
+    app_in_can: &str,
+) -> Vec<cant_pack::sbom::SourcePackage> {
+    let url = lock
+        .runtime
+        .get(arch)
+        .map(|p| p.url.clone())
+        .unwrap_or_default();
+    let mut out = vec![cant_pack::sbom::SourcePackage {
+        purl: format!("pkg:generic/node@{node_version}?download_url={url}"),
+        name: "node".into(),
+        version: node_version.into(),
+        license: Some("MIT".into()),
+        prefix: format!("{app_in_can}/bin/node"),
+    }];
+    for (key, p) in &lock.npm {
+        let name = key.rsplit("node_modules/").next().unwrap_or(key);
+        out.push(cant_pack::sbom::SourcePackage {
+            purl: format!("pkg:npm/{}@{}", name.replacen('@', "%40", 1), p.version),
+            name: name.into(),
+            version: p.version.clone(),
+            license: p.license.clone(),
+            prefix: format!("{app_in_can}/app/{key}"),
+        });
+    }
+    out
+}
+
 /// The patterns the preset drops: source maps, TypeScript and Markdown (docs/CANFILE.md §5).
 pub const EXCLUDE: &[&str] = &["**/*.map", "**/*.ts", "**/*.mts", "**/*.cts", "**/*.md"];
 
@@ -522,6 +555,33 @@ mod tests {
         ] {
             assert!(!valid_key(k), "{k}");
         }
+    }
+
+    #[test]
+    fn sbom_packages_name_node_and_every_npm_package() {
+        let json: Value = serde_json::from_str(LOCK).expect("json");
+        let lock = Lock {
+            runtime: [(
+                "arm64".to_string(),
+                Pinned {
+                    url: "https://nodejs.org/x.tar.xz".into(),
+                    sha256: "0".repeat(64),
+                },
+            )]
+            .into(),
+            npm: npm_entries(&json).expect("entries"),
+            ..Lock::default()
+        };
+        let p = sbom_packages(&lock, "24.22.3", "arm64", "opt/can/m");
+        assert_eq!(
+            p[0].purl,
+            "pkg:generic/node@24.22.3?download_url=https://nodejs.org/x.tar.xz"
+        );
+        assert_eq!(p[0].prefix, "opt/can/m/bin/node");
+        let s = p.iter().find(|x| x.name == "@m/server").expect("server");
+        assert_eq!(s.purl, "pkg:npm/%40m/server@2.2.1");
+        assert_eq!(s.prefix, "opt/can/m/app/node_modules/@m/server");
+        assert_eq!(s.license.as_deref(), Some("MIT"));
     }
 
     #[test]
