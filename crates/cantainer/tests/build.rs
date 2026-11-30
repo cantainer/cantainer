@@ -421,6 +421,48 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
     assert_eq!(sbom.contains("usr/share/doc/fx-"), dynamic, "{sbom}");
 }
 
+/// A package's small files travel as one bundle, and a pull doesn't download a bundle whose
+/// files are already in the store. Needs a registry (CANT_TEST_REGISTRY).
+#[test]
+fn bundles_are_not_downloaded_twice() {
+    if !supported() {
+        return;
+    }
+    let Ok(registry) = std::env::var("CANT_TEST_REGISTRY") else {
+        eprintln!("SKIP: CANT_TEST_REGISTRY not set");
+        return;
+    };
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"MIT\n");
+    let mut members: Vec<(String, PathBuf)> = Vec::new();
+    for i in 0..30 {
+        members.push((
+            format!("data/f{i:02}.txt"),
+            f.file(&format!("f{i}"), format!("{i}\n").repeat(40).as_bytes()),
+        ));
+    }
+    let mut list: Vec<(&str, &Path)> = vec![("tool", Path::new(CANT)), ("LICENSE", &license)];
+    list.extend(members.iter().map(|(n, p)| (n.as_str(), p.as_path())));
+    f.archive(&list);
+    let canfile = f.canfile("include = [\"data\"]\n");
+    let canfile = canfile.to_str().expect("utf8");
+    assert!(f.cant(&["build", "--lock", canfile]).status.success());
+    let o = f.cant(&["build", canfile, "-o", "b.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let reference = format!("{registry}/bundles-{unique}/tool:1");
+    let o = f.cant(&["push", "-q", "b.can", &reference]);
+    assert!(o.status.success(), "push: {}", out(&o));
+    let o = f.cant(&["pull", "-q", &reference]);
+    assert!(o.status.success(), "pull: {}", out(&o));
+    // Again: only the config, the tree and the SBOM; the bundle's files are all here.
+    let o = f.cant(&["pull", "-q", &reference]);
+    assert!(out(&o).contains("3 blobs downloaded"), "{}", out(&o));
+}
+
 #[test]
 fn a_stale_lock_and_a_changed_source_are_refused() {
     if !supported() {

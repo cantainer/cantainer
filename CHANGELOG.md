@@ -14,7 +14,9 @@ Security-relevant changes are listed under **Security**.
   files under 64 KiB that aren't native code, one gzip-compressed blob per npm package, wheel or
   standard library, the same bundle for the same package in every can. Far fewer blobs to push
   and pull: `mcp-server-fetch` 3,626 files in 220 blobs (was one per file), `server-memory` 728
-  files in 36. Native libraries and large files stay single blobs, shared across cans.
+  files in 36. Native libraries and large files stay single blobs, shared across cans. `cant pull`
+  reads the can's tree first and skips a bundle whose files are all in the store already, so a
+  package another can brought isn't downloaded again.
 
 ### Fixed
 

@@ -579,7 +579,54 @@ fn pull_into(
             write(&blobs.join(hex(digest)), bytes)?;
         }
 
-        // The config, tree and SBOM are always fetched; file blobs only if the store lacks them.
+        // The tree first: it says which files each bundle holds, so a bundle whose files are all
+        // in the store already (another can has the same package version) isn't downloaded.
+        let tree_desc = manifest
+            .layers
+            .first()
+            .ok_or_else(|| msg(format!("{reference}: the can has no tree")))?;
+        let tree_digest: Digest = tree_desc
+            .digest
+            .parse()
+            .map_err(|_| msg(format!("bad digest {}", tree_desc.digest)))?;
+        let tree_path = blobs.join(tree_digest.hex());
+        retry("the tree", report, || async {
+            let file = tokio::fs::File::create(&tree_path)
+                .await
+                .map_err(|e| msg(format!("{}: {e}", tree_path.display())))?;
+            Ok(client
+                .pull_blob(reference, tree_desc.digest.as_str(), file)
+                .await?)
+        })
+        .await?;
+        if Digest::of_file(&tree_path).ok() != Some(tree_digest) {
+            return Err(msg("the tree doesn't match its digest"));
+        }
+        let tree: cant_pack::tree::Tree = json(
+            &std::fs::read(&tree_path).map_err(|e| msg(format!("tree: {e}")))?,
+            "tree",
+        )?;
+        let have_bundle = |bundle: &Digest| {
+            let mut files = tree
+                .entries
+                .iter()
+                .filter(|e| {
+                    e.bundle
+                        .as_ref()
+                        .is_some_and(|b| b.digest == bundle.to_string())
+                })
+                .peekable();
+            files.peek().is_some()
+                && files.all(|e| {
+                    e.digest
+                        .as_deref()
+                        .and_then(|d| d.parse::<Digest>().ok())
+                        .is_some_and(|d| store.has(&d))
+                })
+        };
+
+        // The config and SBOM are always fetched (the tree is here); file and bundle blobs only
+        // if the store lacks what they hold.
         let mut wanted = Vec::new();
         for (i, blob) in std::iter::once(&manifest.config)
             .chain(&manifest.layers)
@@ -595,8 +642,17 @@ fn pull_into(
                 .get(cant_pack::layout::FILE_DIGEST_ANNOTATION)
                 .and_then(|f| f.parse().ok())
                 .unwrap_or(d);
-            if !(i > 2 && store.has(&file)) && !wanted.iter().any(|(w, _): &(Digest, u64)| *w == d)
-            {
+            let have = i > 2
+                && if blob
+                    .media_type
+                    .starts_with(cant_pack::layout::BUNDLE_MEDIA_TYPE)
+                {
+                    have_bundle(&file)
+                } else {
+                    store.has(&file)
+                };
+            // i == 1 is the tree, fetched above.
+            if i != 1 && !have && !wanted.iter().any(|(w, _): &(Digest, u64)| *w == d) {
                 wanted.push((d, blob.size));
             }
         }
@@ -608,10 +664,14 @@ fn pull_into(
                 .map(|b| b.size)
                 .sum(),
         });
-        // Blobs already in the store are done at once.
-        for (i, blob) in manifest.layers.iter().enumerate() {
+        // The tree came first; blobs the store already has are done at once.
+        report(Event::Blob {
+            bytes: tree_desc.size,
+            reused: false,
+        });
+        for (i, blob) in manifest.layers.iter().enumerate().skip(1) {
             if !wanted.iter().any(|(w, _)| w.to_string() == blob.digest) {
-                debug_assert!(i > 1, "the tree and SBOM are always wanted");
+                debug_assert!(i > 1, "the SBOM is always wanted");
                 report(Event::Blob {
                     bytes: blob.size,
                     reused: true,
@@ -657,7 +717,8 @@ fn pull_into(
             .buffer_unordered(CONCURRENT)
             .try_collect()
             .await?;
-        let downloaded = fetched.iter().filter(|f| **f).count();
+        // And the tree, fetched before the rest.
+        let downloaded = fetched.iter().filter(|f| **f).count() + 1;
         let reused = all - downloaded;
         let mut entry = Descriptor::new(
             INDEX_MEDIA_TYPE,

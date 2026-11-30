@@ -409,7 +409,7 @@ pub fn pack_with(
         // The tree and the SBOM name the file itself; the layer may be its gzip (spec §2.2), or
         // a bundle holding it.
         let (file_digest, size, bundle) = match bundled.files.get(path) {
-            Some((d, size, b)) => (d.clone(), *size, Some(b.clone())),
+            Some((d, size, b)) => (*d, *size, Some(b.clone())),
             None => {
                 let (desc, d, size) = writer.put_file_compressed(&src.host)?;
                 layers.entry(desc.digest.clone()).or_insert(desc);
