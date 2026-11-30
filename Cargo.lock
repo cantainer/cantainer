@@ -201,6 +201,7 @@ dependencies = [
  "cant-manifest",
  "cant-policy",
  "cant-store",
+ "flate2",
  "serde",
  "serde_json",
  "tempfile",
