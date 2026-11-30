@@ -17,6 +17,8 @@ workspace = true
 cant-pack.workspace = true
 cant-store.workspace = true
 base64 = "0.22.1"
+# Retries with exponential backoff and jitter (push and pull).
+backon = { version = "1.6.0", default-features = false, features = ["std", "tokio-sleep"] }
 bytes = "1.12.1"
 # Bounded concurrent transfers (`buffer_unordered`); the version oci-client already uses.
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

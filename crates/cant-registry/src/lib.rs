@@ -49,8 +49,16 @@ pub use oci_client::Reference;
 /// How many blobs are uploaded or downloaded at once.
 pub const CONCURRENT: usize = 16;
 
-/// How many times a transient failure is retried (waiting 1, 2, 4, 8 s).
+/// How many times a transient failure is retried (waiting about 1, 2, 4, 8 s, with jitter).
 const RETRIES: u32 = 4;
+
+/// How many times a registry's "too many requests" (429) is retried, waiting about 2, 4, … 60 s:
+/// a registry that rate-limits a large push should slow it down, not fail it.
+const RATE_LIMIT_RETRIES: u32 = 8;
+
+/// While a registry rate-limits us, every transfer of this process waits until this moment
+/// before its next request, so 16 transfers don't keep knocking on its door.
+static PAUSE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// What a push or pull is doing, for progress output.
 #[derive(Debug, Clone)]
@@ -123,21 +131,85 @@ where
     F: Fn() -> Fut,
     Fut: std::future::Future<Output = Result<T, Error>>,
 {
-    let mut attempt = 0;
-    loop {
-        match op().await {
-            Err(e) if attempt < RETRIES && transient(&e) => {
-                let wait = Duration::from_secs(1 << attempt);
-                report(Event::Retry {
-                    what: what.to_string(),
-                    error: e.to_string(),
-                    wait,
-                });
-                tokio::time::sleep(wait).await;
-                attempt += 1;
-            }
-            other => return other,
+    use backon::Retryable as _;
+    // Exponential from 1 s (doubled for a rate limit), capped at 60 s, with jitter so parallel
+    // transfers don't all retry at the same instant.
+    let backoff = backon::ExponentialBuilder::new()
+        .with_min_delay(Duration::from_secs(1))
+        .with_max_delay(Duration::from_secs(60))
+        .with_factor(2.0)
+        .with_max_times(RATE_LIMIT_RETRIES as usize)
+        .with_jitter();
+    let tried = std::cell::Cell::new(0u32);
+    (|| async {
+        pause().await;
+        op().await
+    })
+    .retry(backoff)
+    .sleep(tokio::time::sleep)
+    .when(|e| transient(e) && tried.get() < retries(e))
+    .adjust(|e, wait| wait.map(|w| adjusted(e, w)))
+    .notify(|e, wait| {
+        tried.set(tried.get() + 1);
+        report(Event::Retry {
+            what: what.to_string(),
+            error: e.to_string(),
+            wait,
+        });
+    })
+    .await
+}
+
+/// The wait before a retry: a rate limit waits twice as long (at most 60 s), and makes every
+/// transfer of this process wait as long ([`PAUSE`]).
+fn adjusted(e: &Error, wait: Duration) -> Duration {
+    if !rate_limited(e) {
+        return wait;
+    }
+    let wait = rate_limit_wait(wait);
+    let until = std::time::Instant::now() + wait;
+    if let Ok(mut p) = PAUSE.lock() {
+        if p.is_none_or(|t| t < until) {
+            *p = Some(until);
         }
+    }
+    wait
+}
+
+/// A rate limit waits twice the usual backoff, at most 60 s.
+fn rate_limit_wait(wait: Duration) -> Duration {
+    (wait * 2).min(Duration::from_secs(60))
+}
+
+/// Waits out a pause another transfer started (see [`PAUSE`]).
+async fn pause() {
+    let until = PAUSE.lock().ok().and_then(|p| *p);
+    if let Some(t) = until {
+        let now = std::time::Instant::now();
+        if t > now {
+            tokio::time::sleep(t - now).await;
+        }
+    }
+}
+
+/// Whether the registry said "too many requests".
+fn rate_limited(e: &Error) -> bool {
+    use oci_client::errors::OciDistributionError as E;
+    match e {
+        Error::Registry(E::ServerError { code: 429, .. }) => true,
+        Error::Registry(E::RegistryError { envelope, .. }) => envelope
+            .errors
+            .iter()
+            .any(|x| x.code == oci_client::errors::OciErrorCode::Toomanyrequests),
+        _ => false,
+    }
+}
+
+fn retries(e: &Error) -> u32 {
+    if rate_limited(e) {
+        RATE_LIMIT_RETRIES
+    } else {
+        RETRIES
     }
 }
 
@@ -718,6 +790,52 @@ mod tests {
     }
 
     #[test]
+    fn rate_limits_get_longer_waits_and_more_tries() {
+        use oci_client::errors::OciDistributionError as E;
+        let limited = Error::Registry(E::ServerError {
+            code: 429,
+            url: "u".into(),
+            message: "m".into(),
+        });
+        let busy = Error::Registry(E::ServerError {
+            code: 503,
+            url: "u".into(),
+            message: "m".into(),
+        });
+        assert!(rate_limited(&limited) && !rate_limited(&busy));
+        assert_eq!(retries(&limited), RATE_LIMIT_RETRIES);
+        assert_eq!(retries(&busy), RETRIES);
+        assert_eq!(
+            adjusted(&busy, Duration::from_secs(3)),
+            Duration::from_secs(3)
+        );
+        // Twice the backoff, at most 60 s (pure, so no long pause leaks into other tests).
+        assert_eq!(
+            rate_limit_wait(Duration::from_secs(40)),
+            Duration::from_secs(60)
+        );
+        assert_eq!(
+            rate_limit_wait(Duration::from_secs(4)),
+            Duration::from_secs(8)
+        );
+        assert_eq!(
+            adjusted(&limited, Duration::from_millis(150)),
+            Duration::from_millis(300)
+        );
+
+        // That last one paused every transfer: the next one waits it out.
+        let rt = runtime().expect("runtime");
+        let t = std::time::Instant::now();
+        rt.block_on(pause());
+        assert!(
+            t.elapsed() >= Duration::from_millis(250),
+            "{:?}",
+            t.elapsed()
+        );
+        *PAUSE.lock().expect("lock") = None;
+    }
+
+    #[test]
     fn retry_retries_transient_failures_and_reports_them() {
         let rt = runtime().expect("runtime");
         let events = std::cell::RefCell::new(Vec::new());
@@ -741,7 +859,9 @@ mod tests {
         assert_eq!(tries.get(), 2);
         let events = events.into_inner();
         assert!(
-            matches!(&events[..], [Event::Retry { what, wait, .. }] if what == "blob x" && *wait == Duration::from_secs(1)),
+            // About 1 s: the first backoff, plus jitter.
+            matches!(&events[..], [Event::Retry { what, wait, .. }]
+                if what == "blob x" && *wait >= Duration::from_secs(1) && *wait < Duration::from_secs(2)),
             "{events:?}"
         );
         // Not transient: no retry.

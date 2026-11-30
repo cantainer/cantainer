@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- A registry that rate-limits a push or pull (429) slows it down instead of failing it: every
+  transfer in flight waits out the same pause, and a 429 is retried up to 8 times, waiting about
+  2, 4, 8, 16, 32, then 60 s. Retries now use the `backon` crate, with jitter, so parallel
+  transfers don't all retry at once. Found pushing four format-2 cans at once to GHCR.
+
 ## [0.0.12] - 2026-11-30
 
 ### Added
