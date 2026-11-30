@@ -193,7 +193,7 @@ merge, push to GHCR, pull and test on both architectures) done 2026-11-29. **0.0
 **0.0.9 released 2026-11-29** (`~/` data directories in `fs.ensure_dirs`, resolver files for
 cants with network, source/revision annotations). **0.0.10 released 2026-11-29**: system libraries and `strip` from pinned Debian packages (plan
 5.1); a can builds to the same digest on any distribution, checked in CI (`repro-*` jobs).
-**0.0.11-0.0.13 released 2026-11-29/30** (`[test] args`; `python` preset and gzip compression; per-package bundles, `backon` retries with a shared pause on 429, pull skips bundles already in the store). The cans CI runs on 0.0.13 and publishes server-memory, server-filesystem, github-mcp-server and mcp-server-fetch. Next: server-sequential-thinking, then Phase 6.
+**0.0.11-0.0.13 released 2026-11-29/30** (`[test] args`; `python` preset and gzip compression; per-package bundles, `backon` retries with a shared pause on 429, pull skips bundles already in the store). The cans CI runs on 0.0.13 and publishes server-memory, server-filesystem, github-mcp-server and mcp-server-fetch. **0.0.14 released 2026-11-30** (`cant push --tag`; already-stripped binaries kept byte for byte); the cans CI publishes five servers, one push each. Next: the popular-server batches in PLAN-MCP-CANS.md Phase 5, then Phase 6.
 
 Earlier list (as of 2026-11-16):
 

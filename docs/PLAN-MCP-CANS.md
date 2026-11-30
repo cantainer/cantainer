@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-30: **Phases 0-4, 5.0, 5.1 done; 0.0.13 released (gzip compression, per-package bundles, rate-limit handling); Phase 5 recipes: server-filesystem, github-mcp-server and mcp-server-fetch done and published by the cans CI, server-sequential-thinking next. Coverage on Codecov (88.4%, informational).**
+Status as of 2026-11-30: **Phases 0-4 and Phase 5 steps 5.0-5.2 and recipes 1-4 done; 0.0.14 released (`cant push --tag`, already-stripped binaries kept as they are). The cans CI publishes five servers (memory, filesystem, sequential-thinking, github, fetch). Next: the popular-server batches A-D (Phase 5), then Phase 6. Coverage on Codecov (informational).**
 
 ## Goal
 
@@ -137,7 +137,7 @@ Progress:
 
 - [x] Draft [CANFILE.md](CANFILE.md), both examples, three open questions (CA certificates,
       `VERSION-REVISION` tags, where preset label additions are shown). 2026-11-29.
-- [ ] Not verified: `github-mcp-server` running in a can. Running the downloaded release binary
+- [x] Verified by the cans CI since 2026-11-29 (`initialize`, 46 tools, both architectures; not yet with a real token against the API). Was: not verified: `github-mcp-server` running in a can. Running the downloaded release binary
       with network access was blocked by the session's safety classifier (2026-11-29); it needs
       the maintainer's go-ahead, or it waits for Phase 5 (CI runs it).
 - [x] Approved 2026-11-29 with answers to CANFILE.md §8: CA certificates join the runtime base;
@@ -346,7 +346,7 @@ here.
 **Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
 their code; trees large enough to need per-package bundles (done in 0.0.13: can format 3, spec §4.3).
 
-**5.2: one push for every tag** (maintainer, 2026-11-30; next `cant` release, 0.0.14). **Built 2026-11-30**, items 1-3; item 4 after the release. The
+**5.2: one push for every tag** (maintainer, 2026-11-30; next `cant` release, 0.0.14). **Done 2026-11-30**: `6b5133e`, released in 0.0.14; the cans CI (run 46385123220) pushes each can once, `also tagged: 2.4, 2, latest`. Also in 0.0.14 (`b58a45d`): already-stripped binaries are no longer stripped again; `github-mcp-server`'s binary in the can now has upstream's digest on both architectures. The
 cans CI runs `cant push` once per tag (`2.4.1`, `2.4`, `2`, `latest`): the blobs go up once, but
 each extra push asks the registry about every blob again before writing one manifest (run
 46378658650: 3-7 s and up to 296 HEAD requests per extra tag, which count against GHCR's rate
