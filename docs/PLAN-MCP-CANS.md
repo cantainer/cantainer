@@ -316,6 +316,20 @@ recipe doesn't fit:
 **Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
 their code; trees large enough to need per-package bundles (done in 0.0.13: can format 3, spec §4.3).
 
+**5.2: one push for every tag** (maintainer, 2026-11-30; next `cant` release, 0.0.14). The
+cans CI runs `cant push` once per tag (`2.4.1`, `2.4`, `2`, `latest`): the blobs go up once, but
+each extra push asks the registry about every blob again before writing one manifest (run
+46378658650: 3-7 s and up to 296 HEAD requests per extra tag, which count against GHCR's rate
+limit). Plan:
+
+1. `cant push CAN REF [--tag TAG]...`: upload the blobs once, then PUT the same index manifest
+   under `REF` and each extra tag in the same repository (one request per tag, no blob checks).
+   A tag must be a valid OCI tag; the summary lists every tag written.
+2. Tests: against the local registry, extra tags send no blob requests (count them), and every
+   tag resolves to the same digest; a bad tag is refused before anything is uploaded.
+3. Docs: USING-CANS / man page; CHANGELOG.
+4. cans CI: one `cant push` per can with `--tag` for the moving tags (after the release).
+
 ## Phase 6: `Canfile` stable
 
 **What:** after Phase 5's recipes, freeze the format as `canfile_version = 1`, spec it under
