@@ -142,6 +142,34 @@ pub fn run_in_cant(
         .map_err(|e| format!("running {name}: {e}"))
 }
 
+/// Whether an ELF file has a symbol table (`SHT_SYMTAB`), i.e. isn't stripped yet. Upstream
+/// binaries that are already stripped (Go releases built with `-s -w`, python-build-standalone's
+/// `install_only_stripped`) keep their exact bytes: `strip` would still rewrite a few headers.
+/// A file whose section headers can't be read counts as unstripped, so it is stripped.
+fn has_symtab(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return true;
+    };
+    let mut h = [0u8; 64];
+    if f.read_exact(&mut h).is_err() {
+        return true;
+    }
+    let shoff = u64::from_le_bytes(h[40..48].try_into().unwrap_or_default());
+    let shentsize = u64::from(u16::from_le_bytes([h[58], h[59]]));
+    let shnum = u16::from_le_bytes([h[60], h[61]]);
+    // No section headers at all, or more than fit in e_shnum (extended numbering): unknown.
+    if shoff == 0 || shnum == 0 {
+        return true;
+    }
+    (0..u64::from(shnum)).any(|i| {
+        let mut t = [0u8; 4];
+        f.seek(SeekFrom::Start(shoff + i * shentsize + 4)).is_err()
+            || f.read_exact(&mut t).is_err()
+            || u32::from_le_bytes(t) == 2 // SHT_SYMTAB
+    })
+}
+
 /// Whether an ELF file asks for a program interpreter (`PT_INTERP`): executables do, shared
 /// libraries and Node's native addons (`*.node`) don't.
 fn has_interpreter(path: &Path) -> bool {
@@ -164,7 +192,7 @@ fn has_interpreter(path: &Path) -> bool {
     })
 }
 
-/// Strips every ELF file under `staged.app` with the pinned `strip` (binutils from the lock's
+/// Strips every ELF file under `staged.app` that still has its symbols with the pinned `strip` (binutils from the lock's
 /// Debian snapshot, unpacked at `tools`), started through the snapshot's own loader so no
 /// host library is involved, inside a cant: it may read `tools`, write the staging directory,
 /// and nothing else; no network. Executables lose all symbols (`--strip-all`); shared objects,
@@ -209,6 +237,9 @@ fn strip(
         let Some((_, kind)) = elf_header(&file) else {
             continue;
         };
+        if !has_symtab(&file) {
+            continue;
+        }
         let upstream =
             cant_store::Digest::of_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         // ET_EXEC = 2 is an executable; ET_DYN = 3 is one too (PIE) only with an interpreter.
@@ -807,6 +838,43 @@ mod tests {
         h[16..18].copy_from_slice(&kind.to_le_bytes());
         h[18..20].copy_from_slice(&machine.to_le_bytes());
         h
+    }
+
+    /// An ELF header followed by section headers of these types (at offset 64).
+    fn elf_with_sections(types: &[u32]) -> Vec<u8> {
+        let mut e = elf(62, 2, 2);
+        e[40..48].copy_from_slice(&64u64.to_le_bytes());
+        e[58..60].copy_from_slice(&64u16.to_le_bytes());
+        e[60..62].copy_from_slice(&(types.len() as u16).to_le_bytes());
+        for t in types {
+            let mut sh = vec![0u8; 64];
+            sh[4..8].copy_from_slice(&t.to_le_bytes());
+            e.extend(sh);
+        }
+        e
+    }
+
+    #[test]
+    fn only_files_with_a_symbol_table_are_stripped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let f = dir.path().join("tool");
+        // NULL, PROGBITS, SYMTAB, STRTAB: not stripped yet.
+        std::fs::write(&f, elf_with_sections(&[0, 1, 2, 3])).expect("write");
+        assert!(has_symtab(&f));
+        // NULL, PROGBITS, DYNSYM, STRTAB: stripped (the dynamic symbols stay).
+        std::fs::write(&f, elf_with_sections(&[0, 1, 11, 3])).expect("write");
+        assert!(!has_symtab(&f));
+        // Unknown counts as unstripped: no section headers, headers past the end, a short
+        // file, a missing one.
+        std::fs::write(&f, elf(62, 2, 2)).expect("write");
+        assert!(has_symtab(&f));
+        let mut cut = elf_with_sections(&[0, 1]);
+        cut.truncate(64 + 70);
+        std::fs::write(&f, cut).expect("write");
+        assert!(has_symtab(&f));
+        std::fs::write(&f, b"\x7fELF").expect("write");
+        assert!(has_symtab(&f));
+        assert!(has_symtab(&dir.path().join("missing")));
     }
 
     #[test]

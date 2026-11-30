@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant build` no longer runs `strip` on ELF files that are already stripped (no symbol
+  table), as CANFILE.md §5 says: an upstream binary such as `github-mcp-server` (a Go release)
+  keeps its exact bytes and its upstream digest. `strip --strip-all` on it removed 296 bytes of
+  headers and changed the digest for nothing.
+
 ## [0.0.13] - 2026-11-30
 
 ### Changed

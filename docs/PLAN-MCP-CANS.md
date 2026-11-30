@@ -313,6 +313,34 @@ recipe doesn't fit:
    no 429s: `mcp-server-fetch` 296 blobs (was about 3,600 files), `server-memory` 46,
    `server-filesystem` 53, `github-mcp-server` 8.
 
+**More popular servers** (maintainer, 2026-11-30: "plan more popular MCPs in a can"), after
+item 2 and 5.2, in batches; each recipe a separate commit in `cans`, published by its CI with
+the MCP test. Names and versions are checked on npm/PyPI/GitHub at lock time, not taken from
+here. Chosen from the survey (MCP-RUNTIMES.md §2) by popularity and by what each one proves:
+
+- **Batch A, Node, network + one API key, no files** (the presets as they are; each label is
+  `network = true` and an `[env] pass` for its key): Context7 (`@upstash/context7-mcp`, the
+  most-downloaded in the survey), Brave Search, Firecrawl, Exa, Notion, Stripe, Supabase.
+  Test: `initialize` and `tools/list` with a dummy key, as for `github-mcp-server`.
+- **Batch B, a bridge to remote servers:** `mcp-remote` (stdio to a hosted server). 90% of
+  the registry is remote-only, so one can that gives an agent "this one remote server and
+  nothing local" covers most of it. Needs a writable token cache under `~/.mcp-auth`
+  (`fs.ensure_dirs`); the host allowlist (CANS.md Decision A) would make it much stronger.
+- **Batch C, Python:** `mcp-server-time` (no network, no files; needs the IANA time zone data,
+  from `tzdata` or the host's `/usr/share/zoneinfo` read-only), `mcp-server-git` (runs the
+  `git` program: either `git` inside the can or `capabilities.cants = ["git"]`, which is the
+  attenuation-across-exec case; decide when we get there).
+- **Batch D, Go static binaries** (`binary` preset, like `github-mcp-server`): HashiCorp's
+  `terraform-mcp-server`, Grafana's `mcp-grafana`, `kubernetes-mcp-server` (reads
+  `~/.kube/config`: a read-only file grant in the label).
+- **Not now:** native npm modules (`better-sqlite3`, `sharp`, `node-pty`: the node preset
+  would need prebuilt binaries per architecture, its own step), browser servers (Playwright,
+  Chrome DevTools: need a host browser), servers that are only hosted.
+
+Done when: batches A-D are published by the cans CI on both architectures, the README table
+lists each with its label in one line, and every problem found is fixed in `cant` or recorded
+here.
+
 **Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
 their code; trees large enough to need per-package bundles (done in 0.0.13: can format 3, spec §4.3).
 

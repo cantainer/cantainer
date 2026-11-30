@@ -405,6 +405,34 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
     );
     let lock = std::fs::read_to_string(canfile).expect("canfile");
     assert!(lock.contains("[lock.tools."), "{lock}");
+
+    // An upstream program that is already stripped keeps its exact bytes (its digest is
+    // upstream's): `strip` would still rewrite a few headers.
+    let stripped = f.root.join("tool-stripped");
+    let o = Command::new("strip")
+        .args(["--strip-all", "-o"])
+        .arg(&stripped)
+        .arg(CANT)
+        .output()
+        .expect("strip");
+    assert!(o.status.success(), "{}", out(&o));
+    let digest = cant_store::Digest::of_file(&stripped).expect("digest");
+    f.archive(&[("tool", &stripped), ("LICENSE", &license)]);
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", canfile, "-o", "tool2.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("(0 stripped)"), "{}", out(&o));
+    let tree = std::fs::read_dir(f.root.join("tool2.can/blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("\"entries\""))
+        .expect("tree");
+    assert!(
+        tree.contains(&format!("sha256:{}", digest.hex())),
+        "the program keeps upstream's digest {}: {tree}",
+        digest.hex()
+    );
     // A dynamic program's loader and libraries are the pinned Debian packages', never this
     // machine's: each is claimed by its package in the SBOM, and each package's copyright file
     // ships with it. A static one (cant built for musl) needs none.
@@ -618,9 +646,19 @@ fn included_libraries_are_kept_and_stripped_for_linking() {
     };
     let f = Fixture::new();
     let license = f.file("LICENSE", b"MIT\n");
+    // Distributions ship libc already stripped (no symbol table), and those are left as they
+    // are; give this one a symbol table (objcopy comes with strip's binutils) so it's stripped.
+    let unstripped = f.root.join("libc.so.6");
+    let o = Command::new("objcopy")
+        .arg("--add-symbol=cant_test_symbol=.text:0")
+        .arg(&lib)
+        .arg(&unstripped)
+        .output()
+        .expect("objcopy");
+    assert!(o.status.success(), "{}", out(&o));
     f.archive(&[
         ("tool", Path::new(CANT)),
-        ("lib/libc.so.6", &lib),
+        ("lib/libc.so.6", &unstripped),
         ("LICENSE", &license),
     ]);
     let canfile = f.canfile("include = [\"lib\"]\n");
