@@ -132,7 +132,7 @@ mod roundtrip {
         let c = reader.can().expect("can");
         assert_eq!(
             c.manifest.annotations[crate::layout::FORMAT_ANNOTATION],
-            "2"
+            crate::layout::FORMAT
         );
         let gz: Vec<_> = c.manifest.layers[2..]
             .iter()
@@ -550,7 +550,7 @@ mod roundtrip {
                 .expect("d")
                 .to_string();
             let mut m = read_blob(&tmp.join("format2.can"), &digest);
-            m["annotations"][crate::layout::FORMAT_ANNOTATION] = "3".into();
+            m["annotations"][crate::layout::FORMAT_ANNOTATION] = "99".into();
             let (nd, nn) = blob(
                 &tmp.join("format2.can"),
                 &serde_json::to_vec(&m).expect("json"),
@@ -608,6 +608,141 @@ mod roundtrip {
             index["artifactType"] = "application/x-other".into();
         });
         assert!(msg(&[g], "7.can").contains("not a can"));
+    }
+
+    #[test]
+    fn small_files_of_a_package_go_into_one_bundle() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let stage = tmp.join("stage");
+        let pkg = stage.join("opt/can/grep/app/pkg");
+        std::fs::create_dir_all(pkg.join("sub")).expect("mkdir");
+        for i in 0..40 {
+            std::fs::write(
+                pkg.join(format!("m{i:02}.py")),
+                format!("x = {i}\n").repeat(50),
+            )
+            .expect("write");
+        }
+        std::fs::write(pkg.join("sub/same.py"), "x = 0\n".repeat(50)).expect("write");
+        std::fs::write(pkg.join("big.dat"), vec![b'a'; 70 * 1024]).expect("write");
+        std::fs::write(stage.join("opt/can/grep/LICENSE"), "GPL\n").expect("write");
+        let mut m = Manifest::from_toml_str(GREP).expect("manifest");
+        m.manifest_version = cant_manifest::CAN_MANIFEST_VERSION;
+        m.pack = Some(cant_manifest::PackSpec {
+            include: vec![stage.join("opt/can/grep").to_string_lossy().into_owned()],
+            ..Default::default()
+        });
+        let opts = crate::pack::PackOptions {
+            stage_root: Some(stage.clone()),
+            created: Some("2026-01-01T00:00:00Z".into()),
+            packages: vec![crate::sbom::SourcePackage {
+                purl: "pkg:pypi/pkg@1.0".into(),
+                name: "pkg".into(),
+                version: "1.0".into(),
+                license: None,
+                prefix: "opt/can/grep/app/pkg".into(),
+            }],
+            ..Default::default()
+        };
+        let packed = crate::pack::pack_with(&m, &tmp, &tmp.join("b.can"), &opts).expect("pack");
+        let reader = crate::layout::Reader::open(&packed.dir).expect("open");
+        let can = reader.can().expect("can");
+        assert_eq!(
+            can.manifest.annotations[crate::layout::FORMAT_ANNOTATION],
+            "3"
+        );
+        let tree: crate::tree::Tree = serde_json::from_slice(&can.tree).expect("tree");
+        let in_bundle: Vec<_> = tree.entries.iter().filter(|e| e.bundle.is_some()).collect();
+        assert_eq!(in_bundle.len(), 41, "the package's small files");
+        let bundles: std::collections::BTreeSet<_> = in_bundle
+            .iter()
+            .map(|e| e.bundle.as_ref().expect("bundle").digest.clone())
+            .collect();
+        assert_eq!(bundles.len(), 1, "one bundle per package");
+        assert!(
+            can.manifest
+                .layers
+                .iter()
+                .any(|l| l.media_type == crate::layout::BUNDLE_GZIP_MEDIA_TYPE),
+            "compressed"
+        );
+        for name in ["big.dat", "LICENSE"] {
+            let e = tree
+                .entries
+                .iter()
+                .find(|e| e.path.ends_with(name))
+                .expect(name);
+            assert!(e.bundle.is_none(), "{name}: too big, or no package");
+        }
+        // 41 files in one blob: few layers in all.
+        assert!(
+            can.manifest.layers.len() < 15,
+            "{}",
+            can.manifest.layers.len()
+        );
+
+        // Installed, every file is itself.
+        let data = tmp.join("data");
+        let installed = crate::install::install(&packed.dir, &data).expect("install");
+        for i in [0, 17, 39] {
+            let got = std::fs::read_to_string(
+                installed
+                    .root
+                    .join(format!("opt/can/grep/app/pkg/m{i:02}.py")),
+            )
+            .expect("read");
+            assert_eq!(got, format!("x = {i}\n").repeat(50));
+        }
+        assert!(
+            !data
+                .join(format!(".bundles-{}", std::process::id()))
+                .exists()
+        );
+
+        // The same package gives the same bundle in another can (its own directory is left out
+        // of the order).
+        let other = stage.join("opt/can/other/app/pkg");
+        std::fs::create_dir_all(other.parent().expect("parent")).expect("mkdir");
+        assert!(
+            std::process::Command::new("cp")
+                .args(["-a"])
+                .arg(&pkg)
+                .arg(&other)
+                .status()
+                .expect("cp")
+                .success()
+        );
+        let mut m2 =
+            Manifest::from_toml_str(&GREP.replacen("name = \"grep\"", "name = \"other\"", 1))
+                .expect("manifest");
+        m2.manifest_version = cant_manifest::CAN_MANIFEST_VERSION;
+        m2.pack = Some(cant_manifest::PackSpec {
+            include: vec![stage.join("opt/can/other").to_string_lossy().into_owned()],
+            ..Default::default()
+        });
+        let opts2 = crate::pack::PackOptions {
+            packages: vec![crate::sbom::SourcePackage {
+                prefix: "opt/can/other/app/pkg".into(),
+                ..opts.packages[0].clone()
+            }],
+            ..opts.clone()
+        };
+        let p2 = crate::pack::pack_with(&m2, &tmp, &tmp.join("o.can"), &opts2).expect("pack");
+        let t2: crate::tree::Tree = serde_json::from_slice(
+            &crate::layout::Reader::open(&p2.dir)
+                .expect("open")
+                .can()
+                .expect("can")
+                .tree,
+        )
+        .expect("tree");
+        let b2: std::collections::BTreeSet<_> = t2
+            .entries
+            .iter()
+            .filter_map(|e| e.bundle.as_ref().map(|b| b.digest.clone()))
+            .collect();
+        assert_eq!(bundles, b2, "same package, same bundle");
     }
 
     #[test]

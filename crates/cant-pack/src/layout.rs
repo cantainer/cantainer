@@ -20,13 +20,17 @@ pub const FILE_MEDIA_TYPE: &str = "application/vnd.cantainer.can.file.v1";
 /// One file, gzip-compressed (format 2). The descriptor's digest is the compressed blob's; the
 /// file's own digest is in [`FILE_DIGEST_ANNOTATION`].
 pub const FILE_GZIP_MEDIA_TYPE: &str = "application/vnd.cantainer.can.file.v1+gzip";
-/// On a compressed file layer: the SHA-256 of the file it decompresses to, as the tree names it.
+/// On a compressed layer: the SHA-256 of what it decompresses to (the file, or the bundle), as
+/// the tree names it.
 pub const FILE_DIGEST_ANNOTATION: &str = "org.cantainer.file.digest";
 /// The can format `cant pack` writes, and the newest it reads.
-pub const FORMAT: &str = "2";
-/// The formats this `cant` reads.
-pub const FORMATS: &[&str] = &["1", "2"];
+pub const FORMAT: &str = "3";
+/// The formats this `cant` reads: 2 added compressed files, 3 bundles (and compressed ones).
+pub const FORMATS: &[&str] = &["1", "2", "3"];
 pub const BUNDLE_MEDIA_TYPE: &str = "application/vnd.cantainer.can.bundle.v1";
+/// A bundle, gzip-compressed (format 3); [`FILE_DIGEST_ANNOTATION`] names the bundle's own
+/// (uncompressed) digest, which the tree's bundle references use.
+pub const BUNDLE_GZIP_MEDIA_TYPE: &str = "application/vnd.cantainer.can.bundle.v1+gzip";
 pub const SBOM_MEDIA_TYPE: &str = "application/vnd.cyclonedx+json";
 pub const INDEX_MEDIA_TYPE: &str = "application/vnd.oci.image.index.v1+json";
 pub const MANIFEST_MEDIA_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
@@ -149,6 +153,11 @@ impl Writer {
         self.dir.join("blobs/sha256").join(d.hex())
     }
 
+    /// The layout directory being written.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     /// Adds bytes as a blob.
     pub fn put_bytes(&self, media_type: &str, bytes: &[u8]) -> Result<Descriptor, Error> {
         let d = Digest::of_bytes(bytes);
@@ -164,6 +173,20 @@ impl Writer {
     /// records). Compression is deterministic (no name, no time in the header, fixed level),
     /// so the same file always gives the same blob.
     pub fn put_file_compressed(&self, source: &Path) -> Result<(Descriptor, Digest, u64), Error> {
+        self.put_compressed(source, FILE_MEDIA_TYPE, FILE_GZIP_MEDIA_TYPE)
+    }
+
+    /// [`Self::put_file_compressed`] for a bundle (spec §4.3).
+    pub fn put_bundle_compressed(&self, source: &Path) -> Result<(Descriptor, Digest, u64), Error> {
+        self.put_compressed(source, BUNDLE_MEDIA_TYPE, BUNDLE_GZIP_MEDIA_TYPE)
+    }
+
+    fn put_compressed(
+        &self,
+        source: &Path,
+        raw_type: &str,
+        gzip_type: &str,
+    ) -> Result<(Descriptor, Digest, u64), Error> {
         use std::io::{Read, Write};
         let (d, size) = self.file_digest(source)?;
         let mut input = std::fs::File::open(source).map_err(|e| io_err(source, e))?;
@@ -196,7 +219,7 @@ impl Writer {
         let compressed = std::fs::metadata(&tmp).map_err(|e| io_err(&tmp, e))?.len();
         if compressed.saturating_mul(10) > size.saturating_mul(9) {
             let _ = std::fs::remove_file(&tmp);
-            return Ok((self.put_file(FILE_MEDIA_TYPE, source)?, d, size));
+            return Ok((self.put_file(raw_type, source)?, d, size));
         }
         let cd = Digest::of_file(&tmp).map_err(|e| io_err(&tmp, e))?;
         let path = self.blob_path(&cd);
@@ -205,7 +228,7 @@ impl Writer {
         } else {
             std::fs::rename(&tmp, &path).map_err(|e| io_err(&path, e))?;
         }
-        let mut desc = Descriptor::new(FILE_GZIP_MEDIA_TYPE, cd, compressed);
+        let mut desc = Descriptor::new(gzip_type, cd, compressed);
         desc.annotations
             .insert(FILE_DIGEST_ANNOTATION.into(), d.to_string());
         Ok((desc, d, size))

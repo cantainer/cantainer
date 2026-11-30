@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- `cant build` puts the small files of each package into one bundle (can format 3, spec §4.3):
+  files under 64 KiB that aren't native code, one gzip-compressed blob per npm package, wheel or
+  standard library, the same bundle for the same package in every can. Far fewer blobs to push
+  and pull: `mcp-server-fetch` 3,626 files in 220 blobs (was one per file), `server-memory` 728
+  files in 36. Native libraries and large files stay single blobs, shared across cans.
+
 ### Fixed
 
 - A registry that rate-limits a push or pull (429) slows it down instead of failing it: every

@@ -71,6 +71,7 @@ image manifest per platform.
 | file | `application/vnd.cantainer.can.file.v1` | The raw bytes of one file. The digest is the SHA-256 of the file. |
 | compressed file | `application/vnd.cantainer.can.file.v1+gzip` | One file as a gzip stream (format 2). The descriptor's digest is the SHA-256 of the compressed blob; its annotation `org.cantainer.file.digest` is the SHA-256 of the file it decompresses to, the digest the tree names. |
 | bundle | `application/vnd.cantainer.can.bundle.v1` | Concatenated contents of many small files, with no header (§4.3). |
+| compressed bundle | `application/vnd.cantainer.can.bundle.v1+gzip` | A bundle as one gzip stream (format 3); `org.cantainer.file.digest` is the bundle's own digest, which the tree's `bundle.digest` names. |
 
 - **One blob per file.** Identical files in different cans have the same digest, so a registry
   stores them once and a client downloads only blobs it does not have. A can MUST NOT use tar
@@ -83,15 +84,15 @@ image manifest per platform.
   MUST decompress at most the tree's `size` plus one byte, and MUST verify the result against
   the tree's digest. A runtime stores and deduplicates files by their own digest, so a
   compressed and an uncompressed blob of the same file are the same file once installed.
-- Every digest referenced by the tree MUST appear in `layers`, as a file layer's digest or a
-  compressed file layer's `org.cantainer.file.digest`. A registry that garbage-collects
+- Every digest referenced by the tree MUST appear in `layers`, as a file or bundle layer's digest
+  or a compressed layer's `org.cantainer.file.digest`. A registry that garbage-collects
   unreferenced blobs would otherwise delete them. A layer not referenced by the tree (other than
   the tree and the SBOM) MUST be ignored.
 - The manifest SHOULD stay under 4 MiB, which distribution-spec 1.1 says clients and registries
   should support. At about 170 bytes per layer descriptor, that is roughly 20,000 files. §4.3
   describes bundles for larger trees.
-- The `org.cantainer.can.format` annotation is `"2"` for this version (`"1"`: the same without
-  compressed files). A runtime MUST refuse a can with a format it doesn't know, so a runtime that
+- The `org.cantainer.can.format` annotation is `"3"` for this version (`"2"`: no compressed
+  bundles; `"1"`: no compression). A runtime MUST refuse a can with a format it doesn't know, so a runtime that
   reads only format 1 refuses a format 2 can instead of misreading it.
 
 ## 3. The manifest
@@ -196,6 +197,14 @@ grouped by directory in the same way. ELF files and anything over 64 KiB SHOULD 
 blobs so that they deduplicate across cans. A packer SHOULD use bundles only for trees with many
 small files (`node_modules`, `site-packages`).
 
+The order is by path *relative to the package root* so that a package installed at different
+places in different cans gives the same bundle; the reference packer orders by the path with the
+can's own directory (`opt/can/<name>/`) left out, which is the same thing for the presets'
+layouts. A bundle MAY be compressed like a file (§2.2, format 3): the runtime then checks the
+compressed blob, decompresses at most the end of its last file plus one byte, and checks the
+bundle's digest before reading files from it. Measured 2026-11-30: `mcp-server-fetch` (3,626
+files) is 220 blobs with 47 bundles, `server-memory` (728 files) 36 blobs.
+
 ### 4.4 The root
 
 The tree describes a root directory. A runtime materializes it on disk (the reference runtime
@@ -288,6 +297,7 @@ vulnerable or over-privileged version.
 | `application/vnd.cantainer.can.file.v1` | one file |
 | `application/vnd.cantainer.can.file.v1+gzip` | one file, gzip-compressed (format 2) |
 | `application/vnd.cantainer.can.bundle.v1` | concatenated small files |
+| `application/vnd.cantainer.can.bundle.v1+gzip` | a bundle, gzip-compressed (format 3) |
 | `application/vnd.cantainer.can.sources.v1` | `artifactType` of a source-code referrer (docs/CANS.md §8) |
 | `application/vnd.cyclonedx+json` | SBOM |
 | `application/vnd.dev.sigstore.bundle.v0.3+json` | signature |

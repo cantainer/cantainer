@@ -23,7 +23,8 @@ use cant_store::{Digest, FsStore};
 
 use crate::Error;
 use crate::layout::{
-    BUNDLE_MEDIA_TYPE, FILE_DIGEST_ANNOTATION, FILE_GZIP_MEDIA_TYPE, FILE_MEDIA_TYPE, Reader,
+    BUNDLE_GZIP_MEDIA_TYPE, BUNDLE_MEDIA_TYPE, FILE_DIGEST_ANNOTATION, FILE_GZIP_MEDIA_TYPE,
+    FILE_MEDIA_TYPE, Reader,
 };
 use crate::tree::{Kind, Limits, Tree};
 
@@ -69,6 +70,45 @@ fn parse(config: &[u8], tree: &[u8]) -> Result<(Manifest, Tree), Error> {
 }
 
 /// Installs the can in the layout directory `layout` (or finds it already installed).
+/// Decompresses the bundle `bd` from its gzip blob `gz` into `staging`: the blob is checked
+/// first, at most the bundle's size (the end of its last file in the tree) plus one byte is
+/// written, and the result must be the bundle's digest.
+fn unpack_bundle(
+    reader: &Reader,
+    gz: &Digest,
+    bd: &Digest,
+    tree: &Tree,
+    staging: &Path,
+) -> Result<PathBuf, Error> {
+    let blob = reader.blob_path(gz);
+    if Digest::of_file(&blob).map_err(io(&blob))? != *gz {
+        return Err(Error::Invalid(vec![format!(
+            "compressed bundle {bd} doesn't match its digest"
+        )]));
+    }
+    let size = tree
+        .entries
+        .iter()
+        .filter_map(|e| e.bundle.as_ref())
+        .filter(|b| b.digest == bd.to_string())
+        .map(|b| b.offset + b.length)
+        .max()
+        .unwrap_or(0);
+    std::fs::create_dir_all(staging).map_err(io(staging))?;
+    let out = staging.join(bd.hex());
+    let f = std::fs::File::open(&blob).map_err(io(&blob))?;
+    let mut dec = flate2::read::GzDecoder::new(std::io::BufReader::new(f)).take(size + 1);
+    let mut w = std::fs::File::create(&out).map_err(io(&out))?;
+    std::io::copy(&mut dec, &mut w).map_err(io(&out))?;
+    drop(w);
+    if Digest::of_file(&out).map_err(io(&out))? != *bd {
+        return Err(Error::Invalid(vec![format!(
+            "compressed bundle {bd} doesn't decompress to its digest"
+        )]));
+    }
+    Ok(out)
+}
+
 pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
     let reader = Reader::open(layout)?;
     let can = reader.can()?;
@@ -94,7 +134,7 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
     for l in &can.manifest.layers[2..] {
         match l.media_type.as_str() {
             FILE_MEDIA_TYPE | BUNDLE_MEDIA_TYPE => {}
-            FILE_GZIP_MEDIA_TYPE => {
+            FILE_GZIP_MEDIA_TYPE | BUNDLE_GZIP_MEDIA_TYPE => {
                 let file: Digest = l
                     .annotations
                     .get(FILE_DIGEST_ANNOTATION)
@@ -114,56 +154,77 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
             }
         }
     }
-    for e in tree.entries.iter().filter(|e| e.kind == Kind::File) {
-        let d = e.file_digest().expect("validated");
-        match &e.bundle {
-            None => {
-                if store.has(&d) {
-                    continue;
-                }
-                if layer_digests.contains(d.to_string().as_str()) {
-                    store.put_file(&reader.blob_path(&d), Some(&d))?;
-                } else if let Some((gz, _)) = gzipped.get(&d) {
-                    // Decompressed into the store, which checks the file's digest; at most one
-                    // byte more than the tree's size is read, so a bomb can't fill the disk.
-                    let path = reader.blob_path(gz);
-                    // The compressed blob is checked first (spec §5), then what it gives.
-                    if Digest::of_file(&path).map_err(io(&path))? != *gz {
+    // Compressed bundles, unpacked into a scratch directory next to the store while installing.
+    let staging = data.join(format!(".bundles-{}", std::process::id()));
+    let mut unpacked: BTreeMap<Digest, PathBuf> = BTreeMap::new();
+    let result = (|| -> Result<(), Error> {
+        for e in tree.entries.iter().filter(|e| e.kind == Kind::File) {
+            let d = e.file_digest().expect("validated");
+            match &e.bundle {
+                None => {
+                    if store.has(&d) {
+                        continue;
+                    }
+                    if layer_digests.contains(d.to_string().as_str()) {
+                        store.put_file(&reader.blob_path(&d), Some(&d))?;
+                    } else if let Some((gz, _)) = gzipped.get(&d) {
+                        // Decompressed into the store, which checks the file's digest; at most one
+                        // byte more than the tree's size is read, so a bomb can't fill the disk.
+                        let path = reader.blob_path(gz);
+                        // The compressed blob is checked first (spec §5), then what it gives.
+                        if Digest::of_file(&path).map_err(io(&path))? != *gz {
+                            return Err(Error::Invalid(vec![format!(
+                                "{}'s compressed blob doesn't match its digest",
+                                e.path
+                            )]));
+                        }
+                        let f = std::fs::File::open(&path).map_err(io(&path))?;
+                        let size = e.size.unwrap_or(0);
+                        store.put_reader(
+                            flate2::read::GzDecoder::new(std::io::BufReader::new(f)).take(size + 1),
+                            Some(&d),
+                        )?;
+                    } else {
                         return Err(Error::Invalid(vec![format!(
-                            "{}'s compressed blob doesn't match its digest",
+                            "{} is not a layer of the manifest",
                             e.path
                         )]));
                     }
-                    let f = std::fs::File::open(&path).map_err(io(&path))?;
-                    let size = e.size.unwrap_or(0);
-                    store.put_reader(
-                        flate2::read::GzDecoder::new(std::io::BufReader::new(f)).take(size + 1),
-                        Some(&d),
-                    )?;
-                } else {
-                    return Err(Error::Invalid(vec![format!(
-                        "{} is not a layer of the manifest",
-                        e.path
-                    )]));
                 }
-            }
-            Some(b) => {
-                let bd: Digest = b.digest.parse().expect("validated");
-                if !layer_digests.contains(b.digest.as_str()) {
-                    return Err(Error::Invalid(vec![format!(
-                        "bundle of {} is not a layer",
-                        e.path
-                    )]));
-                }
-                if !store.has(&d) {
-                    let path = reader.blob_path(&bd);
+                Some(b) => {
+                    let bd: Digest = b.digest.parse().expect("validated");
+                    if store.has(&d) {
+                        continue;
+                    }
+                    let path = if layer_digests.contains(b.digest.as_str()) {
+                        reader.blob_path(&bd)
+                    } else if let Some((gz, _)) = gzipped.get(&bd) {
+                        // A compressed bundle is unpacked once, checked, and then read like a plain one.
+                        match unpacked.get(&bd) {
+                            Some(p) => p.clone(),
+                            None => {
+                                let p = unpack_bundle(&reader, gz, &bd, &tree, &staging)?;
+                                unpacked.insert(bd, p.clone());
+                                p
+                            }
+                        }
+                    } else {
+                        return Err(Error::Invalid(vec![format!(
+                            "bundle of {} is not a layer",
+                            e.path
+                        )]));
+                    };
                     let mut f = std::fs::File::open(&path).map_err(io(&path))?;
                     f.seek(SeekFrom::Start(b.offset)).map_err(io(&path))?;
                     store.put_reader(f.take(b.length), Some(&d))?;
                 }
             }
         }
-    }
+
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    result?;
 
     // Build the root next to its final place, then rename it there.
     std::fs::create_dir_all(&cans).map_err(io(&cans))?;

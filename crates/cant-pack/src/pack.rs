@@ -220,6 +220,109 @@ impl Files {
     }
 }
 
+/// Files below this size may go into a bundle (spec §4.3).
+const BUNDLE_MAX_FILE: u64 = 64 * 1024;
+
+/// What [`bundle_files`] wrote.
+#[derive(Default)]
+struct Bundled {
+    /// Can path -> the file's digest, size, and where it is in its bundle.
+    files: BTreeMap<String, (cant_store::Digest, u64, crate::tree::BundleRef)>,
+    layers: Vec<Descriptor>,
+}
+
+/// Bundles the small files of each package (spec §4.3): files under 64 KiB that aren't ELF
+/// and that a package claims (the longest prefix wins, as in the SBOM), one bundle per package,
+/// in the order of their paths with the can's own directory (`opt/can/<name>/`) left out, so
+/// the same package version gives the same bundle in every can. A package with one small file
+/// gets no bundle.
+fn bundle_files(
+    writer: &layout::Writer,
+    map: &BTreeMap<String, Source>,
+    packages: &[sbom::SourcePackage],
+    name: &str,
+) -> Result<Bundled, Error> {
+    let mut out = Bundled::default();
+    if packages.is_empty() {
+        return Ok(out);
+    }
+    let own = format!("opt/can/{name}/");
+    let mut groups: BTreeMap<&str, Vec<(String, &String, &Source, u64)>> = BTreeMap::new();
+    for (path, src) in map {
+        let size = std::fs::metadata(&src.host)
+            .map_err(|e| Error::Io {
+                path: src.host.clone(),
+                source: e,
+            })?
+            .len();
+        if size >= BUNDLE_MAX_FILE || is_elf(&src.host) {
+            continue;
+        }
+        let Some(p) = packages
+            .iter()
+            .filter(|p| *path == p.prefix || path.starts_with(&format!("{}/", p.prefix)))
+            .max_by_key(|p| p.prefix.len())
+        else {
+            continue;
+        };
+        let key = path.strip_prefix(&own).unwrap_or(path).to_string();
+        groups
+            .entry(p.purl.as_str())
+            .or_default()
+            .push((key, path, src, size));
+    }
+    let tmp = writer.dir().join("blobs/.bundle");
+    for (_, mut group) in groups {
+        if group.len() < 2 {
+            continue;
+        }
+        group.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut bundle = std::fs::File::create(&tmp).map_err(|e| Error::Io {
+            path: tmp.clone(),
+            source: e,
+        })?;
+        let mut placed = Vec::with_capacity(group.len());
+        let mut offset = 0u64;
+        for (_, path, src, _) in &group {
+            let bytes = std::fs::read(&src.host).map_err(|e| Error::Io {
+                path: src.host.clone(),
+                source: e,
+            })?;
+            std::io::Write::write_all(&mut bundle, &bytes).map_err(|e| Error::Io {
+                path: tmp.clone(),
+                source: e,
+            })?;
+            let len = bytes.len() as u64;
+            placed.push((
+                (*path).clone(),
+                cant_store::Digest::of_bytes(&bytes),
+                len,
+                offset,
+            ));
+            offset += len;
+        }
+        drop(bundle);
+        let (desc, bundle_digest, _) = writer.put_bundle_compressed(&tmp)?;
+        let _ = std::fs::remove_file(&tmp);
+        for (path, d, len, at) in placed {
+            out.files.insert(
+                path,
+                (
+                    d,
+                    len,
+                    crate::tree::BundleRef {
+                        digest: bundle_digest.to_string(),
+                        offset: at,
+                        length: len,
+                    },
+                ),
+            );
+        }
+        out.layers.push(desc);
+    }
+    Ok(out)
+}
+
 fn is_elf(path: &Path) -> bool {
     use std::io::Read;
     let mut magic = [0u8; 4];
@@ -286,6 +389,9 @@ pub fn pack_with(
     let mut layers: BTreeMap<String, Descriptor> = BTreeMap::new();
     let mut shipped: Vec<(String, PathBuf, String)> = Vec::new();
     let mut bytes = 0u64;
+    // Small files of one package go into one bundle (spec §4.3): far fewer blobs to push and
+    // pull. Only for `cant build`, which knows the packages.
+    let bundled = bundle_files(&writer, &files.map, &opts.packages, &manifest.name)?;
     for (path, src) in &files.map {
         let mut parent = path.as_str();
         while let Some((p, _)) = parent.rsplit_once('/') {
@@ -300,8 +406,16 @@ pub fn pack_with(
             });
             parent = p;
         }
-        // The tree and the SBOM name the file itself; the layer may be its gzip (spec §2.2).
-        let (desc, file_digest, size) = writer.put_file_compressed(&src.host)?;
+        // The tree and the SBOM name the file itself; the layer may be its gzip (spec §2.2), or
+        // a bundle holding it.
+        let (file_digest, size, bundle) = match bundled.files.get(path) {
+            Some((d, size, b)) => (d.clone(), *size, Some(b.clone())),
+            None => {
+                let (desc, d, size) = writer.put_file_compressed(&src.host)?;
+                layers.entry(desc.digest.clone()).or_insert(desc);
+                (d, size, None)
+            }
+        };
         bytes += size;
         shipped.push((path.clone(), src.host.clone(), file_digest.to_string()));
         entries.insert(
@@ -313,9 +427,11 @@ pub fn pack_with(
                 size: Some(size),
                 digest: Some(file_digest.to_string()),
                 target: None,
-                bundle: None,
+                bundle,
             },
         );
+    }
+    for desc in bundled.layers {
         layers.entry(desc.digest.clone()).or_insert(desc);
     }
     let stored: u64 = layers.values().map(|l| l.size).sum();
