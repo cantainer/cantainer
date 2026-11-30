@@ -490,14 +490,13 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     let arch = cant_pack::layout::this_platform().architecture;
     let env = Env::new(home);
     let staged = Staged::new(&env, &r.canfile.name)?;
-    let mut exclude = r.canfile.build.exclude.clone();
+    let exclude = r.canfile.build.exclude.clone();
     let app_in_can = canfile::stage_dir(&r.canfile.name)
         .trim_start_matches('/')
         .to_string();
     let (own, packages) = match (&r.runtime, &r.source) {
         (Runtime::Node { version }, Source::Npm { package, .. }) => {
             node::stage(&r, &lock, package, version, &arch, &env, &staged)?;
-            exclude.extend(node::EXCLUDE.iter().map(|s| (*s).to_string()));
             let packages = node::sbom_packages(&lock, version, &arch, &app_in_can);
             (vec![node::package_dir(&staged, package)], packages)
         }

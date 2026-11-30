@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant build`, node preset: the server's own npm package keeps its Markdown and TypeScript
+  files; only dependencies lose them (source maps are still dropped everywhere, license files
+  kept everywhere). `exa-mcp-server` reads `skills/exa-agent/SKILL.md` at startup and exited
+  in a can.
+
 ## [0.0.14] - 2026-11-30
 
 ### Added

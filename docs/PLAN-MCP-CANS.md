@@ -324,7 +324,15 @@ here. Chosen from the survey (MCP-RUNTIMES.md §2) by popularity and by what eac
   `network = true` and an `[env] pass` for its key): Context7 (`@upstash/context7-mcp`, the
   most-downloaded in the survey), Brave Search, Firecrawl, Exa, Notion, Stripe, Supabase.
   Test: `initialize` and `tools/list` with a dummy key, as for `github-mcp-server`.
-- **Batch B, a bridge to remote servers:** `mcp-remote` (stdio to a hosted server). 90% of
+  **Status 2026-11-30:** context7, brave-search-mcp-server, firecrawl-mcp, notion-mcp-server and
+  supabase-mcp-server published and tested by the cans CI (run 46451323463). Found:
+  `exa-mcp-server` reads `skills/exa-agent/SKILL.md` from its own package at startup, and the
+  node preset dropped every `*.md`: fixed for 0.0.15 (the server's own package keeps
+  everything but source maps; maintainer's choice). `@stripe/mcp` is a relay to
+  `mcp.stripe.com` and answers nothing without a real key: moved to batch B (maintainer).
+- **Batch B, a bridge to remote servers:** `mcp-remote` (stdio to a hosted server). With it: `@stripe/mcp` (also a relay; its recipe is in cans `ce04127`).
+  Decide here how to test a can that needs a live remote (a test-mode key as a CI secret, or
+  a test that only checks the remote was reached). 90% of
   the registry is remote-only, so one can that gives an agent "this one remote server and
   nothing local" covers most of it. Needs a writable token cache under `~/.mcp-auth`
   (`fs.ensure_dirs`); the host allowlist (CANS.md Decision A) would make it much stronger.

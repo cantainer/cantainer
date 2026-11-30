@@ -186,6 +186,7 @@ pub fn stage(
         let _ = std::fs::remove_file(app.join(f));
     }
     let _ = std::fs::remove_dir_all(app.join("node_modules/.bin"));
+    prune(&app.join("node_modules"), package)?;
     let program = app
         .join("node_modules")
         .join(package)
@@ -237,8 +238,32 @@ pub fn sbom_packages(
     out
 }
 
-/// The patterns the preset drops: source maps, TypeScript and Markdown (docs/CANFILE.md §5).
-pub const EXCLUDE: &[&str] = &["**/*.map", "**/*.ts", "**/*.mts", "**/*.cts", "**/*.md"];
+/// What the preset drops from dependencies: source maps, TypeScript sources and Markdown
+/// (docs/CANFILE.md §5).
+const DROPPED: &[&str] = &[".map", ".ts", ".mts", ".cts", ".md"];
+
+/// Drops [`DROPPED`] files from the installed tree under `node_modules`, except from the
+/// server's own package (`package`), which keeps everything upstream shipped but its source
+/// maps: a server may read its own Markdown or TypeScript at runtime (`exa-mcp-server` reads
+/// `skills/*/SKILL.md`). Packages nested in its `node_modules` are dependencies. License
+/// files (`LICENSE.md`) are always kept.
+fn prune(node_modules: &Path, package: &str) -> Result<(), String> {
+    let own = format!("{package}/");
+    for rel in archive::walk(node_modules)? {
+        let path = rel.to_string_lossy();
+        let in_own = path
+            .strip_prefix(&own)
+            .is_some_and(|rest| !rest.split('/').any(|c| c == "node_modules"));
+        let dropped: &[&str] = if in_own { &[".map"] } else { DROPPED };
+        if dropped.iter().any(|ext| path.ends_with(ext))
+            && !crate::build::make::is_license_name(&path)
+        {
+            let file = node_modules.join(&rel);
+            std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+    }
+    Ok(())
+}
 
 /// This machine's Node and npm for running npm, unpacked once per pinned archive.
 fn tools(env: &Env, version: &str, arch: &str, pinned: &Pinned) -> Result<PathBuf, String> {
@@ -435,6 +460,49 @@ pub fn rebuilt_lock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_servers_own_package_keeps_its_markdown_and_typescript() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let nm = dir.path();
+        let files = [
+            "@scope/server/dist/index.js",
+            "@scope/server/dist/index.js.map",
+            "@scope/server/skills/a/SKILL.md",
+            "@scope/server/src/tool.ts",
+            "@scope/server/node_modules/nested/README.md",
+            "@scope/server/node_modules/nested/index.js",
+            "dep/README.md",
+            "dep/LICENSE.md",
+            "dep/index.d.ts",
+            "dep/index.js",
+            "dep/index.js.map",
+            "@scope/server-other/README.md",
+        ];
+        for f in files {
+            let p = nm.join(f);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&p, "x").expect("write");
+        }
+        prune(nm, "@scope/server").expect("prune");
+        let kept: Vec<String> = archive::walk(nm)
+            .expect("walk")
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                "@scope/server/dist/index.js",
+                "@scope/server/node_modules/nested/index.js",
+                "@scope/server/skills/a/SKILL.md",
+                "@scope/server/src/tool.ts",
+                "dep/LICENSE.md",
+                "dep/index.js",
+            ]
+        );
+        assert!(prune(&nm.join("missing"), "x").is_err());
+    }
 
     const LOCK: &str = r#"{
       "name": "can", "lockfileVersion": 3, "requires": true,

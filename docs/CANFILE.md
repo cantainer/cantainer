@@ -196,8 +196,11 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
    staging directory (`chmod_by_path`, for the executable bit npm sets on `bin` scripts).
    Install scripts never run. npm's own files (`package*.json`, `node_modules/.package-lock.json`,
    which name the build machine's paths) and `node_modules/.bin` links are removed.
-4. Dropped: `**/*.map`, `**/*.ts`, `**/*.mts`, `**/*.cts`, `**/*.md` (about 10 of 16 MB in
-   `server-memory`). `LICENSE*` files are always kept.
+4. Dropped from the dependencies: `*.map`, `*.ts`, `*.mts`, `*.cts`, `*.md` (about 10 of 16 MB
+   in `server-memory`). The server's own package keeps everything upstream shipped except its
+   source maps (`*.map`): a server may read its own Markdown at runtime (`exa-mcp-server` reads
+   `skills/*/SKILL.md`; found 2026-11-30). Packages nested in its `node_modules` are
+   dependencies. `LICENSE*` files are always kept.
 5. Entrypoint: `node` with `args = ["$CAN/opt/can/<name>/app/node_modules/<package>/<run>", …]`.
 6. Label additions: `env.set.OPENSSL_CONF = "/dev/null"` (Node reads the host's
    `/etc/ssl/openssl.cnf` at startup and exits when it's denied), `env.pass = ["HOME"]`
