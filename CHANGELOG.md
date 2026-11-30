@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-11-30
+
 ### Added
 
 - `cant build` has a **python preset**: `runtime = "python@3.12.16+20261124"` (CPython from
@@ -285,7 +287,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.11...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.12...HEAD
+[0.0.12]: https://github.com/cantainer/cantainer/compare/v0.0.11...v0.0.12
 [0.0.11]: https://github.com/cantainer/cantainer/compare/v0.0.10...v0.0.11
 [0.0.10]: https://github.com/cantainer/cantainer/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/cantainer/cantainer/compare/v0.0.8...v0.0.9
