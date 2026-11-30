@@ -46,7 +46,7 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant pack CANT [-o DIR]` | Makes a can from a cant (a built-in name, or a manifest path). The output is an OCI image layout directory (`NAME.can/`). |
 | `cant run ./NAME.can ARGS...` | Installs the can into the store, if it isn't there yet, and runs it. |
 | `cant merge A.can B.can … -o DIR` | Combines builds of one can for different architectures (each made by `cant pack` on that architecture) into one can. Refused unless every build has the same name, version and manifest, so the can declares the same rights everywhere. |
-| `cant push DIR HOST/NAME:TAG` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. |
+| `cant push DIR HOST/NAME:TAG [--tag TAG]...` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each `--tag` points another tag of the same repository at the same can, one request each (`ghcr.io/you/grep:3.11 --tag 3 --tag latest`). |
 | `cant pull HOST/NAME:TAG` | Downloads a can and installs it. Only the files missing from your store are downloaded. `HOST/NAME@sha256:…` pins a digest. |
 | `cant run HOST/NAME:TAG ARGS...` | Runs a can you pulled. |
 | `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows the manifest, the program and its digest, the bundled loader, and the capabilities. |

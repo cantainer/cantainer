@@ -1435,6 +1435,9 @@ fn slow_proxy(target: &str, delay: std::time::Duration) -> (String, Connections)
                         if n == 0 {
                             break;
                         }
+                        if let Some(c) = &done {
+                            c.saw(&buf[..n]);
+                        }
                         if let Some(d) = wait {
                             std::thread::sleep(d);
                         }
@@ -1459,11 +1462,34 @@ fn slow_proxy(target: &str, delay: std::time::Duration) -> (String, Connections)
     (addr, connections)
 }
 
-/// How many connections a [`slow_proxy`] has open, and the most it had open at once.
+/// How many connections a [`slow_proxy`] has open, the most it had open at once, and the
+/// registry requests it forwarded (`HEAD /v2/...`, method and path).
 #[derive(Clone, Default)]
-struct Connections(std::sync::Arc<std::sync::Mutex<(usize, usize)>>);
+struct Connections(
+    std::sync::Arc<std::sync::Mutex<(usize, usize)>>,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+);
 
 impl Connections {
+    /// Notes the request lines in what a client sent.
+    fn saw(&self, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes);
+        let mut requests = self.1.lock().expect("lock");
+        for line in text.split("\r\n") {
+            let mut parts = line.split(' ');
+            if let (Some(method), Some(path), Some(version)) =
+                (parts.next(), parts.next(), parts.next())
+            {
+                if version.starts_with("HTTP/") && path.starts_with("/v2/") {
+                    requests.push(format!("{method} {path}"));
+                }
+            }
+        }
+    }
+    /// The requests seen since the last call.
+    fn take_requests(&self) -> Vec<String> {
+        std::mem::take(&mut *self.1.lock().expect("lock"))
+    }
     fn opened(&self) {
         let mut c = self.0.lock().expect("lock");
         c.0 += 1;
@@ -1479,6 +1505,97 @@ impl Connections {
         let open = c.0;
         std::mem::replace(&mut c.1, open)
     }
+}
+
+/// `cant push --tag`: the extra tags point at the same can and cost one manifest request each,
+/// no blob requests; a bad tag is refused before anything is sent.
+#[test]
+fn extra_tags_cost_one_request_each() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let (proxy, seen) = slow_proxy(&registry, std::time::Duration::ZERO);
+    let publisher = Fixture::new();
+    let can = pack(&publisher, "grep");
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let repo = format!("{proxy}/tags-{unique}/grep");
+    let o = publisher.cant(&["push", "-q", &can, &format!("{repo}:1.0.0")]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+
+    let blob_requests = |r: &[String]| r.iter().filter(|l| l.contains("/blobs/")).count();
+    let tag_puts = |r: &[String], tag: &str| {
+        r.iter()
+            .filter(|l| l.starts_with("PUT ") && l.ends_with(&format!("/manifests/{tag}")))
+            .count()
+    };
+    seen.take_requests();
+    let o = publisher.cant(&["push", "-q", &can, &format!("{repo}:again")]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    let plain = seen.take_requests();
+    let o = publisher.cant(&[
+        "push",
+        "-q",
+        &can,
+        &format!("{repo}:1.0.1"),
+        "--tag",
+        "1.0",
+        "-t",
+        "latest",
+    ]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("also tagged: 1.0, latest"),
+        "{}",
+        stdout(&o)
+    );
+    let tagged = seen.take_requests();
+    assert!(blob_requests(&plain) > 0, "{plain:?}");
+    assert_eq!(
+        blob_requests(&tagged),
+        blob_requests(&plain),
+        "the tags add no blob requests: {tagged:?}"
+    );
+    for tag in ["1.0.1", "1.0", "latest"] {
+        assert_eq!(tag_puts(&tagged, tag), 1, "{tag}: {tagged:?}");
+    }
+    // Besides the sign-in pings (`GET /v2/`, one per connection, so their number varies).
+    let work = |r: &[String]| r.iter().filter(|l| *l != "GET /v2/").count();
+    assert_eq!(work(&tagged), work(&plain) + 2, "{plain:?}\n{tagged:?}");
+
+    // Every tag is the same can.
+    let digest = |o: &Output| {
+        stdout(o)
+            .split("(sha256:")
+            .nth(1)
+            .and_then(|s| s.get(..64))
+            .expect("digest in the output")
+            .to_string()
+    };
+    let user = Fixture::new();
+    let first = user.cant(&["pull", "-q", &format!("{repo}:1.0.1")]);
+    assert!(first.status.success(), "{}", stderr(&first));
+    for tag in ["1.0", "latest"] {
+        let o = user.cant(&["pull", "-q", &format!("{repo}:{tag}")]);
+        assert!(o.status.success(), "{tag}: {}", stderr(&o));
+        assert_eq!(digest(&o), digest(&first), "{tag}");
+    }
+
+    // A bad tag is refused before anything reaches the registry.
+    seen.take_requests();
+    let long = "x".repeat(129);
+    for bad in [".hidden", "-x", "a/b", long.as_str()] {
+        let tag = format!("--tag={bad}");
+        let o = publisher.cant(&["push", &can, &format!("{repo}:ok"), &tag]);
+        assert!(!o.status.success(), "{bad}");
+        assert!(stderr(&o).contains("isn't a tag"), "{bad}: {}", stderr(&o));
+    }
+    assert_eq!(seen.take_requests(), Vec::<String>::new());
 }
 
 /// Speed: a can with hundreds of blobs must move concurrently. Through a link that adds 20 ms

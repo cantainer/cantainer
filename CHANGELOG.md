@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant push CAN REF --tag TAG ...`: the extra tags point at the same can, written after the
+  upload with one request each and no blob checks. Pushing `2.4.1`, `2.4`, `2` and `latest`
+  used to take four pushes, each asking the registry about every blob again. A bad tag is
+  refused before anything is sent.
+
 ### Fixed
 
 - `cant build` no longer runs `strip` on ELF files that are already stripped (no symbol

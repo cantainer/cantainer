@@ -101,6 +101,10 @@ enum Command {
         can: PathBuf,
         /// Where to push it: HOST/NAME:TAG
         reference: String,
+        /// Another tag in the same repository for the same can (repeatable): `--tag 2.4 --tag
+        /// latest`. Written after the upload, one request each.
+        #[arg(short, long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
         /// No progress output, only the result (and retries, errors)
         #[arg(short, long)]
         quiet: bool,
@@ -253,8 +257,9 @@ fn main() -> ExitCode {
         Command::Push {
             can,
             reference,
+            tags,
             quiet,
-        } => push(&can, &reference, quiet, &mut out),
+        } => push(&can, &reference, &tags, quiet, &mut out),
         Command::Pull { reference, quiet } => pull(&reference, quiet, &mut out),
         Command::Show { cant } => show(&cant, &mut out),
         Command::List => list(&mut out),
@@ -840,7 +845,13 @@ fn merge(cans: &[PathBuf], output: &Path, out: &mut String) -> Result<ExitCode, 
 }
 
 #[cfg(target_os = "linux")]
-fn push(can: &Path, reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Failure> {
+fn push(
+    can: &Path,
+    reference: &str,
+    tags: &[String],
+    quiet: bool,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
     let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
     let meter = progress::Meter::new(
         format!("pushing {} to {reference}", can.display()),
@@ -848,7 +859,9 @@ fn push(can: &Path, reference: &str, quiet: bool, out: &mut String) -> Result<Ex
         "already there",
         quiet,
     );
-    let result = cant_registry::push(can, &r, &cant_registry::credentials(), &|e| meter.event(e));
+    let result = cant_registry::push(can, &r, tags, &cant_registry::credentials(), &|e| {
+        meter.event(e)
+    });
     let (state, took) = meter.finish();
     let pushed = result.map_err(|e| {
         Failure::new(format!(
@@ -866,6 +879,9 @@ fn push(can: &Path, reference: &str, quiet: bool, out: &mut String) -> Result<Ex
         progress::size(state.moved_bytes),
         progress::duration(took)
     );
+    if !tags.is_empty() {
+        outln!(out, "also tagged: {}", tags.join(", "));
+    }
     outln!(
         out,
         "note: not signed (signatures are the next step for cans)"
@@ -922,6 +938,7 @@ fn pull(reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Fail
 fn push(
     _can: &Path,
     _reference: &str,
+    _tags: &[String],
     _quiet: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {

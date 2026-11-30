@@ -321,10 +321,23 @@ pub struct Pushed {
     pub skipped: usize,
 }
 
-/// Pushes the can in the layout directory `layout` to `reference` (which needs a tag).
+/// Whether `tag` is a valid OCI tag (distribution spec: `[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}`).
+pub fn is_tag(tag: &str) -> bool {
+    let mut chars = tag.chars();
+    tag.len() <= 128
+        && chars
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// Pushes the can in the layout directory `layout` to `reference` (which needs a tag), then
+/// points each of `tags` in the same repository at it too: one manifest request per tag, no
+/// blob checks (`2.4.1` plus `2.4`, `2` and `latest`).
 pub fn push(
     layout: &Path,
     reference: &Reference,
+    tags: &[String],
     auth: &RegistryAuth,
     report: Report<'_>,
 ) -> Result<Pushed, Error> {
@@ -332,6 +345,11 @@ pub fn push(
         return Err(msg(
             "push needs a tag, e.g. ghcr.io/you/grep:3.11, and no digest",
         ));
+    }
+    if let Some(bad) = tags.iter().find(|t| !is_tag(t)) {
+        return Err(msg(format!(
+            "`{bad}` isn't a tag (letters, digits, `_`, `.` and `-`, not starting with `.` or `-`, at most 128)"
+        )));
     }
     let top: ImageIndex = json(
         &std::fs::read(layout.join("index.json"))
@@ -426,6 +444,23 @@ pub fn push(
                 .await?)
         })
         .await?;
+        for tag in tags {
+            let tagged = Reference::with_tag(
+                reference.registry().to_string(),
+                reference.repository().to_string(),
+                tag.clone(),
+            );
+            retry(&format!("the tag {tag}"), report, || async {
+                Ok(client
+                    .push_manifest_raw(
+                        &tagged,
+                        index_bytes.clone(),
+                        http::HeaderValue::from_static(INDEX_MEDIA_TYPE),
+                    )
+                    .await?)
+            })
+            .await?;
+        }
         Ok(Pushed {
             digest: entry.digest.clone(),
             uploaded,
@@ -794,6 +829,18 @@ pub fn installed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_follow_the_distribution_spec() {
+        let longest = "x".repeat(128);
+        for good in ["latest", "2.4.1", "_x", "v1-rc.2", "A_b", longest.as_str()] {
+            assert!(is_tag(good), "{good}");
+        }
+        let long = "x".repeat(129);
+        for bad in ["", ".x", "-x", "a/b", "a:b", "a b", "é", long.as_str()] {
+            assert!(!is_tag(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn references_need_a_registry_host() {

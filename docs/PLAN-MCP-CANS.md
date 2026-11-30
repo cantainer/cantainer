@@ -301,6 +301,8 @@ recipe doesn't fit:
    `[test] args` (the server exits without a directory), added in 0.0.11. Known limit: the
    global `--read-only` flag is enforced by the server only; the recipe says so.
 2. `@modelcontextprotocol/server-sequential-thinking` (Node, trivial).
+   **Done 2026-11-30** (cans `recipes/server-sequential-thinking`, 2.2.0): no network, no
+   files; `initialize`, `tools/list` and a `sequentialthinking` call answer.
 3. `github-mcp-server` (Go, static, `binary` preset; needs network: label says unrestricted,
    CANS.md Decision A). **Decide first** (found 2026-11-29): a cant with `network = true` can't
    resolve host names unless it may read `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf`,
@@ -344,7 +346,7 @@ here.
 **Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
 their code; trees large enough to need per-package bundles (done in 0.0.13: can format 3, spec §4.3).
 
-**5.2: one push for every tag** (maintainer, 2026-11-30; next `cant` release, 0.0.14). The
+**5.2: one push for every tag** (maintainer, 2026-11-30; next `cant` release, 0.0.14). **Built 2026-11-30**, items 1-3; item 4 after the release. The
 cans CI runs `cant push` once per tag (`2.4.1`, `2.4`, `2`, `latest`): the blobs go up once, but
 each extra push asks the registry about every blob again before writing one manifest (run
 46378658650: 3-7 s and up to 296 HEAD requests per extra tag, which count against GHCR's rate
