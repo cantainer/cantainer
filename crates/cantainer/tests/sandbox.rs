@@ -1411,49 +1411,80 @@ fn a_can_goes_through_a_registry() {
 /// A TCP proxy in front of `target` that waits `delay` before forwarding each read from the
 /// client: every HTTP request then costs at least `delay`, like a registry far away. Returns
 /// the proxy's address; it runs until the test process exits.
-fn slow_proxy(target: &str, delay: std::time::Duration) -> String {
+fn slow_proxy(target: &str, delay: std::time::Duration) -> (String, Connections) {
     use std::io::{Read as _, Write as _};
     use std::net::{TcpListener, TcpStream};
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr").to_string();
     let target = target.to_string();
+    let connections = Connections::default();
+    let counted = connections.clone();
     std::thread::spawn(move || {
         for client in listener.incoming().flatten() {
             let Ok(server) = TcpStream::connect(&target) else {
                 continue;
             };
-            let pipe =
-                |mut from: TcpStream, mut to: TcpStream, wait: Option<std::time::Duration>| {
-                    std::thread::spawn(move || {
-                        let mut buf = vec![0; 64 * 1024];
-                        while let Ok(n) = from.read(&mut buf) {
-                            if n == 0 {
-                                break;
-                            }
-                            if let Some(d) = wait {
-                                std::thread::sleep(d);
-                            }
-                            if to.write_all(&buf[..n]).is_err() {
-                                break;
-                            }
+            counted.opened();
+            let pipe = |mut from: TcpStream,
+                        mut to: TcpStream,
+                        wait: Option<std::time::Duration>,
+                        done: Option<Connections>| {
+                std::thread::spawn(move || {
+                    let mut buf = vec![0; 64 * 1024];
+                    while let Ok(n) = from.read(&mut buf) {
+                        if n == 0 {
+                            break;
                         }
-                        let _ = to.shutdown(std::net::Shutdown::Write);
-                    });
-                };
+                        if let Some(d) = wait {
+                            std::thread::sleep(d);
+                        }
+                        if to.write_all(&buf[..n]).is_err() {
+                            break;
+                        }
+                    }
+                    let _ = to.shutdown(std::net::Shutdown::Write);
+                    if let Some(c) = done {
+                        c.closed();
+                    }
+                });
+            };
             let (c2, s2) = (
                 client.try_clone().expect("clone"),
                 server.try_clone().expect("clone"),
             );
-            pipe(client, server, Some(delay));
-            pipe(s2, c2, None);
+            pipe(client, server, Some(delay), Some(counted.clone()));
+            pipe(s2, c2, None, None);
         }
     });
-    addr
+    (addr, connections)
+}
+
+/// How many connections a [`slow_proxy`] has open, and the most it had open at once.
+#[derive(Clone, Default)]
+struct Connections(std::sync::Arc<std::sync::Mutex<(usize, usize)>>);
+
+impl Connections {
+    fn opened(&self) {
+        let mut c = self.0.lock().expect("lock");
+        c.0 += 1;
+        c.1 = c.1.max(c.0);
+    }
+    fn closed(&self) {
+        let mut c = self.0.lock().expect("lock");
+        c.0 -= 1;
+    }
+    /// The most connections open at once since the last call; starts counting again.
+    fn take_peak(&self) -> usize {
+        let mut c = self.0.lock().expect("lock");
+        let open = c.0;
+        std::mem::replace(&mut c.1, open)
+    }
 }
 
 /// Speed: a can with hundreds of blobs must move concurrently. Through a link that adds 20 ms
-/// to every request, one blob at a time would take at least `blobs × requests × 20 ms`; the
-/// push and the pull must each take well under half of that (they take about a tenth).
+/// to every request, the push and the pull must each keep several connections busy at once
+/// (counted by the proxy, so a slow CI runner can't make this flaky) and finish faster than one
+/// blob at a time could (`blobs × requests × 20 ms`; they take about a tenth of that).
 #[test]
 fn many_blobs_move_concurrently_over_a_slow_link() {
     if !library_ready(&["grep"]) {
@@ -1463,7 +1494,7 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
         return;
     };
     let delay = std::time::Duration::from_millis(20);
-    let slow = slow_proxy(&registry, delay);
+    let (slow, connections) = slow_proxy(&registry, delay);
     let publisher = Fixture::new();
     let many = publisher.home.join("many");
     std::fs::create_dir_all(&many).expect("mkdir");
@@ -1502,9 +1533,13 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
     assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
     // At least a HEAD and an upload per blob.
     let sequential_push = delay * 2 * blobs as u32;
-    eprintln!("push: {push:?} (one at a time: at least {sequential_push:?})");
+    let peak = connections.take_peak();
+    eprintln!(
+        "push: {push:?}, {peak} connections at once (one at a time: at least {sequential_push:?})"
+    );
+    assert!(peak >= 4, "push used at most {peak} connections at once");
     assert!(
-        push < sequential_push / 2,
+        push < sequential_push,
         "push took {push:?}; one blob at a time would take {sequential_push:?}"
     );
 
@@ -1514,9 +1549,13 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
     let pull = t.elapsed();
     assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
     let sequential_pull = delay * blobs as u32;
-    eprintln!("pull: {pull:?} (one at a time: at least {sequential_pull:?})");
+    let peak = connections.take_peak();
+    eprintln!(
+        "pull: {pull:?}, {peak} connections at once (one at a time: at least {sequential_pull:?})"
+    );
+    assert!(peak >= 4, "pull used at most {peak} connections at once");
     assert!(
-        pull < sequential_pull / 2,
+        pull < sequential_pull,
         "pull took {pull:?}; one blob at a time would take {sequential_pull:?}"
     );
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
