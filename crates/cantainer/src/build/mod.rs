@@ -16,6 +16,8 @@ mod debian;
 mod make;
 #[cfg(target_os = "linux")]
 mod node;
+#[cfg(target_os = "linux")]
+mod python;
 
 use std::path::Path;
 
@@ -68,10 +70,14 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
         &match &r.runtime {
             Runtime::Node { version } => format!("node {version} (node preset)"),
             Runtime::Binary => "a native executable (binary preset)".into(),
+            Runtime::Python { version, build } => {
+                format!("CPython {version} from python-build-standalone {build} (python preset)")
+            }
         },
     );
     match &r.source {
         Source::Npm { package, version } => line("source:", &format!("npm {package}@{version}")),
+        Source::Pypi { package, version } => line("source:", &format!("pypi {package}=={version}")),
         Source::Url { arch, .. } => {
             for a in arch.keys() {
                 if let Some(u) = r.source.url_for(&c.version, a) {
@@ -224,6 +230,15 @@ mod tests {
             a.contains("started with [\".\"] in an empty directory"),
             "{a}"
         );
+        let f = explained(canfile::tests::FETCH);
+        for want in [
+            "runtime:    CPython 3.12.16 from python-build-standalone 20261124 (python preset)",
+            "source:     pypi mcp-server-fetch==2026.11.27",
+            "env set PYTHONHOME=$CAN/opt/can/mcp-server-fetch/python",
+            "env pass HOME",
+        ] {
+            assert!(f.contains(want), "{want}\n---\n{f}");
+        }
         let none = explained(&MEMORY.replacen("\n[test]\nmcp = true\n", "\n", 1));
         assert!(
             none.contains("none (cantainer/cans requires one)"),

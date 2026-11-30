@@ -68,13 +68,13 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 
 | Field | Required | Meaning |
 |---|---|---|
-| `runtime` | yes | The preset (§5) and, for interpreters, the runtime's version: `"node@24.22.3"`, `"python@3.12.8"`, `"binary"`. |
+| `runtime` | yes | The preset (§5) and, for interpreters, the runtime's version: `"node@24.22.3"`, `"python@3.12.16+20261124"` (the CPython version and python-build-standalone's build), `"binary"`. |
 | `npm` | one source | An npm package and exact version: `"@modelcontextprotocol/server-memory@2.2.1"`. Needs `runtime = "node@…"`. |
-| `pypi` | one source | A PyPI package and exact version: `"mcp-server-fetch==2025.4.7"`. Needs `runtime = "python@…"`. |
+| `pypi` | one source | A PyPI package and exact version: `"mcp-server-fetch==2026.11.27"`. Needs `runtime = "python@…"`. |
 | `url` | one source | A release archive (`.tar.gz`, `.tar.xz`, `.zip`) or a single file, with `{version}` and `{arch}` placeholders. Needs `runtime = "binary"`. |
 | `arch` | with `url` | How upstream names the architectures: `{ amd64 = "x86_64", arm64 = "arm64" }`. Only the architectures listed here are built. |
 | `checksums` | no, with `url` | Upstream's checksum file (`{version}` allowed). `--lock` refuses an archive that doesn't match it. |
-| `run` | yes | What to start, relative to the package (`"dist/index.js"`) or the archive (`"github-mcp-server"`). |
+| `run` | yes | What to start, relative to the package (`"dist/index.js"`) or the archive (`"github-mcp-server"`); for the python preset, the module to run with `python -m` (`"mcp_server_fetch"`). |
 | `args` | no | Fixed arguments after `run`: `["stdio"]`. They become `entrypoint.args` (shown in the label). |
 | `license` | no | Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file. |
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. |
@@ -137,7 +137,7 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.source.<arch>]` | `url` and `sha256` of the `url` source, per architecture. |
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |
 | `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
-| `[lock.pypi.<arch>]` | One line per wheel: `name = { version, url, sha256 }`. Wheels only, never source distributions. |
+| `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. |
 | `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org), `sha256`. None for a static program. See §4.4. |
 | `[lock.tools.<arch>.<package>]` | The same for the tools a build runs: `binutils-<triplet>` (`strip`) and its libraries. |
 
@@ -214,12 +214,31 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
    required.
 5. Label additions: none.
 
-### `python@<version>` (planned, Phase 5)
+### `python@<version>+<build>` (2026-11-30, `cant` 0.0.12)
 
-python-build-standalone for the interpreter; wheels only, from `[lock.pypi.<arch>]`;
-precompiled `.pyc` (the can is read-only at run time); the native-extension closure scanned like
-an ELF root. Label additions: `env.set.PYTHONDONTWRITEBYTECODE = "1"`, `env.set.PYTHONNOUSERSITE
-= "1"`, `env.pass = ["HOME"]`. Details when the first Python recipe is written.
+1. CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+   (`install_only_stripped`) for each architecture, checked against the release's `SHA256SUMS`.
+   Kept at `/opt/can/<name>/python`: the interpreter and the standard library, without Tcl/Tk and
+   the GUI modules, the test suite, headers, the shared `libpython` (the interpreter has it built
+   in) and pip.
+2. `--lock` resolves the tree with `pip install --dry-run --report`, once per architecture with
+   pip's `--platform` (manylinux up to the base's glibc), so each gets its own native wheels.
+   pip runs inside a cant with the network (and the resolver files) but without `~`. Wheels
+   only: a package with only a source distribution is refused, since building it runs its code.
+3. A build downloads every wheel of this architecture, checks its SHA-256, and runs
+   `pip install --no-index --no-deps` inside a cant with **no network**, into the interpreter's
+   own `site-packages`. pip's scripts (`bin/`) are dropped. Everything is compiled to `.pyc`
+   (`compileall --invalidation-mode unchecked-hash`, with can paths), so builds are reproducible
+   and the can never writes bytecode.
+4. System libraries (§4.4) are pinned for the interpreter **and every native extension**,
+   CPython's and the wheels', and the can carries each extension's closure.
+5. Entrypoint: `python3.X` with `args = ["-s", "-P", "-B", "-m", "<run>", …]`: no user site, no
+   script directory on the path, no bytecode written. Not `-I`: `cant` passes none of your
+   `PYTHON*` variables into a can anyway, and `-I` would ignore `PYTHONHOME`.
+6. Label additions: `env.set.PYTHONHOME = "$CAN/opt/can/<name>/python"` (CPython finds its
+   standard library from its own path, which a can's loader hides), `env.pass = ["HOME"]`
+   (`os.path.expanduser` otherwise reads `/etc/passwd`, which is denied).
+7. The SBOM names CPython, and every wheel claims exactly the files its `RECORD` lists.
 
 ## 6. What `cant build` guarantees
 

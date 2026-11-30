@@ -909,3 +909,59 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
         out(&o)
     );
 }
+
+/// Needs the network (PyPI, python-build-standalone on GitHub, snapshot.debian.org):
+/// `cargo test -p cantainer --test build -- --ignored python`.
+#[test]
+#[ignore = "needs the network"]
+fn a_python_mcp_server_is_locked_built_and_answers() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::online();
+    let path = f.root.join("Canfile");
+    std::fs::write(
+        &path,
+        "canfile_version = 0\nname = \"mcp-server-fetch\"\nversion = \"2026.11.27\"\n\
+         description = \"MCP fetch server\"\n\
+         [build]\nruntime = \"python@3.12.16+20261124\"\npypi = \"mcp-server-fetch==2026.11.27\"\n\
+         run = \"mcp_server_fetch\"\n\
+         [capabilities]\nnetwork = true\n[test]\nmcp = true\n",
+    )
+    .expect("write");
+    let canfile = path.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("wheels for amd64"), "{}", out(&o));
+    let o = f.cant(&["build", canfile, "-o", "fetch.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+
+    // It answers MCP, from its own CPython and wheels.
+    let mut child = Command::new(CANT)
+        .args(["run", "fetch.can"])
+        .current_dir(&f.root)
+        .env_clear()
+        .env("HOME", &f.home)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("run");
+    {
+        use std::io::Write as _;
+        let stdin = child.stdin.as_mut().expect("stdin");
+        stdin
+            .write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"0\"}}}\n\
+                  {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\
+                  {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
+            )
+            .expect("write");
+    }
+    std::thread::sleep(std::time::Duration::from_secs(8));
+    drop(child.stdin.take());
+    let output = child.wait_with_output().expect("wait");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"name\":\"fetch\""), "{text}");
+}

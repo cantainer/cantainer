@@ -138,12 +138,26 @@ pub struct Lock {
     pub license: Option<Pinned>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub npm: BTreeMap<String, NpmPackage>,
+    /// Wheels of a Python package's tree, by architecture, then distribution name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pypi: BTreeMap<String, BTreeMap<String, Wheel>>,
     /// Debian packages of the program's system libraries, by architecture, then package.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub libs: BTreeMap<String, BTreeMap<String, DebPin>>,
     /// Debian packages of the tools a build runs (`strip`), by architecture, then package.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tools: BTreeMap<String, BTreeMap<String, DebPin>>,
+}
+
+/// A pinned wheel (docs/CANFILE.md §4): https only, by SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wheel {
+    pub version: String,
+    pub url: String,
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
 }
 
 /// A pinned Debian package.
@@ -227,6 +241,8 @@ pub enum Runtime {
     Node { version: String },
     /// `binary`: a native executable from a release archive.
     Binary,
+    /// `python@3.12.16+20261124`: python-build-standalone's CPython of that version and build.
+    Python { version: String, build: String },
 }
 
 impl Runtime {
@@ -234,6 +250,7 @@ impl Runtime {
         match self {
             Runtime::Node { .. } => "node",
             Runtime::Binary => "binary",
+            Runtime::Python { .. } => "python",
         }
     }
 }
@@ -242,6 +259,8 @@ impl Runtime {
 pub enum Source {
     /// An npm package at an exact version: `@scope/name` and `2.2.1`.
     Npm { package: String, version: String },
+    /// A PyPI package at an exact version: `mcp-server-fetch` and `2026.11.27`.
+    Pypi { package: String, version: String },
     /// A release archive per architecture; `{version}` and `{arch}` filled in.
     Url {
         template: String,
@@ -261,7 +280,7 @@ impl Source {
             } => names
                 .get(arch)
                 .map(|a| template.replace("{version}", version).replace("{arch}", a)),
-            Source::Npm { .. } => None,
+            Source::Npm { .. } | Source::Pypi { .. } => None,
         }
     }
 }
@@ -280,7 +299,7 @@ pub enum LockState {
 pub enum Addition {
     EnvSet {
         name: &'static str,
-        value: &'static str,
+        value: String,
         why: &'static str,
     },
     EnvPass {
@@ -337,15 +356,34 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         .ok();
     if let (Some(r), Some(s)) = (&runtime, &source) {
         match (r, s) {
-            (Runtime::Node { .. }, Source::Npm { .. }) | (Runtime::Binary, Source::Url { .. }) => {}
+            (Runtime::Node { .. }, Source::Npm { .. })
+            | (Runtime::Binary, Source::Url { .. })
+            | (Runtime::Python { .. }, Source::Pypi { .. }) => {}
             (Runtime::Node { .. }, _) => bad.push("runtime `node@…` needs an `npm` source".into()),
             (Runtime::Binary, _) => bad.push("runtime `binary` needs a `url` source".into()),
+            (Runtime::Python { .. }, _) => {
+                bad.push("runtime `python@…` needs a `pypi` source".into())
+            }
         }
-        if let Source::Npm { version, .. } = s {
+        if let Source::Npm { version, .. } | Source::Pypi { version, .. } = s {
+            let kind = if matches!(s, Source::Npm { .. }) {
+                "npm"
+            } else {
+                "PyPI"
+            };
             if *version != canfile.version {
                 bad.push(format!(
-                    "the npm package is version {version} but the Canfile says {}",
+                    "the {kind} package is version {version} but the Canfile says {}",
                     canfile.version
+                ));
+            }
+        }
+        if let Source::Pypi { .. } = s {
+            if !is_module_name(&canfile.build.run) {
+                bad.push(format!(
+                    "build.run `{}`: for the python preset, the module to run with `python -m`, \
+                     e.g. mcp_server_fetch",
+                    canfile.build.run
                 ));
             }
         }
@@ -392,7 +430,7 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
     }
     let (runtime, source) = (runtime.expect("checked"), source.expect("checked"));
 
-    let additions = additions(&runtime);
+    let additions = additions(&runtime, &canfile.name);
     for a in &additions {
         if let Addition::EnvSet { name, .. } = a {
             if canfile.env.set.contains_key(*name) {
@@ -491,12 +529,52 @@ fn parse_runtime(raw: &str) -> Result<Runtime, String> {
             "build.runtime `{raw}`: name an exact Node version, e.g. node@24.22.3"
         ));
     }
-    if raw.starts_with("python@") {
-        return Err("build.runtime: the python preset isn't implemented yet".into());
+    if let Some(v) = raw.strip_prefix("python@") {
+        // `3.12.16+20261124`: the CPython version and python-build-standalone's build.
+        if let Some((version, build)) = v.split_once('+') {
+            let ok_build = build.len() == 8 && build.chars().all(|c| c.is_ascii_digit());
+            if is_exact_version(version) && !version.contains('-') && ok_build {
+                return Ok(Runtime::Python {
+                    version: version.into(),
+                    build: build.into(),
+                });
+            }
+        }
+        return Err(format!(
+            "build.runtime `{raw}`: name a CPython version and python-build-standalone build, \
+             e.g. python@3.12.16+20261124"
+        ));
     }
     Err(format!(
-        "build.runtime `{raw}` is not a preset (node@VERSION or binary)"
+        "build.runtime `{raw}` is not a preset (node@VERSION, python@VERSION+BUILD or binary)"
     ))
+}
+
+/// A Python module path: `mcp_server_fetch`, `pkg.sub`.
+fn is_module_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.split('.').all(|p| {
+            p.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
+}
+
+/// A PyPI distribution name (PEP 508): letters, digits, `.`, `_`, `-`, starting and ending
+/// with a letter or digit.
+fn is_pypi_name(s: &str) -> bool {
+    let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    edge(s.chars().next())
+        && edge(s.chars().last())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// A PEP 440 release version without local or range parts: `2026.11.27`, `1.0.0rc1`.
+fn is_pypi_version(v: &str) -> bool {
+    v.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
 }
 
 /// `1.2.3`, optionally with a pre-release (`1.2.3-rc.1`); never a range or a tag.
@@ -523,10 +601,34 @@ fn parse_source(b: &Build, opts: Options) -> Result<Source, Vec<String>> {
         ]);
     }
     let mut bad = Vec::new();
-    if b.pypi.is_some() {
-        return Err(vec![
-            "build.pypi: the python preset isn't implemented yet".into(),
-        ]);
+    if let Some(spec) = &b.pypi {
+        if !b.arch.is_empty() || b.checksums.is_some() {
+            bad.push("build.arch and build.checksums go with a `url` source".into());
+        }
+        let Some((package, version)) = spec.split_once("==") else {
+            bad.push(format!(
+                "build.pypi `{spec}`: name an exact version, e.g. mcp-server-fetch==2026.11.27"
+            ));
+            return Err(bad);
+        };
+        if !is_pypi_name(package) {
+            bad.push(format!(
+                "build.pypi: `{package}` is not a PyPI package name"
+            ));
+        }
+        if !is_pypi_version(version) {
+            bad.push(format!(
+                "build.pypi `{spec}`: `{version}` is not an exact version (no ranges or markers)"
+            ));
+        }
+        return if bad.is_empty() {
+            Ok(Source::Pypi {
+                package: package.into(),
+                version: version.into(),
+            })
+        } else {
+            Err(bad)
+        };
     }
     if let Some(spec) = &b.npm {
         if !b.arch.is_empty() || b.checksums.is_some() {
@@ -642,12 +744,12 @@ fn check_relative(field: &str, p: &str, bad: &mut Vec<String>) {
 
 /// What the preset adds to the label, with the reason for each (docs/CANFILE.md §5).
 /// A preset never widens the label: no file grants outside the can, no network, no programs.
-pub fn additions(runtime: &Runtime) -> Vec<Addition> {
+pub fn additions(runtime: &Runtime, name: &str) -> Vec<Addition> {
     match runtime {
         Runtime::Node { .. } => vec![
             Addition::EnvSet {
                 name: "OPENSSL_CONF",
-                value: "/dev/null",
+                value: "/dev/null".into(),
                 why: "Node reads the host's /etc/ssl/openssl.cnf at startup and exits when it's denied",
             },
             Addition::EnvPass {
@@ -656,6 +758,18 @@ pub fn additions(runtime: &Runtime) -> Vec<Addition> {
             },
         ],
         Runtime::Binary => Vec::new(),
+        Runtime::Python { .. } => vec![
+            Addition::EnvSet {
+                name: "PYTHONHOME",
+                value: format!("$CAN{}/python", stage_dir(name)),
+                why: "CPython finds its standard library from its own path, which a can's loader \
+                      hides; cant passes no other PYTHON* variable into a can",
+            },
+            Addition::EnvPass {
+                name: "HOME",
+                why: "os.path.expanduser and Path.home() otherwise read /etc/passwd, which is denied",
+            },
+        ],
     }
 }
 
@@ -663,10 +777,20 @@ pub fn additions(runtime: &Runtime) -> Vec<Addition> {
 /// for `cant inspect`; `None` for a name this `cant` doesn't know.
 pub fn preset_additions(preset: &str) -> Option<Vec<Addition>> {
     match preset {
-        "node" => Some(additions(&Runtime::Node {
-            version: String::new(),
-        })),
-        "binary" => Some(additions(&Runtime::Binary)),
+        "node" => Some(additions(
+            &Runtime::Node {
+                version: String::new(),
+            },
+            "<name>",
+        )),
+        "binary" => Some(additions(&Runtime::Binary, "<name>")),
+        "python" => Some(additions(
+            &Runtime::Python {
+                version: String::new(),
+                build: String::new(),
+            },
+            "<name>",
+        )),
         _ => None,
     }
 }
@@ -689,6 +813,23 @@ fn can_manifest(
                 args,
             }
         }
+        (Runtime::Python { version, .. }, _) => {
+            // -s: no user site; -P: no script directory on the path; -B: the can is read-only,
+            // so no bytecode is written (it's compiled at build time). Not -I: it would ignore
+            // PYTHONHOME, and cant passes no PYTHON* variable of yours into a can anyway.
+            let mut args = vec![
+                "-s".into(),
+                "-P".into(),
+                "-B".into(),
+                "-m".into(),
+                c.build.run.clone(),
+            ];
+            args.extend(c.build.args.iter().cloned());
+            Entrypoint {
+                path: format!("{root}/python/bin/python{}", python_minor(version)),
+                args,
+            }
+        }
         _ => Entrypoint {
             path: format!("{root}/{}", c.build.run),
             args: c.build.args.clone(),
@@ -698,7 +839,7 @@ fn can_manifest(
     for a in additions {
         match a {
             Addition::EnvSet { name, value, .. } => {
-                env.set.insert((*name).into(), (*value).into());
+                env.set.insert((*name).into(), value.clone());
             }
             Addition::EnvPass { name, .. } => {
                 if !env.pass.iter().any(|p| p == name) {
@@ -723,10 +864,16 @@ fn can_manifest(
     Manifest::from_toml_str(&text).map_err(|e| vec![format!("label: {e}")])
 }
 
+/// `3.12` for `3.12.16`.
+pub fn python_minor(version: &str) -> String {
+    version.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")
+}
+
 /// What a lock made now would record as its inputs.
 pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
     let source = match source {
         Source::Npm { package, version } => format!("npm {package}@{version}"),
+        Source::Pypi { package, version } => format!("pypi {package}=={version}"),
         Source::Url {
             template,
             arch,
@@ -745,6 +892,7 @@ pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
         runtime: match runtime {
             Runtime::Node { version } => format!("node@{version}"),
             Runtime::Binary => "binary".into(),
+            Runtime::Python { version, build } => format!("python@{version}+{build}"),
         },
         source,
         license: c.build.license.clone(),
@@ -786,6 +934,114 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    pub(crate) const FETCH: &str = r#"canfile_version = 0
+name = "mcp-server-fetch"
+version = "2026.11.27"
+description = "MCP fetch server (stdio)"
+
+[build]
+runtime = "python@3.12.16+20261124"
+pypi = "mcp-server-fetch==2026.11.27"
+run = "mcp_server_fetch"
+
+[capabilities]
+network = true
+
+[test]
+mcp = true
+"#;
+
+    #[test]
+    fn a_python_canfile_runs_its_module_with_its_own_cpython() {
+        let r = parse(FETCH, Options::default()).expect("valid");
+        assert_eq!(
+            r.runtime,
+            Runtime::Python {
+                version: "3.12.16".into(),
+                build: "20261124".into()
+            }
+        );
+        assert_eq!(r.runtime.preset(), "python");
+        assert_eq!(
+            r.manifest.entrypoint.path,
+            "$CAN/opt/can/mcp-server-fetch/python/bin/python3.12"
+        );
+        assert_eq!(
+            r.manifest.entrypoint.args,
+            ["-s", "-P", "-B", "-m", "mcp_server_fetch"]
+        );
+        assert_eq!(
+            r.manifest.env.set["PYTHONHOME"],
+            "$CAN/opt/can/mcp-server-fetch/python"
+        );
+        assert!(r.manifest.env.pass.iter().any(|p| p == "HOME"));
+        let i = inputs(&r.canfile, &r.runtime, &r.source);
+        assert_eq!(i.runtime, "python@3.12.16+20261124");
+        assert_eq!(i.source, "pypi mcp-server-fetch==2026.11.27");
+        assert_eq!(python_minor("3.12.16"), "3.12");
+        assert!(preset_additions("python").is_some());
+
+        for (from, to, expect) in [
+            (
+                "python@3.12.16+20261124",
+                "python@3.12+20261124",
+                "name a CPython version",
+            ),
+            (
+                "python@3.12.16+20261124",
+                "python@3.12.16+2026",
+                "name a CPython version",
+            ),
+            (
+                "mcp-server-fetch==2026.11.27",
+                "mcp-server-fetch>=2026",
+                "exact version",
+            ),
+            (
+                "mcp-server-fetch==2026.11.27",
+                "-x==2026.11.27",
+                "not a PyPI package name",
+            ),
+            (
+                "mcp-server-fetch==2026.11.27",
+                "mcp-server-fetch==2026.11.27;x",
+                "exact version",
+            ),
+            (
+                "mcp_server_fetch",
+                "mcp-server-fetch",
+                "the module to run with `python -m`",
+            ),
+            (
+                "mcp_server_fetch",
+                "a..b",
+                "the module to run with `python -m`",
+            ),
+            (
+                "pypi = \"mcp-server-fetch==2026.11.27\"",
+                "npm = \"x@1.0.0\"",
+                "needs a `pypi` source",
+            ),
+            (
+                "version = \"2026.11.27\"",
+                "version = \"2026.11.28\"",
+                "PyPI package is version",
+            ),
+            (
+                "[capabilities]",
+                "[env]\nset = { PYTHONHOME = \"/x\" }\n[capabilities]",
+                "set by the python preset",
+            ),
+        ] {
+            assert!(FETCH.contains(from), "{from}");
+            let msg = parse(&FETCH.replacen(from, to, 1), Options::default())
+                .map(|_| ())
+                .expect_err(to)
+                .join("\n");
+            assert!(msg.contains(expect), "{to}: {msg}");
+        }
+    }
 
     #[test]
     fn bases_parse_strictly() {
@@ -930,7 +1186,7 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             (
                 "node@24.22.3",
                 "python@3.12.8",
-                "python preset isn't implemented",
+                "name a CPython version and python-build-standalone build",
             ),
             (
                 "runtime = \"node@24.22.3\"",
@@ -1119,7 +1375,7 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             (
                 "npm = \"@modelcontextprotocol/server-memory@2.2.1\"",
                 "pypi = \"mcp==1.0.0\"",
-                "python preset isn't implemented",
+                "runtime `node@…` needs an `npm` source",
             ),
             ("node@24.22.3", "deno@2.0.0", "is not a preset"),
             ("node@24.22.3", "node@24.22.3-rc.1", "exact Node version"),

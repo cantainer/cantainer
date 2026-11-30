@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant build` has a **python preset**: `runtime = "python@3.12.16+20261124"` (CPython from
+  python-build-standalone) and `pypi = "package==version"`. `--lock` resolves the tree of wheels
+  per architecture with pip inside a cant and pins each by SHA-256 (`[lock.pypi.<arch>]`);
+  source distributions are refused. A build installs them offline, compiles everything to
+  `.pyc` reproducibly, and pins the system libraries of the interpreter and every native
+  extension. The first recipe is `mcp-server-fetch`.
+
 ## [0.0.11] - 2026-11-29
 
 ### Added

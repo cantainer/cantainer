@@ -260,3 +260,22 @@ Learned on the way: a lockfile rebuilt for `npm ci` needs the dependency edges; 
 Node addons (`*.node`) must be stripped as libraries, judged by `PT_INTERP`; and a can with
 network access needs the resolver files to look up host names (a decision for Phase 5).
 
+## 7. Python in a can (2026-11-30, `mcp-server-fetch`)
+
+Built with the new python preset (CANFILE.md §5) from python-build-standalone 3.12.16 and 46
+wheels per architecture (5 native: `pydantic_core`, `cryptography`, `cffi`,
+`charset-normalizer`, `rpds-py`). 3,626 files, 102 MB on arm64; every `.py` has its `.pyc`.
+It answers MCP and fetches pages (DNS, TLS, HTTPS from inside the sandbox). What came up:
+
+- **CPython can't find its standard library in a can.** It derives its prefix from its own path,
+  through `argv[0]` (a bare name under `cant`) or `/proc/self/exe` (the loader, in a can).
+  Fixed with `PYTHONHOME`, a label addition; `-I` is then out (it ignores `PYTHONHOME`) and
+  `-s -P -B` give the rest, since `cant` passes none of the user's `PYTHON*` variables anyway.
+- **pip reads `/etc/*-release`** (its vendored `distro`, for the user agent) and crashes on a
+  denied file. `UNIXCONFDIR` and `UNIXUSRLIBDIR` point it at an empty directory instead.
+- **pip `chmod`s the scripts it writes**: `chmod_by_path`, as for npm.
+- **`readabilipy` looks for `node`**: none on the can's `PATH`, so it uses its pure-Python
+  extractor, as intended.
+- **A native extension needed a library the interpreter didn't**: `libcrypt1`, now pinned,
+  because the lock resolves every extension's closure, not only the interpreter's.
+

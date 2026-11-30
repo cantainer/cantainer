@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use super::canfile::{self, LockState, Options, Recipe, Runtime, Source};
-use super::{allow_file_urls, archive, binary, debian, node, read};
+use super::{allow_file_urls, archive, binary, debian, node, python, read};
 
 /// Where downloads are cached and builds are staged.
 pub struct Env {
@@ -87,7 +87,7 @@ fn elf_machine(arch: &str) -> Option<u16> {
 }
 
 /// What an ELF file is, from its header: (machine, type, has an interpreter).
-fn elf_header(path: &Path) -> Option<(u16, u16)> {
+pub(crate) fn elf_header(path: &Path) -> Option<(u16, u16)> {
     use std::io::Read;
     let mut h = [0u8; 20];
     std::fs::File::open(path).ok()?.read_exact(&mut h).ok()?;
@@ -286,6 +286,9 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
             let arch = cant_pack::layout::this_platform().architecture;
             node::lock(&r, package, version, &arch, &env)?
         }
+        (Runtime::Python { version: py, build }, Source::Pypi { package, version }) => {
+            python::lock(&r, package, version, py, build, &env)?
+        }
         _ => return Err("this Canfile's runtime and source don't go together".into()),
     };
     lock.inputs = canfile::inputs(&r.canfile, &r.runtime, &r.source);
@@ -322,6 +325,9 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     if !lock.npm.is_empty() {
         pinned.push(format!("{} npm packages", lock.npm.len()));
     }
+    for (a, wheels) in &lock.pypi {
+        pinned.push(format!("{} wheels for {a}", wheels.len()));
+    }
     if lock.license.is_some() {
         pinned.push("license".into());
     }
@@ -343,18 +349,26 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
     let base = canfile::Base::parse(&lock.inputs.base)?;
     let scratch = Staged::new(env, &r.canfile.name)?;
     let archs: Vec<String> = match r.runtime {
-        Runtime::Node { .. } => lock.runtime.keys().cloned().collect(),
+        Runtime::Node { .. } | Runtime::Python { .. } => lock.runtime.keys().cloned().collect(),
         Runtime::Binary => lock.source.keys().cloned().collect(),
     };
     for a in &archs {
-        let elf = program_for_lock(r, lock, a, env, &scratch.root.join(format!("program-{a}")))?;
-        // Its libraries are resolved for `a`, so it must be a program for `a`.
-        check_elf(&elf, a)?;
+        let dest = scratch.root.join(format!("program-{a}"));
+        let elfs = match &r.runtime {
+            // The interpreter and every native extension (CPython's and the wheels').
+            Runtime::Python { version, .. } => python::lock_elfs(r, lock, version, a, env, &dest)?,
+            _ => {
+                let elf = program_for_lock(r, lock, a, env, &dest)?;
+                // Its libraries are resolved for `a`, so it must be a program for `a`.
+                check_elf(&elf, a)?;
+                vec![elf]
+            }
+        };
         let libs = debian::lock(
             env,
             &base,
             a,
-            &[elf],
+            &elfs,
             None,
             &scratch.root.join(format!("libs-{a}")),
         )?;
@@ -456,6 +470,14 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
             let packages = node::sbom_packages(&lock, version, &arch, &app_in_can);
             (vec![node::package_dir(&staged, package)], packages)
         }
+        (Runtime::Python { version: py, build }, Source::Pypi { package, version }) => {
+            python::stage(&r, &lock, py, &arch, &env, &staged)?;
+            let packages = python::sbom_packages(&lock, &staged, py, build, &arch, &app_in_can);
+            (
+                python::package_dirs(&staged, py, package, version),
+                packages,
+            )
+        }
         _ => {
             binary::stage(&r, &lock, &arch, &env, &staged)?;
             let run_dir = staged.app.join(&r.canfile.build.run);
@@ -552,10 +574,15 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         .expect("a Canfile's entrypoint is in the can")
         .trim_start_matches('/');
     m.entrypoint.path = staged.root.join(rest).to_string_lossy().into_owned();
+    // Native extensions need their libraries in the can too, not only the interpreter's.
+    let elf_roots = match r.runtime {
+        Runtime::Python { .. } => vec![staged.app.to_string_lossy().into_owned()],
+        _ => Vec::new(),
+    };
     m.pack = Some(cant_manifest::PackSpec {
         include,
         exclude,
-        elf_roots: Vec::new(),
+        elf_roots,
     });
     let (created, reproducible) = source_date(path);
     let provenance = provenance(path);
