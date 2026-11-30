@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-11-30
+
 ### Fixed
 
 - `cant build`, node preset: the server's own npm package keeps its Markdown and TypeScript
@@ -329,7 +331,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.14...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.15...HEAD
+[0.0.15]: https://github.com/cantainer/cantainer/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/cantainer/cantainer/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/cantainer/cantainer/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/cantainer/cantainer/compare/v0.0.11...v0.0.12
