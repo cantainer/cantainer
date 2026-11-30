@@ -30,6 +30,12 @@ targets=(
 )
 
 cargo fmt --all -- --check
+# CI builds with --locked from what is committed: a Cargo.lock changed here but not committed
+# passes locally and fails there (2026-11-30, 9b936ae).
+if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$(git status --porcelain -- Cargo.lock)" ]; then
+    echo "check: Cargo.lock has uncommitted changes; commit it with the code that needs them" >&2
+    exit 1
+fi
 installed="$(rustup target list --installed 2>/dev/null || true)"
 skipped=()
 for t in "${targets[@]}"; do
