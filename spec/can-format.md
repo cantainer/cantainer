@@ -68,20 +68,31 @@ image manifest per platform.
 | `config` | `application/vnd.cantainer.can.manifest.v1+toml` | The can's **manifest** (§3). Exactly one. |
 | layer 0 | `application/vnd.cantainer.can.tree.v1+json` | The **tree** (§4). Exactly one, first. |
 | SBOM | `application/vnd.cyclonedx+json` | CycloneDX 1.6 JSON. Exactly one (§6). |
-| file | `application/vnd.cantainer.can.file.v1` | The raw bytes of one file. The digest is the SHA-256 of the file. No compression or archive format. |
+| file | `application/vnd.cantainer.can.file.v1` | The raw bytes of one file. The digest is the SHA-256 of the file. |
+| compressed file | `application/vnd.cantainer.can.file.v1+gzip` | One file as a gzip stream (format 2). The descriptor's digest is the SHA-256 of the compressed blob; its annotation `org.cantainer.file.digest` is the SHA-256 of the file it decompresses to, the digest the tree names. |
 | bundle | `application/vnd.cantainer.can.bundle.v1` | Concatenated contents of many small files, with no header (§4.3). |
 
 - **One blob per file.** Identical files in different cans have the same digest, so a registry
   stores them once and a client downloads only blobs it does not have. A can MUST NOT use tar
   or any other archive layer.
-- Every digest referenced by the tree MUST appear in `layers`. A registry that garbage-collects
+- **Compression (format 2).** A file MAY be stored as one gzip stream instead of its raw bytes,
+  which typically makes a can's download a third of its size. A packer SHOULD compress only when
+  it saves enough to matter, and MUST compress deterministically (no name or time in the gzip
+  header, a fixed level), so the same file always gives the same blob and cans stay
+  reproducible. A runtime MUST verify the compressed blob's digest before decompressing it,
+  MUST decompress at most the tree's `size` plus one byte, and MUST verify the result against
+  the tree's digest. A runtime stores and deduplicates files by their own digest, so a
+  compressed and an uncompressed blob of the same file are the same file once installed.
+- Every digest referenced by the tree MUST appear in `layers`, as a file layer's digest or a
+  compressed file layer's `org.cantainer.file.digest`. A registry that garbage-collects
   unreferenced blobs would otherwise delete them. A layer not referenced by the tree (other than
   the tree and the SBOM) MUST be ignored.
 - The manifest SHOULD stay under 4 MiB, which distribution-spec 1.1 says clients and registries
   should support. At about 170 bytes per layer descriptor, that is roughly 20,000 files. §4.3
   describes bundles for larger trees.
-- The `org.cantainer.can.format` annotation MUST be `"1"` for this version. A runtime MUST
-  refuse a can with a greater value.
+- The `org.cantainer.can.format` annotation is `"2"` for this version (`"1"`: the same without
+  compressed files). A runtime MUST refuse a can with a format it doesn't know, so a runtime that
+  reads only format 1 refuses a format 2 can instead of misreading it.
 
 ## 3. The manifest
 
@@ -275,6 +286,7 @@ vulnerable or over-privileged version.
 | `application/vnd.cantainer.can.manifest.v1+toml` | config blob |
 | `application/vnd.cantainer.can.tree.v1+json` | tree |
 | `application/vnd.cantainer.can.file.v1` | one file |
+| `application/vnd.cantainer.can.file.v1+gzip` | one file, gzip-compressed (format 2) |
 | `application/vnd.cantainer.can.bundle.v1` | concatenated small files |
 | `application/vnd.cantainer.can.sources.v1` | `artifactType` of a source-code referrer (docs/CANS.md §8) |
 | `application/vnd.cyclonedx+json` | SBOM |

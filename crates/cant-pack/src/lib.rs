@@ -125,6 +125,52 @@ mod roundtrip {
         // Installing again finds it.
         let again = crate::install::install(&packed.dir, &data).expect("again");
         assert_eq!(again.dir, can.dir);
+
+        // Format 2: file blobs that compress well are gzip, each naming its file's digest; the
+        // tree keeps the files' own digests, and what is installed is the files themselves.
+        let reader = crate::layout::Reader::open(&packed.dir).expect("open");
+        let c = reader.can().expect("can");
+        assert_eq!(
+            c.manifest.annotations[crate::layout::FORMAT_ANNOTATION],
+            "2"
+        );
+        let gz: Vec<_> = c.manifest.layers[2..]
+            .iter()
+            .filter(|l| l.media_type == crate::layout::FILE_GZIP_MEDIA_TYPE)
+            .collect();
+        assert!(!gz.is_empty(), "libraries compress");
+        for l in &gz {
+            let file: cant_store::Digest = l.annotations[crate::layout::FILE_DIGEST_ANNOTATION]
+                .parse()
+                .expect("file digest");
+            let entry = can
+                .tree
+                .entries
+                .iter()
+                .find(|e| e.digest.as_deref() == Some(file.to_string().as_str()))
+                .expect("the tree names the file");
+            let installed = can.root.join(&entry.path);
+            assert_eq!(cant_store::Digest::of_file(&installed).expect("hash"), file);
+            assert!(l.size < entry.size.expect("size"), "smaller than the file");
+        }
+        assert!(packed.stored < packed.bytes, "{packed:?}");
+
+        // Compression is deterministic: packing again gives the same can.
+        let m = Manifest::from_toml_str(GREP).expect("manifest");
+        let twice = crate::pack::pack(&m, &tmp, &tmp.join("grep2.can")).expect("pack");
+        let layers = |d: &Path| {
+            crate::layout::Reader::open(d)
+                .expect("open")
+                .can()
+                .expect("can")
+                .manifest
+                .layers
+                .iter()
+                .skip(2)
+                .map(|l| l.digest.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(layers(&packed.dir), layers(&twice.dir));
         // The bundled loader runs the bundled cat with the bundled libc.
         let lib_path: Vec<String> = can
             .tree
@@ -163,9 +209,11 @@ mod roundtrip {
         let mut bytes = std::fs::read(&blob).expect("read");
         bytes[100] ^= 0xff;
         std::fs::write(&blob, &bytes).expect("write");
+        // (A raw file blob fails the store's check; a compressed one, its own check first.)
         match crate::install::install(&packed.dir, &data) {
             Err(Error::Store(_)) => {}
-            other => panic!("expected a store error, got {other:?}"),
+            Err(Error::Invalid(e)) if e.join("").contains("doesn't match its digest") => {}
+            other => panic!("expected a digest error, got {other:?}"),
         }
         bytes[100] ^= 0xff;
         std::fs::write(&blob, &bytes).expect("restore");
@@ -502,7 +550,7 @@ mod roundtrip {
                 .expect("d")
                 .to_string();
             let mut m = read_blob(&tmp.join("format2.can"), &digest);
-            m["annotations"][crate::layout::FORMAT_ANNOTATION] = "2".into();
+            m["annotations"][crate::layout::FORMAT_ANNOTATION] = "3".into();
             let (nd, nn) = blob(
                 &tmp.join("format2.can"),
                 &serde_json::to_vec(&m).expect("json"),
@@ -510,7 +558,10 @@ mod roundtrip {
             index["manifests"][0]["digest"] = nd.into();
             index["manifests"][0]["size"] = nn.into();
         });
-        assert!(msg(&[a.dir.clone(), d], "3.can").contains("not a format 1 can manifest"));
+        assert!(
+            msg(&[a.dir.clone(), d], "3.can")
+                .contains("not a can manifest of a format this cant reads")
+        );
 
         // A file blob damaged in an input: noticed while copying, nothing left behind.
         let e = copy("damaged.can", other_arch());

@@ -12,9 +12,8 @@ use std::path::{Path, PathBuf};
 use cant_manifest::{CAN_MANIFEST_VERSION, Manifest, PathSpec};
 
 use crate::layout::{
-    self, ARTIFACT_TYPE, CONFIG_MEDIA_TYPE, Descriptor, FILE_MEDIA_TYPE, FORMAT_ANNOTATION,
-    INDEX_MEDIA_TYPE, ImageIndex, ImageManifest, MANIFEST_MEDIA_TYPE, REF_ANNOTATION,
-    SBOM_MEDIA_TYPE,
+    self, ARTIFACT_TYPE, CONFIG_MEDIA_TYPE, Descriptor, FORMAT_ANNOTATION, INDEX_MEDIA_TYPE,
+    ImageIndex, ImageManifest, MANIFEST_MEDIA_TYPE, REF_ANNOTATION, SBOM_MEDIA_TYPE,
 };
 use crate::tree::{self, Entry, Entrypoint, Kind, Limits, Tree};
 use crate::{Error, glob, sbom, timestamp};
@@ -28,6 +27,8 @@ pub struct Packed {
     pub dir: PathBuf,
     pub files: usize,
     pub bytes: u64,
+    /// What the file blobs take in the layout and a registry (compressed, each blob once).
+    pub stored: u64,
     pub manifest_digest: String,
     /// Things the publisher should know (skipped special files, ...).
     pub notes: Vec<String>,
@@ -299,23 +300,25 @@ pub fn pack_with(
             });
             parent = p;
         }
-        let desc = writer.put_file(FILE_MEDIA_TYPE, &src.host)?;
-        bytes += desc.size;
-        shipped.push((path.clone(), src.host.clone(), desc.digest.clone()));
+        // The tree and the SBOM name the file itself; the layer may be its gzip (spec §2.2).
+        let (desc, file_digest, size) = writer.put_file_compressed(&src.host)?;
+        bytes += size;
+        shipped.push((path.clone(), src.host.clone(), file_digest.to_string()));
         entries.insert(
             path.clone(),
             Entry {
                 path: path.clone(),
                 kind: Kind::File,
                 mode: Some(src.mode.into()),
-                size: Some(desc.size),
-                digest: Some(desc.digest.clone()),
+                size: Some(size),
+                digest: Some(file_digest.to_string()),
                 target: None,
                 bundle: None,
             },
         );
         layers.entry(desc.digest.clone()).or_insert(desc);
     }
+    let stored: u64 = layers.values().map(|l| l.size).sum();
     let (loader, library_path) = match launch {
         Some((loader, dirs)) => (Some(loader), dirs),
         None => (None, Vec::new()),
@@ -392,7 +395,7 @@ pub fn pack_with(
     let mut all_layers = vec![tree_desc, sbom_desc];
     all_layers.extend(layers.into_values());
     let mut annotations = BTreeMap::new();
-    annotations.insert(FORMAT_ANNOTATION.to_string(), "1".to_string());
+    annotations.insert(FORMAT_ANNOTATION.to_string(), layout::FORMAT.to_string());
     annotations.insert(
         "org.opencontainers.image.title".into(),
         manifest.name.clone(),
@@ -441,6 +444,7 @@ pub fn pack_with(
         dir: out.to_path_buf(),
         files: files.map.len(),
         bytes,
+        stored,
         manifest_digest,
         notes: files.notes,
     })

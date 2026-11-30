@@ -17,6 +17,15 @@ Security-relevant changes are listed under **Security**.
   `.pyc` reproducibly, and pins the system libraries of the interpreter and every native
   extension. The first recipe is `mcp-server-fetch`.
 
+### Changed
+
+- **Cans are compressed** (can format 2, spec §2.2): each file blob that compresses well is a
+  gzip stream in the layout and the registry, so a download is about a third of the can's size
+  (`server-memory`: 115 MB, 44 MB to download; `mcp-server-fetch`: 102 MB, 38 MB). Compression
+  is deterministic, so cans stay reproducible; installed files and the store are unchanged, and
+  files are still shared between cans. `cant pack` and `cant build` show both sizes. Older
+  `cant` versions refuse a format 2 can with a clear message; this one reads format 1 too.
+
 ## [0.0.11] - 2026-11-29
 
 ### Added

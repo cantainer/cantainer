@@ -517,7 +517,14 @@ fn pull_into(
                 .digest
                 .parse()
                 .map_err(|_| msg(format!("bad digest {}", blob.digest)))?;
-            if !(i > 2 && store.has(&d)) && !wanted.iter().any(|(w, _): &(Digest, u64)| *w == d) {
+            // The store holds files by their own digest; a compressed layer names it.
+            let file: Digest = blob
+                .annotations
+                .get(cant_pack::layout::FILE_DIGEST_ANNOTATION)
+                .and_then(|f| f.parse().ok())
+                .unwrap_or(d);
+            if !(i > 2 && store.has(&file)) && !wanted.iter().any(|(w, _): &(Digest, u64)| *w == d)
+            {
                 wanted.push((d, blob.size));
             }
         }

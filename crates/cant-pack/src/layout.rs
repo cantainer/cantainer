@@ -17,6 +17,15 @@ use crate::Error;
 pub const ARTIFACT_TYPE: &str = "application/vnd.cantainer.can.v1";
 pub const CONFIG_MEDIA_TYPE: &str = "application/vnd.cantainer.can.manifest.v1+toml";
 pub const FILE_MEDIA_TYPE: &str = "application/vnd.cantainer.can.file.v1";
+/// One file, gzip-compressed (format 2). The descriptor's digest is the compressed blob's; the
+/// file's own digest is in [`FILE_DIGEST_ANNOTATION`].
+pub const FILE_GZIP_MEDIA_TYPE: &str = "application/vnd.cantainer.can.file.v1+gzip";
+/// On a compressed file layer: the SHA-256 of the file it decompresses to, as the tree names it.
+pub const FILE_DIGEST_ANNOTATION: &str = "org.cantainer.file.digest";
+/// The can format `cant pack` writes, and the newest it reads.
+pub const FORMAT: &str = "2";
+/// The formats this `cant` reads.
+pub const FORMATS: &[&str] = &["1", "2"];
 pub const BUNDLE_MEDIA_TYPE: &str = "application/vnd.cantainer.can.bundle.v1";
 pub const SBOM_MEDIA_TYPE: &str = "application/vnd.cyclonedx+json";
 pub const INDEX_MEDIA_TYPE: &str = "application/vnd.oci.image.index.v1+json";
@@ -60,7 +69,7 @@ impl Descriptor {
         }
     }
 
-    fn parsed_digest(&self) -> Result<Digest, Error> {
+    pub(crate) fn parsed_digest(&self) -> Result<Digest, Error> {
         self.digest
             .parse()
             .map_err(|_| Error::Invalid(vec![format!("bad digest `{}`", self.digest)]))
@@ -148,6 +157,67 @@ impl Writer {
             std::fs::write(&path, bytes).map_err(|e| io_err(&path, e))?;
         }
         Ok(Descriptor::new(media_type, d, bytes.len() as u64))
+    }
+
+    /// Adds a file as a gzip-compressed blob when that saves at least a tenth of it, else as
+    /// it is. Returns the layer's descriptor and the file's own digest and size (what the tree
+    /// records). Compression is deterministic (no name, no time in the header, fixed level),
+    /// so the same file always gives the same blob.
+    pub fn put_file_compressed(&self, source: &Path) -> Result<(Descriptor, Digest, u64), Error> {
+        use std::io::{Read, Write};
+        let (d, size) = self.file_digest(source)?;
+        let mut input = std::fs::File::open(source).map_err(|e| io_err(source, e))?;
+        let tmp = self.dir.join(format!("blobs/.gz-{}", d.hex()));
+        let file = std::fs::File::create(&tmp).map_err(|e| io_err(&tmp, e))?;
+        let mut gz = flate2::GzBuilder::new()
+            .mtime(0)
+            .operating_system(255)
+            .write(std::io::BufWriter::new(file), flate2::Compression::new(6));
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = input.read(&mut buf).map_err(|e| io_err(source, e))?;
+            if n == 0 {
+                break;
+            }
+            gz.write_all(&buf[..n]).map_err(|e| io_err(&tmp, e))?;
+        }
+        // The file must not have changed since it was first hashed.
+        if Digest::of_file(source).map_err(|e| io_err(source, e))? != d {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(Error::Invalid(vec![format!(
+                "{} changed while being packed",
+                source.display()
+            )]));
+        }
+        gz.finish()
+            .and_then(|w| w.into_inner().map_err(std::io::IntoInnerError::into_error))
+            .and_then(|f| f.sync_all())
+            .map_err(|e| io_err(&tmp, e))?;
+        let compressed = std::fs::metadata(&tmp).map_err(|e| io_err(&tmp, e))?.len();
+        if compressed.saturating_mul(10) > size.saturating_mul(9) {
+            let _ = std::fs::remove_file(&tmp);
+            return Ok((self.put_file(FILE_MEDIA_TYPE, source)?, d, size));
+        }
+        let cd = Digest::of_file(&tmp).map_err(|e| io_err(&tmp, e))?;
+        let path = self.blob_path(&cd);
+        if path.exists() {
+            let _ = std::fs::remove_file(&tmp);
+        } else {
+            std::fs::rename(&tmp, &path).map_err(|e| io_err(&path, e))?;
+        }
+        let mut desc = Descriptor::new(FILE_GZIP_MEDIA_TYPE, cd, compressed);
+        desc.annotations
+            .insert(FILE_DIGEST_ANNOTATION.into(), d.to_string());
+        Ok((desc, d, size))
+    }
+
+    /// A file's digest and size, without storing it.
+    fn file_digest(&self, source: &Path) -> Result<(Digest, u64), Error> {
+        let d = Digest::of_file(source).map_err(|e| io_err(source, e))?;
+        let size = std::fs::metadata(source)
+            .map_err(|e| io_err(source, e))?
+            .len();
+        Ok((d, size))
     }
 
     /// Adds a file's contents as a blob, returning its descriptor.
@@ -323,11 +393,12 @@ impl Reader {
             .get(FORMAT_ANNOTATION)
             .map(String::as_str)
         {
-            Some("1") => {}
+            Some(f) if FORMATS.contains(&f) => {}
             other => {
                 return Err(Error::Invalid(vec![format!(
-                    "can format {} is not supported (this cant reads format 1)",
-                    other.unwrap_or("(missing)")
+                    "can format {} is not supported (this cant reads formats {}); a newer cant may",
+                    other.unwrap_or("(missing)"),
+                    FORMATS.join(" and ")
                 )]));
             }
         }
@@ -458,14 +529,13 @@ pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<Merged, Error> {
             let manifest: ImageManifest = Reader::parse(&bytes, "manifest")?;
             if manifest.artifact_type.as_deref() != Some(ARTIFACT_TYPE)
                 || manifest.config.media_type != CONFIG_MEDIA_TYPE
-                || manifest
+                || !manifest
                     .annotations
                     .get(FORMAT_ANNOTATION)
-                    .map(String::as_str)
-                    != Some("1")
+                    .is_some_and(|f| FORMATS.contains(&f.as_str()))
             {
                 return Err(Error::Invalid(vec![format!(
-                    "{}: not a format 1 can manifest",
+                    "{}: not a can manifest of a format this cant reads",
                     path.display()
                 )]));
             }

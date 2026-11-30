@@ -18,6 +18,8 @@ cant-launch.workspace = true
 cant-manifest.workspace = true
 cant-policy.workspace = true
 cant-store.workspace = true
+# Gzip for file blobs (spec §2.2); the same flate2 cant build uses.
+flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

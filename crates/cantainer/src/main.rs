@@ -722,12 +722,13 @@ fn pack(name: &str, output: Option<PathBuf>, out: &mut String) -> Result<ExitCod
     })?;
     outln!(
         out,
-        "packed {} {} into {}: {} files, {:.1} MB, manifest {}",
+        "packed {} {} into {}: {} files, {:.1} MB ({:.1} MB compressed), manifest {}",
         found.manifest.name,
         found.manifest.version,
         packed.dir.display(),
         packed.files,
         packed.bytes as f64 / 1e6,
+        packed.stored as f64 / 1e6,
         packed.manifest_digest
     );
     for note in packed.notes {
@@ -782,7 +783,7 @@ fn build_or_lock(
         .map_err(|e| Failure::new(format!("can't build {}: {e}", recipe.canfile.name)))?;
     outln!(
         out,
-        "built {} {} for linux/{} into {}: {} files ({} stripped), {:.1} MB, manifest {}",
+        "built {} {} for linux/{} into {}: {} files ({} stripped), {:.1} MB ({:.1} MB compressed), manifest {}",
         recipe.canfile.name,
         recipe.canfile.version,
         built.arch,
@@ -790,6 +791,7 @@ fn build_or_lock(
         built.packed.files,
         built.stripped,
         built.packed.bytes as f64 / 1e6,
+        built.packed.stored as f64 / 1e6,
         built.packed.manifest_digest
     );
     for note in &built.packed.notes {
