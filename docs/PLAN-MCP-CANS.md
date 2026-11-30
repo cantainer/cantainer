@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-29: **Phases 0-4, 5.0, 5.1 done; 0.0.11 released; Phase 5 recipes: server-filesystem done, server-sequential-thinking next. Coverage on Codecov (88.4%, informational).**
+Status as of 2026-11-30: **Phases 0-4, 5.0, 5.1 done; 0.0.13 released (gzip compression, per-package bundles, rate-limit handling); Phase 5 recipes: server-filesystem, github-mcp-server and mcp-server-fetch done and published by the cans CI, server-sequential-thinking next. Coverage on Codecov (88.4%, informational).**
 
 ## Goal
 
@@ -308,10 +308,13 @@ recipe doesn't fit:
    runtime base grants them to every cant with network access, or each such Canfile lists them.
 4. `mcp-server-fetch` (Python, `python` preset with python-build-standalone, wheels only,
    precompiled `.pyc`, `.so` closure scan). Expect new problems; record them in MCP-RUNTIMES.md.
+   **Done 2026-11-30** (0.0.12: `python` preset; 0.0.13: bundles). The cans CI on 0.0.13
+   (run 46378658650) built, merged, pushed and tested all four servers on both architectures,
+   no 429s: `mcp-server-fetch` 296 blobs (was about 3,600 files), `server-memory` 46,
+   `server-filesystem` 53, `github-mcp-server` 8.
 
 **Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
-their code; trees large enough to need per-package bundles (the packer writes none yet, spec
-§4.3), which would become their own step.
+their code; trees large enough to need per-package bundles (done in 0.0.13: can format 3, spec §4.3).
 
 ## Phase 6: `Canfile` stable
 
