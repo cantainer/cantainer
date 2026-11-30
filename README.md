@@ -92,22 +92,21 @@ your rights.
 An MCP server is a program your AI agent starts and talks to. The usual setup runs it with your
 full rights and fetches it fresh from npm:
 
-| | `npx -y @modelcontextprotocol/server-memory` | `cant run server-memory.can` |
+| | `npx -y @modelcontextprotocol/server-memory` | `cant run ghcr.io/cantainer/server-memory:2.2.1` |
 |---|---|---|
-| **What runs** | whatever npm resolves at that moment | Node 24.22.3 and 7 npm packages, each pinned by hash; rebuilding the Canfile on the same OS gives the same digest (any OS is next: the system libraries get pinned too) |
+| **What runs** | whatever npm resolves at that moment | Node 24.22.3, 7 npm packages and Debian's `libc`, each pinned by hash; the same can, byte for byte, wherever it's built |
 | **Your files** | everything you can read: `~/.ssh`, `~/.aws`, browser profiles, other projects | one directory, `~/.local/share/mcp-memory` |
 | **Network** | unrestricted | none |
-| **What's inside** | `node_modules` you didn't look at | an SBOM: every file, every npm package with its license |
+| **What's inside** | `node_modules` you didn't look at | an SBOM: every file, every package with its license |
 | **Who enforces it** | nobody | the kernel (Landlock and seccomp), with no daemon and no root |
 
-Build it from its recipe in [cantainer/cans](https://github.com/cantainer/cans) and add it to
-your agent:
+Pull it from the registry and add it to your agent:
 
 ```console
-$ git clone https://github.com/cantainer/cans && cd cans
-$ cant build recipes/server-memory/Canfile    # downloads only the pinned files and checks each hash
-built server-memory 2.2.1 for linux/arm64 into server-memory.can: 727 files (1 stripped), 115.0 MB, manifest sha256:a0c338bb…
-$ claude mcp add memory -- cant run "$PWD/server-memory.can"
+$ cant pull ghcr.io/cantainer/server-memory:2.2.1     # this machine's build (amd64 or arm64), every file checked
+pulled server-memory 2.2.1 from ghcr.io/cantainer/server-memory:2.2.1 (sha256:…): 676 blobs downloaded, 114.9 MB
+$ cant inspect ghcr.io/cantainer/server-memory:2.2.1  # read its label first: no network, one data directory
+$ claude mcp add memory -- cant run ghcr.io/cantainer/server-memory:2.2.1
 ```
 
 Any MCP client works the same way:
@@ -115,14 +114,27 @@ Any MCP client works the same way:
 ```json
 { "mcpServers": { "memory": {
     "command": "cant",
-    "args": ["run", "/path/to/server-memory.can"]
+    "args": ["run", "ghcr.io/cantainer/server-memory:2.2.1"]
 } } }
 ```
 
 The server works as usual, but it can't read your keys, reach the network or start other
-programs, whatever its dependencies try. More servers are on the way: the filesystem server,
-GitHub's (network, but none of your files) and Python servers. Signed cans you can `cant pull`
-straight from `ghcr.io/cantainer` come next ([docs/AGENTS.md](docs/AGENTS.md)).
+programs, whatever its dependencies try. The filesystem server gets only the directories you
+name: `cant run ghcr.io/cantainer/server-filesystem:2.4.1 ~/notes ~/project`.
+
+> **For now:** cans aren't signed yet, so `cant run` uses a can from a registry only after you
+> `cant pull` it yourself, and the official cans at `ghcr.io/cantainer` stay private until
+> signing is in place. Until then, build the same can from its recipe in
+> [cantainer/cans](https://github.com/cantainer/cans), which gives the identical digest:
+>
+> ```console
+> $ git clone https://github.com/cantainer/cans && cd cans
+> $ cant build recipes/server-memory/Canfile
+> $ claude mcp add memory -- cant run "$PWD/server-memory.can"
+> ```
+
+More servers are on the way: GitHub's (network, but none of your files) and Python servers.
+See [docs/AGENTS.md](docs/AGENTS.md).
 
 ### Building cans from recipes: `cant build`
 
@@ -153,7 +165,7 @@ set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
 
 ```console
 $ cant build --lock Canfile    # pins Node for amd64/arm64 and the 7 npm packages
-$ cant build Canfile           # 727 files, 115 MB; the same digest every time it's rebuilt on the same OS
+$ cant build Canfile           # 728 files, 115 MB; the same digest wherever it's built
 $ cant run ./server-memory.can # the MCP server on stdio: no network, no ~/.ssh
 ```
 
@@ -164,7 +176,7 @@ what the kernel enforces. Recipes live in [cantainer/cans](https://github.com/ca
 
 | | |
 |---|---|
-| **Works today** (0.0.7, experimental) | `cant pack`, running local cans, `cant push`/`cant pull` with any OCI registry, per-file deduplication (libc is stored and downloaded once), an SBOM per can. `cant merge`: one can for amd64 and arm64. `cant build`: cans from Canfiles, Node MCP servers and native binaries, reproducible on the same OS (the system libraries in a can still come from the build machine; pinning them is next). CI packs cans on Ubuntu 26.04 and runs them on Fedora 42, and the reverse, and runs merged cans on both architectures. |
+| **Works today** (0.0.11, experimental) | `cant pack`, running local cans, `cant push`/`cant pull` with any OCI registry (concurrent, resumable, with progress), per-file deduplication (libc is stored and downloaded once), an SBOM per can. `cant merge`: one can for amd64 and arm64. `cant build`: cans from Canfiles, Node MCP servers and native binaries, with system libraries from pinned Debian packages, so a Canfile builds to the same can on any distribution (CI checks Ubuntu against Fedora). [cantainer/cans](https://github.com/cantainer/cans) builds `server-memory` and `server-filesystem` for amd64 and arm64 and publishes them to `ghcr.io/cantainer` (private until signed). |
 | **Next** | MCP server cans built and published by CI in [cantainer/cans](https://github.com/cantainer/cans); Sigstore signatures with the publisher's identity; a plain-language approval prompt on first run, showing only the difference when an update asks for more; `--approve-if-within POLICY`, so agents can install tools within limits you set; `cant audit` for known vulnerabilities; Python MCP servers; sources for GPL programs. |
 | **Not yet** | Cans aren't signed, so a can from a registry runs only after you `cant pull` it yourself. The official cans at `ghcr.io/cantainer` are private until they're signed. |
 
