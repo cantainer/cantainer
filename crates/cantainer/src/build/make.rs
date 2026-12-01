@@ -37,8 +37,30 @@ impl Env {
             allow_file_urls: allow_file_urls(),
             ..Default::default()
         };
-        cant_registry::fetch::fetch(url, expect, &self.cache.join("downloads"), opts)
-            .map_err(|e| e.to_string())
+        let report = |e: cant_registry::Event| {
+            if let Some(line) = retry_line(&e) {
+                eprintln!("{line}");
+            }
+        };
+        cant_registry::fetch::fetch_reporting(
+            url,
+            expect,
+            &self.cache.join("downloads"),
+            opts,
+            &report,
+        )
+        .map_err(|e| e.to_string())
+    }
+}
+
+/// What `cant build` prints when a download is retried (as `cant push` and `pull` do).
+fn retry_line(e: &cant_registry::Event) -> Option<String> {
+    match e {
+        cant_registry::Event::Retry { what, error, wait } => Some(format!(
+            "cant: {what}: {error}; retrying in {}",
+            crate::progress::duration(*wait)
+        )),
+        _ => None,
     }
 }
 
@@ -827,6 +849,26 @@ pub fn is_license_name(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn download_retries_are_printed_like_registry_retries() {
+        let retry = cant_registry::Event::Retry {
+            what: "https://example.com/x.tar.gz".into(),
+            error: "HTTP 618 <unknown status code>".into(),
+            wait: std::time::Duration::from_secs(2),
+        };
+        assert_eq!(
+            retry_line(&retry).as_deref(),
+            Some(
+                "cant: https://example.com/x.tar.gz: HTTP 618 <unknown status code>; retrying in 2.0 s"
+            )
+        );
+        let other = cant_registry::Event::Blob {
+            bytes: 1,
+            reused: false,
+        };
+        assert_eq!(retry_line(&other), None);
+    }
 
     /// A 64-bit little-endian ELF header with this machine and type, padded to 64 bytes.
     fn elf(machine: u16, kind: u16, class: u8) -> Vec<u8> {

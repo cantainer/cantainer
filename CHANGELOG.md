@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant build` retries downloads that fail for a reason that may pass: a connection error, 408,
+  429, 5xx, or a status above 599 (GitHub's release downloads sometimes answer 618). Up to
+  four retries, waiting 1, 2, 4 and 8 s, each printed as `cant: <url>: <error>; retrying in
+  <wait>`. A 404, a hash mismatch or a file over the size limit fails at once, as before.
+
 ## [0.0.15] - 2026-11-30
 
 ### Fixed

@@ -10,7 +10,7 @@
 //! Only `https://` is fetched, redirects included; `file://` only when the caller allows it
 //! (tests).
 
-use std::io::{Read, Write};
+use std::io::{Read, Seek as _, Write};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -60,8 +60,21 @@ impl Default for Options {
 }
 
 /// Fetches `url` into `cache` and checks it against `expect`. A cached copy that still hashes
-/// correctly is used without downloading.
+/// correctly is used without downloading. Transient failures are retried silently; see
+/// [`fetch_reporting`].
 pub fn fetch(url: &str, expect: &Expect, cache: &Path, opts: Options) -> Result<Fetched, Error> {
+    fetch_reporting(url, expect, cache, opts, &|_| {})
+}
+
+/// [`fetch`], reporting each retry of a transient failure ([`crate::Event::Retry`]) before it
+/// waits.
+pub fn fetch_reporting(
+    url: &str,
+    expect: &Expect,
+    cache: &Path,
+    opts: Options,
+    report: crate::Report<'_>,
+) -> Result<Fetched, Error> {
     let wanted = Wanted::from(expect)?;
     if let Some(hit) = cached(cache, &wanted)? {
         return Ok(hit);
@@ -79,7 +92,13 @@ pub fn fetch(url: &str, expect: &Expect, cache: &Path, opts: Options) -> Result<
             let mut f = std::fs::File::open(path).map_err(|e| io(Path::new(path), e))?;
             copy_hashing(&mut f, &mut out, &mut hashes, opts.max_bytes, url)?;
         } else if url.starts_with("https://") {
-            download(url, &mut out, &mut hashes, opts.max_bytes, &tmp)?;
+            // Every attempt starts from an empty file and fresh hashes.
+            retrying(url, report, std::thread::sleep, || {
+                out.set_len(0).map_err(|e| Failed::Fatal(io(&tmp, e)))?;
+                out.rewind().map_err(|e| Failed::Fatal(io(&tmp, e)))?;
+                hashes = Hashes::default();
+                download(url, &mut out, &mut hashes, opts.max_bytes, &tmp)
+            })?;
         } else {
             return Err(msg(format!("{url}: only https:// is fetched")));
         }
@@ -209,13 +228,60 @@ fn copy_hashing(
     }
 }
 
+/// How many times a download is tried again after a transient failure, waiting 1, 2, 4 and 8 s.
+const RETRIES: u32 = 4;
+
+/// A failed download attempt.
+#[derive(Debug)]
+enum Failed {
+    /// Trying again may help (a connection error, 408, 429, 5xx or a non-standard status
+    /// such as GitHub's 618). The text has no URL; [`retrying`] adds it.
+    Transient(String),
+    /// Trying again won't help (a 404, a file over the limit, a full disk).
+    Fatal(Error),
+}
+
+/// Whether an HTTP status is worth retrying: a timeout, a rate limit, a server error, or a
+/// status above 599, which no standard defines (GitHub's download servers answer 618).
+fn transient_status(code: u16) -> bool {
+    code == 408 || code == 429 || code >= 500
+}
+
+/// Runs `attempt` until it succeeds, retrying transient failures [`RETRIES`] times with a
+/// doubling wait (1, 2, 4, 8 s). Each retry is reported first.
+fn retrying(
+    url: &str,
+    report: crate::Report<'_>,
+    mut sleep: impl FnMut(std::time::Duration),
+    mut attempt: impl FnMut() -> Result<(), Failed>,
+) -> Result<(), Error> {
+    let mut tried = 0;
+    loop {
+        match attempt() {
+            Ok(()) => return Ok(()),
+            Err(Failed::Transient(error)) if tried < RETRIES => {
+                let wait = std::time::Duration::from_secs(1 << tried);
+                report(crate::Event::Retry {
+                    what: url.to_string(),
+                    error,
+                    wait,
+                });
+                sleep(wait);
+                tried += 1;
+            }
+            Err(Failed::Transient(error)) => return Err(msg(format!("{url}: {error}"))),
+            Err(Failed::Fatal(e)) => return Err(e),
+        }
+    }
+}
+
 fn download(
     url: &str,
     out: &mut std::fs::File,
     hashes: &mut Hashes,
     max: u64,
     tmp: &Path,
-) -> Result<(), Error> {
+) -> Result<(), Failed> {
     // Errors only if a provider is already installed, which is fine.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder()
@@ -223,19 +289,29 @@ fn download(
         .connect_timeout(std::time::Duration::from_secs(30))
         .user_agent(concat!("cant/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|e| msg(format!("HTTPS client: {e}")))?;
-    crate::runtime()?.block_on(async {
+        .map_err(|e| Failed::Fatal(msg(format!("HTTPS client: {e}"))))?;
+    crate::runtime().map_err(Failed::Fatal)?.block_on(async {
         let mut resp = client
             .get(url)
             .send()
             .await
-            .map_err(|e| msg(format!("{url}: {e}")))?;
-        if !resp.status().is_success() {
-            return Err(msg(format!("{url}: HTTP {}", resp.status())));
+            .map_err(|e| Failed::Transient(e.to_string()))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(if transient_status(status.as_u16()) {
+                Failed::Transient(format!("HTTP {status}"))
+            } else {
+                Failed::Fatal(msg(format!("{url}: HTTP {status}")))
+            });
         }
-        while let Some(chunk) = resp.chunk().await.map_err(|e| msg(format!("{url}: {e}")))? {
-            hashes.add(&chunk, max, url)?;
-            out.write_all(&chunk).map_err(|e| io(tmp, e))?;
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| Failed::Transient(e.to_string()))?
+        {
+            hashes.add(&chunk, max, url).map_err(Failed::Fatal)?;
+            out.write_all(&chunk)
+                .map_err(|e| Failed::Fatal(io(tmp, e)))?;
         }
         Ok(())
     })
@@ -470,6 +546,86 @@ mod tests {
         };
         let e = fetch(url, &Expect::Anything, &dir.path().join("c3"), tiny).expect_err("big");
         assert!(e.to_string().contains("is larger than 16 bytes"), "{e}");
+    }
+
+    #[test]
+    fn timeouts_rate_limits_and_server_errors_are_transient() {
+        for code in [408, 429, 500, 502, 503, 504, 618] {
+            assert!(transient_status(code), "{code}");
+        }
+        for code in [400, 401, 403, 404, 410, 451, 499] {
+            assert!(!transient_status(code), "{code}");
+        }
+    }
+
+    /// Runs [`retrying`] over `results` (one per attempt), recording the waits and reports.
+    fn run_retrying(
+        results: Vec<Result<(), Failed>>,
+    ) -> (Result<(), Error>, usize, Vec<u64>, Vec<String>) {
+        let results = std::cell::RefCell::new(results.into_iter());
+        let attempts = std::cell::Cell::new(0);
+        let mut waits = Vec::new();
+        let reports = std::cell::RefCell::new(Vec::new());
+        let report = |e: crate::Event| {
+            if let crate::Event::Retry { what, error, wait } = e {
+                reports
+                    .borrow_mut()
+                    .push(format!("{what}: {error}; {}s", wait.as_secs()));
+            }
+        };
+        let result = retrying(
+            "https://example.com/x",
+            &report,
+            |w| waits.push(w.as_secs()),
+            || {
+                attempts.set(attempts.get() + 1);
+                results.borrow_mut().next().expect("an attempt too many")
+            },
+        );
+        (result, attempts.get(), waits, reports.into_inner())
+    }
+
+    fn flaky() -> Result<(), Failed> {
+        Err(Failed::Transient("HTTP 618 <unknown status code>".into()))
+    }
+
+    #[test]
+    fn transient_failures_are_retried_with_doubling_waits() {
+        let (result, attempts, waits, reports) = run_retrying(vec![flaky(), flaky(), Ok(())]);
+        assert!(result.is_ok());
+        assert_eq!(attempts, 3);
+        assert_eq!(waits, [1, 2]);
+        assert_eq!(
+            reports,
+            [
+                "https://example.com/x: HTTP 618 <unknown status code>; 1s",
+                "https://example.com/x: HTTP 618 <unknown status code>; 2s",
+            ]
+        );
+    }
+
+    #[test]
+    fn retries_give_up_after_four_and_name_the_url() {
+        let (result, attempts, waits, reports) =
+            run_retrying((0..=RETRIES).map(|_| flaky()).collect());
+        let e = result.expect_err("gave up");
+        assert_eq!(
+            e.to_string(),
+            "https://example.com/x: HTTP 618 <unknown status code>"
+        );
+        assert_eq!(attempts, 5);
+        assert_eq!(waits, [1, 2, 4, 8]);
+        assert_eq!(reports.len(), 4);
+    }
+
+    #[test]
+    fn fatal_failures_are_not_retried() {
+        let (result, attempts, waits, reports) = run_retrying(vec![Err(Failed::Fatal(msg(
+            "https://example.com/x: HTTP 404 Not Found",
+        )))]);
+        assert!(result.expect_err("fatal").to_string().contains("HTTP 404"));
+        assert_eq!(attempts, 1);
+        assert!(waits.is_empty() && reports.is_empty());
     }
 
     #[test]
