@@ -93,13 +93,13 @@ impl FsStore {
             }
             file.sync_all()?;
             let digest = Digest(hasher.finalize().into());
-            if let Some(expected) = expected {
-                if *expected != digest {
-                    return Err(StoreError::Corrupt {
-                        expected: *expected,
-                        actual: digest,
-                    });
-                }
+            if let Some(expected) = expected
+                && *expected != digest
+            {
+                return Err(StoreError::Corrupt {
+                    expected: *expected,
+                    actual: digest,
+                });
             }
             file.set_permissions(std::fs::Permissions::from_mode(OBJECT_MODE))?;
             let target = self.path_of(&digest);

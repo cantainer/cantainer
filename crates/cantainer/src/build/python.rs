@@ -247,10 +247,11 @@ fn pip_manifest(tools: &Path, py: &str, rw: &[&Path], home: &Path, network: bool
     if network {
         m.push_str(&format!(", {RESOLVER}"));
     }
-    if let Ok(dir) = std::env::var("CANT_BUILD_PYPI_FIND_LINKS") {
-        if cfg!(debug_assertions) && !dir.is_empty() {
-            m.push_str(&format!(", {}", toml_path(Path::new(&dir))));
-        }
+    if let Ok(dir) = std::env::var("CANT_BUILD_PYPI_FIND_LINKS")
+        && cfg!(debug_assertions)
+        && !dir.is_empty()
+    {
+        m.push_str(&format!(", {}", toml_path(Path::new(&dir))));
     }
     m.push_str("]\n");
     m

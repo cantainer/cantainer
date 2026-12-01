@@ -168,10 +168,10 @@ fn adjusted(e: &Error, wait: Duration) -> Duration {
     }
     let wait = rate_limit_wait(wait);
     let until = std::time::Instant::now() + wait;
-    if let Ok(mut p) = PAUSE.lock() {
-        if p.is_none_or(|t| t < until) {
-            *p = Some(until);
-        }
+    if let Ok(mut p) = PAUSE.lock()
+        && p.is_none_or(|t| t < until)
+    {
+        *p = Some(until);
     }
     wait
 }
@@ -497,10 +497,10 @@ async fn manifest_at(
         return Err(msg("manifest too large"));
     }
     let digest = Digest::of_bytes(&bytes).to_string();
-    if let Some(expected) = expected {
-        if digest != expected {
-            return Err(msg(format!("registry sent {digest} for {expected}")));
-        }
+    if let Some(expected) = expected
+        && digest != expected
+    {
+        return Err(msg(format!("registry sent {digest} for {expected}")));
     }
     Ok((bytes.to_vec(), digest))
 }

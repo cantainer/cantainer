@@ -394,14 +394,14 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
                 ));
             }
         }
-        if let Source::Pypi { .. } = s {
-            if !is_module_name(&canfile.build.run) {
-                bad.push(format!(
-                    "build.run `{}`: for the python preset, the module to run with `python -m`, \
+        if let Source::Pypi { .. } = s
+            && !is_module_name(&canfile.build.run)
+        {
+            bad.push(format!(
+                "build.run `{}`: for the python preset, the module to run with `python -m`, \
                      e.g. mcp_server_fetch",
-                    canfile.build.run
-                ));
-            }
+                canfile.build.run
+            ));
         }
     }
     check_relative("build.run", &canfile.build.run, &mut bad);
@@ -418,10 +418,10 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
             bad.push(format!("build.args[{i}] contains a NUL byte"));
         }
     }
-    if let Some(b) = &canfile.build.base {
-        if let Err(e) = Base::parse(b) {
-            bad.push(format!("build.base: {e}"));
-        }
+    if let Some(b) = &canfile.build.base
+        && let Err(e) = Base::parse(b)
+    {
+        bad.push(format!("build.base: {e}"));
     }
     if let Some(l) = &canfile.build.license {
         check_url("build.license", l, opts, &mut bad);
@@ -455,13 +455,13 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
 
     let additions = additions(&runtime, &canfile.name);
     for a in &additions {
-        if let Addition::EnvSet { name, .. } = a {
-            if canfile.env.set.contains_key(*name) {
-                bad.push(format!(
-                    "env.set.{name} is set by the {} preset; remove it from the Canfile",
-                    runtime.preset()
-                ));
-            }
+        if let Addition::EnvSet { name, .. } = a
+            && canfile.env.set.contains_key(*name)
+        {
+            bad.push(format!(
+                "env.set.{name} is set by the {} preset; remove it from the Canfile",
+                runtime.preset()
+            ));
         }
     }
     let manifest = match can_manifest(&canfile, &runtime, &source, &additions) {

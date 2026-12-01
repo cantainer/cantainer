@@ -84,10 +84,11 @@ fn listed_sha256(release: &str, name: &str) -> Option<String> {
         }
         if in_sha256 {
             let mut f = line.split_whitespace();
-            if let (Some(h), Some(_size), Some(n)) = (f.next(), f.next(), f.next()) {
-                if n == name && h.len() == 64 {
-                    return Some(h.to_string());
-                }
+            if let (Some(h), Some(_size), Some(n)) = (f.next(), f.next(), f.next())
+                && n == name
+                && h.len() == 64
+            {
+                return Some(h.to_string());
             }
         }
     }

@@ -60,14 +60,14 @@ impl Context {
 
 /// Shows a path relative to home (`~/...`) when possible.
 pub fn display_path(path: &Path, home: &Path) -> String {
-    if home != Path::new("/") {
-        if let Ok(rest) = path.strip_prefix(home) {
-            return if rest.as_os_str().is_empty() {
-                "~".into()
-            } else {
-                format!("~/{}", rest.display())
-            };
-        }
+    if home != Path::new("/")
+        && let Ok(rest) = path.strip_prefix(home)
+    {
+        return if rest.as_os_str().is_empty() {
+            "~".into()
+        } else {
+            format!("~/{}", rest.display())
+        };
     }
     path.display().to_string()
 }
@@ -85,16 +85,16 @@ impl std::str::FromStr for UserGrant {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         // `PATH:rw`. A path that itself contains `:` can be granted as `PATH:r`.
-        if let Some((path, access)) = s.rsplit_once(':') {
-            if let Ok(access) = access.parse::<Access>() {
-                if path.is_empty() {
-                    return Err("empty path".into());
-                }
-                return Ok(UserGrant {
-                    path: path.into(),
-                    access,
-                });
+        if let Some((path, access)) = s.rsplit_once(':')
+            && let Ok(access) = access.parse::<Access>()
+        {
+            if path.is_empty() {
+                return Err("empty path".into());
             }
+            return Ok(UserGrant {
+                path: path.into(),
+                access,
+            });
         }
         if s.is_empty() {
             return Err("empty path".into());

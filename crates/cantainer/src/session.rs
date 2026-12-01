@@ -458,14 +458,15 @@ pub fn revert(mut s: Session, force: bool) -> Result<String, String> {
         ));
     }
     for c in &changes {
-        if let Some(b) = before.entries.get(&c.path) {
-            if matches!(b.kind, FileKind::File | FileKind::Symlink) && b.content.is_none() {
-                return Err(format!(
-                    "can't revert {}: the original was larger than {} KiB and wasn't kept",
-                    c.path,
-                    watch::MAX_BLOB / 1024
-                ));
-            }
+        if let Some(b) = before.entries.get(&c.path)
+            && matches!(b.kind, FileKind::File | FileKind::Symlink)
+            && b.content.is_none()
+        {
+            return Err(format!(
+                "can't revert {}: the original was larger than {} KiB and wasn't kept",
+                c.path,
+                watch::MAX_BLOB / 1024
+            ));
         }
     }
     let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();

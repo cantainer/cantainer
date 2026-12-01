@@ -180,10 +180,10 @@ pub fn intersect(parent: &Policy, child: &Policy) -> Policy {
     }
     for c in &child.env {
         for p in &parent.env {
-            if let Some(both) = c.intersect(p) {
-                if !out.env.contains(&both) {
-                    out.env.push(both);
-                }
+            if let Some(both) = c.intersect(p)
+                && !out.env.contains(&both)
+            {
+                out.env.push(both);
             }
         }
     }

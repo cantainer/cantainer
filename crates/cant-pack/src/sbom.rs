@@ -77,25 +77,24 @@ fn owners(paths: &[&std::path::Path]) -> BTreeMap<std::path::PathBuf, Package> {
         }
         names.sort();
         names.dedup();
-        if !names.is_empty() {
-            if let Ok(v) = Command::new("dpkg-query")
+        if !names.is_empty()
+            && let Ok(v) = Command::new("dpkg-query")
                 .args(["-W", "-f", "${Package} ${Version} ${Architecture}\n"])
                 .args(&names)
                 .output()
-            {
-                let text = String::from_utf8_lossy(&v.stdout);
-                let versions: BTreeMap<&str, (&str, &str)> = text
-                    .lines()
-                    .filter_map(|l| {
-                        let mut p = l.split(' ');
-                        Some((p.next()?, (p.next()?, p.next()?)))
-                    })
-                    .collect();
-                for pkg in out.values_mut() {
-                    if let Some((ver, arch)) = versions.get(pkg.name.as_str()) {
-                        pkg.version = (*ver).to_string();
-                        pkg.arch = (*arch).to_string();
-                    }
+        {
+            let text = String::from_utf8_lossy(&v.stdout);
+            let versions: BTreeMap<&str, (&str, &str)> = text
+                .lines()
+                .filter_map(|l| {
+                    let mut p = l.split(' ');
+                    Some((p.next()?, (p.next()?, p.next()?)))
+                })
+                .collect();
+            for pkg in out.values_mut() {
+                if let Some((ver, arch)) = versions.get(pkg.name.as_str()) {
+                    pkg.version = (*ver).to_string();
+                    pkg.arch = (*arch).to_string();
                 }
             }
         }

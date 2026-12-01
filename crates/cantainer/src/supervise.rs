@@ -197,10 +197,11 @@ mod linux {
                     continue;
                 }
                 for (pid, name) in left {
-                    if let Some(pid) = Pid::from_raw(pid) {
-                        if kill_process(pid, Signal::KILL).is_ok() && !killed.contains(&name) {
-                            killed.push(name);
-                        }
+                    if let Some(pid) = Pid::from_raw(pid)
+                        && kill_process(pid, Signal::KILL).is_ok()
+                        && !killed.contains(&name)
+                    {
+                        killed.push(name);
                     }
                 }
             }

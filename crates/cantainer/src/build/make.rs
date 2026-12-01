@@ -238,10 +238,10 @@ fn strip(
     };
     let mut lib_dirs: Vec<String> = Vec::new();
     for (found, _) in &r.found {
-        if let Some(d) = found.parent().map(|d| d.to_string_lossy().into_owned()) {
-            if !lib_dirs.contains(&d) {
-                lib_dirs.push(d);
-            }
+        if let Some(d) = found.parent().map(|d| d.to_string_lossy().into_owned())
+            && !lib_dirs.contains(&d)
+        {
+            lib_dirs.push(d);
         }
     }
     let body = format!(
@@ -611,13 +611,12 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         packages.push(deb(name, path.clone()));
         // A program names its loader by its unmerged path (`/lib/ld-linux-aarch64.so.1`), and
         // the can keeps that path: claim it there too.
-        if let Some(rest) = path.strip_prefix("usr/") {
-            if ["lib/", "lib64/", "bin/", "sbin/"]
+        if let Some(rest) = path.strip_prefix("usr/")
+            && ["lib/", "lib64/", "bin/", "sbin/"]
                 .iter()
                 .any(|t| rest.starts_with(t))
-            {
-                packages.push(deb(name, rest.to_string()));
-            }
+        {
+            packages.push(deb(name, rest.to_string()));
         }
     }
     for name in sys.copyright.keys() {

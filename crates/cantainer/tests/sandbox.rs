@@ -1479,10 +1479,10 @@ impl Connections {
             let mut parts = line.split(' ');
             if let (Some(method), Some(path), Some(version)) =
                 (parts.next(), parts.next(), parts.next())
+                && version.starts_with("HTTP/")
+                && path.starts_with("/v2/")
             {
-                if version.starts_with("HTTP/") && path.starts_with("/v2/") {
-                    requests.push(format!("{method} {path}"));
-                }
+                requests.push(format!("{method} {path}"));
             }
         }
     }

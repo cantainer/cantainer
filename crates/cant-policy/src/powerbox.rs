@@ -70,14 +70,15 @@ pub fn file_args(spec: &ArgSpec, args: &[OsString]) -> Vec<FileArg> {
     let mut out = Vec::new();
     let mut push = |index: usize, value: &OsStr, access: Option<Access>| {
         // An empty string or "-" (stdin/stdout) is never a file grant.
-        if let Some(access) = access {
-            if !value.is_empty() && value != "-" {
-                out.push(FileArg {
-                    index,
-                    value: value.to_owned(),
-                    access,
-                });
-            }
+        if let Some(access) = access
+            && !value.is_empty()
+            && value != "-"
+        {
+            out.push(FileArg {
+                index,
+                value: value.to_owned(),
+                access,
+            });
         }
     };
     for token in tokens {

@@ -653,10 +653,10 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
             plan.program.display()
         );
     }
-    if let catalog::Source::Can(_, digest) = &found.source {
-        if let Some(preset) = can_preset(&ctx.home, digest) {
-            print_preset(out, &preset);
-        }
+    if let catalog::Source::Can(_, digest) = &found.source
+        && let Some(preset) = can_preset(&ctx.home, digest)
+    {
+        print_preset(out, &preset);
     }
     outln!(out, "capabilities (without command-line files):");
     print_policy(out, &ctx, &plan.effective);

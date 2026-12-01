@@ -230,10 +230,10 @@ impl Fixture {
             .env("PATH", "/usr/bin:/bin")
             .env("LANG", "C")
             .env("CANT_BUILD_ALLOW_FILE_URLS", "1");
-        if !self.online {
-            if let Some(mirror) = debian_mirror() {
-                c.env("CANT_BUILD_DEBIAN_MIRROR", mirror);
-            }
+        if !self.online
+            && let Some(mirror) = debian_mirror()
+        {
+            c.env("CANT_BUILD_DEBIAN_MIRROR", mirror);
         }
         // Under `cargo llvm-cov`, keep the coverage of the `cant` processes too.
         if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {

@@ -567,13 +567,13 @@ impl Manifest {
                 "must be 1-64 characters of [A-Za-z0-9.+-]".into(),
             );
         }
-        if let Some(d) = &self.description {
-            if d.len() > 512 || d.contains('\n') {
-                bad(
-                    "description".into(),
-                    "must be one line of at most 512 bytes".into(),
-                );
-            }
+        if let Some(d) = &self.description
+            && (d.len() > 512 || d.contains('\n'))
+        {
+            bad(
+                "description".into(),
+                "must be one line of at most 512 bytes".into(),
+            );
         }
         match PathSpec::parse(&self.entrypoint.path, true) {
             Ok(PathSpec::Absolute(_) | PathSpec::Bare(_)) => {}
@@ -784,10 +784,12 @@ fn validate_option_name(key: &str) -> Result<(), String> {
         if ok_chars(long) && !long.starts_with('-') {
             return Ok(());
         }
-    } else if let Some(short) = key.strip_prefix('-') {
-        if short.chars().count() == 1 && ok_chars(short) && short != "-" {
-            return Ok(());
-        }
+    } else if let Some(short) = key.strip_prefix('-')
+        && short.chars().count() == 1
+        && ok_chars(short)
+        && short != "-"
+    {
+        return Ok(());
     }
     Err(format!(
         "`{key}` must be a short option (`-o`) or a long option (`--output`)"

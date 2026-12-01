@@ -66,16 +66,15 @@ pub fn plan(
     }
 
     // Inside another cant, its rights bound ours: say so plainly if it can't run the program.
-    if let Some(parent) = parent {
-        if !parent
+    if let Some(parent) = parent
+        && !parent
             .access_at(&built.program_canonical)
             .contains(Access::RX)
-        {
-            return Err(LaunchError::ParentCannotRun {
-                cant: manifest.name.clone(),
-                shown: display_path(&built.program_canonical, home),
-            });
-        }
+    {
+        return Err(LaunchError::ParentCannotRun {
+            cant: manifest.name.clone(),
+            shown: display_path(&built.program_canonical, home),
+        });
     }
 
     // The entrypoint must be a usable ELF executable; exec targets are best effort. A can's

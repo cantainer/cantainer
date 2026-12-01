@@ -106,13 +106,13 @@ impl Protected {
             for rel in list {
                 let literal = home.join(rel);
                 // Protect both the literal location and, if it is a symlink, its target.
-                if let Ok(canonical) = std::fs::canonicalize(&literal) {
-                    if canonical != literal {
-                        paths.push(ProtectedPath {
-                            path: canonical,
-                            max,
-                        });
-                    }
+                if let Ok(canonical) = std::fs::canonicalize(&literal)
+                    && canonical != literal
+                {
+                    paths.push(ProtectedPath {
+                        path: canonical,
+                        max,
+                    });
                 }
                 paths.push(ProtectedPath { path: literal, max });
             }

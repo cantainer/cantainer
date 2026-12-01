@@ -638,10 +638,12 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<Change> {
             .cloned()
             .collect();
         let (mut executes, benign) = classify(path, kind, b, a);
-        if let (Some(b), Some(a)) = (b, a) {
-            if b.mode != a.mode && a.mode & 0o111 != 0 && b.mode & 0o111 == 0 {
-                executes.push(format!("made executable ({:o} -> {:o})", b.mode, a.mode));
-            }
+        if let (Some(b), Some(a)) = (b, a)
+            && b.mode != a.mode
+            && a.mode & 0o111 != 0
+            && b.mode & 0o111 == 0
+        {
+            executes.push(format!("made executable ({:o} -> {:o})", b.mode, a.mode));
         }
         changes.push(Change {
             path: path.clone(),

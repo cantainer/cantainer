@@ -574,12 +574,11 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
             if let Some(dir) = found.parent() {
                 for variant in glob_last_component(&dir.join("glibc-hwcaps").join("*")) {
                     let candidate = variant.join(name);
-                    if candidate.is_file() {
-                        if let Some(c) = search.canonical(&candidate) {
-                            if seen_paths.insert(c.clone()) {
-                                out.libs.push(c);
-                            }
-                        }
+                    if candidate.is_file()
+                        && let Some(c) = search.canonical(&candidate)
+                        && seen_paths.insert(c.clone())
+                    {
+                        out.libs.push(c);
                     }
                 }
             }
@@ -709,11 +708,11 @@ mod tests {
         if let Ok(out) = std::process::Command::new("ldd").arg(&cat).output() {
             let text = String::from_utf8_lossy(&out.stdout);
             for line in text.lines() {
-                if let Some((_, rest)) = line.split_once("=> ") {
-                    if let Some(path) = rest.split_whitespace().next() {
-                        let p = std::fs::canonicalize(path).expect("ldd path exists");
-                        assert!(r.libs.contains(&p), "ldd found {p:?}, we did not: {r:?}");
-                    }
+                if let Some((_, rest)) = line.split_once("=> ")
+                    && let Some(path) = rest.split_whitespace().next()
+                {
+                    let p = std::fs::canonicalize(path).expect("ldd path exists");
+                    assert!(r.libs.contains(&p), "ldd found {p:?}, we did not: {r:?}");
                 }
             }
         }

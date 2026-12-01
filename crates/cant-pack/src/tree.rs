@@ -175,10 +175,10 @@ impl Tree {
                     if e.target.is_some() {
                         bad.push(format!("`{}`: a file has no target", e.path));
                     }
-                    if let Some(b) = &e.bundle {
-                        if !digest_ok(Some(&b.digest)) || Some(b.length) != e.size {
-                            bad.push(format!("`{}`: invalid bundle reference", e.path));
-                        }
+                    if let Some(b) = &e.bundle
+                        && (!digest_ok(Some(&b.digest)) || Some(b.length) != e.size)
+                    {
+                        bad.push(format!("`{}`: invalid bundle reference", e.path));
                     }
                 }
                 Kind::Dir => {
@@ -238,10 +238,10 @@ impl Tree {
                 ep.path
             ));
         }
-        if let Some(loader) = &ep.loader {
-            if kinds.get(loader.as_str()) != Some(&Kind::File) {
-                bad.push(format!("loader `{loader}` is not a file in the tree"));
-            }
+        if let Some(loader) = &ep.loader
+            && kinds.get(loader.as_str()) != Some(&Kind::File)
+        {
+            bad.push(format!("loader `{loader}` is not a file in the tree"));
         }
         for dir in &ep.library_path {
             if kinds.get(dir.as_str()) != Some(&Kind::Dir) {
