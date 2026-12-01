@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-01
+
 ### Changed
 
 - `cant pack` and `cant build` compress with xz at its best preset (9) instead of gzip: cans
@@ -363,7 +365,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.16...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.17...HEAD
+[0.0.17]: https://github.com/cantainer/cantainer/compare/v0.0.16...v0.0.17
 [0.0.16]: https://github.com/cantainer/cantainer/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/cantainer/cantainer/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/cantainer/cantainer/compare/v0.0.13...v0.0.14
