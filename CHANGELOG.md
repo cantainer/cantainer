@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-01
+
 ### Fixed
 
 - `cant build` retries downloads that fail for a reason that may pass: a connection error, 408,
@@ -338,7 +340,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.15...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.16...HEAD
+[0.0.16]: https://github.com/cantainer/cantainer/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/cantainer/cantainer/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/cantainer/cantainer/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/cantainer/cantainer/compare/v0.0.12...v0.0.13
