@@ -694,6 +694,134 @@ mod roundtrip {
     }
 
     #[test]
+    fn the_reader_refuses_layouts_that_are_not_cans_it_can_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let packed = pack_grep(&tmp);
+        let cases = std::cell::Cell::new(0);
+        // A copy of the can, changed by `edit`, then read.
+        let read = |edit: &dyn Fn(&Path)| {
+            cases.set(cases.get() + 1);
+            let case = tmp.join(format!("case{}", cases.get()));
+            assert!(
+                std::process::Command::new("cp")
+                    .arg("-a")
+                    .arg(&packed.dir)
+                    .arg(&case)
+                    .status()
+                    .expect("cp")
+                    .success()
+            );
+            edit(&case);
+            crate::layout::Reader::open(&case).and_then(|r| r.can())
+        };
+        let refused = |edit: &dyn Fn(&Path), want: &str| match read(edit) {
+            Err(Error::Invalid(e)) => assert!(e.join("; ").contains(want), "{e:?}: {want}"),
+            other => panic!("expected {want:?}, got {other:?}"),
+        };
+        let manifest = |f: fn(&mut serde_json::Value)| move |d: &Path| edit_manifest(d, f);
+
+        refused(
+            &|d| {
+                std::fs::write(d.join("oci-layout"), r#"{"imageLayoutVersion":"2.0.0"}"#)
+                    .expect("write")
+            },
+            "unsupported OCI layout version",
+        );
+        refused(
+            &|d| {
+                std::fs::write(
+                    d.join("index.json"),
+                    r#"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}"#,
+                )
+                .expect("write")
+            },
+            "exactly one can",
+        );
+        refused(
+            &|d| {
+                edit_index(d, |top, _| {
+                    top["manifests"][0]["mediaType"] = "text/plain".into()
+                })
+            },
+            "unexpected media type text/plain",
+        );
+        refused(
+            &|d| edit_index(d, |_, index| index["artifactType"] = "other".into()),
+            "not a can (artifactType)",
+        );
+        refused(
+            &|d| {
+                edit_index(d, |_, index| {
+                    index["manifests"][0]["platform"]["architecture"] = "s390x".into();
+                })
+            },
+            "this can has no build for",
+        );
+        refused(
+            &|d| {
+                edit_index(d, |_, index| {
+                    index["manifests"][0]["mediaType"] = crate::layout::INDEX_MEDIA_TYPE.into();
+                })
+            },
+            "platform entry is not an image manifest",
+        );
+        // A document whose descriptor lies about it, is too large to read, or names no digest.
+        refused(
+            &|d| edit_index(d, |_, index| index["manifests"][0]["size"] = 3.into()),
+            "doesn't match its descriptor",
+        );
+        refused(
+            &|d| {
+                edit_index(d, |_, index| {
+                    index["manifests"][0]["size"] = (17u64 << 20).into()
+                })
+            },
+            "is too large",
+        );
+        refused(
+            &|d| {
+                edit_index(d, |_, index| {
+                    index["manifests"][0]["digest"] = "md5:x".into()
+                })
+            },
+            "bad digest `md5:x`",
+        );
+        refused(
+            &manifest(|m| m["artifactType"] = "other".into()),
+            "not a can manifest",
+        );
+        refused(
+            &manifest(|m| {
+                m["annotations"][crate::layout::FORMAT_ANNOTATION] = "9".into();
+            }),
+            "can format 9 is not supported (this cant reads formats 1 and 2 and 3 and 4); a newer cant may",
+        );
+        refused(
+            &manifest(|m| {
+                m["annotations"]
+                    .as_object_mut()
+                    .expect("annotations")
+                    .remove(crate::layout::FORMAT_ANNOTATION);
+            }),
+            "can format (missing)",
+        );
+        refused(
+            &manifest(|m| m["layers"] = serde_json::json!([m["layers"][0].clone()])),
+            "a can needs a tree and an SBOM",
+        );
+        refused(
+            &manifest(|m| {
+                let layers = m["layers"].as_array_mut().expect("layers");
+                layers.swap(0, 1);
+            }),
+            "layers 0 and 1 must be the tree and the SBOM",
+        );
+        // Unchanged, it reads.
+        assert!(read(&|_| {}).is_ok());
+    }
+
+    #[test]
     fn installing_refuses_a_can_whose_parts_disagree() {
         use crate::layout::{
             BUNDLE_GZIP_MEDIA_TYPE, BUNDLE_XZ_MEDIA_TYPE, FILE_DIGEST_ANNOTATION,
