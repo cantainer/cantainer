@@ -749,4 +749,386 @@ mod tests {
         assert_eq!(expand_origin("$LIB/x", o), None);
         assert_eq!(expand_origin("lib", o), None);
     }
+
+    /// This machine's ELF machine number: libraries must match it to be found.
+    const HOST: u16 = if cfg!(target_arch = "x86_64") {
+        62
+    } else if cfg!(target_arch = "aarch64") {
+        183
+    } else {
+        243
+    };
+
+    /// A synthetic ELF file for the reader's tests: header, program headers, interpreter,
+    /// string table and dynamic section, all in one `PT_LOAD` at address 0 (so an address is
+    /// its file offset). Segments: `PT_LOAD`, then `PT_INTERP` (if any), then `PT_DYNAMIC` (if
+    /// anything is needed).
+    #[derive(Default)]
+    struct Synth {
+        is_32: bool,
+        big: bool,
+        interp: Option<&'static str>,
+        needed: Vec<&'static str>,
+        rpath: Option<&'static str>,
+        runpath: Option<&'static str>,
+    }
+
+    /// A change to a built file, for the malformed-file cases.
+    type Edit<'a> = &'a dyn Fn(&mut Built);
+
+    struct Built {
+        bytes: Vec<u8>,
+        /// File offset of the dynamic section.
+        dynamic: usize,
+    }
+
+    fn put(buf: &mut Vec<u8>, off: usize, len: usize, v: u64, little: bool) {
+        if buf.len() < off + len {
+            buf.resize(off + len, 0);
+        }
+        for i in 0..len {
+            let shift = 8 * if little { i } else { len - 1 - i };
+            buf[off + i] = (v >> shift) as u8;
+        }
+    }
+
+    impl Synth {
+        fn build(&self) -> Built {
+            let (is_64, little) = (!self.is_32, !self.big);
+            let (hdr, phent, word) = if is_64 { (64, 56, 8) } else { (52, 32, 4) };
+            let mut strtab = vec![0u8];
+            let mut entries: Vec<(u64, u64)> = Vec::new();
+            let strings = self
+                .needed
+                .iter()
+                .map(|n| (DT_NEEDED, *n))
+                .chain(self.rpath.map(|r| (DT_RPATH, r)))
+                .chain(self.runpath.map(|r| (DT_RUNPATH, r)));
+            for (tag, s) in strings {
+                entries.push((tag, strtab.len() as u64));
+                strtab.extend_from_slice(s.as_bytes());
+                strtab.push(0);
+            }
+            let has_dynamic = !entries.is_empty();
+            let nseg = 1 + usize::from(self.interp.is_some()) + usize::from(has_dynamic);
+            let interp: Vec<u8> = self
+                .interp
+                .map(|i| [i.as_bytes(), b"\0"].concat())
+                .unwrap_or_default();
+            let interp_at = hdr + phent * nseg;
+            let strtab_at = interp_at + interp.len();
+            let dynamic = (strtab_at + strtab.len()).next_multiple_of(8);
+            entries.push((DT_STRTAB, strtab_at as u64));
+            entries.push((DT_STRSZ, strtab.len() as u64));
+            entries.push((DT_NULL, 0));
+            let dyn_size = entries.len() * 2 * word;
+            let end = dynamic + if has_dynamic { dyn_size } else { 0 };
+
+            let mut b = vec![0u8; end];
+            b[..4].copy_from_slice(b"\x7fELF");
+            b[4] = if is_64 { 2 } else { 1 };
+            b[5] = if little { 1 } else { 2 };
+            b[6] = 1;
+            put(&mut b, 16, 2, 3, little); // ET_DYN
+            put(&mut b, 18, 2, u64::from(HOST), little);
+            let (phoff, phentsize, phnum) = if is_64 { (32, 54, 56) } else { (28, 42, 44) };
+            put(&mut b, phoff, word, hdr as u64, little);
+            put(&mut b, phentsize, 2, phent as u64, little);
+            put(&mut b, phnum, 2, nseg as u64, little);
+            let mut segs = vec![(PT_LOAD, 0, end)];
+            if self.interp.is_some() {
+                segs.push((PT_INTERP, interp_at, interp.len()));
+            }
+            if has_dynamic {
+                segs.push((PT_DYNAMIC, dynamic, dyn_size));
+            }
+            let (o, v, f) = if is_64 { (8, 16, 32) } else { (4, 8, 16) };
+            for (i, (kind, off, size)) in segs.into_iter().enumerate() {
+                let ph = hdr + i * phent;
+                put(&mut b, ph, 4, u64::from(kind), little);
+                put(&mut b, ph + o, word, off as u64, little);
+                put(&mut b, ph + v, word, off as u64, little);
+                put(&mut b, ph + f, word, size as u64, little);
+            }
+            b[interp_at..strtab_at].copy_from_slice(&interp);
+            b[strtab_at..strtab_at + strtab.len()].copy_from_slice(&strtab);
+            if has_dynamic {
+                for (i, (t, val)) in entries.iter().enumerate() {
+                    let at = dynamic + i * 2 * word;
+                    put(&mut b, at, word, *t, little);
+                    put(&mut b, at + word, word, *val, little);
+                }
+            }
+            Built { bytes: b, dynamic }
+        }
+    }
+
+    /// Rewrites the first dynamic entry tagged `tag` (64-bit little-endian files only).
+    fn set_dyn(b: &mut Built, tag: u64, new_tag: u64, val: u64) {
+        let mut at = b.dynamic;
+        loop {
+            let t = uint(&b.bytes[at..at + 8], true);
+            assert_ne!(t, DT_NULL, "no dynamic entry {tag}");
+            if t == tag {
+                put(&mut b.bytes, at, 8, new_tag, true);
+                put(&mut b.bytes, at + 8, 8, val, true);
+                return;
+            }
+            at += 16;
+        }
+    }
+
+    fn info(bytes: &[u8]) -> Result<DynInfo, ElfError> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("elf");
+        std::fs::write(&path, bytes).expect("write");
+        read_dyn_info(&path)
+    }
+
+    fn reason(bytes: &[u8]) -> &'static str {
+        match info(bytes) {
+            Err(ElfError::Malformed { reason, .. }) => reason,
+            other => panic!("not refused as malformed: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_class_and_byte_order_reads_the_same() {
+        for (is_32, big) in [(false, false), (false, true), (true, false), (true, true)] {
+            let bytes = Synth {
+                is_32,
+                big,
+                interp: Some("/lib/ld-test.so.1"),
+                needed: vec!["liba.so.1", "libb.so.2"],
+                rpath: Some("/r1:/r2"),
+                runpath: Some("$ORIGIN/lib"),
+            }
+            .build()
+            .bytes;
+            let i = info(&bytes).expect("reads");
+            let kind = Kind {
+                is_64: !is_32,
+                little: !big,
+                machine: HOST,
+            };
+            assert_eq!(i.kind, Some(kind));
+            assert_eq!(i.interp.as_deref(), Some("/lib/ld-test.so.1"));
+            assert_eq!(i.needed, ["liba.so.1", "libb.so.2"]);
+            assert_eq!(i.rpath, ["/r1", "/r2"]);
+            assert_eq!(i.runpath, ["$ORIGIN/lib"]);
+            let dir = tempfile::tempdir().expect("tempdir");
+            std::fs::write(dir.path().join("e"), &bytes).expect("write");
+            assert_eq!(kind_of(&dir.path().join("e")), Some(kind));
+        }
+        // Statically linked: no interpreter, no dynamic section.
+        let i = info(&Synth::default().build().bytes).expect("static");
+        assert!(i.interp.is_none() && i.needed.is_empty(), "{i:?}");
+    }
+
+    #[test]
+    fn malformed_files_are_refused_with_a_reason() {
+        let good = || {
+            Synth {
+                interp: Some("/lib/ld.so"),
+                needed: vec!["liba.so"],
+                ..Synth::default()
+            }
+            .build()
+        };
+        let edit = |f: &dyn Fn(&mut Built)| {
+            let mut b = good();
+            f(&mut b);
+            reason(&b.bytes)
+        };
+        // Program header i starts at 64 + 56 i: 0 is PT_LOAD, 1 PT_INTERP, 2 PT_DYNAMIC.
+        let ph = |i: usize, field: usize| 64 + 56 * i + field;
+        let cases: [(Edit<'_>, &str); 16] = [
+            (&|b| b.bytes[4] = 3, "unknown ELF class"),
+            (&|b| b.bytes[5] = 3, "unknown byte order"),
+            (&|b| b.bytes.truncate(60), "truncated header"),
+            (&|b| b.bytes.truncate(40), "not an ELF file"),
+            (
+                &|b| put(&mut b.bytes, 56, 2, MAX_PHNUM + 1, true),
+                "bad program header table",
+            ),
+            (
+                &|b| put(&mut b.bytes, 54, 2, 8, true),
+                "bad program header table",
+            ),
+            (
+                &|b| put(&mut b.bytes, 32, 8, 1 << 20, true),
+                "truncated file",
+            ),
+            (
+                &|b| put(&mut b.bytes, ph(1, 32), 8, 0, true),
+                "bad PT_INTERP",
+            ),
+            (
+                &|b| put(&mut b.bytes, ph(1, 32), 8, MAX_INTERP + 1, true),
+                "bad PT_INTERP",
+            ),
+            (
+                &|b| put(&mut b.bytes, ph(2, 32), 8, MAX_DYNAMIC + 1, true),
+                "PT_DYNAMIC too large",
+            ),
+            (
+                &|b| set_dyn(b, DT_STRTAB, 0x6fff_0000, 0),
+                "dynamic section without string table",
+            ),
+            (
+                &|b| set_dyn(b, DT_STRSZ, DT_STRSZ, MAX_STRTAB + 1),
+                "string table too large",
+            ),
+            (
+                &|b| set_dyn(b, DT_STRTAB, DT_STRTAB, 1 << 40),
+                "string table outside loaded segments",
+            ),
+            (
+                &|b| put(&mut b.bytes, ph(0, 8), 8, u64::MAX, true),
+                "string table offset overflow",
+            ),
+            (
+                &|b| set_dyn(b, DT_NEEDED, DT_NEEDED, 1 << 20),
+                "bad string offset",
+            ),
+            (
+                &|b| set_dyn(b, DT_STRSZ, DT_STRSZ, 2),
+                "unterminated string",
+            ),
+        ];
+        for (f, want) in cases {
+            assert_eq!(edit(f), want);
+        }
+        // A dynamic section that needs nothing is fine, string table or not.
+        let mut b = good();
+        set_dyn(&mut b, DT_NEEDED, 0x6fff_0000, 0);
+        assert!(info(&b.bytes).expect("reads").needed.is_empty());
+        // What can't be read at all is an I/O error.
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(matches!(
+            read_dyn_info(&dir.path().join("missing")),
+            Err(ElfError::Io { .. })
+        ));
+        assert!(matches!(
+            read_dyn_info(dir.path()),
+            Err(ElfError::Io { .. })
+        ));
+        assert_eq!(kind_of(&dir.path().join("missing")), None);
+    }
+
+    #[test]
+    fn a_sysroot_is_searched_like_the_loader_does() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path())
+            .expect("canonical")
+            .join("root");
+        let t = triplet(HOST);
+        let write = |rel: &str, s: Synth| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&p, s.build().bytes).expect("write");
+            p
+        };
+        let lib = |needed: Vec<&'static str>| Synth {
+            needed,
+            ..Synth::default()
+        };
+        let prog = write(
+            "usr/bin/prog",
+            Synth {
+                interp: Some("/lib/ld-test.so"),
+                needed: vec![
+                    "libfoo.so.1",
+                    "/lib/libabs.so",
+                    "libgone.so",
+                    "libout.so",
+                    "libpriv.so",
+                    "libbar.so",
+                ],
+                runpath: Some("$ORIGIN/../lib/private:/opt/vendor/lib"),
+                ..Synth::default()
+            },
+        );
+        write("usr/lib/ld-test.so", Synth::default());
+        // libfoo needs libdeep, which needs libfoo again (seen once).
+        write(&format!("usr/lib/{t}/libfoo.so.1"), lib(vec!["libdeep.so"]));
+        write(
+            &format!("usr/lib/{t}/glibc-hwcaps/v3/libfoo.so.1"),
+            Synth::default(),
+        );
+        write("usr/lib64/libdeep.so", lib(vec!["libfoo.so.1"]));
+        write("usr/lib/libabs.so", Synth::default());
+        write("usr/lib/private/libpriv.so", Synth::default());
+        write("opt/vendor/lib/libbar.so", Synth::default());
+        // A 32-bit libbar earlier in the path ($ORIGIN comes first) is skipped: wrong kind.
+        write(
+            "usr/lib/private/libbar.so",
+            Synth {
+                is_32: true,
+                ..Synth::default()
+            },
+        );
+        // libout points out of the root: missing.
+        let outside = dir.path().join("libout.so");
+        std::fs::write(&outside, Synth::default().build().bytes).expect("write");
+        std::os::unix::fs::symlink(&outside, root.join(format!("usr/lib/{t}/libout.so")))
+            .expect("symlink");
+
+        let r = resolve_in(&prog, &root).expect("resolve_in");
+        assert_eq!(r.missing, ["libgone.so", "libout.so"], "{r:?}");
+        assert_eq!(
+            r.interpreter.as_deref(),
+            Some(root.join("usr/lib/ld-test.so").as_path())
+        );
+        assert_eq!(
+            r.interpreter_literal.as_deref(),
+            Some(Path::new("/lib/ld-test.so"))
+        );
+        let expected = [
+            format!("usr/lib/{t}/glibc-hwcaps/v3/libfoo.so.1"),
+            format!("usr/lib/{t}/libfoo.so.1"),
+            "usr/lib/libabs.so".into(),
+            "usr/lib/private/libpriv.so".into(),
+            "opt/vendor/lib/libbar.so".into(),
+            "usr/lib64/libdeep.so".into(),
+        ];
+        let expected: Vec<PathBuf> = expected.iter().map(|p| root.join(p)).collect();
+        assert_eq!(r.libs, expected);
+        assert_eq!(r.found.len(), 5, "{r:?}"); // every DT_NEEDED found, not the hwcaps one
+    }
+
+    #[test]
+    fn ld_so_conf_includes_and_skips_like_glibc() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = dir.path();
+        std::fs::create_dir(d.join("conf.d")).expect("mkdir");
+        std::fs::write(
+            d.join("ld.so.conf"),
+            "# a comment\n\nhwcap 0 nosegneg\ninclude conf.d/*.conf\n\
+             include /nonexistent/*.conf\nrelative/dir\n/abs/one # trailing\n/abs/one\n",
+        )
+        .expect("write");
+        std::fs::write(d.join("conf.d/b.conf"), "/abs/b\n").expect("write");
+        std::fs::write(d.join("conf.d/a.conf"), "/abs/a\n").expect("write");
+        std::fs::write(d.join("conf.d/skip.txt"), "/abs/skipped\n").expect("write");
+        // Includes itself: stops after a few levels instead of looping.
+        let looped = d.join("conf.d/z.conf");
+        std::fs::write(&looped, format!("include {}\n", looped.display())).expect("write");
+        let mut out = Vec::new();
+        parse_ld_so_conf(&d.join("ld.so.conf"), &mut out, 0);
+        let want: Vec<PathBuf> = ["/abs/a", "/abs/b", "/abs/one"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        assert_eq!(out, want);
+        // A missing file adds nothing; a pattern without `*` is itself.
+        parse_ld_so_conf(&d.join("nope"), &mut out, 0);
+        assert_eq!(out, want);
+        assert_eq!(
+            glob_last_component(Path::new("/a/b")),
+            [PathBuf::from("/a/b")]
+        );
+        assert!(glob_last_component(Path::new("/")).is_empty());
+        assert!(!system_dirs().is_empty());
+    }
 }
