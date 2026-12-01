@@ -457,9 +457,13 @@ fn program_for_lock(
             let pinned = &lock.runtime[arch];
             let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
             let top = node::top_dir(version, arch);
-            archive::unpack(&got.path, archive::Kind::TarXz, Some(&top), dest, |p| {
-                p == "bin/node"
-            })?;
+            archive::unpack(
+                &got.path,
+                archive::Kind::Tar(archive::Compression::Xz),
+                Some(&top),
+                dest,
+                |p| p == "bin/node",
+            )?;
             Ok(dest.join("bin/node"))
         }
         _ => {
@@ -468,6 +472,11 @@ fn program_for_lock(
             let run = &r.canfile.build.run;
             match archive::kind(&pinned.url) {
                 archive::Kind::Plain => Ok(got.path),
+                archive::Kind::Compressed(c) => {
+                    let program = dest.join(run);
+                    archive::place_compressed(&got.path, c, &program)?;
+                    Ok(program)
+                }
                 kind => {
                     archive::unpack(&got.path, kind, None, dest, |p| p == run)?;
                     let program = dest.join(run);

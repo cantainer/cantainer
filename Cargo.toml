@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.0.16"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/cantainer/cantainer"
 homepage = "https://github.com/cantainer/cantainer"
@@ -36,6 +36,15 @@ tar = { version = "0.4.46", default-features = false }
 flate2 = "1.1.11"
 # .tar.xz (Node's releases): pure Rust, not the C liblzma (verified 2026-11-29 on crates.io).
 lzma-rust2 = { version = "0.26.0", default-features = false, features = ["std", "xz"] }
+# More release formats (verified 2026-12-01 on crates.io), all pure Rust: zip archives (read
+# for their structure only; members are decompressed here, so no compression features and no
+# advisory-affected extract helpers; >= 9.0.5 for RUSTSEC-2026-0367..0548), bzip2 (its
+# default backend is libbz2-rs-sys, a Rust port), zstd (decoder only), and the CRC-32 that
+# zip members are checked against.
+zip = { version = "~9.7.3", default-features = false }
+bzip2 = "0.6.1"
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+crc32fast = "1.5.0"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = "1.1.8"

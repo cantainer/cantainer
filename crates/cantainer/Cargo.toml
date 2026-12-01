@@ -32,6 +32,10 @@ clap_mangen.workspace = true
 rustix = { workspace = true, features = ["process"] }
 flate2.workspace = true
 lzma-rust2.workspace = true
+zip.workspace = true
+bzip2.workspace = true
+ruzstd.workspace = true
+crc32fast.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true

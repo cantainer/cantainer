@@ -209,7 +209,15 @@ real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
 
 ### `binary`
 
-1. The `url` archive for each architecture, checked against the lock (and `checksums`).
+1. The `url` source for each architecture, checked against the lock (and `checksums`). The file
+   name says what it is: a tar archive (`.tar`, or compressed: `.tar.gz`/`.tgz`,
+   `.tar.xz`/`.txz`, `.tar.bz2`/`.tbz2`/`.tbz`, `.tar.zst`/`.tzst`), a zip archive (`.zip`;
+   members stored or compressed with deflate, bzip2, LZMA, xz or zstd, each checked against its
+   CRC-32), one compressed program (`.gz`, `.xz`, `.bz2`, `.zst`), or anything else: the
+   program itself. Archives are unpacked with the same rules whatever their format: regular
+   files only, no links, nothing outside the destination, at most 4 GiB and 100,000 files, and
+   every member exactly the size it claims. (Formats other than `.tar.gz`, `.tar.xz` and plain
+   files: 2026-12-01, `cant` 0.0.17.)
 2. `run` must be an ELF executable for that architecture. A static one runs directly; a dynamic
    one gets its library closure from the base's pinned packages (§4.4).
 3. Stripped (`--strip-all` for executables, `--strip-unneeded` for libraries), unless the

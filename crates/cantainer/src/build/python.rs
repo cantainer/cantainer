@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use cant_registry::fetch::Expect;
 use serde_json::Value;
 
-use super::archive::{self, Kind};
+use super::archive::{self, Compression, Kind};
 use super::canfile::{ARCHITECTURES, Lock, Pinned, Recipe, Wheel, python_minor};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
@@ -274,9 +274,13 @@ fn tools(env: &Env, py: &str, pinned: &Pinned) -> Result<PathBuf, String> {
         .join(format!(".{}-{}", pinned.sha256, std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let minor = python_minor(py);
-    archive::unpack(&got.path, Kind::TarGz, Some("python"), &tmp, |p| {
-        p == format!("bin/python{minor}") || p.starts_with(&format!("lib/python{minor}/"))
-    })?;
+    archive::unpack(
+        &got.path,
+        Kind::Tar(Compression::Gzip),
+        Some("python"),
+        &tmp,
+        |p| p == format!("bin/python{minor}") || p.starts_with(&format!("lib/python{minor}/")),
+    )?;
     std::fs::write(tmp.join("complete"), b"").map_err(|e| format!("{}: {e}", tmp.display()))?;
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&tmp, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -395,9 +399,13 @@ pub fn lock_elfs(
     let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
     let minor = python_minor(py);
     let python = dest.join("python");
-    archive::unpack(&got.path, Kind::TarGz, Some("python"), &python, |p| {
-        runtime_wanted(p, &minor)
-    })?;
+    archive::unpack(
+        &got.path,
+        Kind::Tar(Compression::Gzip),
+        Some("python"),
+        &python,
+        |p| runtime_wanted(p, &minor),
+    )?;
     let here = cant_pack::layout::this_platform().architecture;
     let tools = tools(env, py, &lock.runtime[&here])?;
     let staged = Staged::new(env, &r.canfile.name)?;
@@ -425,9 +433,13 @@ pub fn stage(
     let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
     let minor = python_minor(py);
     let python = staged.app.join("python");
-    archive::unpack(&got.path, Kind::TarGz, Some("python"), &python, |p| {
-        runtime_wanted(p, &minor)
-    })?;
+    archive::unpack(
+        &got.path,
+        Kind::Tar(Compression::Gzip),
+        Some("python"),
+        &python,
+        |p| runtime_wanted(p, &minor),
+    )?;
     let tools = tools(env, py, pinned)?;
     let site = python.join(format!("lib/python{minor}/site-packages"));
     install_wheels(lock, py, arch, env, &tools, staged, &site)?;

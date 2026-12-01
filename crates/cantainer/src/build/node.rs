@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use cant_registry::fetch::Expect;
 use serde_json::{Value, json};
 
-use super::archive::{self, Kind};
+use super::archive::{self, Compression, Kind};
 use super::canfile::{ARCHITECTURES, Lock, NpmPackage, PeerMeta, Pinned, Recipe};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
@@ -278,9 +278,13 @@ fn tools(env: &Env, version: &str, arch: &str, pinned: &Pinned) -> Result<PathBu
         .join(format!(".{}-{}", pinned.sha256, std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let top = top_dir(version, arch);
-    archive::unpack(&got.path, Kind::TarXz, Some(&top), &tmp, |p| {
-        p == "bin/node" || p.starts_with("lib/node_modules/npm/")
-    })?;
+    archive::unpack(
+        &got.path,
+        Kind::Tar(Compression::Xz),
+        Some(&top),
+        &tmp,
+        |p| p == "bin/node" || p.starts_with("lib/node_modules/npm/"),
+    )?;
     if !tmp.join("bin/node").is_file() {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(format!("{} has no {top}/bin/node", pinned.url));

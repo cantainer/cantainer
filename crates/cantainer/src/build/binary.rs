@@ -61,7 +61,7 @@ pub fn stage(
     let run = &r.canfile.build.run;
     let include = &r.canfile.build.include;
     match archive::kind(&pinned.url) {
-        kind @ (Kind::TarGz | Kind::TarXz) => {
+        kind @ (Kind::Tar(_) | Kind::Zip) => {
             let run_dir = Path::new(run)
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned());
@@ -79,11 +79,16 @@ pub fn stage(
             })?;
             staged.notes.borrow_mut().extend(u.notes);
         }
-        Kind::Plain => {
+        Kind::Plain | Kind::Compressed(_) => {
             if !include.is_empty() {
                 return Err("build.include needs an archive source".into());
             }
-            archive::place_plain(&got.path, &staged.app.join(run))?;
+            match archive::kind(&pinned.url) {
+                Kind::Compressed(c) => {
+                    archive::place_compressed(&got.path, c, &staged.app.join(run))?;
+                }
+                _ => archive::place_plain(&got.path, &staged.app.join(run))?,
+            }
         }
     }
     let program = staged.app.join(run);
