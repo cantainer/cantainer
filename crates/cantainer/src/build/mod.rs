@@ -152,6 +152,12 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
                         t.env.keys().cloned().collect::<Vec<_>>().join(", ")
                     ));
                 }
+                if !t.home.is_empty() {
+                    s.push_str(&format!(
+                        ", in a throwaway home with {}",
+                        t.home.keys().cloned().collect::<Vec<_>>().join(", ")
+                    ));
+                }
                 s
             }
             Some(t) => format!("run with {:?}", t.run.as_deref().unwrap_or_default()),
@@ -229,6 +235,15 @@ mod tests {
         assert!(
             a.contains("started with [\".\"] in an empty directory"),
             "{a}"
+        );
+        let h = explained(&MEMORY.replacen(
+            "mcp = true\n",
+            "mcp = true\nhome = { \".kube/config\" = \"x\", \".config/a\" = \"y\" }\n",
+            1,
+        ));
+        assert!(
+            h.contains("in a throwaway home with .config/a, .kube/config"),
+            "{h}"
         );
         let f = explained(canfile::tests::FETCH);
         for want in [

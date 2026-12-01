@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- Canfile `[test] home`: files for a throwaway home directory the test runs with, for a server
+  that won't start without its configuration (`{ ".kube/config" = "..." }`). Paths must stay
+  inside that directory; nothing of it goes into the can.
+
 ## [0.0.16] - 2026-12-01
 
 ### Fixed

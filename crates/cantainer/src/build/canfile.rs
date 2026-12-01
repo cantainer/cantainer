@@ -122,6 +122,22 @@ pub struct Test {
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     pub run: Option<Vec<String>>,
+    /// Files for a throwaway home directory the test runs with (`HOME`): relative path ->
+    /// contents, `{ ".kube/config" = "..." }`, for a server that won't start without its
+    /// configuration. Never in the can.
+    #[serde(default)]
+    pub home: BTreeMap<String, String>,
+}
+
+/// Whether `path` is a plain relative path inside a directory: no `..`, `.`, root or empty
+/// component, no NUL.
+fn is_inside(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains('\0')
+        && std::path::Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && !path.ends_with('/')
 }
 
 /// The generated part.
@@ -422,6 +438,13 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         for (i, a) in t.args.iter().chain(t.run.iter().flatten()).enumerate() {
             if a.contains('\0') {
                 bad.push(format!("test: argument {i} contains a NUL byte"));
+            }
+        }
+        for path in t.home.keys() {
+            if !is_inside(path) {
+                bad.push(format!(
+                    "test.home: `{path}` must be a relative path inside the home directory"
+                ));
             }
         }
     }
@@ -1236,6 +1259,28 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
         )
         .expect("test.args with mcp");
         assert_eq!(with_args.canfile.test.expect("test").args, ["."]);
+        // A throwaway home: relative paths inside it only.
+        let with_home = parse(
+            &MEMORY.replacen(
+                "mcp = true",
+                "mcp = true\nhome = { \".kube/config\" = \"x\" }",
+                1,
+            ),
+            Options::default(),
+        )
+        .expect("test.home");
+        assert_eq!(
+            with_home.canfile.test.expect("test").home[".kube/config"],
+            "x"
+        );
+        for path in ["/etc/x", "../x", "a/../b", "./a", "", "a/", "a\\u0000b"] {
+            let msg = err(&MEMORY.replacen(
+                "mcp = true",
+                &format!("mcp = true\nhome = {{ \"{path}\" = \"x\" }}"),
+                1,
+            ));
+            assert!(msg.contains("test.home:"), "{path}: {msg}");
+        }
         let g = [
             (
                 "arch = { amd64 = \"x86_64\", arm64 = \"arm64\" }",
