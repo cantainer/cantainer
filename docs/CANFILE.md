@@ -106,6 +106,7 @@ What CI runs after pulling the built can into an empty store, on every architect
 | `args` | With `mcp`: arguments to start the can with, in a new empty directory, so `["."]` gives a server that needs a directory (server-filesystem) that empty one and nothing else. Added 2026-11-29 (`cant` 0.0.11) for server-filesystem, which exits without one. |
 | `env` | Variables for the test run only (never in the can): `{ GITHUB_PERSONAL_ACCESS_TOKEN = "test" }`. |
 | `run` | Instead of `mcp`: arguments to run with, which must exit 0: `["--version"]`. |
+| `grant` | `--grant` options for the test run, as a user would give them: `["~/.kube/config"]`. A protected path (`~/.ssh`, `~/.kube`, …) is never granted by the manifest alone; the label names it, and the user grants it on the command line. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
 | `home` | Files for a throwaway home directory the test runs with (`HOME` points at it): relative path to contents, `{ ".kube/config" = "..." }`, for a server that won't start without its configuration. Paths must stay inside the directory. Never in the can. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
 
 A Canfile without `[test]` is refused in `cantainer/cans`.

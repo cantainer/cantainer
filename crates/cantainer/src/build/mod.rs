@@ -152,6 +152,9 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
                         t.env.keys().cloned().collect::<Vec<_>>().join(", ")
                     ));
                 }
+                if !t.grant.is_empty() {
+                    s.push_str(&format!(", granting {}", t.grant.join(", ")));
+                }
                 if !t.home.is_empty() {
                     s.push_str(&format!(
                         ", in a throwaway home with {}",
@@ -245,6 +248,12 @@ mod tests {
             h.contains("in a throwaway home with .config/a, .kube/config"),
             "{h}"
         );
+        let g = explained(&MEMORY.replacen(
+            "mcp = true\n",
+            "mcp = true\ngrant = [\"~/.kube/config\", \"~/.aws:rw\"]\n",
+            1,
+        ));
+        assert!(g.contains(", granting ~/.kube/config, ~/.aws:rw"), "{g}");
         let f = explained(canfile::tests::FETCH);
         for want in [
             "runtime:    CPython 3.12.16 from python-build-standalone 20261124 (python preset)",

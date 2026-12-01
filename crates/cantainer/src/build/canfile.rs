@@ -127,6 +127,10 @@ pub struct Test {
     /// configuration. Never in the can.
     #[serde(default)]
     pub home: BTreeMap<String, String>,
+    /// `--grant` options the test runs with, as a user would give them (`["~/.kube/config"]`):
+    /// a protected path can't be granted by the manifest alone.
+    #[serde(default)]
+    pub grant: Vec<String>,
 }
 
 /// Whether `path` is a plain relative path inside a directory: no `..`, `.`, root or empty
@@ -438,6 +442,11 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         for (i, a) in t.args.iter().chain(t.run.iter().flatten()).enumerate() {
             if a.contains('\0') {
                 bad.push(format!("test: argument {i} contains a NUL byte"));
+            }
+        }
+        for g in &t.grant {
+            if g.is_empty() || g.contains('\0') || g.starts_with('-') {
+                bad.push(format!("test.grant: `{g}` is not a path to grant"));
             }
         }
         for path in t.home.keys() {
@@ -1273,6 +1282,20 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             with_home.canfile.test.expect("test").home[".kube/config"],
             "x"
         );
+        let with_grant = parse(
+            &MEMORY.replacen("mcp = true", "mcp = true\ngrant = [\"~/.kube/config\"]", 1),
+            Options::default(),
+        )
+        .expect("test.grant");
+        assert_eq!(
+            with_grant.canfile.test.expect("test").grant,
+            ["~/.kube/config"]
+        );
+        for g in ["", "--all", "a\\u0000b"] {
+            let msg =
+                err(&MEMORY.replacen("mcp = true", &format!("mcp = true\ngrant = [\"{g}\"]"), 1));
+            assert!(msg.contains("test.grant:"), "{g}: {msg}");
+        }
         for path in ["/etc/x", "../x", "a/../b", "./a", "", "a/", "a\\u0000b"] {
             let msg = err(&MEMORY.replacen(
                 "mcp = true",

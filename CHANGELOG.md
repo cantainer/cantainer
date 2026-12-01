@@ -25,6 +25,8 @@ Security-relevant changes are listed under **Security**.
   no links, nothing outside the destination, size limits), and every member must be exactly the
   size it claims. Pure-Rust decoders: no new C code.
 
+- Canfile `[test] grant`: `--grant` options for the test run, for a server whose label names a
+  protected path (`~/.kube/config`), which only the user can grant.
 - Canfile `[test] home`: files for a throwaway home directory the test runs with, for a server
   that won't start without its configuration (`{ ".kube/config" = "..." }`). Paths must stay
   inside that directory; nothing of it goes into the can.
