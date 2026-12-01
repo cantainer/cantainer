@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-11-30: **Phases 0-4 and Phase 5 steps 5.0-5.2 and recipes 1-4 done; 0.0.14 released (`cant push --tag`, already-stripped binaries kept as they are). The cans CI publishes five servers (memory, filesystem, sequential-thinking, github, fetch). Next: the popular-server batches A-D (Phase 5), then Phase 6. Coverage on Codecov (informational).**
+Status as of 2026-12-01: **Phases 0-4 and Phase 5 steps 5.0-5.2 and recipes 1-4 done; 0.0.15 released (the node preset keeps the server's own package whole but source maps; unblocks `exa-mcp-server`). The cans CI publishes five servers (memory, filesystem, sequential-thinking, github, fetch). Next: the popular-server batches A-D (Phase 5), then Phase 6. Coverage on Codecov (informational).**
 
 ## Goal
 
@@ -327,7 +327,7 @@ here. Chosen from the survey (MCP-RUNTIMES.md §2) by popularity and by what eac
   **Status 2026-11-30:** context7, brave-search-mcp-server, firecrawl-mcp, notion-mcp-server and
   supabase-mcp-server published and tested by the cans CI (run 46451323463). Found:
   `exa-mcp-server` reads `skills/exa-agent/SKILL.md` from its own package at startup, and the
-  node preset dropped every `*.md`: fixed for 0.0.15 (the server's own package keeps
+  node preset dropped every `*.md`: fixed in 0.0.15, released 2026-12-01 (the server's own package keeps
   everything but source maps; maintainer's choice). `@stripe/mcp` is a relay to
   `mcp.stripe.com` and answers nothing without a real key: moved to batch B (maintainer).
 - **Batch B, a bridge to remote servers:** `mcp-remote` (stdio to a hosted server). With it: `@stripe/mcp` (also a relay; its recipe is in cans `ce04127`).
