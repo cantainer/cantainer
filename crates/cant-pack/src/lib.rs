@@ -88,7 +88,7 @@ mod tests {
 
 #[cfg(all(test, target_os = "linux"))]
 mod roundtrip {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use cant_manifest::Manifest;
 
@@ -610,10 +610,9 @@ mod roundtrip {
         assert!(msg(&[g], "7.can").contains("not a can"));
     }
 
-    #[test]
-    fn small_files_of_a_package_go_into_one_bundle() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+    /// Stages grep with a Python package of 41 small files (one bundle), a big file and a
+    /// license under `<tmp>/stage`; returns the manifest and the options that pack it.
+    fn stage_package(tmp: &Path) -> (Manifest, crate::pack::PackOptions) {
         let stage = tmp.join("stage");
         let pkg = stage.join("opt/can/grep/app/pkg");
         std::fs::create_dir_all(pkg.join("sub")).expect("mkdir");
@@ -645,6 +644,343 @@ mod roundtrip {
             }],
             ..Default::default()
         };
+        (m, opts)
+    }
+
+    /// Rewrites the image manifest of the single-platform can `dir` with `edit`, which may add
+    /// blobs with [`blob`]; the index and index.json above it follow.
+    fn edit_manifest(dir: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+        edit_index(dir, |_, index| {
+            let mut manifest = read_blob(dir, index["manifests"][0]["digest"].as_str().expect("d"));
+            edit(&mut manifest);
+            let (d, n) = blob(dir, &serde_json::to_vec(&manifest).expect("json"));
+            index["manifests"][0]["digest"] = d.into();
+            index["manifests"][0]["size"] = n.into();
+        });
+    }
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Write as _;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(bytes).expect("gzip");
+        e.finish().expect("gzip")
+    }
+
+    fn gunzip(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Read as _;
+        let mut out = Vec::new();
+        flate2::read::GzDecoder::new(bytes)
+            .read_to_end(&mut out)
+            .expect("gunzip");
+        out
+    }
+
+    /// The index in `layers` of the first layer of media type `media_type`.
+    fn layer_of(m: &serde_json::Value, media_type: &str) -> usize {
+        m["layers"]
+            .as_array()
+            .expect("layers")
+            .iter()
+            .position(|l| l["mediaType"] == media_type)
+            .unwrap_or_else(|| panic!("no {media_type} layer"))
+    }
+
+    #[test]
+    fn installing_refuses_a_can_whose_parts_disagree() {
+        use crate::layout::{BUNDLE_GZIP_MEDIA_TYPE, FILE_DIGEST_ANNOTATION, FILE_GZIP_MEDIA_TYPE};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let (m, opts) = stage_package(&tmp);
+        let packed = crate::pack::pack_with(&m, &tmp, &tmp.join("b.can"), &opts).expect("pack");
+        let config = String::from_utf8(
+            crate::layout::Reader::open(&packed.dir)
+                .expect("open")
+                .can()
+                .expect("can")
+                .config,
+        )
+        .expect("utf-8");
+        let cases = std::cell::Cell::new(0);
+        // A fresh copy of the can, its manifest edited, installed into a fresh data directory.
+        let install = |edit: &dyn Fn(&Path, &mut serde_json::Value)| {
+            cases.set(cases.get() + 1);
+            let case = tmp.join(format!("case{}", cases.get()));
+            assert!(
+                std::process::Command::new("cp")
+                    .arg("-a")
+                    .arg(&packed.dir)
+                    .arg(&case)
+                    .status()
+                    .expect("cp")
+                    .success()
+            );
+            edit_manifest(&case, |m| edit(&case, m));
+            crate::install::install(&case, &tmp.join(format!("data{}", cases.get())))
+        };
+        let refused = |edit: &dyn Fn(&Path, &mut serde_json::Value), want: &str| match install(edit)
+        {
+            Err(Error::Invalid(e)) => assert!(e.join("; ").contains(want), "{e:?}: {want}"),
+            other => panic!("expected {want:?}, got {other:?}"),
+        };
+        let set_config = |d: &Path, m: &mut serde_json::Value, bytes: &[u8]| {
+            let (digest, size) = blob(d, bytes);
+            m["config"]["digest"] = digest.into();
+            m["config"]["size"] = size.into();
+        };
+        // A blob's path in the layout `d`.
+        let blob_path = |d: &Path, digest: &serde_json::Value| {
+            let hex = digest
+                .as_str()
+                .expect("digest")
+                .trim_start_matches("sha256:");
+            d.join("blobs/sha256").join(hex)
+        };
+
+        refused(
+            &|d, m| set_config(d, m, b"\xff\xfe"),
+            "manifest is not UTF-8",
+        );
+        refused(
+            &|d, m| set_config(d, m, GREP.as_bytes()),
+            "manifest_version = 2",
+        );
+        refused(
+            &|d, m| {
+                let other = config.replace("path = \"$CAN/", "path = \"$CAN/elsewhere/");
+                assert_ne!(other, config, "{config}");
+                set_config(d, m, other.as_bytes());
+            },
+            "the manifest runs $CAN/elsewhere/",
+        );
+        refused(
+            &|_, m| m["layers"][2]["mediaType"] = "application/x-unknown".into(),
+            "unexpected layer type application/x-unknown",
+        );
+        refused(
+            &|_, m| {
+                let i = layer_of(m, FILE_GZIP_MEDIA_TYPE);
+                m["layers"][i]["annotations"] = serde_json::json!({});
+            },
+            "doesn't name its file's digest",
+        );
+        refused(
+            &|_, m| {
+                let i = layer_of(m, FILE_GZIP_MEDIA_TYPE);
+                m["layers"].as_array_mut().expect("layers").remove(i);
+            },
+            "is not a layer of the manifest",
+        );
+        refused(
+            &|_, m| {
+                let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
+                m["layers"].as_array_mut().expect("layers").remove(i);
+            },
+            "is not a layer",
+        );
+        // The compressed bundle's blob changed on disk.
+        refused(
+            &|d, m| {
+                let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
+                std::fs::write(blob_path(d, &m["layers"][i]["digest"]), b"junk").expect("write");
+            },
+            "doesn't match its digest",
+        );
+        // A well-formed gzip layer that gives something else than the bundle it names.
+        refused(
+            &|d, m| {
+                let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
+                let (digest, size) = blob(d, &gzip(b"something else"));
+                m["layers"][i]["digest"] = digest.into();
+                m["layers"][i]["size"] = size.into();
+            },
+            "doesn't decompress to its digest",
+        );
+        // A compressed file's blob changed on disk.
+        refused(
+            &|d, m| {
+                let i = layer_of(m, FILE_GZIP_MEDIA_TYPE);
+                std::fs::write(blob_path(d, &m["layers"][i]["digest"]), b"junk").expect("write");
+            },
+            "compressed blob doesn't match its digest",
+        );
+
+        // An uncompressed bundle (allowed, though `cant pack` compresses them) installs.
+        let can = install(&|d, m| {
+            let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
+            let gz = std::fs::read(blob_path(d, &m["layers"][i]["digest"])).expect("read");
+            let raw = gunzip(&gz);
+            let (digest, size) = blob(d, &raw);
+            assert_eq!(
+                digest,
+                m["layers"][i]["annotations"][FILE_DIGEST_ANNOTATION]
+            );
+            m["layers"][i] = serde_json::json!({
+                "mediaType": crate::layout::BUNDLE_MEDIA_TYPE,
+                "digest": digest,
+                "size": size,
+            });
+        })
+        .expect("a raw bundle installs");
+        let got =
+            std::fs::read_to_string(can.root.join("opt/can/grep/app/pkg/m07.py")).expect("read");
+        assert_eq!(got, "x = 7\n".repeat(50));
+
+        // Opened again: a file of another size, and a directory that isn't a can's.
+        let file = can.root.join("opt/can/grep/app/pkg/m07.py");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        std::fs::write(&file, "x = 7\n").expect("shrink");
+        match crate::install::open_installed(&can.dir) {
+            Err(Error::Invalid(e)) => assert!(e[0].contains("changed since it was installed")),
+            other => panic!("{other:?}"),
+        }
+        match crate::install::open_installed(&tmp) {
+            Err(Error::Invalid(e)) => assert!(e[0].contains("not an installed can"), "{e:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn packing_refuses_what_a_can_cannot_hold_and_notes_what_it_skips() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let stage = tmp.join("stage");
+        let s = |p: &str| stage.join(p).to_string_lossy().into_owned();
+        let grep = |include: Vec<String>, elf_roots: Vec<String>| {
+            let mut m = Manifest::from_toml_str(GREP).expect("manifest");
+            m.pack = Some(cant_manifest::PackSpec {
+                include,
+                elf_roots,
+                ..Default::default()
+            });
+            m
+        };
+        let staged = |sysroot: Option<PathBuf>| crate::pack::PackOptions {
+            stage_root: Some(stage.clone()),
+            sysroot,
+            ..Default::default()
+        };
+        let cases = std::cell::Cell::new(0);
+        let pack = |m: &Manifest, opts: &crate::pack::PackOptions| {
+            cases.set(cases.get() + 1);
+            crate::pack::pack_with(m, &tmp, &tmp.join(format!("{}.can", cases.get())), opts)
+        };
+        let refused = |m: &Manifest, opts: &crate::pack::PackOptions, want: &str| {
+            let e = pack(m, opts).expect_err(want);
+            assert!(e.to_string().contains(want), "{e}: {want}");
+        };
+
+        // The program is /usr/bin/grep; a staged usr/bin/grep would be the same path in the can.
+        let program = cant_policy::resolve_entrypoint(
+            &Manifest::from_toml_str(GREP).expect("manifest"),
+            &tmp,
+            None,
+        )
+        .expect("grep")
+        .0;
+        let staged_program = stage.join(program.strip_prefix("/").expect("absolute"));
+        std::fs::create_dir_all(staged_program.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&staged_program, "not grep\n").expect("write");
+        let parent = staged_program
+            .parent()
+            .expect("parent")
+            .to_string_lossy()
+            .into_owned();
+        refused(
+            &grep(vec![parent], vec![]),
+            &staged(None),
+            "would come from both",
+        );
+        std::fs::remove_file(&staged_program).expect("rm");
+
+        // An include that is not absolute (the tests run in the crate's directory).
+        refused(
+            &grep(vec!["src/glob.rs".into()], vec![]),
+            &staged(None),
+            "src/glob.rs: not an absolute file path",
+        );
+
+        // A sysroot without the loader, then with the loader but without the libraries.
+        let sysroot = tmp.join("sysroot");
+        std::fs::create_dir_all(&sysroot).expect("mkdir");
+        refused(
+            &grep(vec![], vec![]),
+            &staged(Some(sysroot.clone())),
+            "which isn't in",
+        );
+        let host = cant_launch::resolve_libraries(&program).expect("resolve");
+        let (Some(literal), Some(loader)) = (&host.interpreter_literal, &host.interpreter) else {
+            panic!("grep is dynamically linked: {host:?}");
+        };
+        let placed = cant_launch::in_merged_usr(&sysroot, &literal.to_string_lossy());
+        std::fs::create_dir_all(placed.parent().expect("parent")).expect("mkdir");
+        std::fs::copy(loader, &placed).expect("copy loader");
+        refused(
+            &grep(vec![], vec![]),
+            &staged(Some(sysroot)),
+            "needs libraries that weren't found",
+        );
+
+        // Notes, not errors: a socket, a helper whose libraries can't be read, and a `$CAN`
+        // path that the can doesn't have.
+        let app = stage.join("opt/can/grep");
+        std::fs::create_dir_all(app.join("helpers")).expect("mkdir");
+        std::fs::write(app.join("README"), "hi\n").expect("write");
+        let _socket = std::os::unix::net::UnixListener::bind(app.join("sock")).expect("socket");
+        let mut broken = b"\x7fELF".to_vec();
+        broken.resize(64, 0);
+        std::fs::write(app.join("helpers/broken"), &broken).expect("write");
+        let mut m = grep(
+            vec![s("opt/can/grep/README"), s("opt/can/grep/sock")],
+            vec![s("opt/can/grep/helpers")],
+        );
+        m.capabilities
+            .fs
+            .ro
+            .push("$CAN/opt/can/grep/missing".into());
+        let packed = pack(&m, &staged(None)).expect("pack");
+        let notes = packed.notes.join("\n");
+        for want in [
+            "(not a regular file)",
+            "unknown ELF class",
+            "$CAN/opt/can/grep/missing is not in the can",
+        ] {
+            assert!(notes.contains(want), "{want}: {notes}");
+        }
+
+        // A statically linked program needs no loader.
+        let st = app.join("bin/static");
+        std::fs::create_dir_all(st.parent().expect("parent")).expect("mkdir");
+        let mut elf = b"\x7fELF\x02\x01\x01".to_vec();
+        elf.resize(64, 0);
+        let machine: u16 = if cfg!(target_arch = "x86_64") {
+            62
+        } else {
+            183
+        };
+        elf[18..20].copy_from_slice(&machine.to_le_bytes());
+        std::fs::write(&st, &elf).expect("write");
+        std::fs::set_permissions(&st, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let mut m = grep(vec![], vec![]);
+        m.entrypoint.path = st.to_string_lossy().into_owned();
+        let packed = pack(&m, &staged(None)).expect("pack static");
+        let can = crate::layout::Reader::open(&packed.dir)
+            .expect("open")
+            .can()
+            .expect("can");
+        let tree: crate::tree::Tree = serde_json::from_slice(&can.tree).expect("tree");
+        assert_eq!(tree.entrypoint.path, "opt/can/grep/bin/static");
+        assert!(tree.entrypoint.loader.is_none() && tree.entrypoint.library_path.is_empty());
+    }
+
+    #[test]
+    fn small_files_of_a_package_go_into_one_bundle() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let (m, opts) = stage_package(&tmp);
+        let stage = tmp.join("stage");
+        let pkg = stage.join("opt/can/grep/app/pkg");
         let packed = crate::pack::pack_with(&m, &tmp, &tmp.join("b.can"), &opts).expect("pack");
         let reader = crate::layout::Reader::open(&packed.dir).expect("open");
         let can = reader.can().expect("can");
