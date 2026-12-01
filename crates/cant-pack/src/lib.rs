@@ -126,7 +126,7 @@ mod roundtrip {
         let again = crate::install::install(&packed.dir, &data).expect("again");
         assert_eq!(again.dir, can.dir);
 
-        // Format 2: file blobs that compress well are gzip, each naming its file's digest; the
+        // Format 4: file blobs that compress well are xz, each naming its file's digest; the
         // tree keeps the files' own digests, and what is installed is the files themselves.
         let reader = crate::layout::Reader::open(&packed.dir).expect("open");
         let c = reader.can().expect("can");
@@ -136,7 +136,7 @@ mod roundtrip {
         );
         let gz: Vec<_> = c.manifest.layers[2..]
             .iter()
-            .filter(|l| l.media_type == crate::layout::FILE_GZIP_MEDIA_TYPE)
+            .filter(|l| l.media_type == crate::layout::FILE_XZ_MEDIA_TYPE)
             .collect();
         assert!(!gz.is_empty(), "libraries compress");
         for l in &gz {
@@ -666,12 +666,20 @@ mod roundtrip {
         e.finish().expect("gzip")
     }
 
-    fn gunzip(bytes: &[u8]) -> Vec<u8> {
+    fn xz(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Write as _;
+        let mut e =
+            lzma_rust2::XzWriter::new(Vec::new(), crate::layout::xz_options(1)).expect("xz");
+        e.write_all(bytes).expect("xz");
+        e.finish().expect("xz")
+    }
+
+    fn unxz(bytes: &[u8]) -> Vec<u8> {
         use std::io::Read as _;
         let mut out = Vec::new();
-        flate2::read::GzDecoder::new(bytes)
+        lzma_rust2::XzReader::new(bytes, false)
             .read_to_end(&mut out)
-            .expect("gunzip");
+            .expect("unxz");
         out
     }
 
@@ -687,7 +695,10 @@ mod roundtrip {
 
     #[test]
     fn installing_refuses_a_can_whose_parts_disagree() {
-        use crate::layout::{BUNDLE_GZIP_MEDIA_TYPE, FILE_DIGEST_ANNOTATION, FILE_GZIP_MEDIA_TYPE};
+        use crate::layout::{
+            BUNDLE_GZIP_MEDIA_TYPE, BUNDLE_XZ_MEDIA_TYPE, FILE_DIGEST_ANNOTATION,
+            FILE_GZIP_MEDIA_TYPE, FILE_XZ_MEDIA_TYPE,
+        };
         let dir = tempfile::tempdir().expect("tempdir");
         let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
         let (m, opts) = stage_package(&tmp);
@@ -758,21 +769,21 @@ mod roundtrip {
         );
         refused(
             &|_, m| {
-                let i = layer_of(m, FILE_GZIP_MEDIA_TYPE);
+                let i = layer_of(m, FILE_XZ_MEDIA_TYPE);
                 m["layers"][i]["annotations"] = serde_json::json!({});
             },
             "doesn't name its file's digest",
         );
         refused(
             &|_, m| {
-                let i = layer_of(m, FILE_GZIP_MEDIA_TYPE);
+                let i = layer_of(m, FILE_XZ_MEDIA_TYPE);
                 m["layers"].as_array_mut().expect("layers").remove(i);
             },
             "is not a layer of the manifest",
         );
         refused(
             &|_, m| {
-                let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
+                let i = layer_of(m, BUNDLE_XZ_MEDIA_TYPE);
                 m["layers"].as_array_mut().expect("layers").remove(i);
             },
             "is not a layer",
@@ -780,16 +791,16 @@ mod roundtrip {
         // The compressed bundle's blob changed on disk.
         refused(
             &|d, m| {
-                let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
+                let i = layer_of(m, BUNDLE_XZ_MEDIA_TYPE);
                 std::fs::write(blob_path(d, &m["layers"][i]["digest"]), b"junk").expect("write");
             },
             "doesn't match its digest",
         );
-        // A well-formed gzip layer that gives something else than the bundle it names.
+        // A well-formed xz layer that gives something else than the bundle it names.
         refused(
             &|d, m| {
-                let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
-                let (digest, size) = blob(d, &gzip(b"something else"));
+                let i = layer_of(m, BUNDLE_XZ_MEDIA_TYPE);
+                let (digest, size) = blob(d, &xz(b"something else"));
                 m["layers"][i]["digest"] = digest.into();
                 m["layers"][i]["size"] = size.into();
             },
@@ -798,7 +809,7 @@ mod roundtrip {
         // A compressed file's blob changed on disk.
         refused(
             &|d, m| {
-                let i = layer_of(m, FILE_GZIP_MEDIA_TYPE);
+                let i = layer_of(m, FILE_XZ_MEDIA_TYPE);
                 std::fs::write(blob_path(d, &m["layers"][i]["digest"]), b"junk").expect("write");
             },
             "compressed blob doesn't match its digest",
@@ -806,9 +817,9 @@ mod roundtrip {
 
         // An uncompressed bundle (allowed, though `cant pack` compresses them) installs.
         let can = install(&|d, m| {
-            let i = layer_of(m, BUNDLE_GZIP_MEDIA_TYPE);
-            let gz = std::fs::read(blob_path(d, &m["layers"][i]["digest"])).expect("read");
-            let raw = gunzip(&gz);
+            let i = layer_of(m, BUNDLE_XZ_MEDIA_TYPE);
+            let xz = std::fs::read(blob_path(d, &m["layers"][i]["digest"])).expect("read");
+            let raw = unxz(&xz);
             let (digest, size) = blob(d, &raw);
             assert_eq!(
                 digest,
@@ -824,6 +835,28 @@ mod roundtrip {
         let got =
             std::fs::read_to_string(can.root.join("opt/can/grep/app/pkg/m07.py")).expect("read");
         assert_eq!(got, "x = 7\n".repeat(50));
+
+        // A format 3 can (gzip layers, as cant 0.0.16 and older packed) installs the same.
+        let old = install(&|d, m| {
+            m["annotations"][crate::layout::FORMAT_ANNOTATION] = "3".into();
+            for l in m["layers"].as_array_mut().expect("layers") {
+                let gz_type = match l["mediaType"].as_str() {
+                    Some(FILE_XZ_MEDIA_TYPE) => FILE_GZIP_MEDIA_TYPE,
+                    Some(BUNDLE_XZ_MEDIA_TYPE) => BUNDLE_GZIP_MEDIA_TYPE,
+                    _ => continue,
+                };
+                let raw = unxz(&std::fs::read(blob_path(d, &l["digest"])).expect("read"));
+                let (digest, size) = blob(d, &gzip(&raw));
+                l["mediaType"] = gz_type.into();
+                l["digest"] = digest.into();
+                l["size"] = size.into();
+            }
+        })
+        .expect("a format 3 can installs");
+        let got =
+            std::fs::read_to_string(old.root.join("opt/can/grep/app/pkg/m07.py")).expect("read");
+        assert_eq!(got, "x = 7\n".repeat(50));
+        assert!(old.root.join(&old.tree.entrypoint.path).is_file());
 
         // Opened again: a file of another size, and a directory that isn't a can's.
         let file = can.root.join("opt/can/grep/app/pkg/m07.py");
@@ -986,7 +1019,7 @@ mod roundtrip {
         let can = reader.can().expect("can");
         assert_eq!(
             can.manifest.annotations[crate::layout::FORMAT_ANNOTATION],
-            "3"
+            "4"
         );
         let tree: crate::tree::Tree = serde_json::from_slice(&can.tree).expect("tree");
         let in_bundle: Vec<_> = tree.entries.iter().filter(|e| e.bundle.is_some()).collect();
@@ -1000,7 +1033,7 @@ mod roundtrip {
             can.manifest
                 .layers
                 .iter()
-                .any(|l| l.media_type == crate::layout::BUNDLE_GZIP_MEDIA_TYPE),
+                .any(|l| l.media_type == crate::layout::BUNDLE_XZ_MEDIA_TYPE),
             "compressed"
         );
         for name in ["big.dat", "LICENSE"] {

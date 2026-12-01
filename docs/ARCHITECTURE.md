@@ -377,6 +377,27 @@ in CANS.md section 11:
 - **Host allowlists need a network namespace and a proxy**; Landlock network rules are
   port-only. Open decision for the maintainer (CANS.md, Decision A).
 
+### Compression and source formats (2026-12-01, `cant` 0.0.17)
+
+**Cans: xz at preset 9 (can format 4).** Measured on an 83 MB Go binary: gzip -6 (formats 2-3)
+29.9% of the size, gzip -9 29.6%, xz -6 19.9%, xz -9 19.6%; unpacking 0.18 s (gzip) against
+0.66 s (xz). The maintainer chose the best ratio by default. The dictionary is capped at the file
+rounded up to a power of two (deterministic, and small files don't allocate 64 MiB); installing
+refuses an xz stream that needs more than 256 MiB. Rejected: gzip -9 (gains almost nothing);
+zstd (pure-Rust `ruzstd` encodes only at its fastest level; `zstd` binds the C library); a
+`--compress` option with gzip by default until users upgrade (the maintainer chose xz now).
+Older cants refuse format 4 cans with "a newer cant may".
+
+**Release sources: tar in any of none/gzip/xz/bzip2/zstd, zip, one compressed file.** One
+member writer for tar and zip (normalized paths, no links, limits, exact sizes). Zip archives are
+read with the `zip` crate for their structure only (`by_index_raw`, no compression features),
+and members are decompressed here with the same decoders as tar, then checked against their
+CRC-32: no second copy of `lzma-rust2` (zip 9.7 wants 0.25), no C zstd, and none of the crate's
+extract helpers, where its 2026 advisories were. Every `zip` without those advisories (>= 9.0.5)
+needs Rust 1.88, so the minimum Rust version went from 1.85 to 1.88 (maintainer's choice over a
+hand-written zip reader). Decoders are all pure Rust: flate2, lzma-rust2, bzip2 (libbz2-rs-sys
+backend), ruzstd.
+
 ## Where the code is
 
 | Concern | File |

@@ -23,10 +23,18 @@ pub const FILE_GZIP_MEDIA_TYPE: &str = "application/vnd.cantainer.can.file.v1+gz
 /// On a compressed layer: the SHA-256 of what it decompresses to (the file, or the bundle), as
 /// the tree names it.
 pub const FILE_DIGEST_ANNOTATION: &str = "org.cantainer.file.digest";
+/// One file, xz-compressed (format 4); otherwise as [`FILE_GZIP_MEDIA_TYPE`].
+pub const FILE_XZ_MEDIA_TYPE: &str = "application/vnd.cantainer.can.file.v1+xz";
+/// A bundle, xz-compressed (format 4); otherwise as [`BUNDLE_GZIP_MEDIA_TYPE`].
+pub const BUNDLE_XZ_MEDIA_TYPE: &str = "application/vnd.cantainer.can.bundle.v1+xz";
 /// The can format `cant pack` writes, and the newest it reads.
-pub const FORMAT: &str = "3";
-/// The formats this `cant` reads: 2 added compressed files, 3 bundles (and compressed ones).
-pub const FORMATS: &[&str] = &["1", "2", "3"];
+pub const FORMAT: &str = "4";
+/// The formats this `cant` reads: 2 added compressed files, 3 bundles (and compressed ones),
+/// 4 xz compression.
+pub const FORMATS: &[&str] = &["1", "2", "3", "4"];
+/// The memory an xz blob may make the decoder use, in KiB. `cant pack` writes at most a
+/// 64 MiB dictionary (preset 9), which needs about 65 MiB.
+pub const XZ_MEMORY_LIMIT_KIB: u32 = 256 * 1024;
 pub const BUNDLE_MEDIA_TYPE: &str = "application/vnd.cantainer.can.bundle.v1";
 /// A bundle, gzip-compressed (format 3); [`FILE_DIGEST_ANNOTATION`] names the bundle's own
 /// (uncompressed) digest, which the tree's bundle references use.
@@ -36,6 +44,16 @@ pub const INDEX_MEDIA_TYPE: &str = "application/vnd.oci.image.index.v1+json";
 pub const MANIFEST_MEDIA_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
 pub const FORMAT_ANNOTATION: &str = "org.cantainer.can.format";
 pub const REF_ANNOTATION: &str = "org.opencontainers.image.ref.name";
+
+/// xz at its best preset (9), with the dictionary no larger than the file needs: the file's
+/// size rounded up to a power of two (at least 4 KiB, at most the preset's 64 MiB). A larger
+/// dictionary gains nothing on a smaller file, and the encoder allocates all of it.
+pub fn xz_options(size: u64) -> lzma_rust2::XzOptions {
+    let mut o = lzma_rust2::XzOptions::with_preset(9);
+    let fits = u32::try_from(size.max(4096).next_power_of_two()).unwrap_or(u32::MAX);
+    o.lzma_options.dict_size = o.lzma_options.dict_size.min(fits);
+    o
+}
 
 /// Largest JSON or TOML document (index, manifest, config, tree) read into memory.
 const MAX_DOCUMENT: u64 = 16 << 20;
@@ -168,41 +186,39 @@ impl Writer {
         Ok(Descriptor::new(media_type, d, bytes.len() as u64))
     }
 
-    /// Adds a file as a gzip-compressed blob when that saves at least a tenth of it, else as
+    /// Adds a file as an xz-compressed blob when that saves at least a tenth of it, else as
     /// it is. Returns the layer's descriptor and the file's own digest and size (what the tree
-    /// records). Compression is deterministic (no name, no time in the header, fixed level),
-    /// so the same file always gives the same blob.
+    /// records). Compression is deterministic (fixed preset, single-threaded, a dictionary
+    /// sized by the file), so the same file always gives the same blob.
     pub fn put_file_compressed(&self, source: &Path) -> Result<(Descriptor, Digest, u64), Error> {
-        self.put_compressed(source, FILE_MEDIA_TYPE, FILE_GZIP_MEDIA_TYPE)
+        self.put_compressed(source, FILE_MEDIA_TYPE, FILE_XZ_MEDIA_TYPE)
     }
 
     /// [`Self::put_file_compressed`] for a bundle (spec §4.3).
     pub fn put_bundle_compressed(&self, source: &Path) -> Result<(Descriptor, Digest, u64), Error> {
-        self.put_compressed(source, BUNDLE_MEDIA_TYPE, BUNDLE_GZIP_MEDIA_TYPE)
+        self.put_compressed(source, BUNDLE_MEDIA_TYPE, BUNDLE_XZ_MEDIA_TYPE)
     }
 
     fn put_compressed(
         &self,
         source: &Path,
         raw_type: &str,
-        gzip_type: &str,
+        xz_type: &str,
     ) -> Result<(Descriptor, Digest, u64), Error> {
         use std::io::{Read, Write};
         let (d, size) = self.file_digest(source)?;
         let mut input = std::fs::File::open(source).map_err(|e| io_err(source, e))?;
-        let tmp = self.dir.join(format!("blobs/.gz-{}", d.hex()));
+        let tmp = self.dir.join(format!("blobs/.xz-{}", d.hex()));
         let file = std::fs::File::create(&tmp).map_err(|e| io_err(&tmp, e))?;
-        let mut gz = flate2::GzBuilder::new()
-            .mtime(0)
-            .operating_system(255)
-            .write(std::io::BufWriter::new(file), flate2::Compression::new(6));
+        let mut xz = lzma_rust2::XzWriter::new(std::io::BufWriter::new(file), xz_options(size))
+            .map_err(|e| io_err(&tmp, e))?;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
             let n = input.read(&mut buf).map_err(|e| io_err(source, e))?;
             if n == 0 {
                 break;
             }
-            gz.write_all(&buf[..n]).map_err(|e| io_err(&tmp, e))?;
+            xz.write_all(&buf[..n]).map_err(|e| io_err(&tmp, e))?;
         }
         // The file must not have changed since it was first hashed.
         if Digest::of_file(source).map_err(|e| io_err(source, e))? != d {
@@ -212,7 +228,7 @@ impl Writer {
                 source.display()
             )]));
         }
-        gz.finish()
+        xz.finish()
             .and_then(|w| w.into_inner().map_err(std::io::IntoInnerError::into_error))
             .and_then(|f| f.sync_all())
             .map_err(|e| io_err(&tmp, e))?;
@@ -228,7 +244,7 @@ impl Writer {
         } else {
             std::fs::rename(&tmp, &path).map_err(|e| io_err(&path, e))?;
         }
-        let mut desc = Descriptor::new(gzip_type, cd, compressed);
+        let mut desc = Descriptor::new(xz_type, cd, compressed);
         desc.annotations
             .insert(FILE_DIGEST_ANNOTATION.into(), d.to_string());
         Ok((desc, d, size))

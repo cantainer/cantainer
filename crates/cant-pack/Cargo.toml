@@ -18,8 +18,10 @@ cant-launch.workspace = true
 cant-manifest.workspace = true
 cant-policy.workspace = true
 cant-store.workspace = true
-# Gzip for file blobs (spec §2.2); the same flate2 cant build uses.
+# Gzip for file blobs of formats 2 and 3 (spec §2.2); the same flate2 cant build uses.
 flate2.workspace = true
+# xz for file and bundle blobs (format 4), pure Rust; the encoder for `cant pack`.
+lzma-rust2 = { workspace = true, features = ["encoder"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

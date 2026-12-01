@@ -72,6 +72,8 @@ image manifest per platform.
 | compressed file | `application/vnd.cantainer.can.file.v1+gzip` | One file as a gzip stream (format 2). The descriptor's digest is the SHA-256 of the compressed blob; its annotation `org.cantainer.file.digest` is the SHA-256 of the file it decompresses to, the digest the tree names. |
 | bundle | `application/vnd.cantainer.can.bundle.v1` | Concatenated contents of many small files, with no header (§4.3). |
 | compressed bundle | `application/vnd.cantainer.can.bundle.v1+gzip` | A bundle as one gzip stream (format 3); `org.cantainer.file.digest` is the bundle's own digest, which the tree's `bundle.digest` names. |
+| xz file | `application/vnd.cantainer.can.file.v1+xz` | One file as one xz stream (format 4); otherwise as a compressed file. |
+| xz bundle | `application/vnd.cantainer.can.bundle.v1+xz` | A bundle as one xz stream (format 4); otherwise as a compressed bundle. |
 
 - **One blob per file.** Identical files in different cans have the same digest, so a registry
   stores them once and a client downloads only blobs it does not have. A can MUST NOT use tar
@@ -84,6 +86,13 @@ image manifest per platform.
   MUST decompress at most the tree's `size` plus one byte, and MUST verify the result against
   the tree's digest. A runtime stores and deduplicates files by their own digest, so a
   compressed and an uncompressed blob of the same file are the same file once installed.
+- **xz (format 4).** A file or bundle MAY be one xz stream instead, under the same rules: about a
+  third smaller than gzip on executables (an 83 MB Go binary: 19.6% of its size against 29.9%),
+  for about four times the decompression time. The reference packer writes xz at preset 9,
+  single-threaded, with a CRC-64 check and the dictionary no larger than the file rounded up to
+  a power of two (at least 4 KiB, at most 64 MiB), so the output depends only on the file. A
+  runtime SHOULD refuse an xz stream that needs much more memory than that (the reference
+  runtime: 256 MiB).
 - Every digest referenced by the tree MUST appear in `layers`, as a file or bundle layer's digest
   or a compressed layer's `org.cantainer.file.digest`. A registry that garbage-collects
   unreferenced blobs would otherwise delete them. A layer not referenced by the tree (other than
@@ -91,8 +100,8 @@ image manifest per platform.
 - The manifest SHOULD stay under 4 MiB, which distribution-spec 1.1 says clients and registries
   should support. At about 170 bytes per layer descriptor, that is roughly 20,000 files. §4.3
   describes bundles for larger trees.
-- The `org.cantainer.can.format` annotation is `"3"` for this version (`"2"`: no compressed
-  bundles; `"1"`: no compression). A runtime MUST refuse a can with a format it doesn't know, so a runtime that
+- The `org.cantainer.can.format` annotation is `"4"` for this version (`"3"`: gzip only;
+  `"2"`: no compressed bundles; `"1"`: no compression). A runtime MUST refuse a can with a format it doesn't know, so a runtime that
   reads only format 1 refuses a format 2 can instead of misreading it.
 
 ## 3. The manifest
@@ -298,6 +307,8 @@ vulnerable or over-privileged version.
 | `application/vnd.cantainer.can.file.v1+gzip` | one file, gzip-compressed (format 2) |
 | `application/vnd.cantainer.can.bundle.v1` | concatenated small files |
 | `application/vnd.cantainer.can.bundle.v1+gzip` | a bundle, gzip-compressed (format 3) |
+| `application/vnd.cantainer.can.file.v1+xz` | one file, xz-compressed (format 4) |
+| `application/vnd.cantainer.can.bundle.v1+xz` | a bundle, xz-compressed (format 4) |
 | `application/vnd.cantainer.can.sources.v1` | `artifactType` of a source-code referrer (docs/CANS.md §8) |
 | `application/vnd.cyclonedx+json` | SBOM |
 | `application/vnd.dev.sigstore.bundle.v0.3+json` | signature |

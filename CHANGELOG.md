@@ -8,7 +8,22 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- `cant pack` and `cant build` compress with xz at its best preset (9) instead of gzip: cans
+  are about a third smaller (an 83 MB Go binary: 19.6% of its size instead of 29.9%), unpacking
+  takes about four times as long. This is can format 4 (`file.v1+xz`, `bundle.v1+xz`); cants
+  before 0.0.17 refuse it ("a newer cant may"). This cant still reads formats 1-3.
+- The minimum Rust version is 1.88 (the `zip` crate without known advisories needs it).
+
 ### Added
+
+- `cant build`, `binary` preset: sources as `.tar` and `.tar.bz2`/`.tbz2`/`.tbz`,
+  `.tar.zst`/`.tzst`, `.txz`; zip archives (members stored, deflate, bzip2, LZMA, xz or zstd,
+  each checked against its CRC-32), for releases such as HashiCorp's; and a single compressed
+  program (`.gz`, `.xz`, `.bz2`, `.zst`). All with the same rules as before (regular files only,
+  no links, nothing outside the destination, size limits), and every member must be exactly the
+  size it claims. Pure-Rust decoders: no new C code.
 
 - Canfile `[test] home`: files for a throwaway home directory the test runs with, for a server
   that won't start without its configuration (`{ ".kube/config" = "..." }`). Paths must stay

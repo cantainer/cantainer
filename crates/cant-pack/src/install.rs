@@ -23,9 +23,29 @@ use cant_store::{Digest, FsStore};
 
 use crate::Error;
 use crate::layout::{
-    BUNDLE_GZIP_MEDIA_TYPE, BUNDLE_MEDIA_TYPE, FILE_DIGEST_ANNOTATION, FILE_GZIP_MEDIA_TYPE,
-    FILE_MEDIA_TYPE, Reader,
+    BUNDLE_GZIP_MEDIA_TYPE, BUNDLE_MEDIA_TYPE, BUNDLE_XZ_MEDIA_TYPE, FILE_DIGEST_ANNOTATION,
+    FILE_GZIP_MEDIA_TYPE, FILE_MEDIA_TYPE, FILE_XZ_MEDIA_TYPE, Reader, XZ_MEMORY_LIMIT_KIB,
 };
+
+/// How a compressed layer is compressed: gzip (formats 2 and 3) or xz (format 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Codec {
+    Gzip,
+    Xz,
+}
+
+/// A reader that decompresses `r`. xz may not ask for more than [`XZ_MEMORY_LIMIT_KIB`].
+fn decoder<'a>(codec: Codec, r: impl Read + 'a) -> Box<dyn Read + 'a> {
+    let r = std::io::BufReader::new(r);
+    match codec {
+        Codec::Gzip => Box::new(flate2::read::GzDecoder::new(r)),
+        Codec::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
+            r,
+            false,
+            XZ_MEMORY_LIMIT_KIB,
+        )),
+    }
+}
 use crate::tree::{Kind, Limits, Tree};
 
 /// An installed can.
@@ -70,11 +90,12 @@ fn parse(config: &[u8], tree: &[u8]) -> Result<(Manifest, Tree), Error> {
 }
 
 /// Installs the can in the layout directory `layout` (or finds it already installed).
-/// Decompresses the bundle `bd` from its gzip blob `gz` into `staging`: the blob is checked
+/// Decompresses the bundle `bd` from its compressed blob `gz` into `staging`: the blob is checked
 /// first, at most the bundle's size (the end of its last file in the tree) plus one byte is
 /// written, and the result must be the bundle's digest.
 fn unpack_bundle(
     reader: &Reader,
+    codec: Codec,
     gz: &Digest,
     bd: &Digest,
     tree: &Tree,
@@ -97,7 +118,7 @@ fn unpack_bundle(
     std::fs::create_dir_all(staging).map_err(io(staging))?;
     let out = staging.join(bd.hex());
     let f = std::fs::File::open(&blob).map_err(io(&blob))?;
-    let mut dec = flate2::read::GzDecoder::new(std::io::BufReader::new(f)).take(size + 1);
+    let mut dec = decoder(codec, f).take(size + 1);
     let mut w = std::fs::File::create(&out).map_err(io(&out))?;
     std::io::copy(&mut dec, &mut w).map_err(io(&out))?;
     drop(w);
@@ -128,30 +149,33 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
         .iter()
         .map(|l| l.digest.as_str())
         .collect();
-    // A file's digest -> its gzip layer (format 2): the layer's own digest, and its size.
-    let mut gzipped: std::collections::BTreeMap<Digest, (Digest, u64)> =
+    // A file's digest -> its compressed layer (formats 2-4): the layer's own digest, and how
+    // it is compressed.
+    let mut compressed: std::collections::BTreeMap<Digest, (Digest, Codec)> =
         std::collections::BTreeMap::new();
     for l in &can.manifest.layers[2..] {
-        match l.media_type.as_str() {
-            FILE_MEDIA_TYPE | BUNDLE_MEDIA_TYPE => {}
-            FILE_GZIP_MEDIA_TYPE | BUNDLE_GZIP_MEDIA_TYPE => {
-                let file: Digest = l
-                    .annotations
-                    .get(FILE_DIGEST_ANNOTATION)
-                    .and_then(|d| d.parse().ok())
-                    .ok_or_else(|| {
-                        Error::Invalid(vec![format!(
-                            "compressed layer {} doesn't name its file's digest",
-                            l.digest
-                        )])
-                    })?;
-                gzipped.insert(file, (l.parsed_digest()?, l.size));
-            }
+        let codec = match l.media_type.as_str() {
+            FILE_MEDIA_TYPE | BUNDLE_MEDIA_TYPE => None,
+            FILE_GZIP_MEDIA_TYPE | BUNDLE_GZIP_MEDIA_TYPE => Some(Codec::Gzip),
+            FILE_XZ_MEDIA_TYPE | BUNDLE_XZ_MEDIA_TYPE => Some(Codec::Xz),
             other => {
                 return Err(Error::Invalid(vec![format!(
                     "unexpected layer type {other}"
                 )]));
             }
+        };
+        if let Some(codec) = codec {
+            let file: Digest = l
+                .annotations
+                .get(FILE_DIGEST_ANNOTATION)
+                .and_then(|d| d.parse().ok())
+                .ok_or_else(|| {
+                    Error::Invalid(vec![format!(
+                        "compressed layer {} doesn't name its file's digest",
+                        l.digest
+                    )])
+                })?;
+            compressed.insert(file, (l.parsed_digest()?, codec));
         }
     }
     // Compressed bundles, unpacked into a scratch directory next to the store while installing.
@@ -167,7 +191,7 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
                     }
                     if layer_digests.contains(d.to_string().as_str()) {
                         store.put_file(&reader.blob_path(&d), Some(&d))?;
-                    } else if let Some((gz, _)) = gzipped.get(&d) {
+                    } else if let Some((gz, codec)) = compressed.get(&d) {
                         // Decompressed into the store, which checks the file's digest; at most one
                         // byte more than the tree's size is read, so a bomb can't fill the disk.
                         let path = reader.blob_path(gz);
@@ -180,10 +204,7 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
                         }
                         let f = std::fs::File::open(&path).map_err(io(&path))?;
                         let size = e.size.unwrap_or(0);
-                        store.put_reader(
-                            flate2::read::GzDecoder::new(std::io::BufReader::new(f)).take(size + 1),
-                            Some(&d),
-                        )?;
+                        store.put_reader(decoder(*codec, f).take(size + 1), Some(&d))?;
                     } else {
                         return Err(Error::Invalid(vec![format!(
                             "{} is not a layer of the manifest",
@@ -198,12 +219,12 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
                     }
                     let path = if layer_digests.contains(b.digest.as_str()) {
                         reader.blob_path(&bd)
-                    } else if let Some((gz, _)) = gzipped.get(&bd) {
+                    } else if let Some((gz, codec)) = compressed.get(&bd) {
                         // A compressed bundle is unpacked once, checked, and then read like a plain one.
                         match unpacked.get(&bd) {
                             Some(p) => p.clone(),
                             None => {
-                                let p = unpack_bundle(&reader, gz, &bd, &tree, &staging)?;
+                                let p = unpack_bundle(&reader, *codec, gz, &bd, &tree, &staging)?;
                                 unpacked.insert(bd, p.clone());
                                 p
                             }
