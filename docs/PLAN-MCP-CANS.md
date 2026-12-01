@@ -330,6 +330,10 @@ here. Chosen from the survey (MCP-RUNTIMES.md §2) by popularity and by what eac
   node preset dropped every `*.md`: fixed in 0.0.15, released 2026-12-01 (the server's own package keeps
   everything but source maps; maintainer's choice). `@stripe/mcp` is a relay to
   `mcp.stripe.com` and answers nothing without a real key: moved to batch B (maintainer).
+  **Done 2026-12-01:** the cans CI on 0.0.15 (run 46711261755) published and tested all six,
+  exa included. The cans CI now merges every recipe in parallel and pushes three at a time
+  (no 429s with 11 cans). GitHub's download servers sometimes answer HTTP 618; `get-cant.sh`
+  retries, but `cant build`'s own downloads (`cant-registry` `fetch`) don't yet.
 - **Batch B, a bridge to remote servers:** `mcp-remote` (stdio to a hosted server). With it: `@stripe/mcp` (also a relay; its recipe is in cans `ce04127`).
   Decide here how to test a can that needs a live remote (a test-mode key as a CI secret, or
   a test that only checks the remote was reached). 90% of
