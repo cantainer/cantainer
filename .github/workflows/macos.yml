@@ -1,0 +1,24 @@
+name: macos
+
+# Linux-only code is cfg-gated; the workspace must still build on macOS, where the maintainer
+# edits it. This was a job in ci.yml until 2026-12-01, when macOS runners were often
+# unavailable: queued jobs were cancelled after about 15 minutes and took whole CI runs with
+# them. Weekly and on demand now; a missing cfg gate also shows up at once on the
+# maintainer's Mac.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo check --workspace --all-targets

@@ -122,13 +122,8 @@ jobs:
         env:
           CANT_TEST_REGISTRY: 127.0.0.1:5000
 
-  macos:
-    # Linux-only code is cfg-gated; the workspace must still build on macOS for editing.
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup show
-      - run: cargo check --workspace --all-targets
+  # The macOS build check is in macos.yml (weekly and on demand): macOS runners were often
+  # unavailable, which cancelled whole CI runs (2026-12-01).
 
   # ---- Cans across distributions -------------------------------------------------------------
   # A can carries its own libc and ELF loader: one packed on Ubuntu must run on Fedora, and the
