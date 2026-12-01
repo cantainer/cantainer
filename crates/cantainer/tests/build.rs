@@ -967,10 +967,19 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
         .env("PATH", "/usr/bin:/bin")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit())
         .spawn()
         .expect("run");
-    use std::io::Write;
+    let stdout = mcp_tools(&mut child);
+    assert!(stdout.contains("create_entities"), "{stdout}");
+}
+
+/// Sends MCP `initialize` and `tools/list` to a server and returns what it wrote to stdout up to
+/// the `tools/list` answer, waiting for it as long as it takes (at most two minutes: a server
+/// starting under coverage instrumentation, beside other builds, can take a while). Then closes
+/// stdin and ends the server.
+fn mcp_tools(child: &mut std::process::Child) -> String {
+    use std::io::{BufRead as _, Write as _};
     let mut stdin = child.stdin.take().expect("stdin");
     stdin
         .write_all(
@@ -979,15 +988,38 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
               {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
         )
         .expect("write");
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    let stdout = child.stdout.take().expect("stdout");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut text = String::new();
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        let Ok(line) = rx.recv_timeout(left) else {
+            break; // the server ended, or time is up
+        };
+        text.push_str(&line);
+        text.push('\n');
+        if line.contains("\"id\":2") {
+            break;
+        }
+    }
     drop(stdin);
-    let o = child.wait_with_output().expect("wait");
-    let stdout = String::from_utf8_lossy(&o.stdout);
+    let _ = child.kill();
+    let _ = child.wait();
     assert!(
-        stdout.contains("\"id\":2") && stdout.contains("create_entities"),
-        "{}",
-        out(&o)
+        text.contains("\"id\":2"),
+        "no answer to tools/list:\n{text}"
     );
+    text
 }
 
 /// Needs the network (PyPI, python-build-standalone on GitHub, snapshot.debian.org):
@@ -1028,20 +1060,6 @@ fn a_python_mcp_server_is_locked_built_and_answers() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("run");
-    {
-        use std::io::Write as _;
-        let stdin = child.stdin.as_mut().expect("stdin");
-        stdin
-            .write_all(
-                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"0\"}}}\n\
-                  {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\
-                  {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
-            )
-            .expect("write");
-    }
-    std::thread::sleep(std::time::Duration::from_secs(8));
-    drop(child.stdin.take());
-    let output = child.wait_with_output().expect("wait");
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = mcp_tools(&mut child);
     assert!(text.contains("\"name\":\"fetch\""), "{text}");
 }
