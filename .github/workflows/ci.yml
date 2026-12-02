@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show
       - name: Install programs used by the demo tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends vim curl jq tree ripgrep
+        run: dev/apt-install.sh vim curl jq tree ripgrep
       - run: cargo test --workspace --lib --bins
       - name: Doc tests and manifest validation
         run: cargo test --workspace --doc
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show
       - name: Install programs used by the demo tests
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends vim curl jq tree ripgrep
+        run: dev/apt-install.sh vim curl jq tree ripgrep
       - name: Kernel support
         run: |
           uname -r
@@ -68,7 +68,7 @@ jobs:
         with:
           tool: cargo-llvm-cov
       - name: Programs the tests use
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends vim curl jq tree ripgrep binutils
+        run: dev/apt-install.sh vim curl jq tree ripgrep binutils
       - name: Local OCI registry for the push/pull tests
         run: dev/registry.sh install && dev/registry.sh start
       - name: Coverage
@@ -98,8 +98,7 @@ jobs:
       - run: rustup show && rustup target add ${{ matrix.target }}
       - name: C cross compilers (for ring)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang llvm musl-tools \
+          dev/apt-install.sh clang llvm musl-tools \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
         env:
@@ -115,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add aarch64-unknown-linux-musl
       - name: Install programs used by the demo tests, and musl-gcc (for ring)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends vim curl jq tree ripgrep musl-tools
+        run: dev/apt-install.sh vim curl jq tree ripgrep musl-tools
       - run: cargo run --quiet --target aarch64-unknown-linux-musl -p cantainer -- check || true
       - run: dev/registry.sh install && dev/registry.sh start
       - run: cargo test --workspace --locked --target aarch64-unknown-linux-musl
@@ -135,7 +134,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add x86_64-unknown-linux-musl
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - run: dev/apt-install.sh musl-tools
       - run: cargo build --release --locked --target x86_64-unknown-linux-musl -p cantainer
       - uses: actions/upload-artifact@v4
         with:
@@ -249,7 +248,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add aarch64-unknown-linux-musl
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - run: dev/apt-install.sh musl-tools
       - run: cargo build --release --locked --target aarch64-unknown-linux-musl -p cantainer
       - uses: actions/upload-artifact@v4
         with:
