@@ -226,6 +226,9 @@ Earlier list (as of 2026-11-16):
 
 Backlog: CANS.md §14 and VISION.md (host allowlist, `/proc/self/exe` and bundled helpers,
 `git config` in the git cant, base cans, composefs).
+Host allowlist research and recommended approach (2026-12-02, proposal awaiting the maintainer's
+OK): docs/NETWORK-ALLOWLIST.md (netns + CONNECT proxy on the watched-cant supervisor, AppArmor
+profile in the `.deb`, spike first).
 
 Open items:
 - The old `CRATES_TOKEN` was revoked (2026-11-16). The new one (repository secret, for the

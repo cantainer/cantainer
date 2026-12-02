@@ -61,6 +61,10 @@ Options:
 **Decided: option 2; option 1 goes to the backlog.** The demo claim becomes "can't read
 `~/.ssh`, can't touch your files, and its network access is on the label", which is true.
 
+*Research 2026-12-02:* [NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md) revisits option 1 (prior
+art, the Ubuntu AppArmor restriction and packaging, kernel alternatives, the recipes behind a
+proxy) and recommends building it for 0.2.0 after a spike. Proposal, not yet decided.
+
 ### Decision B: Node and Python servers are heavier than the example suggests
 
 GitHub's own MCP server is a **static Go binary** (MIT): one file, no closure, an ideal first can.
@@ -627,7 +631,8 @@ elsewhere works with a token; anonymous pulls are refused.
 ## 14. Backlog
 
 - **Host allowlist enforcement** (Decision A): user + network namespace with a `CONNECT` proxy
-  sidecar, §7.3. Shares machinery with the v2 mount namespaces.
+  sidecar, §7.3. Shares machinery with the v2 mount namespaces. Research and recommended
+  approach: [NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md).
 - **A true `/proc/self/exe` and working bundled helpers** (Decision C, §3), either by
   - **rewriting the interpreter path at install time**: per-user copies of the can's
     executables whose `PT_INTERP` points at a short per-user link to the can's loader
