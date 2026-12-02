@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-12-01: **Phases 0-4 and Phase 5 steps 5.0-5.2 and recipes 1-4 done; 0.0.15 released (the node preset keeps the server's own package whole but source maps; unblocks `exa-mcp-server`). The cans CI publishes five servers (memory, filesystem, sequential-thinking, github, fetch). Next: the popular-server batches A-D (Phase 5), then Phase 6. Coverage on Codecov (informational).**
+Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: mcp-server-git (needs host exec targets in cans, below), the README table, then Phase 6. Coverage 91.70% of lines (0.0.17).**
 
 ## Goal
 
@@ -340,13 +340,31 @@ here. Chosen from the survey (MCP-RUNTIMES.md §2) by popularity and by what eac
   the registry is remote-only, so one can that gives an agent "this one remote server and
   nothing local" covers most of it. Needs a writable token cache under `~/.mcp-auth`
   (`fs.ensure_dirs`); the host allowlist (CANS.md Decision A) would make it much stronger.
+  **Done 2026-12-01** (cans `01dc9cc`): `mcp-remote` 0.17.2, tested through DeepWiki's public
+  server (no account, no secret). Its cache is `~/.local/state/mcp-remote`
+  (`MCP_REMOTE_CONFIG_DIR`): `ensure_dirs` allows only XDG directories. `@stripe/mcp` dropped:
+  it only relays to `mcp.stripe.com`, which `mcp-remote` reaches.
 - **Batch C, Python:** `mcp-server-time` (no network, no files; needs the IANA time zone data,
   from `tzdata` or the host's `/usr/share/zoneinfo` read-only), `mcp-server-git` (runs the
   `git` program: either `git` inside the can or `capabilities.cants = ["git"]`, which is the
   attenuation-across-exec case; decide when we get there).
+  **Status 2026-12-02:** `mcp-server-time` published (cans `4bd36ab`; tzdata in the can, the
+  wheel's LICENSE from the servers repository). `mcp-server-git`: git inside the can fails
+  (a program the can starts loads with the host's loader: CANS.md, bundled helpers); the git
+  cant fails (GitPython runs one executable path, so nothing puts `cant run` in front of it).
+  The maintainer chose the host's git (2026-12-02): `exec = ["git", ...]` and
+  `GIT_PYTHON_GIT_EXECUTABLE=/usr/bin/git`. That needs `cant` to grant a host exec target's
+  loader and libraries in a can, which `cant-launch` skips on purpose for cans today
+  (`if can.is_none()`); proposed for the next `cant`, waiting for the maintainer's OK.
 - **Batch D, Go static binaries** (`binary` preset, like `github-mcp-server`): HashiCorp's
   `terraform-mcp-server`, Grafana's `mcp-grafana`, `kubernetes-mcp-server` (reads
   `~/.kube/config`: a read-only file grant in the label).
+  **Done 2026-12-01** (cans `eff703d`, `e13bc1b`, `79d2985`, `0603fe5`): all three. terraform
+  ships only `.zip` (0.0.17 reads zip); its HCP tools need `TFE_TOKEN` (no HOME needed then).
+  kubernetes: `~/.kube` is protected, so only `--grant` gives it (the test uses `[test] grant`
+  and a throwaway kubeconfig in `[test] home`); `KUBECONFIG` is set, since a can gets no
+  HOME. mcp-grafana reports usage statistics unless `GRAFANA_USAGE_STATS=disabled` or
+  `DO_NOT_TRACK=1`.
 - **Not now:** native npm modules (`better-sqlite3`, `sharp`, `node-pty`: the node preset
   would need prebuilt binaries per architecture, its own step), browser servers (Playwright,
   Chrome DevTools: need a host browser), servers that are only hosted.
