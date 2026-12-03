@@ -68,6 +68,12 @@ design does about each, are in its section 10. In short:
   `CONNECT`, not the TLS SNI or `Host` header inside the tunnel: an allowed host that relays
   (a CDN front, an open proxy) is as far as a cant can reach. An allow list can't be combined
   with `unix_sockets = true` (local services such as systemd-resolved reach the network).
+- **Hosts the user names** (`--allow-host`, URL arguments, `allow_env` variables) may resolve to
+  private addresses or be IP addresses, since corporate services live there; whoever controls
+  such a name's DNS can point it at another private host on that port. Loopback and this
+  machine's own addresses need `--allow-loopback`: services on loopback often trust any local
+  caller. Link-local (cloud metadata, 169.254.169.254) is refused even then. A manifest's own
+  entries never reach private addresses.
 - **The AppArmor profile** (`/etc/apparmor.d/cant`, from the `.deb`, or `cant setup
   apparmor`) is `flags=(unconfined)` plus `userns`, attached to the `cant` binary's path only:
   it lets `cant` create the user namespace Ubuntu otherwise refuses, and confines nothing (cant

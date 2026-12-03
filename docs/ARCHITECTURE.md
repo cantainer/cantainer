@@ -398,6 +398,24 @@ don't work (breaks every networked can on stock Ubuntu until 6.5); letting `unix
 an allow list (systemd-resolved's socket resolves names around the proxy): refused in the
 manifest.
 
+**Hosts the user names (6.6, `cant` 0.0.20).** Several servers reach hosts only their user
+knows (Grafana, a Kubernetes API server, a remote MCP server), often private and sometimes by
+IP. Three sources, each for one run: `--allow-host`, `allow_env` variables, URL arguments
+(`operands = "url"`: the powerbox for hosts). The proxy treats them apart from the manifest's
+entries: private addresses and exact IP `CONNECT`s allowed, loopback and own addresses only
+with `--allow-loopback` (maintainer's choice, 2026-12-03, over refusing loopback outright:
+local services are a real use case, and the flag keeps DNS from pointing a name at them
+unasked). Rejected: a fixed list per recipe (can't name the user's hosts), a "public internet"
+mode for mcp-server-fetch (it stays `network = true`).
+
+**Coverage of the exec path (2026-12-03).** A successful `cant run` ends in `exec`, which
+skips the profiler's exit handler, so the code that ran in that process was never measured.
+In coverage builds only, `cant_launch::flush_coverage` calls `__llvm_profile_write_file` before
+`exec` and before the supervisor dies from a signal (the sandbox keeps the profile directory
+writable, and nested cants get `LLVM_PROFILE_FILE`). It is the one `unsafe` call, never compiled
+into shipped binaries (maintainer's decision). Rejected: a hidden self-test command (covers
+Landlock and seccomp but not the run path), leaving the path unmeasured.
+
 **Distribution (6.5).** The `.deb` ships the profile in `/usr/share/cantainer/apparmor/cant`
 and its postinst copies it to `/etc/apparmor.d/cant` and loads it only where AppArmor 4 is in
 use (`/etc/apparmor.d/abi/4.0`): an ABI 4.0 profile doesn't parse on AppArmor 3, which has no

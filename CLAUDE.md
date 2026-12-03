@@ -36,7 +36,9 @@ sigstore signing, cached sandboxes, shell integration, bootable OS image, Docker
 
 ## Hard constraints
 - **Rust only.** Edition 2024, stable toolchain. `#![forbid(unsafe_code)]` everywhere except small,
-  documented syscall shims (prefer `rustix` so there are none).
+  documented syscall shims (prefer `rustix` so there are none). One exception (maintainer,
+  2026-12-03): `cant_launch::flush_coverage`, compiled only in coverage builds (`cfg(coverage)`),
+  writes the profile before `exec`; shipped builds have no unsafe code.
 - **Linux only at runtime.** The maintainer develops on macOS: keep a Lima/OrbStack VM config and
   `.devcontainer/`, both with kernel ≥ 6.7 (Landlock ABI v4 network rules). Document the macOS
   build/test path exactly.

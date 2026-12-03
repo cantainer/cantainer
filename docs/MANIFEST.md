@@ -80,8 +80,8 @@ grant exactly those files and nothing else.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `operands` | `"none"` | How non-option arguments are treated: `"none"` (not files), `"r"` (files or directories to read) or `"rw"` (to read and write). |
-| `options` | `{}` | Options that take a value, keyed by spelling (`"-o"`, `"--output"`). The value is `"value"` (not a file), `"r"` or `"rw"`. |
+| `operands` | `"none"` | How non-option arguments are treated: `"none"` (not files), `"r"` (files or directories to read), `"rw"` (to read and write) or `"url"` (an `http(s)://` URL adds its host to the allow list; see below). |
+| `options` | `{}` | Options that take a value, keyed by spelling (`"-o"`, `"--output"`). The value is `"value"` (not a file), `"r"`, `"rw"` or `"url"`. |
 | `value_operands` | `0` | The first N operands (at most 4) are values, not files: the pattern in `grep PATTERN FILE`, the filter in `jq FILTER FILE`. |
 | `value_operands_unless` | `[]` | Options that supply that value instead (`grep -e PATTERN FILE`). If any of them appears, every operand is a file. Each must be listed in `options`. |
 
@@ -173,7 +173,25 @@ host is a lowercase DNS name (`a-z`, `0-9`, `-`, `.`; Punycode for international
 public suffix such as `*.co.uk` or `*.github.io` are refused, per the Public Suffix List). IP
 addresses, trailing dots, `_`, `%`, `@`, brackets and names a resolver reads as numbers
 (`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list is
-refused: write `network = false`.
+refused (write `network = false`), unless the user's hosts can fill it (below).
+
+**Hosts the user names.** Some servers reach hosts only their user knows: their Grafana, their
+Kubernetes API server, a remote MCP server. Three ways add them, each only for that run:
+
+- `cant run --allow-host HOST[:PORT] X` (repeatable), like `--grant` for files.
+- `allow_env = ["GRAFANA_URL", "GITHUB_HOST"]` next to `allow`: when such a variable is set,
+  the host in its value (a URL or `host[:port]`) is allowed. Each must reach the program
+  (`[env] pass` or `set`), so the program uses the host it was allowed.
+- `[args] operands = "url"` (or an option of kind `"url"`): an `http://` or `https://` URL on
+  the command line allows its host and port: `cant run mcp-remote.can https://mcp.example.com/mcp`
+  allows `mcp.example.com:443`. The command line is the permission, as for files.
+
+Unlike the manifest's entries, these may be IP addresses (`10.0.0.5:6443`, `[fd00::1]:443`)
+and may resolve to private addresses (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7).
+Loopback and this machine's own addresses only with `cant run --allow-loopback`; link-local
+(cloud metadata), multicast and the other special-purpose blocks never. `--explain` lists each
+host with where it came from: `only api.github.com:443, ghe.corp.com:443 (GITHUB_HOST),
+10.0.0.5:6443 (--allow-host)`.
 
 **What is enforced:** where user + network namespaces work, only the listed **hosts**: the cant
 runs in its own network namespace with only loopback, and its one way out is a filtering
@@ -181,7 +199,8 @@ runs in its own network namespace with only loopback, and its one way out is a f
 `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `NODE_USE_ENV_PROXY=1` whatever
 `[env] pass` says; a user's own `http://` `HTTPS_PROXY` is chained through. A program that
 ignores the proxy can't connect at all. Refused connections are reported on stderr
-(`cant: gh may not reach other.com:443 (not in the allow list)`). Where the namespace can't be
+(`cant: gh may not reach other.com:443 (not in its allow list; to allow it: cant run
+--allow-host other.com ...)`). Where the namespace can't be
 made, TCP connections to the list's **ports** only, to any host (Landlock, kernel ABI ≥ 4), with
 a warning naming the reason. `--explain` says which applies (`host limits:`); `cant check`
 reports it too, with the fix. An allow list can't be combined with `unix_sockets = true`. On

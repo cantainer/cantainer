@@ -460,6 +460,14 @@ and a stock-runner job tests the fallback on purpose.
 mcp-remote gets `--enable-proxy`; Kiali/NetObserv toolsets and exa's telemetry documented as
 unsupported behind the proxy; the cans CI tests every can through the proxy.
 
+**6.6b SOCKS5 upstream for `cant-proxy`** (maintainer, 2026-12-03). Some networks give only a
+SOCKS proxy. Add a SOCKS5 upstream next to the HTTP one: the same allow-list check first, then a
+SOCKS5 CONNECT that sends the host *name* (address type 3), so the SOCKS server resolves DNS as
+`socks5h` does, optionally with a user name and password (RFC 1929). Chosen from the user's
+`ALL_PROXY`/`all_proxy` (`socks5h://` or `socks5://`, both sending the name) when there is no
+http:// `HTTPS_PROXY`. Small, fits `Upstream`/`through`; tests against a local fake SOCKS server
+keep `cant-proxy` at 100%. Schedule: with 6.6 or right after, the maintainer's call.
+
 **6.7 Nesting (P2).** A nested can keeps its parent's allowlist and the label says so; whether
 to allow `unshare(USER|NET)` for allowlisted children is decided after the spike.
 

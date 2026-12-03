@@ -180,8 +180,14 @@ default profile plus a user and network namespace, nothing more. Don't add
 `apparmor=unconfined` (it brings Ubuntu's restriction back), `seccomp=unconfined`, `SYS_ADMIN`
 or `--privileged`.
 
-The published cans still say `network = true`; they get their allow lists when host limits
-ship, so that no label claims more than `cant` enforces.
+Hosts only you know join a can's list for one run: `cant run --allow-host grafana.corp.com
+mcp-grafana.can`, a variable the can names (`GRAFANA_URL`, `GITHUB_HOST`), or a URL on the
+command line (`cant run mcp-remote.can https://mcp.example.com/mcp` allows that host). These
+may be private hosts or IP addresses; services on your own machine need `--allow-loopback` as
+well. `--explain` shows every host and where it came from.
+
+The published cans still say `network = true`; they get their allow lists with cant 0.0.20, so
+that no label claims more than `cant` enforces.
 
 ### Building cans from recipes: `cant build`
 

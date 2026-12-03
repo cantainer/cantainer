@@ -8,6 +8,22 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- Hosts the user names join an allow list for one run: `cant run --allow-host HOST[:PORT]`,
+  `allow_env = ["GRAFANA_URL"]` (the host in a variable's value) and URL arguments
+  (`[args] operands = "url"`, options of kind `"url"`: `cant run mcp-remote.can
+  https://mcp.example.com/mcp` allows that host). They may be IP addresses and private hosts;
+  `--allow-loopback` lets them be loopback or this machine's own addresses.
+- `--explain` lists each allowed host with where it came from; a refused host's message names
+  the `--allow-host` that would allow it.
+
+### Security
+
+- The manifest's own allow-list entries keep the strict rules (public names only); only hosts
+  the user names may be private, and loopback only with `--allow-loopback`. Link-local (cloud
+  metadata) and the other special-purpose blocks stay refused for everyone.
+
 ## [0.0.19] - 2026-12-03
 
 ### Added
