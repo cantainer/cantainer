@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-03
+
 ### Added
 
 - Hosts the user names join an allow list for one run: `cant run --allow-host HOST[:PORT]`,
@@ -434,7 +436,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.19...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.20...HEAD
+[0.0.20]: https://github.com/cantainer/cantainer/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/cantainer/cantainer/compare/v0.0.18...v0.0.19
 [0.0.18]: https://github.com/cantainer/cantainer/compare/v0.0.17...v0.0.18
 [0.0.17]: https://github.com/cantainer/cantainer/compare/v0.0.16...v0.0.17
