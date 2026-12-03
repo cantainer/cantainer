@@ -459,6 +459,9 @@ and a stock-runner job tests the fallback on purpose.
 **6.6 Recipes (P1).** Each networked recipe's `network = true` becomes its real `allow` list;
 mcp-remote gets `--enable-proxy`; Kiali/NetObserv toolsets and exa's telemetry documented as
 unsupported behind the proxy; the cans CI tests every can through the proxy.
+- [x] Part A, `cant` 0.0.20 (released 2026-12-03): hosts the user names (`--allow-host`, `allow_env`, `url` arguments; private allowed, loopback only with `--allow-loopback`), refusal hints, `--explain` origins. Coverage 92.31% -> 94.23%.
+- [ ] Part B, the recipes' real lists (cantainer/cans).
+- [ ] Part C, the cans CI installs the release `.deb` and asserts hosts are enforced.
 
 **6.6b SOCKS5 upstream for `cant-proxy`** (maintainer, 2026-12-03). Some networks give only a
 SOCKS proxy. Add a SOCKS5 upstream next to the HTTP one: the same allow-list check first, then a
