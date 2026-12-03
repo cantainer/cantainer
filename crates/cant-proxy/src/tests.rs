@@ -164,7 +164,8 @@ fn refusals_come_before_any_lookup() {
         ),
         (connect_line("api.example.com:80"), "HTTP/1.1 403 Forbidden"),
         (connect_line("ok.example:8443"), "HTTP/1.1 403 Forbidden"),
-        (connect_line("127.0.0.1:443"), "HTTP/1.1 400 Bad Request"),
+        (connect_line("127.0.0.1:443"), "HTTP/1.1 403 Forbidden"),
+        (connect_line("127.1:443"), "HTTP/1.1 400 Bad Request"),
         (
             connect_line("api.example.com.:443"),
             "HTTP/1.1 400 Bad Request",
@@ -527,4 +528,112 @@ fn the_real_proxy_refuses_this_machine() {
         &lines,
         &format!("deny 403 localhost:{} reason=resolves to", server.port()),
     );
+}
+
+/// A deny check that puts every address in one class.
+fn all(class: deny::Class) -> Deny {
+    Arc::new(move |_| {
+        Some(deny::Denial {
+            class,
+            why: "test class",
+        })
+    })
+}
+
+fn user_rules(user: &[&str], loopback: bool) -> Rules {
+    Rules {
+        user: user
+            .iter()
+            .map(|u| UserHost::parse(u).expect("user host"))
+            .collect(),
+        loopback,
+        ..rules(&["listed.example.com"])
+    }
+}
+
+#[test]
+fn hosts_the_user_named_may_be_private_and_loopback_only_when_asked() {
+    use deny::Class::{Loopback, Other, Own, Private};
+    let server = echo();
+    let status = |rules: Rules, deny: Deny, target: &str| {
+        let (log, _) = log();
+        let n = Arc::new(AtomicUsize::new(0));
+        let proxy = start(Proxy::for_test(rules, log, resolver(vec![server], n), deny));
+        ask(proxy, &connect_line(target)).1
+    };
+    let ok = "HTTP/1.1 200 Connection Established";
+    let no = "HTTP/1.1 403 Forbidden";
+    let user = || user_rules(&["grafana.corp.com"], false);
+    // Private: the user's host yes, the manifest's no.
+    assert_eq!(status(user(), all(Private), "grafana.corp.com:443"), ok);
+    assert_eq!(status(user(), all(Private), "listed.example.com:443"), no);
+    // Loopback and this machine's addresses: only with the flag.
+    for class in [Loopback, Own] {
+        assert_eq!(status(user(), all(class), "grafana.corp.com:443"), no);
+        assert_eq!(
+            status(
+                user_rules(&["grafana.corp.com"], true),
+                all(class),
+                "grafana.corp.com:443"
+            ),
+            ok
+        );
+    }
+    // Link-local (cloud metadata) and the rest: never.
+    assert_eq!(
+        status(
+            user_rules(&["grafana.corp.com"], true),
+            all(Other),
+            "grafana.corp.com:443"
+        ),
+        no
+    );
+    // Not named at all: refused as before.
+    assert_eq!(status(user(), all(Private), "other.corp.com:443"), no);
+}
+
+#[test]
+fn an_ip_the_user_named_is_dialled_without_a_lookup() {
+    let server = echo();
+    let target = format!("127.0.0.1:{}", server.port());
+    let (first, lines) = log();
+    let n = Arc::new(AtomicUsize::new(0));
+    let p = Proxy::for_test(
+        user_rules(&[&target], true),
+        first,
+        resolver(vec![], Arc::clone(&n)),
+        all(deny::Class::Loopback),
+    );
+    let proxy = start(p);
+    let (mut s, status) = ask(proxy, &connect_line(&target));
+    assert_eq!(status, "HTTP/1.1 200 Connection Established");
+    s.write_all(b"hi").expect("write");
+    let mut buf = [0u8; 2];
+    s.read_exact(&mut buf).expect("echo");
+    assert_eq!(&buf, b"hi");
+    assert_eq!(n.load(Ordering::SeqCst), 0, "no lookup for an IP");
+    // Another port of that IP, or the IP without the flag, is refused; the reason says why.
+    let other = format!("127.0.0.1:{}", server.port().wrapping_add(1).max(1));
+    assert_eq!(
+        ask(proxy, &connect_line(&other)).1,
+        "HTTP/1.1 403 Forbidden"
+    );
+    let (log2, lines2) = log();
+    let p = Proxy::for_test(
+        user_rules(&[&target], false),
+        log2,
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        all(deny::Class::Loopback),
+    );
+    let proxy = start(p);
+    assert_eq!(
+        ask(proxy, &connect_line(&target)).1,
+        "HTTP/1.1 403 Forbidden"
+    );
+    let l = wait_for(&lines2, "deny 403");
+    assert!(
+        l.contains("reason=127.0.0.1: test class; cant run --allow-loopback allows it"),
+        "{l}"
+    );
+    drop(lines);
 }

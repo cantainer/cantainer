@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use cant_manifest::net::HostPort;
+use cant_manifest::net::{HostPort, UserHost};
 
 pub use request::{Connect, Refusal};
 
@@ -89,9 +89,38 @@ impl Upstream {
 /// What the proxy allows and how.
 #[derive(Debug, Clone, Default)]
 pub struct Rules {
+    /// The manifest's entries: public names only.
     pub allow: Vec<HostPort>,
+    /// Hosts the user named: names that may resolve to private addresses, and IP addresses.
+    pub user: Vec<UserHost>,
+    /// The user's hosts may also be loopback and this machine's own addresses.
+    pub loopback: bool,
     pub upstream: Option<Upstream>,
     pub limits: Limits,
+}
+
+impl Rules {
+    /// Whether the user named this target (an IP `CONNECT` matches only an IP entry).
+    fn user_named(&self, c: &Connect) -> bool {
+        self.user.iter().any(|u| match c.ip {
+            Some(ip) => u.matches_ip(ip, c.port),
+            None => u.matches_name(&c.host, c.port),
+        })
+    }
+
+    /// Whether the manifest's list allows this target (names only).
+    fn listed(&self, c: &Connect) -> bool {
+        c.ip.is_none() && self.allow.iter().any(|e| e.matches(&c.host, c.port))
+    }
+
+    /// Whether a refused address is still allowed for a host the user named.
+    fn user_may(&self, d: deny::Denial) -> bool {
+        match d.class {
+            deny::Class::Private => true,
+            deny::Class::Loopback | deny::Class::Own => self.loopback,
+            deny::Class::Other => false,
+        }
+    }
 }
 
 /// One decision of the proxy. `Display` gives the log line: `allow CONNECT host:port ip=…`,
@@ -149,7 +178,7 @@ impl std::fmt::Display for Decision {
 pub type Log = Arc<dyn Fn(&Decision) + Send + Sync>;
 
 type Resolve = Arc<dyn Fn(&str, u16) -> std::io::Result<Vec<SocketAddr>> + Send + Sync>;
-type Deny = Arc<dyn Fn(IpAddr) -> Option<&'static str> + Send + Sync>;
+type Deny = Arc<dyn Fn(IpAddr) -> Option<deny::Denial> + Send + Sync>;
 
 /// A configured proxy; [`Proxy::serve`] runs it on a listener.
 #[derive(Clone)]
@@ -210,7 +239,8 @@ impl Proxy {
         };
         let target = format!("{}:{}", c.host, c.port);
         // The allow list first: a refused name is never looked up.
-        if !self.rules.allow.iter().any(|e| e.matches(&c.host, c.port)) {
+        let user = self.rules.user_named(&c);
+        if !user && !self.rules.listed(&c) {
             return self.refuse(&mut client, 403, &target, "not in the allow list", ms());
         }
         let (upstream, via) = match &self.rules.upstream {
@@ -218,7 +248,7 @@ impl Proxy {
                 Ok(s) => (s, format!("via {}:{}", up.host, up.port)),
                 Err((status, why)) => return self.refuse(&mut client, status, &target, &why, ms()),
             },
-            None => match self.dial(&c) {
+            None => match self.dial(&c, user) {
                 Ok((s, ip)) => (s, format!("ip={ip}")),
                 Err((status, why)) => return self.refuse(&mut client, status, &target, &why, ms()),
             },
@@ -266,25 +296,29 @@ impl Proxy {
 
     /// Resolves once (within the DNS limit), refuses if any answer is denied, and connects to
     /// the first answer that accepts.
-    fn dial(&self, c: &Connect) -> Result<(TcpStream, IpAddr), (u16, String)> {
-        let resolve = Arc::clone(&self.resolve);
-        let (host, port) = (c.host.clone(), c.port);
-        let (tx, rx) = std::sync::mpsc::channel();
-        // A lookup can't be cancelled; past the limit it is left to finish alone.
-        std::thread::spawn(move || {
-            let _ = tx.send(resolve(&host, port));
-        });
-        let addrs = match rx.recv_timeout(self.rules.limits.dns) {
-            Ok(Ok(a)) if !a.is_empty() => a,
-            Ok(Ok(_)) => return Err((502, "the name has no address".into())),
-            Ok(Err(e)) => return Err((502, format!("lookup failed: {e}"))),
-            Err(_) => return Err((504, "lookup took too long".into())),
+    /// Connects to the target, refusing addresses the deny table names; a host the user named
+    /// (`user`) may also reach the classes [`Rules::user_may`] allows. An IP target isn't
+    /// looked up.
+    fn dial(&self, c: &Connect, user: bool) -> Result<(TcpStream, IpAddr), (u16, String)> {
+        let addrs = match c.ip {
+            Some(ip) => vec![SocketAddr::new(ip, c.port)],
+            None => self.lookup(c)?,
         };
-        if let Some((ip, why)) = addrs
-            .iter()
-            .find_map(|a| (self.deny)(a.ip()).map(|w| (a.ip(), w)))
-        {
-            return Err((403, format!("resolves to {ip}: {why}")));
+        if let Some((ip, d)) = addrs.iter().find_map(|a| {
+            (self.deny)(a.ip())
+                .filter(|d| !(user && self.rules.user_may(*d)))
+                .map(|d| (a.ip(), d))
+        }) {
+            let hint = if user && matches!(d.class, deny::Class::Loopback | deny::Class::Own) {
+                "; cant run --allow-loopback allows it"
+            } else {
+                ""
+            };
+            let what = match c.ip {
+                Some(_) => format!("{ip}"),
+                None => format!("resolves to {ip}"),
+            };
+            return Err((403, format!("{what}: {}{hint}", d.why)));
         }
         let mut last = String::new();
         for a in &addrs {
@@ -294,6 +328,23 @@ impl Proxy {
             }
         }
         Err((502, last))
+    }
+
+    /// The target's addresses, from the resolver, within the DNS time limit.
+    fn lookup(&self, c: &Connect) -> Result<Vec<SocketAddr>, (u16, String)> {
+        let resolve = Arc::clone(&self.resolve);
+        let (host, port) = (c.host.clone(), c.port);
+        let (tx, rx) = std::sync::mpsc::channel();
+        // A lookup can't be cancelled; past the limit it is left to finish alone.
+        std::thread::spawn(move || {
+            let _ = tx.send(resolve(&host, port));
+        });
+        match rx.recv_timeout(self.rules.limits.dns) {
+            Ok(Ok(a)) if !a.is_empty() => Ok(a),
+            Ok(Ok(_)) => Err((502, "the name has no address".into())),
+            Ok(Err(e)) => Err((502, format!("lookup failed: {e}"))),
+            Err(_) => Err((504, "lookup took too long".into())),
+        }
     }
 
     /// Opens the tunnel through the upstream proxy, which does the resolving.

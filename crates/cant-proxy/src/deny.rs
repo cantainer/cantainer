@@ -8,59 +8,144 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// IPv4 blocks: (address, prefix length, why).
-const V4: &[([u8; 4], u8, &str)] = &[
-    ([0, 0, 0, 0], 8, "\"this network\""),
-    ([10, 0, 0, 0], 8, "private network"),
-    ([100, 64, 0, 0], 10, "shared address space (carrier NAT)"),
-    ([127, 0, 0, 0], 8, "loopback"),
+/// What kind of address a refusal is about: hosts the user named may reach [`Class::Private`]
+/// addresses, and [`Class::Loopback`] and [`Class::Own`] ones with `--allow-loopback`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    /// RFC 1918, carrier NAT, IPv6 unique-local.
+    Private,
+    /// 127.0.0.0/8, ::1.
+    Loopback,
+    /// An address of this machine.
+    Own,
+    /// Everything else in the tables: link-local (cloud metadata), multicast, documentation, ...
+    Other,
+}
+
+/// Why an address is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Denial {
+    pub class: Class,
+    pub why: &'static str,
+}
+
+const V4: &[([u8; 4], u8, &str, Class)] = &[
+    ([0, 0, 0, 0], 8, "\"this network\"", Class::Other),
+    ([10, 0, 0, 0], 8, "private network", Class::Private),
+    (
+        [100, 64, 0, 0],
+        10,
+        "shared address space (carrier NAT)",
+        Class::Private,
+    ),
+    ([127, 0, 0, 0], 8, "loopback", Class::Loopback),
     (
         [169, 254, 0, 0],
         16,
         "link-local (cloud metadata lives here)",
+        Class::Other,
     ),
-    ([172, 16, 0, 0], 12, "private network"),
-    ([192, 0, 0, 0], 24, "IETF protocol assignments"),
-    ([192, 0, 2, 0], 24, "documentation"),
-    ([192, 88, 99, 0], 24, "deprecated 6to4 relay"),
-    ([192, 168, 0, 0], 16, "private network"),
-    ([198, 18, 0, 0], 15, "benchmarking"),
-    ([198, 51, 100, 0], 24, "documentation"),
-    ([203, 0, 113, 0], 24, "documentation"),
-    ([224, 0, 0, 0], 4, "multicast"),
-    ([240, 0, 0, 0], 4, "reserved"),
+    ([172, 16, 0, 0], 12, "private network", Class::Private),
+    (
+        [192, 0, 0, 0],
+        24,
+        "IETF protocol assignments",
+        Class::Other,
+    ),
+    ([192, 0, 2, 0], 24, "documentation", Class::Other),
+    ([192, 88, 99, 0], 24, "deprecated 6to4 relay", Class::Other),
+    ([192, 168, 0, 0], 16, "private network", Class::Private),
+    ([198, 18, 0, 0], 15, "benchmarking", Class::Other),
+    ([198, 51, 100, 0], 24, "documentation", Class::Other),
+    ([203, 0, 113, 0], 24, "documentation", Class::Other),
+    ([224, 0, 0, 0], 4, "multicast", Class::Other),
+    ([240, 0, 0, 0], 4, "reserved", Class::Other),
     // Azure's wire server and DNS (on every Azure VM, reachable only from it).
-    ([168, 63, 129, 16], 32, "Azure platform service"),
+    (
+        [168, 63, 129, 16],
+        32,
+        "Azure platform service",
+        Class::Other,
+    ),
 ];
 
 /// IPv6 blocks. IPv4-mapped addresses (`::ffff:a.b.c.d`) are judged as IPv4 first.
-const V6: &[([u16; 8], u8, &str)] = &[
-    ([0, 0, 0, 0, 0, 0, 0, 0], 128, "unspecified"),
-    ([0, 0, 0, 0, 0, 0, 0, 1], 128, "loopback"),
+const V6: &[([u16; 8], u8, &str, Class)] = &[
+    ([0, 0, 0, 0, 0, 0, 0, 0], 128, "unspecified", Class::Other),
+    ([0, 0, 0, 0, 0, 0, 0, 1], 128, "loopback", Class::Loopback),
     (
         [0x64, 0xff9b, 0, 0, 0, 0, 0, 0],
         96,
         "NAT64 (could reach private IPv4)",
+        Class::Other,
     ),
-    ([0x64, 0xff9b, 1, 0, 0, 0, 0, 0], 48, "local NAT64"),
-    ([0x100, 0, 0, 0, 0, 0, 0, 0], 64, "discard-only"),
-    ([0x100, 0, 0, 1, 0, 0, 0, 0], 64, "dummy prefix"),
+    (
+        [0x64, 0xff9b, 1, 0, 0, 0, 0, 0],
+        48,
+        "local NAT64",
+        Class::Other,
+    ),
+    (
+        [0x100, 0, 0, 0, 0, 0, 0, 0],
+        64,
+        "discard-only",
+        Class::Other,
+    ),
+    (
+        [0x100, 0, 0, 1, 0, 0, 0, 0],
+        64,
+        "dummy prefix",
+        Class::Other,
+    ),
     (
         [0x2001, 0, 0, 0, 0, 0, 0, 0],
         23,
         "IETF protocol assignments (Teredo, benchmarking, ...)",
+        Class::Other,
     ),
-    ([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0], 32, "documentation"),
-    ([0x2002, 0, 0, 0, 0, 0, 0, 0], 16, "6to4 (embeds any IPv4)"),
-    ([0x3fff, 0, 0, 0, 0, 0, 0, 0], 20, "documentation"),
-    ([0x5f00, 0, 0, 0, 0, 0, 0, 0], 16, "segment routing"),
+    (
+        [0x2001, 0xdb8, 0, 0, 0, 0, 0, 0],
+        32,
+        "documentation",
+        Class::Other,
+    ),
+    (
+        [0x2002, 0, 0, 0, 0, 0, 0, 0],
+        16,
+        "6to4 (embeds any IPv4)",
+        Class::Other,
+    ),
+    (
+        [0x3fff, 0, 0, 0, 0, 0, 0, 0],
+        20,
+        "documentation",
+        Class::Other,
+    ),
+    (
+        [0x5f00, 0, 0, 0, 0, 0, 0, 0],
+        16,
+        "segment routing",
+        Class::Other,
+    ),
     (
         [0xfc00, 0, 0, 0, 0, 0, 0, 0],
         7,
         "unique-local (private network)",
+        Class::Private,
     ),
-    ([0xfe80, 0, 0, 0, 0, 0, 0, 0], 10, "link-local"),
-    ([0xfec0, 0, 0, 0, 0, 0, 0, 0], 10, "site-local (deprecated)"),
-    ([0xff00, 0, 0, 0, 0, 0, 0, 0], 8, "multicast"),
+    (
+        [0xfe80, 0, 0, 0, 0, 0, 0, 0],
+        10,
+        "link-local",
+        Class::Other,
+    ),
+    (
+        [0xfec0, 0, 0, 0, 0, 0, 0, 0],
+        10,
+        "site-local (deprecated)",
+        Class::Other,
+    ),
+    ([0xff00, 0, 0, 0, 0, 0, 0, 0], 8, "multicast", Class::Other),
 ];
 
 fn in_v4(ip: Ipv4Addr, net: [u8; 4], len: u8) -> bool {
@@ -75,17 +160,23 @@ fn in_v6(ip: Ipv6Addr, net: [u16; 8], len: u8) -> bool {
 }
 
 /// Why `ip` may not be connected to, or `None` if it may. `own` are this machine's addresses.
-pub fn denied(ip: IpAddr, own: &[IpAddr]) -> Option<&'static str> {
+pub fn denied(ip: IpAddr, own: &[IpAddr]) -> Option<Denial> {
+    let row = |why, class| Denial { class, why };
     if own.contains(&ip) {
-        return Some("an address of this machine");
+        return Some(row("an address of this machine", Class::Own));
     }
     match ip {
-        IpAddr::V4(v4) => V4.iter().find(|(n, l, _)| in_v4(v4, *n, *l)).map(|b| b.2),
+        IpAddr::V4(v4) => V4
+            .iter()
+            .find(|(n, l, ..)| in_v4(v4, *n, *l))
+            .map(|b| row(b.2, b.3)),
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
-                return denied(IpAddr::V4(v4), own).or(Some("IPv4-mapped IPv6"));
+                return denied(IpAddr::V4(v4), own).or(Some(row("IPv4-mapped IPv6", Class::Other)));
             }
-            V6.iter().find(|(n, l, _)| in_v6(v6, *n, *l)).map(|b| b.2)
+            V6.iter()
+                .find(|(n, l, ..)| in_v6(v6, *n, *l))
+                .map(|b| row(b.2, b.3))
         }
     }
 }
@@ -137,7 +228,37 @@ mod tests {
     use super::*;
 
     fn d(s: &str) -> Option<&'static str> {
-        denied(s.parse().expect("ip"), &[])
+        denied(s.parse().expect("ip"), &[]).map(|d| d.why)
+    }
+
+    #[test]
+    fn refusals_have_a_class() {
+        let class = |s: &str, own: &[IpAddr]| denied(s.parse().expect("ip"), own).map(|d| d.class);
+        for ip in [
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "fd00::1",
+            "::ffff:10.0.0.1",
+        ] {
+            assert_eq!(class(ip, &[]), Some(Class::Private), "{ip}");
+        }
+        for ip in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            assert_eq!(class(ip, &[]), Some(Class::Loopback), "{ip}");
+        }
+        for ip in [
+            "169.254.169.254",
+            "fe80::1",
+            "224.0.0.1",
+            "::ffff:192.0.2.1",
+            "64:ff9b::a00:1",
+        ] {
+            assert_eq!(class(ip, &[]), Some(Class::Other), "{ip}");
+        }
+        let me: IpAddr = "203.0.114.7".parse().expect("ip");
+        assert_eq!(class("203.0.114.7", &[me]), Some(Class::Own));
+        assert_eq!(class("1.1.1.1", &[]), None);
     }
 
     #[test]
@@ -218,7 +339,10 @@ mod tests {
     #[test]
     fn this_machine_is_refused_too() {
         let own: Vec<IpAddr> = vec!["203.0.114.7".parse().expect("ip")];
-        assert_eq!(denied(own[0], &own), Some("an address of this machine"));
+        assert_eq!(
+            denied(own[0], &own).map(|d| d.why),
+            Some("an address of this machine")
+        );
         assert_eq!(denied("203.0.114.8".parse().expect("ip"), &own), None);
     }
 

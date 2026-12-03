@@ -21,8 +21,11 @@ fn refuse(status: u16, reason: impl Into<String>) -> Refusal {
 /// A `CONNECT` the proxy may consider: a canonical host name and a port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connect {
+    /// The canonical name, or the address as text (`10.0.0.5`, `[fd00::1]`).
     pub host: String,
     pub port: u16,
+    /// Set when the target is an IP address (only a user-named IP entry can allow it).
+    pub ip: Option<std::net::IpAddr>,
 }
 
 /// Reads up to and including the blank line ending the head, at most `max` bytes. Returns the
@@ -90,9 +93,6 @@ pub fn parse(head: &[u8]) -> Result<Connect, Refusal> {
             format!("not CONNECT: {} {}", printable(method), printable(target)),
         ));
     }
-    if target.starts_with('[') {
-        return Err(refuse(400, "an IP address; only host names are allowed"));
-    }
     let Some((host, port)) = target.rsplit_once(':') else {
         return Err(refuse(400, format!("`{}` has no port", printable(target))));
     };
@@ -100,9 +100,33 @@ pub fn parse(head: &[u8]) -> Result<Connect, Refusal> {
         Ok(p) if p > 0 && !port.starts_with('0') && port.bytes().all(|b| b.is_ascii_digit()) => p,
         _ => return Err(refuse(400, format!("bad port `{}`", printable(port)))),
     };
+    // An IPv6 address in brackets, or a plain dotted-quad IPv4 address; anything else must be
+    // a canonical name (so `127.1` and `0x7f.1` stay refused).
+    if let Some(inner) = host.strip_prefix('[') {
+        let ip = inner
+            .strip_suffix(']')
+            .and_then(|a| a.parse::<std::net::Ipv6Addr>().ok())
+            .ok_or_else(|| refuse(400, format!("bad IPv6 address `{}`", printable(host))))?;
+        return Ok(Connect {
+            host: format!("[{ip}]"),
+            port,
+            ip: Some(ip.into()),
+        });
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return Ok(Connect {
+            host: ip.to_string(),
+            port,
+            ip: Some(ip.into()),
+        });
+    }
     let host = host.to_ascii_lowercase();
     cant_manifest::net::canonical_name(&host).map_err(|e| refuse(400, e))?;
-    Ok(Connect { host, port })
+    Ok(Connect {
+        host,
+        port,
+        ip: None,
+    })
 }
 
 /// For the log: at most 100 characters, control characters as `?`.
@@ -127,7 +151,8 @@ mod tests {
             p("CONNECT api.github.com:443 HTTP/1.1"),
             Ok(Connect {
                 host: "api.github.com".into(),
-                port: 443
+                port: 443,
+                ip: None
             })
         );
         // Case is folded before the canonical check; HTTP/1.0 and bare LF are fine.
@@ -136,6 +161,17 @@ mod tests {
             "api.github.com"
         );
         assert!(parse(b"CONNECT a.com:443 HTTP/1.1\n\n").is_ok());
+        // IP addresses parse; only a host the user named as that IP lets them through.
+        let v4 = p("CONNECT 10.0.0.5:6443 HTTP/1.1").expect("v4");
+        assert_eq!(
+            (v4.host.as_str(), v4.ip),
+            ("10.0.0.5", Some("10.0.0.5".parse().expect("ip")))
+        );
+        let v6 = p("CONNECT [FD00::1]:443 HTTP/1.1").expect("v6");
+        assert_eq!(
+            (v6.host.as_str(), v6.ip),
+            ("[fd00::1]", Some("fd00::1".parse().expect("ip")))
+        );
     }
 
     #[test]
@@ -156,18 +192,24 @@ mod tests {
             ("CONNECT a.com:0443 HTTP/1.1", 400, "bad port"),
             ("CONNECT a.com:65536 HTTP/1.1", 400, "bad port"),
             ("CONNECT a.com:+443 HTTP/1.1", 400, "bad port"),
-            ("CONNECT [::1]:443 HTTP/1.1", 400, "IP address"),
-            (
-                "CONNECT 127.0.0.1:443 HTTP/1.1",
-                400,
-                "reads as an IP address",
-            ),
             (
                 "CONNECT 2130706433:443 HTTP/1.1",
                 400,
                 "reads as an IP address",
             ),
             ("CONNECT 0x7f.1:443 HTTP/1.1", 400, "reads as an IP address"),
+            ("CONNECT 127.1:443 HTTP/1.1", 400, "reads as an IP address"),
+            (
+                "CONNECT 01.2.3.4:443 HTTP/1.1",
+                400,
+                "reads as an IP address",
+            ),
+            ("CONNECT [::1:443 HTTP/1.1", 400, "bad IPv6 address"),
+            (
+                "CONNECT [fe80::1%eth0]:443 HTTP/1.1",
+                400,
+                "bad IPv6 address",
+            ),
             ("CONNECT a.com.:443 HTTP/1.1", 400, "ends with a dot"),
             ("CONNECT a_b.com:443 HTTP/1.1", 400, "contains `_`"),
             ("CONNECT a%2ecom:443 HTTP/1.1", 400, "contains `%`"),
