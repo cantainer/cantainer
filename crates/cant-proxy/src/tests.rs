@@ -12,7 +12,7 @@ fn log() -> (Log, Lines) {
     let lines: Lines = Arc::new(Mutex::new(Vec::new()));
     let l = Arc::clone(&lines);
     (
-        Arc::new(move |s: &str| l.lock().expect("log").push(s.to_string())),
+        Arc::new(move |d: &Decision| l.lock().expect("log").push(d.to_string())),
         lines,
     )
 }

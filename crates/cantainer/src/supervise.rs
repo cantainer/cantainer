@@ -45,8 +45,15 @@ pub enum Status {
 #[cfg(target_os = "linux")]
 pub use linux::run;
 
+/// Started once the program's `cant` is running, with its process ID (the network setup).
+pub type AfterSpawn = Box<dyn FnOnce(i32) + Send>;
+
 #[cfg(not(target_os = "linux"))]
-pub fn run(_session: &str) -> std::io::Result<Outcome> {
+pub fn run(
+    _session: Option<&str>,
+    _env: Vec<(&'static str, std::ffi::OsString)>,
+    _after: Option<AfterSpawn>,
+) -> std::io::Result<Outcome> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "supervision needs Linux",
@@ -80,7 +87,7 @@ mod linux {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2};
     use signal_hook::iterator::Signals;
 
-    use super::{GRACE, Outcome, Status};
+    use super::{AfterSpawn, GRACE, Outcome, Status};
     use crate::session::SUPERVISED_ENV;
 
     fn to_signal(raw: i32) -> Option<Signal> {
@@ -135,7 +142,13 @@ mod linux {
         }
     }
 
-    pub fn run(session: &str) -> io::Result<Outcome> {
+    /// `session`: the watched cant's session (sets [`SUPERVISED_ENV`]); `env`: more variables
+    /// for the `cant` started again; `after`: started on a thread once it runs.
+    pub fn run(
+        session: Option<&str>,
+        env: Vec<(&'static str, std::ffi::OsString)>,
+        after: Option<AfterSpawn>,
+    ) -> io::Result<Outcome> {
         set_child_subreaper(Some(getpid()))?;
 
         // Handlers (not SIG_IGN) so that the child, after exec, gets default dispositions.
@@ -162,13 +175,18 @@ mod linux {
         }
 
         let exe = std::env::current_exe()?;
-        let child = Command::new(exe)
-            .args(std::env::args_os().skip(1))
-            .env(SUPERVISED_ENV, session)
-            .spawn()?;
+        let mut cmd = Command::new(exe);
+        cmd.args(std::env::args_os().skip(1)).envs(env);
+        if let Some(session) = session {
+            cmd.env(SUPERVISED_ENV, session);
+        }
+        let child = cmd.spawn()?;
         let main =
             i32::try_from(child.id()).map_err(|_| io::Error::other("child PID out of range"))?;
         child_pid.store(main, Ordering::SeqCst);
+        if let Some(after) = after {
+            std::thread::spawn(move || after(main));
+        }
 
         // Wait for the program, reaping re-parented orphans along the way.
         let status = loop {

@@ -53,6 +53,23 @@ jobs:
           CANT_TEST_REGISTRY: 127.0.0.1:5000
         run: cargo test -p cantainer --test sandbox -- --nocapture
 
+  sandbox-netns:
+    # The same tests where user + network namespaces work, so host allow lists are enforced
+    # (the stock runner's AppArmor refuses them: the job above tests the ports-only fallback).
+    # The .deb's AppArmor profile gets its own job in Phase 6.5.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Install programs used by the tests
+        run: dev/apt-install.sh curl
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Namespaces work
+        run: cargo run --quiet -p cantainer -- check | tee /dev/stderr | grep -q "host allowlists are enforced"
+      - name: Allow-list tests (with the network)
+        run: cargo test -p cantainer --test sandbox allow_list -- --include-ignored --nocapture
+
   coverage:
     # Line coverage of the whole workspace, unit and integration tests, uploaded to Codecov.
     # Informational (codecov.yml): it never fails a build. Code that runs in the sandboxed child

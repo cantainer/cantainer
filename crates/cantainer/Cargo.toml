@@ -30,7 +30,7 @@ cant-store.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 clap_mangen.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["net", "process"] }
 flate2.workspace = true
 lzma-rust2.workspace = true
 zip.workspace = true

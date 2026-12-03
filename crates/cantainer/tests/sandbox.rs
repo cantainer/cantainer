@@ -262,21 +262,36 @@ fn answering_server() -> u16 {
     port
 }
 
+/// Whether this system enforces allow lists' hosts (user + network namespaces work).
+fn hosts_enforced() -> bool {
+    let out = Command::new(CANT)
+        .arg("check")
+        .output()
+        .expect("cant check");
+    String::from_utf8_lossy(&out.stdout).contains("host allowlists are enforced")
+}
+
+/// An allowlisted `curl` cant.
+fn curl_allow(f: &Fixture, allow: &str) -> PathBuf {
+    f.manifest(
+        "curl-allow",
+        &format!(
+            "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
+             network = {{ allow = [{allow}] }}\nfs.ro = [\"/etc/ssl/certs\"]\n"
+        ),
+    )
+}
+
 #[test]
 fn an_allow_list_limits_tcp_connects_to_its_ports() {
-    if !supported() || !have("curl") {
+    if !supported() || !have("curl") || hosts_enforced() {
+        // Where hosts are enforced, a_cant_with_an_allow_list_runs_behind_the_proxy.
         return;
     }
     let f = Fixture::new();
     let allowed = answering_server();
     let other = answering_server();
-    let m = f.manifest(
-        "curl-allow",
-        &format!(
-            "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
-             network = {{ allow = [\"localhost:{allowed}\"] }}\nfs.ro = [\"/etc/ssl/certs\"]\n"
-        ),
-    );
+    let m = curl_allow(&f, &format!("\"localhost:{allowed}\""));
     let m = m.to_str().expect("utf8");
     let get = |port: u16| {
         f.cant(&[
@@ -291,6 +306,17 @@ fn an_allow_list_limits_tcp_connects_to_its_ports() {
     let o = get(allowed);
     assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
     assert_eq!(stdout(&o), "ok");
+    // The warning says once that hosts aren't enforced, and why.
+    assert!(
+        stderr(&o).contains("cant: hosts aren't enforced here ("),
+        "{}",
+        stderr(&o)
+    );
+    assert!(
+        stderr(&o).contains(&format!("may reach any host on TCP port {allowed}")),
+        "{}",
+        stderr(&o)
+    );
     let o = get(other);
     if landlock_abi().is_some_and(|a| a >= 4) {
         assert!(
@@ -318,6 +344,146 @@ fn an_allow_list_limits_tcp_connects_to_its_ports() {
     // And cant check reports the namespaces.
     let o = f.cant(&["check"]);
     assert!(stdout(&o).contains("netns:    "), "{}", stdout(&o));
+}
+
+#[test]
+fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
+    if !supported() || !have("curl") || !have("env") {
+        return;
+    }
+    if !hosts_enforced() {
+        eprintln!("SKIP: user + network namespaces don't work here");
+        return;
+    }
+    let f = Fixture::new();
+    // A server on the host's loopback, listed: the cant is in another network, so it can't
+    // be reached directly, and the proxy refuses loopback addresses.
+    let host = answering_server();
+    let m = curl_allow(&f, &format!("\"localhost:{host}\", \"example.com\""));
+    let m = m.to_str().expect("utf8");
+    let o = f.cant(&[
+        "run",
+        m,
+        "-sS",
+        "--max-time",
+        "5",
+        "--noproxy",
+        "*",
+        &format!("http://127.0.0.1:{host}/"),
+    ]);
+    assert!(!o.status.success(), "reached the host: {}", stdout(&o));
+    assert!(stderr(&o).contains("Failed to connect"), "{}", stderr(&o));
+    // Through the proxy: loopback is refused, and so is a host not in the list. Neither needs
+    // the network: the proxy refuses before it resolves or connects.
+    let o = f.cant(&[
+        "run",
+        m,
+        "-sS",
+        "--max-time",
+        "5",
+        // NO_PROXY names localhost: an empty --noproxy overrides it.
+        "--noproxy",
+        "",
+        "-p",
+        &format!("http://localhost:{host}/"),
+    ]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains(&format!(
+            "curl-allow may not reach localhost:{host} (resolves to"
+        )),
+        "{}",
+        stderr(&o)
+    );
+    let o = f.cant(&["run", m, "-sS", "--max-time", "5", "https://other.invalid/"]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o)
+            .contains("cant: curl-allow may not reach other.invalid:443 (not in the allow list)"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(
+        !stderr(&o).contains("hosts aren't enforced"),
+        "{}",
+        stderr(&o)
+    );
+
+    // The program sees the proxy in its environment, whatever the user had.
+    let e = f.manifest(
+        "env-allow",
+        "[entrypoint]\npath = \"env\"\n[capabilities]\nnetwork = { allow = [\"example.com\"] }\n\
+         [env]\npass = [\"HTTPS_PROXY\"]\n",
+    );
+    let o = f
+        .command(&["run", e.to_str().expect("utf8")])
+        .env("HTTPS_PROXY", "http://corp.invalid:3128")
+        .output()
+        .expect("run");
+    assert!(o.status.success(), "{}", stderr(&o));
+    let out = stdout(&o);
+    let port = out
+        .lines()
+        .find_map(|l| l.strip_prefix("HTTPS_PROXY=http://127.0.0.1:"))
+        .expect("proxy");
+    assert!(port.parse::<u16>().is_ok(), "{out}");
+    for var in [
+        "https_proxy=",
+        "HTTP_PROXY=",
+        "http_proxy=",
+        "NO_PROXY=localhost,127.0.0.1,::1",
+        "NODE_USE_ENV_PROXY=1",
+    ] {
+        assert!(out.contains(var), "{var}: {out}");
+    }
+    assert!(!out.contains("corp.invalid"), "{out}");
+    // The user's own proxy is chained, so the supervisor said nothing about it.
+    assert!(!stderr(&o).contains("not chaining"), "{}", stderr(&o));
+
+    // --explain and check say hosts are enforced.
+    let out = stdout(&f.cant(&["run", "--explain", m]));
+    assert!(
+        out.contains(&format!(
+            "network:      only localhost:{host}, example.com:443"
+        )),
+        "{out}"
+    );
+}
+
+/// Needs the network: an allowed host answers, another is refused.
+#[test]
+#[ignore = "needs the network"]
+fn an_allow_list_reaches_only_its_hosts() {
+    if !supported() || !have("curl") || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let m = curl_allow(&f, "\"example.com\"");
+    let m = m.to_str().expect("utf8");
+    let get = |url: &str| {
+        f.cant(&[
+            "run",
+            m,
+            "-sS",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{http_code}",
+            "--max-time",
+            "20",
+            url,
+        ])
+    };
+    let o = get("https://example.com/");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "200");
+    let o = get("https://example.org/");
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("may not reach example.org:443"),
+        "{}",
+        stderr(&o)
+    );
 }
 
 #[test]

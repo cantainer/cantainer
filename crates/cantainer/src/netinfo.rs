@@ -20,17 +20,46 @@ pub fn probe() -> Option<Result<(), Failure>> {
 /// One line about host limits on this system, from a probe result.
 pub fn host_limits(probe: Option<&Result<(), Failure>>, facts: &netns::Facts) -> String {
     match probe {
-        Some(Ok(())) => "possible here (user + network namespaces work); cant doesn't enforce \
-                         hosts yet"
-            .into(),
+        Some(Ok(())) => {
+            "enforced here (a private network whose only way out is a filtering proxy)".into()
+        }
         Some(Err(f)) => format!("not possible here: {f}; {}", netns::hint(f, facts)),
         None => "unknown (the namespace probe couldn't run)".into(),
     }
 }
 
+/// The warning when an allowlisted cant runs where the namespace can't be made (maintainer's
+/// choice, 2026-12-03: run with the list's ports only, and say so once).
+pub fn not_enforced(
+    cant: &str,
+    policy: &Policy,
+    probe: Option<&Result<(), Failure>>,
+    facts: &netns::Facts,
+) -> String {
+    let why = match probe {
+        Some(Err(f)) => format!("{f}; {}", netns::hint(f, facts)),
+        _ => "the namespace probe couldn't run".to_string(),
+    };
+    let ports: Vec<String> = policy
+        .allowed_ports()
+        .unwrap_or_default()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    format!(
+        "hosts aren't enforced here ({why}); {cant} may reach any host on TCP port {}",
+        if ports.is_empty() {
+            "none".to_string()
+        } else {
+            ports.join(", ")
+        }
+    )
+}
+
 /// The `network:` value for a policy. `abi` is the kernel's Landlock ABI: an allow list's
-/// ports are enforced from ABI 4.
-pub fn describe(policy: &Policy, abi: Option<i32>) -> String {
+/// ports are enforced from ABI 4. `hosts`: whether this system enforces the list's hosts (the
+/// namespace can be made).
+pub fn describe(policy: &Policy, abi: Option<i32>, hosts: bool) -> String {
     if !policy.network {
         return "denied".into();
     }
@@ -43,6 +72,9 @@ pub fn describe(policy: &Policy, abi: Option<i32>) -> String {
     } else {
         entries.join(", ")
     };
+    if hosts {
+        return format!("only {entries}");
+    }
     let ports = policy.allowed_ports().unwrap_or_default();
     if abi.is_some_and(|a| a >= 4) {
         let ports = if ports.is_empty() {
@@ -51,11 +83,11 @@ pub fn describe(policy: &Policy, abi: Option<i32>) -> String {
             let p: Vec<String> = ports.iter().map(ToString::to_string).collect();
             format!("TCP ports {} only", p.join(", "))
         };
-        format!("{ports}, to any host (allow list: {entries}; hosts aren't enforced yet)")
+        format!("{ports}, to any host (allow list: {entries}; hosts aren't enforced here)")
     } else {
         format!(
             "allowed, any host and port (allow list: {entries}; Landlock ABI {} can't limit \
-             ports, and hosts aren't enforced yet)",
+             ports, and hosts aren't enforced here)",
             abi.map_or("unknown".to_string(), |a| format!("{a} < 4"))
         )
     }
@@ -80,35 +112,71 @@ mod tests {
 
     #[test]
     fn the_network_line_says_what_is_enforced() {
-        assert_eq!(describe(&policy(false, None), Some(9)), "denied");
-        assert_eq!(describe(&policy(true, None), Some(9)), "allowed, any host");
+        assert_eq!(describe(&policy(false, None), Some(9), true), "denied");
+        assert_eq!(
+            describe(&policy(true, None), Some(9), true),
+            "allowed, any host"
+        );
         let list = policy(
             true,
             Some(&["api.github.com", "*.example.com:8443", "a.com:443"]),
         );
         assert_eq!(
-            describe(&list, Some(9)),
+            describe(&list, Some(9), false),
             "TCP ports 443, 8443 only, to any host (allow list: api.github.com:443, \
-             *.example.com:8443, a.com:443; hosts aren't enforced yet)"
+             *.example.com:8443, a.com:443; hosts aren't enforced here)"
         );
-        let d = describe(&list, Some(3));
+        assert_eq!(
+            describe(&list, Some(9), true),
+            "only api.github.com:443, *.example.com:8443, a.com:443"
+        );
+        let d = describe(&list, Some(3), false);
         assert!(
             d.starts_with("allowed, any host and port") && d.contains("ABI 3 < 4"),
             "{d}"
         );
-        assert!(describe(&list, None).contains("ABI unknown"));
+        assert!(describe(&list, None, false).contains("ABI unknown"));
         let none = policy(true, Some(&[]));
         assert_eq!(
-            describe(&none, Some(9)),
+            describe(&none, Some(9), false),
             "no TCP port, to any host (allow list: nothing in common with the enclosing cant's; \
-             hosts aren't enforced yet)"
+             hosts aren't enforced here)"
+        );
+    }
+
+    #[test]
+    fn the_warning_where_hosts_arent_enforced() {
+        use netns::{Facts, Failure, Step};
+        let list = policy(true, Some(&["a.com", "b.com:8443"]));
+        let docker = Facts {
+            in_container: true,
+            ..Facts::default()
+        };
+        let f = Failure {
+            step: Step::Unshare,
+            errno: 1,
+        };
+        let w = not_enforced("gh", &list, Some(&Err(f)), &docker);
+        assert!(
+            w.starts_with("hosts aren't enforced here (unshare(CLONE_NEWUSER|CLONE_NEWNET)"),
+            "{w}"
+        );
+        assert!(w.contains("seccomp=cant-seccomp.json"), "{w}");
+        assert!(
+            w.ends_with("gh may reach any host on TCP port 443, 8443"),
+            "{w}"
+        );
+        let w = not_enforced("gh", &policy(true, Some(&[])), None, &Facts::default());
+        assert!(
+            w.contains("probe couldn't run") && w.ends_with("TCP port none"),
+            "{w}"
         );
     }
 
     #[test]
     fn host_limits_name_the_failure() {
         use netns::{Facts, Failure, Step};
-        assert!(host_limits(Some(&Ok(())), &Facts::default()).starts_with("possible here"));
+        assert!(host_limits(Some(&Ok(())), &Facts::default()).starts_with("enforced here"));
         let ubuntu = Facts {
             apparmor_restrict: Some(1),
             ..Facts::default()

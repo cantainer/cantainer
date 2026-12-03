@@ -94,8 +94,59 @@ pub struct Rules {
     pub limits: Limits,
 }
 
-/// Receives one line per decision.
-pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
+/// One decision of the proxy. `Display` gives the log line: `allow CONNECT host:port ip=…`,
+/// `deny 403 host:port reason=…`, `close host:port up=… down=…`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// A tunnel opened: `via` is `ip=…` or `via host:port` (an upstream proxy).
+    Allowed {
+        target: String,
+        via: String,
+        ms: u128,
+    },
+    /// Refused with an HTTP status; `target` is empty when the request never named one.
+    Refused {
+        status: u16,
+        target: String,
+        reason: String,
+        ms: u128,
+    },
+    /// A tunnel ended, with the bytes each way.
+    Closed {
+        target: String,
+        up: u64,
+        down: u64,
+        ms: u128,
+    },
+}
+
+impl std::fmt::Display for Decision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Decision::Allowed { target, via, ms } => {
+                write!(f, "allow CONNECT {target} {via} ms={ms}")
+            }
+            Decision::Refused {
+                status,
+                target,
+                reason,
+                ms,
+            } => {
+                let sep = if target.is_empty() { "" } else { " " };
+                write!(f, "deny {status}{sep}{target} reason={reason} ms={ms}")
+            }
+            Decision::Closed {
+                target,
+                up,
+                down,
+                ms,
+            } => write!(f, "close {target} up={up} down={down} ms={ms}"),
+        }
+    }
+}
+
+/// Receives each decision.
+pub type Log = Arc<dyn Fn(&Decision) + Send + Sync>;
 
 type Resolve = Arc<dyn Fn(&str, u16) -> std::io::Result<Vec<SocketAddr>> + Send + Sync>;
 type Deny = Arc<dyn Fn(IpAddr) -> Option<&'static str> + Send + Sync>;
@@ -135,8 +186,8 @@ impl Proxy {
         })
     }
 
-    fn log(&self, line: String) {
-        (self.log)(&line);
+    fn log(&self, d: Decision) {
+        (self.log)(&d);
     }
 
     /// One client connection, start to end.
@@ -174,9 +225,18 @@ impl Proxy {
         };
         // A client already gone just makes the splice below end at once.
         let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n");
-        self.log(format!("allow CONNECT {target} {via} ms={}", ms()));
+        self.log(Decision::Allowed {
+            target: target.clone(),
+            via,
+            ms: ms(),
+        });
         let (up, down) = splice(client, upstream, &early, self.rules.limits.idle);
-        self.log(format!("close {target} up={up} down={down} ms={}", ms()));
+        self.log(Decision::Closed {
+            target,
+            up,
+            down,
+            ms: ms(),
+        });
     }
 
     fn refuse(&self, client: &mut TcpStream, status: u16, target: &str, why: &str, ms: u128) {
@@ -194,8 +254,12 @@ impl Proxy {
             format!("HTTP/1.1 {status} {text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 .as_bytes(),
         );
-        let sep = if target.is_empty() { "" } else { " " };
-        self.log(format!("deny {status}{sep}{target} reason={why} ms={ms}"));
+        self.log(Decision::Refused {
+            status,
+            target: target.to_string(),
+            reason: why.to_string(),
+            ms,
+        });
     }
 
     /// Resolves once (within the DNS limit), refuses if any answer is denied, and connects to

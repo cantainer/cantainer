@@ -8,6 +8,7 @@ mod build;
 mod catalog;
 mod compose;
 mod netinfo;
+mod netjoin;
 #[cfg(target_os = "linux")]
 mod progress;
 mod scaffold;
@@ -468,7 +469,17 @@ fn prepare(
 }
 
 fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
-    let (found, ctx, plan, skipped) = prepare(&args.cant, &args.args, &args.grants)?;
+    // Started by a supervisor for an allowlisted cant: enter the network namespace first,
+    // while this process has a single thread.
+    let netns = std::env::var_os(netjoin::NETNS_ENV);
+    let proxy_port = match netns.as_deref() {
+        Some(v) if v != netjoin::UNAVAILABLE => Some(
+            netjoin::join(Path::new(v))
+                .map_err(|e| Failure::new(format!("can't run behind the proxy: {e}")))?,
+        ),
+        _ => None,
+    };
+    let (found, ctx, mut plan, skipped) = prepare(&args.cant, &args.args, &args.grants)?;
     if args.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
         return Ok(ExitCode::SUCCESS);
@@ -476,15 +487,24 @@ fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
     // The `cant` a supervisor started just runs the program; everything else happens in the
     // supervisor. Nested cants (inside another cant) don't supervise or remind either: the
     // outermost one covers them, and they couldn't write the session directory anyway.
-    let supervised = std::env::var_os(session::SUPERVISED_ENV).is_some();
+    let supervised = std::env::var_os(session::SUPERVISED_ENV).is_some() || netns.is_some();
     let outermost = std::env::var_os(POLICY_ENV).is_none() && !supervised;
     if outermost {
         for line in session::reminder(&session::pending(&ctx.home, &ctx.cwd)) {
             eprintln!("cant: {line}");
         }
-        if watched(&plan.policy, &ctx.cwd) {
-            return run_supervised(&ctx, &plan.cant);
+        let watched = watched(&plan.policy, &ctx.cwd);
+        let allow = plan
+            .effective
+            .network
+            .then(|| plan.effective.net_allow.clone())
+            .flatten();
+        if watched || allow.is_some() {
+            return run_supervised(&ctx, &plan, watched, allow);
         }
+    }
+    if let Some(port) = proxy_port {
+        plan.use_proxy(port);
     }
     let mut warn = |msg: &str| eprintln!("cant: {msg}");
     Err(cant_launch::exec(plan, &mut warn).into())
@@ -502,20 +522,35 @@ fn watched(policy: &Policy, cwd: &Path) -> bool {
     })
 }
 
-fn run_supervised(ctx: &Context, cant: &str) -> Result<ExitCode, Failure> {
-    let (sess, before) = session::begin(&ctx.home, &ctx.cwd, cant).map_err(|e| {
-        Failure::new(format!(
-            "can't record what {cant} changes ({}: {e}); refusing to run it unwatched",
-            session::root(&ctx.home).display()
-        ))
-    })?;
-    let id = sess.id.clone();
-    let outcome = supervise::run(&id);
+fn run_supervised(
+    ctx: &Context,
+    plan: &Plan,
+    watched: bool,
+    allow: Option<Vec<cant_manifest::net::HostPort>>,
+) -> Result<ExitCode, Failure> {
+    let cant = &plan.cant;
+    let session = if watched {
+        Some(session::begin(&ctx.home, &ctx.cwd, cant).map_err(|e| {
+            Failure::new(format!(
+                "can't record what {cant} changes ({}: {e}); refusing to run it unwatched",
+                session::root(&ctx.home).display()
+            ))
+        })?)
+    } else {
+        None
+    };
+    let (env, after) = match allow {
+        Some(list) => network_setup(plan, list)?,
+        None => (Vec::new(), None),
+    };
+    let outcome = supervise::run(session.as_ref().map(|(s, _)| s.id.as_str()), env, after);
     // Check even if starting the program failed: something may have run.
-    match session::finish(sess, &before) {
-        Ok(Some(message)) => eprintln!("cant: {message}"),
-        Ok(None) => {}
-        Err(e) => eprintln!("cant: couldn't check what {cant} changed: {e}"),
+    if let Some((sess, before)) = session {
+        match session::finish(sess, &before) {
+            Ok(Some(message)) => eprintln!("cant: {message}"),
+            Ok(None) => {}
+            Err(e) => eprintln!("cant: couldn't check what {cant} changed: {e}"),
+        }
     }
     let outcome = outcome.map_err(|e| Failure::new(format!("can't run {cant}: {e}")))?;
     if !outcome.killed.is_empty() {
@@ -525,6 +560,48 @@ fn run_supervised(ctx: &Context, cant: &str) -> Result<ExitCode, Failure> {
         );
     }
     Ok(supervise::exit_like(outcome.status))
+}
+
+type NetSetup = (
+    Vec<(&'static str, std::ffi::OsString)>,
+    Option<supervise::AfterSpawn>,
+);
+
+/// For an allowlisted cant: where namespaces work, a socket for the `cant` started again to
+/// join and a proxy to start once it runs; elsewhere the warning, and that `cant` runs with the
+/// list's ports only.
+fn network_setup(
+    plan: &Plan,
+    allow: Vec<cant_manifest::net::HostPort>,
+) -> Result<NetSetup, Failure> {
+    let probe = netinfo::probe();
+    #[cfg(target_os = "linux")]
+    if matches!(probe, Some(Ok(()))) {
+        let sup = netjoin::Supervisor::new(&plan.cant, allow)
+            .map_err(|e| Failure::new(format!("can't set up {}'s proxy: {e}", plan.cant)))?;
+        let env = vec![(netjoin::NETNS_ENV, sup.path().as_os_str().to_owned())];
+        let cant = plan.cant.clone();
+        let after: supervise::AfterSpawn = Box::new(move |pid| {
+            if let Err(e) = sup.serve(pid, std::time::Duration::from_secs(30)) {
+                eprintln!("cant: {cant}'s proxy: {e}");
+            }
+        });
+        return Ok((env, Some(after)));
+    }
+    drop(allow);
+    eprintln!(
+        "cant: {}",
+        netinfo::not_enforced(
+            &plan.cant,
+            &plan.effective,
+            probe.as_ref(),
+            &cant_launch::netns::facts()
+        )
+    );
+    Ok((
+        vec![(netjoin::NETNS_ENV, netjoin::UNAVAILABLE.into())],
+        None,
+    ))
 }
 
 fn canonical_home() -> Result<PathBuf, Failure> {
@@ -599,15 +676,25 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
     if policy.network && policy.net_allow.is_some() {
         // Only for allow lists: these probes cost a little and say nothing otherwise.
         let abi = cant_launch::probe_kernel().landlock_abi;
-        outln!(out, "network:      {}", netinfo::describe(policy, abi));
         let probe = netinfo::probe();
+        // A nested cant stays in its enclosing cant's network (and its list).
+        let hosts = matches!(probe, Some(Ok(()))) && std::env::var_os(POLICY_ENV).is_none();
+        outln!(
+            out,
+            "network:      {}",
+            netinfo::describe(policy, abi, hosts)
+        );
         outln!(
             out,
             "host limits:  {}",
             netinfo::host_limits(probe.as_ref(), &cant_launch::netns::facts())
         );
     } else {
-        outln!(out, "network:      {}", netinfo::describe(policy, None));
+        outln!(
+            out,
+            "network:      {}",
+            netinfo::describe(policy, None, false)
+        );
     }
     outln!(out, "unix sockets: {}", yes_no(policy.unix_sockets));
     let env: Vec<String> = policy.env.iter().map(ToString::to_string).collect();
@@ -1114,7 +1201,8 @@ fn proxy(
         upstream,
         ..cant_proxy::Rules::default()
     };
-    let log: cant_proxy::Log = std::sync::Arc::new(|line: &str| eprintln!("cant proxy: {line}"));
+    let log: cant_proxy::Log =
+        std::sync::Arc::new(|d: &cant_proxy::Decision| eprintln!("cant proxy: {d}"));
     {
         use std::io::Write as _;
         let mut o = std::io::stdout().lock();
@@ -1176,9 +1264,8 @@ fn check(out: &mut String) -> ExitCode {
         out,
         "netns:    {}",
         match &probe {
-            Some(Ok(())) => "user + network namespaces work (host allowlists can be enforced \
-                             here once cant does)"
-                .to_string(),
+            Some(Ok(())) =>
+                "user + network namespaces work (host allowlists are enforced)".to_string(),
             other => netinfo::host_limits(other.as_ref(), &cant_launch::netns::facts()),
         }
     );
