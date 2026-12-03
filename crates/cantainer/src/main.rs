@@ -1270,7 +1270,16 @@ fn proxy(
         "cant proxy: listening on {addr}; advisory only (a program outside a cant's network \
          namespace can ignore it): HTTPS_PROXY=http://{addr}"
     );
-    let _ = cant_proxy::Proxy::new(rules, log).serve(listener).join();
+    // Until a signal says stop; then return normally (a clean exit, not a kill).
+    let mut signals = signal_hook::iterator::Signals::new([
+        signal_hook::consts::SIGTERM,
+        signal_hook::consts::SIGINT,
+        signal_hook::consts::SIGHUP,
+    ])
+    .map_err(|e| Failure::new(format!("can't wait for signals: {e}")))?;
+    let _server = cant_proxy::Proxy::new(rules, log).serve(listener);
+    let _ = signals.forever().next();
+    eprintln!("cant proxy: stopped");
     Ok(ExitCode::SUCCESS)
 }
 

@@ -37,9 +37,13 @@ fn status_of(addr: &str, request: &str) -> String {
     line.trim_end().to_string()
 }
 
-/// Stops the proxy and returns what it logged.
+/// Stops the proxy with SIGTERM (it exits cleanly) and returns what it logged.
 fn stop(mut child: Child) -> String {
-    child.kill().expect("kill");
+    let killed = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("kill");
+    assert!(killed.success());
     let mut err = String::new();
     child
         .stderr
@@ -47,7 +51,9 @@ fn stop(mut child: Child) -> String {
         .expect("stderr")
         .read_to_string(&mut err)
         .expect("stderr");
-    let _ = child.wait();
+    let status = child.wait().expect("wait");
+    assert!(status.success(), "{status:?}: {err}");
+    assert!(err.contains("cant proxy: stopped"), "{err}");
     err
 }
 
