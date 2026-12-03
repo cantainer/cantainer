@@ -16,6 +16,7 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
 use cant_manifest::net::HostPort;
 
 /// Names the supervisor's socket, or is [`UNAVAILABLE`].
@@ -25,10 +26,15 @@ pub const NETNS_ENV: &str = "CANT_NETNS";
 pub const UNAVAILABLE: &str = "unavailable";
 
 /// The ready byte the supervisor sends once the proxy runs.
+#[cfg(target_os = "linux")]
 const READY: u8 = b'R';
 
 /// What a refused connection looks like on stderr, in cant's voice. Other decisions are
 /// silent.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
 pub fn refusal_line(cant: &str, d: &cant_proxy::Decision) -> Option<String> {
     match d {
         cant_proxy::Decision::Refused { target, reason, .. } if target.is_empty() => {
@@ -43,6 +49,10 @@ pub fn refusal_line(cant: &str, d: &cant_proxy::Decision) -> Option<String> {
 
 /// The user's own proxy (`HTTPS_PROXY`, then `https_proxy`) to chain through, if it is an
 /// `http://` one; anything else is reported and not used.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
 pub fn upstream_from(
     https_proxy: Option<&OsStr>,
     lower: Option<&OsStr>,
@@ -271,5 +281,23 @@ mod tests {
             .serve(1, std::time::Duration::from_millis(50))
             .expect_err("timeout");
         assert!(e.to_string().contains("never connected"), "{e}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_cant_that_cant_enter_sends_no_listener() {
+        let s = Supervisor::new("x", Vec::new()).expect("supervisor");
+        let path = s.path().to_path_buf();
+        let me = i32::try_from(std::process::id()).expect("pid");
+        let served = std::thread::spawn(move || s.serve(me, std::time::Duration::from_secs(10)));
+        // This process has several threads, so entering fails after connecting.
+        let e = join(&path).expect_err("threads");
+        assert!(
+            e.to_string()
+                .contains("entering the network namespace: unshare"),
+            "{e}"
+        );
+        let e = served.join().expect("thread").expect_err("no listener");
+        assert!(e.to_string().contains("sent no listener"), "{e}");
     }
 }

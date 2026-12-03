@@ -229,9 +229,14 @@ fn lo_up() -> Result<(), i32> {
     lo_up_answer(&buf[..n.min(buf.len())])
 }
 
+/// Not Linux: never reached ([`enter`] fails first).
+#[cfg(not(target_os = "linux"))]
+fn lo_up() -> Result<(), i32> {
+    Err(38) // ENOSYS
+}
+
 /// Enters the namespace ([`enter`]), brings `lo` up and binds the proxy's listener on
 /// 127.0.0.1 inside it. The same single-thread rule as [`enter`] applies.
-#[cfg(target_os = "linux")]
 pub fn enter_with_listener() -> Result<std::net::TcpListener, Failure> {
     enter()?;
     lo_up().map_err(|errno| Failure {
@@ -437,6 +442,26 @@ mod tests {
             assert_eq!(Step::from_code(s.code()), Some(s));
             assert!(!s.to_string().is_empty());
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listener_crosses_a_unix_socket() {
+        let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
+        let l = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        send_listener(&a, &l).expect("send");
+        let got = recv_listener(&b).expect("recv").expect("a listener");
+        assert_eq!(
+            got.local_addr().expect("addr"),
+            l.local_addr().expect("addr")
+        );
+        // A plain byte carries no descriptor.
+        use std::io::Write as _;
+        (&a).write_all(b"x").expect("write");
+        assert!(recv_listener(&b).expect("recv").is_none());
+        // This test process has several threads: unshare refuses, nothing changes.
+        let f = enter_with_listener().expect_err("threads");
+        assert_eq!(f.step, Step::Unshare);
     }
 
     #[test]

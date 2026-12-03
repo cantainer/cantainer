@@ -19,6 +19,11 @@ Security-relevant changes are listed under **Security**.
   the reason. `--explain` and `cant check` say which applies.
 - `cant_proxy::Decision`: the proxy's log callback gets structured decisions.
 
+### Changed
+
+- `cant-proxy` logs a refusal before it answers the client, so the reason comes before the
+  program's own error on a shared terminal instead of interleaving with it.
+
 ### Security
 
 - An allow list together with `unix_sockets = true` is refused: Unix sockets reach local

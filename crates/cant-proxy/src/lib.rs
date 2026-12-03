@@ -250,16 +250,18 @@ impl Proxy {
             503 => "Service Unavailable",
             _ => "Gateway Timeout",
         };
-        let _ = client.write_all(
-            format!("HTTP/1.1 {status} {text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                .as_bytes(),
-        );
+        // Log first: the client prints its own error once it reads the answer, and the two
+        // often share a terminal; this way the reason comes first, whole.
         self.log(Decision::Refused {
             status,
             target: target.to_string(),
             reason: why.to_string(),
             ms,
         });
+        let _ = client.write_all(
+            format!("HTTP/1.1 {status} {text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        );
     }
 
     /// Resolves once (within the DNS limit), refuses if any answer is denied, and connects to

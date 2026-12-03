@@ -302,7 +302,7 @@ fn main() -> ExitCode {
             outln!(
                 out,
                 "{}",
-                cant_launch::netns::report(&cant_launch::netns::enter())
+                cant_launch::netns::report(&cant_launch::netns::enter_with_listener().map(drop))
             );
             Ok(ExitCode::SUCCESS)
         }

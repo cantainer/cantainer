@@ -560,6 +560,67 @@ fn new_writes_a_deny_all_manifest_that_runs() {
 }
 
 #[test]
+fn new_takes_a_path_and_names_a_missing_program() {
+    let f = Fixture::new();
+    let o = f.cant(&["new", "/bin/sh"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    // Named after the file the path leads to (`/bin/sh` is often `dash`).
+    let real = std::fs::canonicalize("/bin/sh").expect("sh");
+    let name = real
+        .file_name()
+        .expect("name")
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    let written =
+        std::fs::read_to_string(f.home.join(format!(".config/cantainer/cants/{name}.toml")))
+            .expect("written");
+    assert!(written.contains(&real.display().to_string()), "{written}");
+    let o = f.cant(&["new", "/no/such/program"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("/no/such/program: "), "{}", stderr(&o));
+    let o = f.cant(&["new", "no-such-program-here"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("no program `no-such-program-here`"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn list_shows_built_in_and_user_cants() {
+    let f = Fixture::new();
+    let dir = f.home.join(".config/cantainer/cants");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("broken.toml"), "not toml [").expect("write");
+    let o = f.cant(&["list"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let out = stdout(&o);
+    assert!(out.lines().any(|l| l.starts_with("cat ")), "{out}");
+    assert!(out.contains("(invalid: "), "{out}");
+}
+
+#[test]
+fn a_program_that_cant_be_executed_gets_126() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    // A native program without its execute bit: the kernel refuses the exec.
+    let script = f.work.join("plain");
+    std::fs::copy(std::fs::canonicalize("/bin/true").expect("true"), &script).expect("copy");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let m = f.manifest(
+        "plain",
+        &format!("[entrypoint]\npath = \"{}\"\n", script.display()),
+    );
+    let o = f.cant(&["run", m.to_str().expect("utf8")]);
+    assert_eq!(o.status.code(), Some(126), "{}", stderr(&o));
+    assert!(stderr(&o).starts_with("cant: "), "{}", stderr(&o));
+}
+
+#[test]
 fn exec_directories_get_the_dynamic_loader() {
     // A static launcher (rustup on arm64) starting a dynamic build script from $CWD needs
     // execute access to the loader; cant can't resolve libraries for files that don't exist yet.
