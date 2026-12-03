@@ -66,6 +66,7 @@ pub fn exit_like(status: Status) -> std::process::ExitCode {
         Status::Exited(code) => std::process::ExitCode::from(u8::try_from(code).unwrap_or(1)),
         Status::Signaled(sig) => {
             // Die from the same signal, so a shell sees what it would have seen.
+            cant_launch::flush_coverage(); // a death by signal skips the exit handler
             let _ = signal_hook::low_level::emulate_default_handler(sig);
             std::process::ExitCode::from(u8::try_from(128 + sig).unwrap_or(1))
         }

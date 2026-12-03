@@ -17,7 +17,10 @@
 //! Linux only. On other systems every entry point returns [`LaunchError::Unsupported`], so the
 //! workspace still builds on macOS for editing.
 
-#![forbid(unsafe_code)]
+// No unsafe code, except in coverage builds (`cargo llvm-cov` sets `cfg(coverage)`): there,
+// `flush_coverage` calls the profiler runtime. Shipped and normal builds forbid unsafe code.
+#![cfg_attr(not(coverage), forbid(unsafe_code))]
+#![cfg_attr(coverage, deny(unsafe_code))]
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -320,6 +323,33 @@ pub fn probe_kernel() -> KernelSupport {
         landlock_abi: None,
         seccomp_arch: false,
     }
+}
+
+/// Writes this process's coverage profile now. Only in coverage builds (`cargo llvm-cov`);
+/// elsewhere it does nothing. Called right before `exec` (which replaces the process without
+/// running the profiler's exit handler, so every successful `cant run` would otherwise leave no
+/// coverage) and before the supervisor dies from a signal. Never compiled into shipped binaries.
+#[cfg(coverage)]
+#[allow(unsafe_code)]
+pub fn flush_coverage() {
+    unsafe extern "C" {
+        fn __llvm_profile_write_file() -> i32;
+    }
+    // SAFETY: the profiler runtime that every coverage build links defines this function; it
+    // takes no arguments and only writes the profile file named by LLVM_PROFILE_FILE.
+    let _ = unsafe { __llvm_profile_write_file() };
+}
+
+/// Does nothing outside coverage builds.
+#[cfg(not(coverage))]
+pub fn flush_coverage() {}
+
+/// The directory the coverage profile is written to (coverage builds only): the sandbox lets
+/// `cant` write there, so that [`flush_coverage`] still works after Landlock is applied.
+#[cfg(coverage)]
+pub(crate) fn coverage_dir() -> Option<PathBuf> {
+    let file = PathBuf::from(std::env::var_os("LLVM_PROFILE_FILE")?);
+    file.parent().map(std::path::Path::to_path_buf)
 }
 
 #[cfg(test)]

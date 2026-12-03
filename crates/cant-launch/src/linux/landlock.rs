@@ -145,6 +145,15 @@ pub fn restrict(policy: &Policy, proxy: Option<u16>) -> Result<Enforced, LaunchE
             .add_rule(NetPort::new(*port, AccessNet::ConnectTcp))
             .map_err(|e| err(&format!("rule for TCP port {port}"), e))?;
     }
+    // Coverage builds only: the profile directory stays writable, for `flush_coverage`.
+    #[cfg(coverage)]
+    if let Some(dir) = crate::coverage_dir()
+        && let Ok(fd) = path_fd(&dir)
+    {
+        created = created
+            .add_rule(PathBeneath::new(fd, AccessFs::from_all(TARGET_ABI)))
+            .map_err(|e| err("coverage profile directory", e))?;
+    }
     if policy.unix_sockets {
         // ABI 9+: connecting to pathname Unix sockets is a filesystem right.
         let fd = path_fd(std::path::Path::new("/")).map_err(|e| err("open /", e))?;

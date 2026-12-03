@@ -131,6 +131,13 @@ pub fn plan(
     if let Ok(text) = effective.to_toml() {
         env.push((POLICY_ENV.into(), text.into()));
     }
+    // Coverage builds only: a `cant` this program runs (a nested cant) writes its profile too.
+    #[cfg(coverage)]
+    if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE")
+        && !env.iter().any(|(k, _)| k == "LLVM_PROFILE_FILE")
+    {
+        env.push(("LLVM_PROFILE_FILE".into(), v));
+    }
 
     let argv0 = built
         .program
@@ -237,6 +244,7 @@ pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
         Ok(()) => {}
         Err(e) => return e,
     }
+    crate::flush_coverage();
     let source = Command::new(&plan.program)
         .arg0(&plan.argv0)
         .args(&plan.args)
