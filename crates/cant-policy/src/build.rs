@@ -54,7 +54,10 @@ impl Context {
             can: None,
             allow_hosts: Vec::new(),
             allow_loopback: false,
-            env: std::env::vars().collect(),
+            // Not `std::env::vars()`, which panics on a variable that isn't UTF-8.
+            env: std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .collect(),
         }
     }
 
@@ -785,6 +788,52 @@ operands = "r"
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let grants: Vec<UserGrant> = grants.iter().map(|g| g.parse().expect("grant")).collect();
         build(&manifest, &ctx, &args, &grants)
+    }
+
+    #[test]
+    fn manifests_cant_reach_protected_paths() {
+        let f = fixture();
+        std::fs::write(f.home.join(".bashrc"), "").expect("write");
+        let err = |extra: &str, cwd: &Path| {
+            let m = format!("{CAT}\n[capabilities]\n{extra}\n");
+            let manifest = Manifest::from_toml_str(&m).expect("manifest");
+            let ctx = Context::new(f.home.clone(), cwd.to_path_buf());
+            build(&manifest, &ctx, &[], &[])
+                .expect_err(extra)
+                .to_string()
+        };
+        let e = err("fs.ro = [\"~/.ssh\"]", &f.work);
+        assert!(
+            e.contains("~/.ssh (protected; granted by the manifest)"),
+            "{e}"
+        );
+        let e = err("fs.rw = [\"~/.bashrc\"]", &f.work);
+        assert!(
+            e.contains("(protected from writes; granted by the manifest)"),
+            "{e}"
+        );
+        let e = err("fs.ro = [\"~/.ssh/id_rsa\"]", &f.work);
+        assert!(
+            e.contains("~/.ssh is protected; granted by the manifest"),
+            "{e}"
+        );
+        // Run from the home directory, `$CWD` would take everything in it.
+        let e = err("fs.ro = [\"$CWD\"]", &f.home);
+        assert!(
+            e.contains("cat can't read ~ (it contains ~/.ssh, which is protected; the manifest grants the current directory); run it from a project directory instead"),
+            "{e}"
+        );
+        // A program an exec list names that isn't installed: skipped, not an error.
+        let m = format!("{CAT}\n[capabilities]\nexec = [\"no-such-program-here\"]\n");
+        let manifest = Manifest::from_toml_str(&m).expect("manifest");
+        let ctx = Context::new(f.home.clone(), f.work.clone());
+        let built = build(&manifest, &ctx, &[], &[]).expect("built");
+        assert!(
+            built
+                .skipped
+                .iter()
+                .any(|s| s.path == Path::new("no-such-program-here"))
+        );
     }
 
     #[test]
