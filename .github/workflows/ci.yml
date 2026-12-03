@@ -108,19 +108,28 @@ jobs:
           sudo apt-get purge -y cantainer
           test ! -e /etc/apparmor.d/cant
           ! sudo grep -q '^cant ' /sys/kernel/security/apparmor/profiles
-      - name: cant setup apparmor for /usr/local/bin/cant
+      - name: cant setup apparmor for a copy only root can write
+        # Not /usr/local/bin: on GitHub's runners others can write it, and cant refuses that.
         run: |
-          sudo install -m 755 "target/$TARGET/release/cant" /usr/local/bin/cant
-          /usr/local/bin/cant check | tee check.txt
-          grep -q "sudo /usr/local/bin/cant setup apparmor" check.txt
-          sudo /usr/local/bin/cant setup apparmor
-          /usr/local/bin/cant check > check.txt
+          bin=/usr/lib/cant-ci/cant
+          sudo install -D -m 755 "target/$TARGET/release/cant" "$bin"
+          "$bin" check | tee check.txt
+          grep -q "sudo $bin setup apparmor" check.txt
+          sudo "$bin" setup apparmor
+          "$bin" check > check.txt
           grep -q "host allowlists are enforced" check.txt
-          CANT_TEST_BIN=/usr/local/bin/cant cargo test --locked -p cantainer --test sandbox allow_list -- --include-ignored
-          sudo /usr/local/bin/cant setup apparmor --remove
-          test ! -e /etc/apparmor.d/cant.usr.local.bin.cant
-          /usr/local/bin/cant check > check.txt
+          CANT_TEST_BIN="$bin" cargo test --locked -p cantainer --test sandbox allow_list -- --include-ignored
+          sudo "$bin" setup apparmor --remove
+          test ! -e /etc/apparmor.d/cant.usr.lib.cant-ci.cant
+          "$bin" check > check.txt
           grep -q "Ubuntu's AppArmor" check.txt
+      - name: A cant others can write gets no profile
+        run: |
+          d=$(mktemp -d); sudo chown root:root "$d"; sudo chmod 777 "$d"
+          sudo install -m 755 "target/$TARGET/release/cant" "$d/cant"
+          ! sudo "$d/cant" setup apparmor 2> err.txt
+          cat err.txt
+          grep -q "can be written by its group or others" err.txt
 
   docker:
     # Inside Docker: the default seccomp profile refuses user namespaces (fallback, with the

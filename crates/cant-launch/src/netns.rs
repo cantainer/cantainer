@@ -93,8 +93,9 @@ pub struct Facts {
     pub in_container: bool,
     /// This `cant`'s executable, canonical.
     pub exe: Option<std::path::PathBuf>,
-    /// Whether [`root_owned`] holds for it: only then can an AppArmor profile cover it.
-    pub exe_root_owned: bool,
+    /// Why [`root_owned`] fails for it, if it does: only a root-owned binary can safely get an
+    /// AppArmor profile.
+    pub exe_writable: Option<String>,
 }
 
 /// Whether `path` and every directory above it belong to root and can't be written by group
@@ -145,7 +146,7 @@ pub fn facts() -> Facts {
             .and_then(|s| s.parse().ok()),
         apparmor_label: label,
         in_container,
-        exe_root_owned: exe.as_deref().is_some_and(|e| root_owned(e).is_ok()),
+        exe_writable: exe.as_deref().and_then(|e| root_owned(e).err()),
         exe,
     }
 }
@@ -177,15 +178,15 @@ pub fn hint(f: &Failure, facts: &Facts) -> String {
                      /etc/apparmor.d/cant`, or reinstall the package"
                         .to_string()
                 }
-                Some(e) if facts.exe_root_owned => {
-                    format!("give {0} one with `sudo {0} setup apparmor`", e.display())
-                }
-                Some(e) => format!(
-                    "no profile can safely cover {}, a path you can write: install the .deb, \
-                     or copy it to /usr/local/bin and run `sudo /usr/local/bin/cant setup \
-                     apparmor`",
-                    e.display()
-                ),
+                Some(e) => match &facts.exe_writable {
+                    None => format!("give {0} one with `sudo {0} setup apparmor`", e.display()),
+                    Some(why) => format!(
+                        "no profile can safely cover {} ({why}): install the .deb, or put cant \
+                         in a directory only root can write and run `sudo <that path> setup \
+                         apparmor` there",
+                        e.display()
+                    ),
+                },
                 None => "install Cantainer's .deb, which has one".to_string(),
             };
             format!("{why}; {fix}")
@@ -418,7 +419,7 @@ mod tests {
         assert!(hint(&f(Step::Setgroups, 13), &ubuntu).contains("install Cantainer's .deb"));
         let at = |path: &str, root: bool| Facts {
             exe: Some(path.into()),
-            exe_root_owned: root,
+            exe_writable: (!root).then(|| format!("{path} belongs to uid 1000, not root")),
             ..ubuntu.clone()
         };
         let h = hint(&f(Step::Setgroups, 13), &at("/usr/bin/cant", true));
@@ -435,8 +436,12 @@ mod tests {
             &f(Step::Setgroups, 13),
             &at("/home/u/.cargo/bin/cant", false),
         );
+        assert!(h.contains("a directory only root can write"), "{h}");
         assert!(
-            h.contains("no profile can safely cover /home/u/.cargo/bin/cant"),
+            h.contains(
+                "no profile can safely cover /home/u/.cargo/bin/cant (/home/u/.cargo/bin/cant \
+                 belongs to uid 1000, not root)"
+            ),
             "{h}"
         );
         let docker = Facts {

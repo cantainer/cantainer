@@ -114,7 +114,8 @@ pub fn setup(host: &Host, exe: &Path, action: Action) -> Result<String, String> 
         cant_launch::netns::root_owned(exe).map_err(|e| {
             format!(
                 "won't give {} a profile ({e}): anything that can replace it would get the \
-                 profile's rights. Install the .deb, or copy cant to /usr/local/bin",
+                 profile's rights. Install the .deb, or put cant in a directory only root can \
+                 write and run this there",
                 exe.display()
             )
         })?;
