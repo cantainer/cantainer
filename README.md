@@ -113,12 +113,40 @@ $ cant inspect ghcr.io/cantainer/server-memory:2.2.1     # read its label first
 $ claude mcp add memory -- cant run ghcr.io/cantainer/server-memory:2.2.1
 ```
 
-A server that needs the network can be limited to the hosts on its label: GitHub's server
-reaches GitHub's API and nothing else, so your token can't go anywhere else, whatever its
-dependencies try. Hosts only you know (your Grafana, your GitHub Enterprise) join for one run with
-`cant run --allow-host` or a variable the label names. Where the kernel setup for this isn't
-available, `cant` falls back to limiting ports and says so
+### MCP servers with the network
+
+Most useful servers talk to one API, and the key you give them is only as safe as the hosts
+they can reach. So a can's label names them, and the server reaches those and nothing else,
+whatever its dependencies try. GitHub's server, as a can:
+
+```toml
+[capabilities]          # its label: no files, and only these hosts
+network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] }
+```
+
+```console
+$ claude mcp add github -e GITHUB_PERSONAL_ACCESS_TOKEN=… -- cant run ghcr.io/cantainer/github-mcp-server:2.3.0
+$ GITHUB_HOST=https://ghe.corp.example cant run --explain ghcr.io/cantainer/github-mcp-server:2.3.0
+network:      only api.github.com:443, uploads.github.com:443, raw.githubusercontent.com:443, *.ghe.com:443, ghe.corp.example:443 (GITHUB_HOST)
+host limits:  enforced here (a private network whose only way out is a filtering proxy)
+```
+
+The server runs in its own network namespace whose only way out is a proxy that checks each
+host by name before any DNS lookup. Anything else is refused, and the refusal says how to allow
+it:
+
+```console
+cant: mcp-grafana may not reach stats.grafana.org:443 (not in its allow list; to allow it: cant run --allow-host stats.grafana.org ...)
+```
+
+Hosts only you know join for one run: `cant run --allow-host grafana.corp.example`, a variable
+the label names (`GRAFANA_URL`, `GITHUB_HOST`), or the URL you give `mcp-remote`. They may be on
+your private network; a service on your own machine also needs `--allow-loopback`. On Ubuntu
+24.04 and later this needs the `.deb` (it loads an AppArmor profile); where it isn't available,
+`cant` limits the server to the listed ports instead and says so
 ([docs/USING-CANS.md](docs/USING-CANS.md#the-network)).
+
+### Getting them
 
 Sixteen servers are built and tested this way, on amd64 and arm64, from recipes in
 [cantainer/cans](https://github.com/cantainer/cans): the official memory, filesystem,
