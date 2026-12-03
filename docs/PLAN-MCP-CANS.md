@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03); still open from Phase 5: mcp-server-git (needs host exec targets in cans, below) and the README table. Coverage 91.70% of lines (0.0.17).**
+Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
 
 ## Goal
 
@@ -371,7 +371,7 @@ here. Chosen from the survey (MCP-RUNTIMES.md §2) by popularity and by what eac
 
 Done when: batches A-D are published by the cans CI on both architectures, the README table
 lists each with its label in one line, and every problem found is fixed in `cant` or recorded
-here.
+here. (2026-12-03: done but mcp-server-git and the README table, moved to Phase 6, step 6.8.)
 
 **Watch for:** servers that re-exec (`process.execPath`, CANS.md Decision C) or write next to
 their code; trees large enough to need per-package bundles (done in 0.0.13: can format 3, spec §4.3).
@@ -436,6 +436,15 @@ unsupported behind the proxy; the cans CI tests every can through the proxy.
 
 **6.7 Nesting (P2).** A nested can keeps its parent's allowlist and the label says so; whether
 to allow `unshare(USER|NET)` for allowlisted children is decided after the spike.
+
+**6.8 Leftovers from Phase 5** (moved here, maintainer 2026-12-03), after the network steps:
+- `mcp-server-git` with the host's git (the maintainer's choice, 2026-12-02; Phase 5, batch C
+  status). Needs `cant` to grant the loader and libraries of an `exec` target outside the can,
+  which `cant-launch` skips for cans today (`if can.is_none()`); propose that change first. The
+  recipe draft: `exec = ["git", ...]` with the git cant's reads, `--repository` rw,
+  `GIT_PYTHON_GIT_EXECUTABLE=/usr/bin/git`.
+- The README table: every published can with its label in one line (Phase 5's done
+  criterion).
 
 Done when: a can with `network.allow = ["api.github.com"]` reaches only that host on Ubuntu (with
 the `.deb`), Fedora and Debian, shows "unrestricted network" where it can't be enforced, and the
