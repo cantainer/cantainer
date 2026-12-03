@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03; 6.1 spike and 6.2 done, next 6.3); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
+Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03; 6.1-6.3 done, 0.0.18 to release, next 6.4); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
 
 ## Goal
 
@@ -428,7 +428,10 @@ not enforced here: …)", never a host list they can't enforce. `cant check` nam
 (container seccomp, Ubuntu AppArmor) and the fix (the profile from 6.5). Manifest: `network.allow` validated with
 the §6 canonicaliser (wildcards `*.suffix` only).
 
-**6.3 `cant proxy` (P1).** NETWORK-ALLOWLIST.md §6 rules: allowlist before DNS, resolve once and
+**6.3 `cant proxy` (P1). Done 2026-12-03** (ships in 0.0.18 with 6.2): the `cant-proxy` crate
+(100% covered), `cant proxy` (experimental), public-suffix check for wildcards; 11 networked
+recipes reach their APIs through it (exa's analytics and Grafana's statistics refused). Plan
+text as approved: NETWORK-ALLOWLIST.md §6 rules: allowlist before DNS, resolve once and
 dial the checked address, the deny table, strict canonicalisation, limits, one log line per
 decision; chaining through an inherited `HTTPS_PROXY` (corporate proxies, nesting).
 Property-tested canonicaliser shared with the manifest.

@@ -377,6 +377,28 @@ in CANS.md section 11:
 - **Host allowlists need a network namespace and a proxy**; Landlock network rules are
   port-only. Open decision for the maintainer (CANS.md, Decision A).
 
+### Network host allowlists: a namespace and a filtering proxy (2026-12-03, `cant` 0.0.18, Phase 6)
+
+**Decided** after the 6.1 spike (docs/NETWORK-ALLOWLIST.md §10): a cant with `network = { allow
+= [...] }` will run in a user + network namespace with only loopback; a listener made inside it
+is handed out over SCM_RIGHTS to a filtering `CONNECT` proxy in the supervisor, its only way out
+(6.4). Landlock filters ports, never addresses, and seccomp can't read a `sockaddr`, so nothing
+weaker can enforce a host. Until 6.4, an allow list limits TCP connects to its ports (Landlock)
+and `--explain` says hosts aren't enforced.
+
+**The proxy is its own crate, `cant-proxy`** (maintainer's choice): it parses bytes from the
+sandboxed program and decides where to connect, so it is kept small (threads and `std::net`, no
+async runtime), depends only on the manifest's canonicaliser (proxy and manifest agree on what a
+name is), and is covered 100%. Its rules (NETWORK-ALLOWLIST.md §6): `CONNECT host:port` only,
+strict names, the allow list before any DNS lookup, resolve once, refuse any special-purpose
+answer (the IANA registries, checked 2026-12-03), dial the checked address. Wildcards over a
+public suffix are refused with the `psl` crate.
+
+Rejected: eBPF cgroup hooks and systemd `IPAddressAllow=` (need privileges; systemd fails open
+in user managers), seccomp user notification as the main mechanism (IP-shaped policy, a resident
+syscall-emulating supervisor; kept as a fallback idea), TLS interception, sandbox-runtime's
+bind-mounted Unix sockets (need a mount namespace), and a module in `cant-launch` for the proxy.
+
 ### Compression and source formats (2026-12-01, `cant` 0.0.17)
 
 **Cans: xz at preset 9 (can format 4).** Measured on an 83 MB Go binary: gzip -6 (formats 2-3)

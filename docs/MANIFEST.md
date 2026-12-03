@@ -169,7 +169,8 @@ directories their entries point into, never `/etc/ssl/private`), plus `/dev/null
 An allow list names the hosts a cant may reach: `["api.github.com"]`, `["api.github.com:443",
 "*.example.com:8443"]`. An entry is `host` or `host:port` (a bare host means port 443); the
 host is a lowercase DNS name (`a-z`, `0-9`, `-`, `.`; Punycode for international names), or
-`*.name` for any name *below* `name` (not `name` itself; `*` and `*.com` are refused). IP
+`*.name` for any name *below* `name` (not `name` itself; `*`, `*.com` and any wildcard over a
+public suffix such as `*.co.uk` or `*.github.io` are refused, per the Public Suffix List). IP
 addresses, trailing dots, `_`, `%`, `@`, brackets and names a resolver reads as numbers
 (`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list is
 refused: write `network = false`.

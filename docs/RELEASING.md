@@ -76,7 +76,8 @@ On crates.io, open each new crate → Settings → Trusted Publishing, add GitHu
 it was made for this. Then **Re-run failed jobs**: the workflow skips what is published and
 continues with the rest.
 
-New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4).
+New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4), `cant-proxy`
+(0.0.18; `CRATES_TOKEN` is set, run publish-new-crates with the crate `cant-proxy`).
 
 ## One-time setup (done 2026-11-12)
 

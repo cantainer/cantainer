@@ -18,6 +18,12 @@ Security-relevant changes are listed under **Security**.
 - `cant check` and `--explain` report whether this system can make a user + network
   namespace (what host enforcement will need), and if not, the failing step and the fix:
   Ubuntu's AppArmor restriction, a container's seccomp profile, or sysctls.
+- `cant-proxy`, a new crate: the filtering `CONNECT` proxy host allowlists will run behind
+  (`CONNECT host:port` only, the allow list checked before any DNS lookup, names that resolve to
+  private, loopback, link-local or other special-purpose addresses refused, one log line per
+  decision). `cant proxy --allow ...` (experimental) runs it as a plain `HTTPS_PROXY` on
+  loopback, to check an allow list by hand.
+- Allow-list wildcards over a public suffix (`*.co.uk`, `*.github.io`) are refused.
 - `dist/cant-seccomp.json`: Docker's default seccomp profile plus `unshare` of a user + network
   namespace only, for `docker run --security-opt seccomp=cant-seccomp.json`.
 

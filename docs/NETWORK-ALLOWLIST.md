@@ -1,6 +1,6 @@
 # Network host allowlists: research and recommended approach
 
-Status: **proposal; the spike (§10, 2026-12-03) confirms it.** Written 2026-12-02 from a research session (five parallel
+Status: **decided (ARCHITECTURE.md); 6.1 spike (§10), 6.2 and 6.3 (`cant-proxy`) done, 6.4 next.** Written 2026-12-02 from a research session (five parallel
 research tracks, source reading of the pinned recipe versions, two local measurements). It
 revisits [CANS.md](CANS.md) Decision A (host allowlist backlogged) and §7.3 (the smallest
 netns + proxy design). Per CLAUDE.md, the spike in §8 needs the maintainer's OK before it is
