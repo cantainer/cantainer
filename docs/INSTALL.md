@@ -1,0 +1,98 @@
+# Installing Cantainer
+
+Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The
+package is called **`cantainer`**; the command it installs is **`cant`**.
+
+| You use | Install with |
+|---|---|
+| Debian, Ubuntu | [APT repository](#debian-and-ubuntu-apt) → `sudo apt-get install cantainer` |
+| Fedora, RHEL, openSUSE | [RPM repository](#fedora-rhel-opensuse-rpm) → `sudo dnf install cantainer` |
+| Homebrew (on Linux or WSL) | `brew install cantainer/tap/cantainer` |
+| Arch Linux | `cantainer-bin` on the AUR (coming soon) |
+| Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
+| Anything else | [static binary](#static-binary) |
+
+Every channel installs the same static binary, built and signed by the
+[release workflow](RELEASING.md), with shell completions and man pages (except cargo). On
+Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that network
+allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
+
+## Debian and Ubuntu (APT)
+
+Debian 11+ and Ubuntu 20.04+. Add the repository and its signing key once:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/cantainer.asc https://cantainer.github.io/packages/signing-key.asc
+echo "deb [signed-by=/etc/apt/keyrings/cantainer.asc] https://cantainer.github.io/packages/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/cantainer.list
+```
+
+Then install, and later update, like any other package:
+
+```sh
+sudo apt-get update && sudo apt-get install cantainer     # install
+sudo apt-get update && sudo apt-get install --only-upgrade cantainer   # update
+sudo apt-get remove cantainer                             # remove
+```
+
+The key's fingerprint is `93B1 11A2 5A48 73A3 2AFA  EF6D DEC0 3DB8 3F0D 540B`
+(`gpg --show-keys /etc/apt/keyrings/cantainer.asc`).
+
+## Fedora, RHEL, openSUSE (RPM)
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/cantainer.repo https://cantainer.github.io/packages/rpm/cantainer.repo
+sudo dnf install cantainer          # update: sudo dnf upgrade cantainer
+```
+
+openSUSE: `sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantainer.repo`, then
+`sudo zypper install cantainer`. Packages and repository metadata are signed with the same key.
+
+## Homebrew
+
+On Linux (including WSL), with [Homebrew](https://brew.sh):
+
+```sh
+brew install cantainer/tap/cantainer    # install (adds the cantainer/tap tap)
+brew upgrade cantainer                  # update
+brew uninstall cantainer                # remove
+```
+
+**macOS:** cants need a Linux kernel, so the formula is Linux-only and `brew install` refuses on
+a Mac. Use Cantainer inside a Linux VM ([CONTRIBUTING.md](../CONTRIBUTING.md#setup) has a Lima
+setup).
+
+## Static binary
+
+Download `cant-vX.Y.Z-<arch>-unknown-linux-musl.tar.gz` from the
+[releases](https://github.com/cantainer/cantainer/releases), check it against `SHA256SUMS`
+(signed as `SHA256SUMS.asc` with the [package key](../packaging/signing-key.asc)), and put `cant`
+on your `PATH`. It has no dependencies.
+
+## Check it works
+
+```sh
+cant check      # can this kernel sandbox cants? are network allow lists enforced?
+cant list       # the cants you can run by name
+```
+
+## Network allow lists: AppArmor and Docker
+
+A can whose label lists hosts (`network = { allow = ["api.github.com"] }`) runs in its own
+network namespace behind a filtering proxy. That takes an unprivileged user namespace. Where
+`cant` can't make one, it still limits the can to the listed **ports**, says so with a warning,
+and `cant check` explains how to fix it:
+
+- **Ubuntu 24.04 and later** restrict user namespaces to programs with an AppArmor profile. The
+  `.deb` installs and loads one for `/usr/bin/cant`. For a copy in another directory only root
+  can write (often `/usr/local/bin`), run `sudo /usr/local/bin/cant setup apparmor` (`--print`
+  shows it first). A `cant` in a directory anyone but root can write (`cargo install`,
+  Homebrew) can't safely get one: anything that could replace the binary would get its rights,
+  so `cant` refuses.
+- **Docker:** start the container with `--security-opt seccomp=cant-seccomp.json` (a release
+  file, in the packages as `/usr/share/cantainer/cant-seccomp.json`, and in
+  [`dist/`](../dist/cant-seccomp.json)): Docker's default profile plus a user and network
+  namespace, nothing more. Don't add `apparmor=unconfined` (it brings Ubuntu's restriction
+  back), `seccomp=unconfined`, `SYS_ADMIN` or `--privileged`.
+- **Fedora, Debian** and most other distributions need nothing.

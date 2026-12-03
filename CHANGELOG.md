@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- The README is a short front page (pitch, install, first steps, MCP servers in a can, docs
+  list). Install details moved to `docs/INSTALL.md`, the comparison to `docs/COMPARISON.md`,
+  development setup, the benchmark and the repository layout to `CONTRIBUTING.md`, and the
+  network guide to `docs/USING-CANS.md`.
+
 ## [0.0.20] - 2026-12-03
 
 ### Added

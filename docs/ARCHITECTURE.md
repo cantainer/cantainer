@@ -52,7 +52,7 @@ cant run vim notes.txt
 
 Landlock gives unprivileged, path-based access control that is inherited across `exec` and can
 only be tightened. seccomp covers what Landlock does not. Together they need neither root nor
-user namespaces, and they add about 1.4 ms to a launch (see README).
+user namespaces, and they add about 1.4 ms to a launch (see CONTRIBUTING.md, "Startup benchmark").
 
 *Rejected:* mount namespaces with bind mounts (bubblewrap-style). They need user namespaces,
 which Ubuntu 24.04 restricts for unprivileged users by default. They also add startup cost and

@@ -11,7 +11,19 @@ nothing can be sandboxed. Use one of these:
 - **Dev container:** open the repository in VS Code with the Dev Containers extension (or in
   GitHub Codespaces). The container runs without Docker's own seccomp profile so that `cant`
   can install its own.
-- **Lima VM (macOS):** see the README quickstart and [`dev/lima.yaml`](dev/lima.yaml).
+- **Lima VM (macOS):** the workspace compiles on macOS, so you can edit and `cargo check`
+  natively; build and test inside a VM ([`dev/lima.yaml`](dev/lima.yaml): Ubuntu 24.04,
+  Linux 6.8, Rust):
+
+  ```sh
+  brew install lima                                  # Lima >= 2.0
+  limactl start --name=cantainer dev/lima.yaml
+  limactl shell cantainer
+  cd /Users/$USER/path/to/cantainer                  # your Mac home is mounted at the same path
+  ```
+
+  Inside the VM, build output goes to `~/cantainer-target` (set by the VM's `~/.profile`), so
+  it doesn't mix with macOS builds in `target/`.
 
 Then:
 
@@ -30,6 +42,56 @@ elsewhere:
   start`, then `export CANT_TEST_REGISTRY=127.0.0.1:5000`. Without it, that test is skipped.
 - **Cross-distribution cans:** `dev/can-smoke.sh pack DIR` and `dev/can-smoke.sh run DIR` pack
   cans on one machine and run them on another (CI does Ubuntu ⇄ Fedora).
+
+Built-in manifests resolve from `~/.config/cantainer/cants/NAME.toml`, then
+`/etc/cantainer/cants/NAME.toml`, then the copy built into `cant`
+([`crates/cantainer/cants/`](crates/cantainer/cants)); `cant show NAME` prints one to start from.
+
+## Startup benchmark
+
+`benches/startup.sh` runs `cat notes.txt` and `cant run cat notes.txt` 1000 times each with
+hyperfine (release build, 50 warm-up runs). On 2026-11-12, in a dev container on an Azure VM
+(Intel Xeon Platinum 8370C, Linux 6.8):
+
+| Command | Mean | Min | Max |
+|:---|---:|---:|---:|
+| `cat notes.txt` | 0.71 ms ± 0.26 | 0.52 ms | 3.86 ms |
+| `cant run cat notes.txt` | 2.13 ms ± 0.53 | 1.79 ms | 5.97 ms |
+
+About **1.4 ms** per launch: manifest parsing, library resolution, building the Landlock and
+seccomp rules, and the extra `execve`. Watched cants cost more (the launch is planned twice and
+the project's hooks are snapshotted): `cant run git status` took about 8 ms and
+`cant run agent-sh -c true` about 12 ms on the same machine (2026-11-16, mean of 50 runs). A
+network allow list adds well under a millisecond.
+
+## Demo recording
+
+`demo/demo.tape` renders the README demo as a GIF with [vhs](https://github.com/charmbracelet/vhs):
+`cargo build --release && PATH="$PWD/target/release:$PATH" vhs demo/demo.tape`. The GIF isn't
+committed yet.
+
+## Repository layout
+
+```
+crates/cantainer       the `cant` CLI (published as `cantainer`)
+crates/cantainer/cants built-in manifests
+crates/cantainer/src/build  `cant build`: Canfiles, presets, staging (Linux)
+crates/cant-manifest   manifest types and validation
+crates/cant-policy     capability model, powerbox, protected paths, attenuation
+crates/cant-launch     ELF resolution, Landlock, seccomp, namespaces, exec
+crates/cant-proxy      the CONNECT proxy that enforces network allow lists
+crates/cant-store      content digests and the verified content-addressed store
+crates/cant-pack       cans: format, packing, installing
+crates/cant-registry   cans: push and pull through OCI registries
+docs/                  user guides and design documents (see the README's list)
+spec/can-format.md     the open can format specification
+benches/startup.sh     startup benchmark
+dev/                   Lima VM config, kernel check, release script, local OCI registry,
+                       cross-distribution can test
+packaging/             release tarball, .deb/.rpm, APT/RPM repos, Homebrew, AUR, AppArmor;
+                       signing key
+demo/demo.tape         README demo recording
+```
 
 ## Before you open a pull request
 

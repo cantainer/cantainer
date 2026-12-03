@@ -137,6 +137,34 @@ Nothing from the host's libraries is used or granted. The can's own files are re
 executable by it, never writable. Static programs (most Go programs, for example) start directly.
 `cant run --explain` shows every grant.
 
+## The network
+
+A can's label says what it may reach:
+
+```toml
+[capabilities]
+network = { allow = ["api.github.com"] }      # or false (none), or true (any host)
+```
+
+| | Where user namespaces work (Fedora, Debian, Ubuntu with the `.deb`, Docker with `cant-seccomp.json`) | Elsewhere (e.g. Ubuntu ≥ 24.04 with `cant` from cargo or Homebrew, Docker's default profile) |
+|---|---|---|
+| `network = false` | no IP sockets at all (seccomp, Landlock) | the same |
+| `network = { allow = [...] }` | only the listed **hosts**: the can runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup | TCP connects only to the listed **ports**, to any host, with a warning that says why hosts aren't enforced |
+
+`cant check` says which applies here and how to fix it ([INSTALL.md](INSTALL.md#network-allow-lists-apparmor-and-docker)).
+The design and its tests are in [NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md).
+
+Hosts only you know join a can's list for one run:
+
+- `cant run --allow-host grafana.corp.com:3000 CAN` (repeatable);
+- a variable the label names in `allow_env` (`GRAFANA_URL`, `GITHUB_HOST`): its URL's host;
+- a URL argument, when the label says `[args] operands = "url"`
+  (`cant run mcp-remote.can https://mcp.example.com/mcp` allows that host).
+
+These may be private hosts or IP addresses; a service on your own machine also needs
+`--allow-loopback`. Cloud metadata addresses are always refused. `cant run --explain` shows
+every host and where it came from, and a refusal says how to allow the host.
+
 ## Limitations today
 
 - **Not signed, no approval prompt.** Planned next: Sigstore signatures with the publisher's
@@ -149,8 +177,6 @@ executable by it, never writable. Static programs (most Go programs, for example
 - **Bundled helper programs.** When a can's program starts *another* program from the can (git's
   `git-remote-https`, for example), that helper uses the host's loader, which isn't granted, so
   it fails with "Permission denied". Most git commands are built in and work.
-- **No network host limits.** A `network = { allow = [...] }` label is shown and enforced as
-  unrestricted network until host filtering exists ([CANS.md](CANS.md), Decision A).
 - **Linux only**, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
   so pack on each architecture and `cant merge` the builds; one tag then serves both, and
   `cant pull` and `cant run` pick this machine's.
