@@ -1,0 +1,18 @@
+[package]
+name = "netns-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Phase 6.1 spike: a network namespace with a filtering CONNECT proxy (docs/NETWORK-ALLOWLIST.md). Not part of cant."
+license = "MIT OR Apache-2.0"
+
+# Its own workspace: the spike stays out of the main one (checks, coverage, releases).
+[workspace]
+
+[dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "net", "process", "thread"] }
+# Only for the SIOCSIFFLAGS ioctl that brings `lo` up (rustix doesn't wrap it).
+libc = "0.2.191"
+
+[profile.release]
+debug = false
