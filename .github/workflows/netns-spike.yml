@@ -1,0 +1,80 @@
+name: netns-spike
+
+# Phase 6.1 spike (docs/NETWORK-ALLOWLIST.md §10, dev/spikes/netns): user + network namespaces
+# on real Ubuntu kernels, where AppArmor restricts them since 24.04. Each runner runs the same
+# checks three times: stock, with an AppArmor profile that grants `userns` to the spike at a
+# root-owned path, and with the restriction turned off by sysctl. Plus a default Docker
+# container. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the spike (static, so it also runs in containers)
+        run: |
+          case "$(uname -m)" in
+            x86_64) t=x86_64-unknown-linux-musl ;;
+            aarch64) t=aarch64-unknown-linux-musl ;;
+          esac
+          rustup target add "$t"
+          cd dev/spikes/netns
+          cargo build --release --locked --target "$t"
+          sudo install -m 0755 "target/$t/release/netns-spike" /usr/local/bin/netns-spike
+      - name: Get cant (latest release, checked against SHA256SUMS)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(uname -m)" in
+            x86_64) t=x86_64-unknown-linux-musl ;;
+            aarch64) t=aarch64-unknown-linux-musl ;;
+          esac
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          cd "$RUNNER_TEMP"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p "cant-$tag-$t.tar.gz" -p SHA256SUMS
+          grep " cant-$tag-$t.tar.gz\$" SHA256SUMS | sha256sum -c -
+          tar -xzf "cant-$tag-$t.tar.gz" --strip-components=1
+          sudo install -m 0755 cant /usr/local/bin/cant
+          cant --version
+      - name: 1. Stock
+        run: dev/spikes/netns/run-matrix.sh /usr/local/bin/netns-spike /usr/local/bin/cant 2>&1 | tee stock.txt
+      - name: 2. AppArmor profile granting userns to /usr/local/bin/netns-spike
+        run: |
+          sudo tee /etc/apparmor.d/netns-spike >/dev/null <<'EOF'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile netns-spike /usr/local/bin/netns-spike flags=(unconfined) {
+            userns,
+
+            include if exists <local/netns-spike>
+          }
+          EOF
+          sudo apparmor_parser -r /etc/apparmor.d/netns-spike
+          dev/spikes/netns/run-matrix.sh /usr/local/bin/netns-spike /usr/local/bin/cant 2>&1 | tee profile.txt
+          sudo apparmor_parser -R /etc/apparmor.d/netns-spike
+      - name: 3. Restriction off (sysctl)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          dev/spikes/netns/run-matrix.sh /usr/local/bin/netns-spike /usr/local/bin/cant 2>&1 | tee sysctl.txt
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 || true
+      - name: 4. Default Docker container
+        run: |
+          docker run --rm -v /usr/local/bin/netns-spike:/netns-spike:ro ubuntu:24.04 /netns-spike probe 2>&1 | tee docker.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netns-spike-${{ matrix.runner }}
+          path: "*.txt"
