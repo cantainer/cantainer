@@ -460,8 +460,26 @@ and a stock-runner job tests the fallback on purpose.
 mcp-remote gets `--enable-proxy`; Kiali/NetObserv toolsets and exa's telemetry documented as
 unsupported behind the proxy; the cans CI tests every can through the proxy.
 - [x] Part A, `cant` 0.0.20 (released 2026-12-03): hosts the user names (`--allow-host`, `allow_env`, `url` arguments; private allowed, loopback only with `--allow-loopback`), refusal hints, `--explain` origins. Coverage 92.31% -> 94.23%.
-- [ ] Part B, the recipes' real lists (cantainer/cans).
-- [ ] Part C, the cans CI installs the release `.deb` and asserts hosts are enforced.
+- [ ] Part B, the recipes' real lists (cantainer/cans). Ten done in cantainer/cans#2 (hosts read
+  from each pinned source, one real tool call per can through 0.0.20's proxy); not merged:
+  publishing waits for 0.0.21. kubernetes-mcp-server waits for fix 6.6c-2; mcp-server-fetch
+  stays `network = true`.
+- [ ] Part C, the cans CI installs the release `.deb` and asserts hosts are enforced (in #2).
+
+**6.6c Fixes found testing the recipes (0.0.21, with 6.6b).**
+- [ ] 1. `--allow-loopback` for `localhost`, `127.0.0.1`, `::1`: `proxy_environment` sets
+  `NO_PROXY=localhost,127.0.0.1,::1`, so proxy-aware clients (Go, Node, Python, curl) dial those
+  directly and the sandbox refuses it (mcp-grafana with `GRAFANA_URL=http://localhost:3999`:
+  `dial tcp [::1]:3999: connect: permission denied`). A name resolving to loopback works. Fix:
+  with `--allow-loopback`, leave the loopback names out of `NO_PROXY`. The sandbox test passed
+  only because it gives curl an empty `--noproxy`; test with the client's defaults instead.
+- [ ] 2. An allow list only the user fills: 0.0.20 refuses `allow = []` unless `allow_env` or
+  URL arguments can add hosts, but kubernetes-mcp-server's API server comes only from
+  `--allow-host` (it is in the kubeconfig). Accept `allow = []`; `--explain` and a refusal say
+  "no host yet (add one with --allow-host)". Then kubernetes-mcp-server gets
+  `network = { allow = [] }` and drops its proxy variables from `[env] pass`.
+- [ ] Then: merge cantainer/cans#2 with kubernetes added, `CANT_VERSION` 0.0.21, publish every
+  networked can once.
 
 **6.6b SOCKS5 upstream for `cant-proxy`** (maintainer, 2026-12-03). Some networks give only a
 SOCKS proxy. Add a SOCKS5 upstream next to the HTTP one: the same allow-list check first, then a
