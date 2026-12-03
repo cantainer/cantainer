@@ -436,12 +436,12 @@ dial the checked address, the deny table, strict canonicalisation, limits, one l
 decision; chaining through an inherited `HTTPS_PROXY` (corporate proxies, nesting).
 Property-tested canonicaliser shared with the manifest.
 
-**6.4 Launch (P1).** **Done 2026-12-03** (unreleased, 0.0.19): as built in ARCHITECTURE.md; the handoff uses a Unix socket path, not an inherited socketpair (no `unsafe`); seccomp unchanged (datagram, raw and netlink sockets reach only the namespace's `lo`, the program has no capabilities there, and `io_uring`, `setns`, `unshare` were already refused); `unix_sockets` with an allow list refused. The supervisor path for cans with `network.allow`: namespace, listener
+**6.4 Launch (P1).** **Done 2026-12-03** (released in 0.0.19): as built in ARCHITECTURE.md; the handoff uses a Unix socket path, not an inherited socketpair (no `unsafe`); seccomp unchanged (datagram, raw and netlink sockets reach only the namespace's `lo`, the program has no capabilities there, and `io_uring`, `setns`, `unshare` were already refused); `unix_sockets` with an allow list refused. The supervisor path for cans with `network.allow`: namespace, listener
 handoff, injected proxy environment (`HTTPS_PROXY` and friends, `NODE_USE_ENV_PROXY=1`),
 Landlock connect only to the proxy port, seccomp closing datagram/raw/netlink sockets,
 `io_uring`, `setns` and `unshare`.
 
-**6.5 Distribution and CI (P1).** **Done 2026-12-03** (unreleased, 0.0.19): as planned, plus
+**6.5 Distribution and CI (P1).** **Done 2026-12-03** (released in 0.0.19): as planned, plus
 `cant setup apparmor` refusing binaries others can write (GitHub's runners make
 `/usr/local/bin` writable by others, so CI uses `/usr/lib/cant-ci`); CI jobs `apparmor` (the
 `.deb` on stock Ubuntu: enforced, purge, setup) and `docker` (default seccomp: fallback;
