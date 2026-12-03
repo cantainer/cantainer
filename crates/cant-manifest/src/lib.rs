@@ -786,6 +786,15 @@ impl Manifest {
             }
         }
         if let Network::Allow(entries) = &self.capabilities.network {
+            if self.capabilities.unix_sockets {
+                bad(
+                    "capabilities.network.allow".into(),
+                    "can't be combined with `unix_sockets = true`: Unix sockets reach local \
+                     services (the host's name service, Docker, D-Bus) that could reach the \
+                     network around the allow list"
+                        .into(),
+                );
+            }
             if entries.is_empty() {
                 bad(
                     "capabilities.network.allow".into(),
@@ -1314,6 +1323,18 @@ pass = ["*", "LD_PRELOAD", "L*", "9X"]
         );
         assert!(text.contains("allow[3]: `*.com`"), "{text}");
         assert_eq!(p.len(), 3, "{text}");
+        // An allow list and Unix sockets don't go together.
+        let both = CAT.replace(
+            "[env]",
+            "[capabilities]\nnetwork = { allow = [\"a.com\"] }\nunix_sockets = true\n\n[env]",
+        );
+        let p = problems_of(&both);
+        assert!(
+            p[0].to_string()
+                .contains("can't be combined with `unix_sockets = true`"),
+            "{}",
+            p[0]
+        );
         let p = problems_of(&with("{ allow = [] }"));
         assert!(
             p[0].to_string()
