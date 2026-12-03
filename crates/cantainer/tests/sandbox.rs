@@ -588,6 +588,23 @@ fn new_takes_a_path_and_names_a_missing_program() {
 }
 
 #[test]
+fn setup_apparmor_prints_and_refuses_a_writable_binary() {
+    let f = Fixture::new();
+    let o = f.cant(&["setup", "apparmor", "--print"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).starts_with("# /etc/apparmor.d/cant"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(stdout(&o).contains("flags=(unconfined)"), "{}", stdout(&o));
+    // The test build lives in a directory its user owns: no profile for it, ever.
+    let o = f.cant(&["setup", "apparmor"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stdout(&o));
+    assert!(stderr(&o).contains("won't give"), "{}", stderr(&o));
+}
+
+#[test]
 fn list_shows_built_in_and_user_cants() {
     let f = Fixture::new();
     let dir = f.home.join(".config/cantainer/cants");

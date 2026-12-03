@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+mod apparmor;
 mod build;
 mod catalog;
 mod compose;
@@ -53,6 +54,21 @@ const EXIT_NOT_FOUND: u8 = 127;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Setup {
+    /// Give this `cant` (if root owns it, e.g. /usr/local/bin/cant) the AppArmor profile
+    /// Ubuntu requires before it can enforce network allow lists. The .deb does this for
+    /// /usr/bin/cant
+    Apparmor {
+        /// Print the profile and where it would go, and change nothing
+        #[arg(long)]
+        print: bool,
+        /// Unload and delete the profile
+        #[arg(long, conflicts_with = "print")]
+        remove: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -171,6 +187,11 @@ enum Command {
     },
     /// Check whether this kernel can sandbox cants
     Check,
+    /// Set up what cant needs from the system (run with sudo)
+    Setup {
+        #[command(subcommand)]
+        what: Setup,
+    },
     /// Print a shell completion script: `cant completions bash > /etc/bash_completion.d/cant`
     Completions {
         /// bash, zsh, fish, elvish or powershell
@@ -293,6 +314,9 @@ fn main() -> ExitCode {
         Command::Keep { session } => with_session(&session, &mut out, |s| session::keep(s.clone())),
         Command::Log { dir } => log(dir, &mut out),
         Command::Check => Ok(check(&mut out)),
+        Command::Setup {
+            what: Setup::Apparmor { print, remove },
+        } => setup_apparmor(print, remove, &mut out),
         Command::Proxy {
             allow,
             listen,
@@ -1214,6 +1238,20 @@ fn proxy(
          namespace can ignore it): HTTPS_PROXY=http://{addr}"
     );
     let _ = cant_proxy::Proxy::new(rules, log).serve(listener).join();
+    Ok(ExitCode::SUCCESS)
+}
+
+fn setup_apparmor(print: bool, remove: bool, out: &mut String) -> Result<ExitCode, Failure> {
+    let action = match (print, remove) {
+        (true, _) => apparmor::Action::Print,
+        (_, true) => apparmor::Action::Remove,
+        _ => apparmor::Action::Install,
+    };
+    let exe = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| Failure::new(format!("can't find this program's path: {e}")))?;
+    let said = apparmor::setup(&apparmor::Host::real(), &exe, action).map_err(Failure::new)?;
+    outln!(out, "{}", said.trim_end());
     Ok(ExitCode::SUCCESS)
 }
 

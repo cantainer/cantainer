@@ -1,0 +1,11 @@
+# Cantainer: lets /usr/bin/cant create the user + network namespace that enforces network
+# allow lists (Ubuntu restricts user namespaces to programs with a profile). Unconfined
+# otherwise: cant confines what it runs itself, with Landlock and seccomp.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cant /usr/bin/cant flags=(unconfined) {
+  userns,
+
+  include if exists <local/cant>
+}
