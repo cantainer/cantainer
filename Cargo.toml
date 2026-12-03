@@ -65,3 +65,19 @@ unwrap_used = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# Tests and debug builds: optimize the compression and hashing libraries only. Packing a can
+# compresses with xz at preset 9; unoptimized, one `cant build` test took 140 s instead of 21 s.
+# Our own crates stay unoptimized (debugging, coverage).
+[profile.dev.package.lzma-rust2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.flate2]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.ruzstd]
+opt-level = 3
+[profile.dev.package.bzip2]
+opt-level = 3
