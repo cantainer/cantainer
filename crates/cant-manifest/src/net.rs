@@ -101,6 +101,50 @@ impl fmt::Display for HostPort {
     }
 }
 
+/// In a serialized policy, an entry is its canonical text (`api.github.com:443`).
+impl serde::Serialize for HostPort {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for HostPort {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        HostPort::parse(&text).map_err(|e| serde::de::Error::custom(format!("`{text}` {e}")))
+    }
+}
+
+impl HostPort {
+    /// The entries both allow: `Some` unless the two can't both match any `name:port`.
+    pub fn meet(&self, other: &HostPort) -> Option<HostPort> {
+        if self.port != other.port {
+            return None;
+        }
+        use HostPattern::{Exact, Suffix};
+        let host = match (&self.host, &other.host) {
+            (Exact(a), Exact(b)) => (a == b).then(|| Exact(a.clone()))?,
+            (Exact(a), s @ Suffix(_)) | (s @ Suffix(_), Exact(a)) => {
+                s.matches(a).then(|| Exact(a.clone()))?
+            }
+            // `*.a.b` within `*.b`: the deeper one. Otherwise nothing is under both.
+            (Suffix(a), Suffix(b)) => {
+                if a == b || Suffix(b.clone()).matches(a) {
+                    Suffix(a.clone())
+                } else if Suffix(a.clone()).matches(b) {
+                    Suffix(b.clone())
+                } else {
+                    return None;
+                }
+            }
+        };
+        Some(HostPort {
+            host,
+            port: self.port,
+        })
+    }
+}
+
 fn parse_port(p: &str) -> Result<u16, String> {
     if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) || p.len() > 5 {
         return Err(format!("port `{p}` must be a number from 1 to 65535"));
@@ -239,6 +283,41 @@ mod tests {
         refused("*.*.com", "contains `*`");
         refused("a.*.com", "a wildcard may only");
         refused("*example.com", "a wildcard may only");
+    }
+
+    #[test]
+    fn meeting_two_entries() {
+        let m = |a: &str, b: &str| ok(a).meet(&ok(b)).map(|h| h.to_string());
+        assert_eq!(m("a.com", "a.com").as_deref(), Some("a.com:443"));
+        assert_eq!(m("a.com", "b.com"), None);
+        assert_eq!(m("a.com:80", "a.com:443"), None);
+        assert_eq!(m("x.a.com", "*.a.com").as_deref(), Some("x.a.com:443"));
+        assert_eq!(m("*.a.com", "x.a.com").as_deref(), Some("x.a.com:443"));
+        assert_eq!(m("a.com", "*.a.com"), None, "*.a.com doesn't match a.com");
+        assert_eq!(m("*.a.com", "*.a.com").as_deref(), Some("*.a.com:443"));
+        assert_eq!(m("*.x.a.com", "*.a.com").as_deref(), Some("*.x.a.com:443"));
+        assert_eq!(m("*.a.com", "*.x.a.com").as_deref(), Some("*.x.a.com:443"));
+        assert_eq!(m("*.a.com", "*.b.com"), None);
+    }
+
+    #[test]
+    fn entries_serialize_as_their_text() {
+        #[derive(serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+        struct T {
+            e: Vec<HostPort>,
+        }
+        let t = T {
+            e: vec![ok("*.a.com:8443"), ok("b.com")],
+        };
+        let text = toml::to_string(&t).expect("ser");
+        assert_eq!(text, "e = [\"*.a.com:8443\", \"b.com:443\"]\n");
+        assert_eq!(toml::from_str::<T>(&text).expect("de"), t);
+        let e = toml::from_str::<T>("e = [\"10.0.0.1\"]").expect_err("ip");
+        assert!(
+            e.to_string()
+                .contains("`10.0.0.1` `10.0.0.1` reads as an IP address"),
+            "{e}"
+        );
     }
 
     proptest::proptest! {

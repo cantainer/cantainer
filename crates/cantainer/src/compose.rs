@@ -52,6 +52,8 @@ pub fn include_cants(
             }
             Err(e) => return Err(format!("{} may run `{name}`, but {e}", manifest.name)),
         };
+        // Before the grants move out of `child`.
+        built.policy.net_allow = cant_policy::union_allow(&built.policy, &child.policy);
         let origin = Origin::Cant { name: name.clone() };
         for g in child.policy.grants {
             built.policy.add(Grant {

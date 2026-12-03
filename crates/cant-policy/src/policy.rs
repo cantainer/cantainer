@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use cant_manifest::EnvPattern;
+use cant_manifest::net::HostPort;
 use serde::{Deserialize, Serialize};
 
 use crate::Access;
@@ -81,6 +82,10 @@ pub struct Policy {
     /// May open IP (non-Unix) sockets.
     #[serde(default)]
     pub network: bool,
+    /// With `network`: the hosts it may reach, or `None` for any host (`network = true`).
+    /// Until hosts are enforced (Phase 6.4), the launcher limits TCP connects to their ports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_allow: Option<Vec<HostPort>>,
     /// May open Unix domain sockets.
     #[serde(default)]
     pub unix_sockets: bool,
@@ -104,6 +109,25 @@ impl Policy {
     /// Whether `access` is allowed at `path`.
     pub fn permits(&self, path: &Path, access: Access) -> bool {
         self.access_at(path).contains(access)
+    }
+
+    /// Whether a connection to `name:port` is allowed (name canonical; see
+    /// [`cant_manifest::net::canonical_name`]).
+    pub fn allows_host(&self, name: &str, port: u16) -> bool {
+        self.network
+            && self
+                .net_allow
+                .as_ref()
+                .is_none_or(|list| list.iter().any(|e| e.matches(name, port)))
+    }
+
+    /// The TCP ports an allow list limits connects to (sorted, distinct), or `None` when any
+    /// host and port is allowed.
+    pub fn allowed_ports(&self) -> Option<Vec<u16>> {
+        let mut ports: Vec<u16> = self.net_allow.as_ref()?.iter().map(|e| e.port).collect();
+        ports.sort_unstable();
+        ports.dedup();
+        Some(ports)
     }
 
     /// Whether an environment variable passes through.
@@ -151,6 +175,7 @@ pub fn intersect(parent: &Policy, child: &Policy) -> Policy {
     let mut out = Policy {
         grants: Vec::new(),
         network: parent.network && child.network,
+        net_allow: intersect_allow(parent.net_allow.as_deref(), child.net_allow.as_deref()),
         unix_sockets: parent.unix_sockets && child.unix_sockets,
         chmod_by_path: parent.chmod_by_path && child.chmod_by_path,
         env: Vec::new(),
@@ -190,6 +215,39 @@ pub fn intersect(parent: &Policy, child: &Policy) -> Policy {
     out
 }
 
+/// The entries both lists allow; `None` (any host) on one side gives the other.
+fn intersect_allow(p: Option<&[HostPort]>, c: Option<&[HostPort]>) -> Option<Vec<HostPort>> {
+    match (p, c) {
+        (None, None) => None,
+        (Some(x), None) | (None, Some(x)) => Some(x.to_vec()),
+        (Some(p), Some(c)) => {
+            let mut out: Vec<HostPort> = p
+                .iter()
+                .flat_map(|a| c.iter().filter_map(move |b| a.meet(b)))
+                .collect();
+            out.sort();
+            out.dedup();
+            Some(out)
+        }
+    }
+}
+
+/// The union for a cant that runs other cants (`cants = [...]`): any host if either side
+/// may reach any host, else both lists. A side without network contributes nothing.
+pub fn union_allow(a: &Policy, b: &Policy) -> Option<Vec<HostPort>> {
+    match (a.network, b.network) {
+        (false, _) => b.net_allow.clone(),
+        (_, false) => a.net_allow.clone(),
+        (true, true) => {
+            let mut out = a.net_allow.clone()?;
+            out.extend(b.net_allow.clone()?);
+            out.sort();
+            out.dedup();
+            Some(out)
+        }
+    }
+}
+
 /// Child grants the parent does not fully allow (they will be denied by the kernel).
 pub fn not_permitted_by<'a>(parent: &Policy, child: &'a Policy) -> Vec<&'a Grant> {
     child
@@ -218,6 +276,47 @@ mod tests {
         EnvPattern::parse(s).expect("valid pattern")
     }
 
+    fn hp(s: &str) -> HostPort {
+        HostPort::parse(s).expect("valid entry")
+    }
+
+    #[test]
+    fn allow_lists_limit_hosts_and_ports() {
+        let any = Policy {
+            network: true,
+            net_allow: None,
+            ..Policy::default()
+        };
+        assert!(any.allows_host("anything.example", 1));
+        assert_eq!(any.allowed_ports(), None);
+        let list = Policy {
+            network: true,
+            net_allow: Some(vec![
+                hp("api.github.com"),
+                hp("*.example.com:8443"),
+                hp("a.com:443"),
+            ]),
+            ..Policy::default()
+        };
+        assert!(list.allows_host("api.github.com", 443));
+        assert!(!list.allows_host("api.github.com", 80));
+        assert!(list.allows_host("x.example.com", 8443));
+        assert!(!list.allows_host("example.com", 8443));
+        assert_eq!(list.allowed_ports(), Some(vec![443, 8443]));
+        let off = Policy {
+            net_allow: list.net_allow.clone(),
+            ..Policy::default()
+        };
+        assert!(!off.allows_host("api.github.com", 443), "no network at all");
+        // Through TOML (CANT_POLICY) and back; an older parent's policy has no list.
+        let again = Policy::from_toml(&list.to_toml().expect("toml")).expect("parse");
+        assert_eq!(again, list);
+        assert_eq!(
+            Policy::from_toml("network = true").expect("old").net_allow,
+            None
+        );
+    }
+
     #[test]
     fn rights_accumulate_down_the_tree() {
         let p = Policy {
@@ -239,6 +338,7 @@ mod tests {
         let parent = Policy {
             grants: vec![g("/home/u/proj", Access::RW), g("/usr", Access::RX)],
             network: true,
+            net_allow: None,
             unix_sockets: false,
             chmod_by_path: true,
             env: vec![pat("LC_*"), pat("TERM")],
@@ -251,6 +351,7 @@ mod tests {
                 g("/etc", Access::R),
             ],
             network: false,
+            net_allow: None,
             unix_sockets: true,
             chmod_by_path: true,
             env: vec![pat("LC_ALL"), pat("HOME"), pat("TERM")],
@@ -285,6 +386,7 @@ mod tests {
         let child = Policy {
             grants: vec![g("/", Access::RW)],
             network: true,
+            net_allow: None,
             unix_sockets: true,
             chmod_by_path: true,
             env: vec![pat("TERM")],
@@ -305,6 +407,7 @@ mod tests {
                 },
             ],
             network: true,
+            net_allow: None,
             unix_sockets: false,
             chmod_by_path: true,
             env: vec![pat("LC_*")],
@@ -332,15 +435,46 @@ mod tests {
         })
     }
 
+    /// Allow-list entries over a small set of names, so that lists overlap.
+    fn arb_entry() -> impl Strategy<Value = HostPort> {
+        (
+            prop::sample::select(vec![
+                "a.com",
+                "x.a.com",
+                "y.x.a.com",
+                "b.com",
+                "*.a.com",
+                "*.x.a.com",
+                "*.b.com",
+            ]),
+            prop::sample::select(vec![443u16, 8443]),
+        )
+            .prop_map(|(h, p)| HostPort::parse(&format!("{h}:{p}")).expect("valid"))
+    }
+
+    fn arb_name() -> impl Strategy<Value = &'static str> {
+        prop::sample::select(vec![
+            "a.com",
+            "x.a.com",
+            "y.x.a.com",
+            "z.y.x.a.com",
+            "b.com",
+            "c.b.com",
+            "q.com",
+        ])
+    }
+
     fn arb_policy() -> impl Strategy<Value = Policy> {
         (
             proptest::collection::vec((arb_path(), arb_access()), 0..6),
             any::<bool>(),
             any::<bool>(),
+            proptest::option::of(proptest::collection::vec(arb_entry(), 0..4)),
         )
-            .prop_map(|(grants, network, unix_sockets)| {
+            .prop_map(|(grants, network, unix_sockets, net_allow)| {
                 let mut p = Policy {
                     network,
+                    net_allow,
                     unix_sockets,
                     ..Policy::default()
                 };
@@ -367,6 +501,27 @@ mod tests {
                 parent.permits(&x, a) && child.permits(&x, a)
             );
             prop_assert_eq!(eff.network, parent.network && child.network);
+        }
+
+        #[test]
+        fn host_intersection_is_exact(parent in arb_policy(), child in arb_policy(),
+                                      name in arb_name(), port in prop::sample::select(vec![443u16, 8443, 80])) {
+            let eff = intersect(&parent, &child);
+            prop_assert_eq!(
+                eff.allows_host(name, port),
+                parent.allows_host(name, port) && child.allows_host(name, port)
+            );
+        }
+
+        #[test]
+        fn host_union_is_exact(a in arb_policy(), b in arb_policy(),
+                               name in arb_name(), port in prop::sample::select(vec![443u16, 8443, 80])) {
+            let u = Policy {
+                network: a.network || b.network,
+                net_allow: union_allow(&a, &b),
+                ..Policy::default()
+            };
+            prop_assert_eq!(u.allows_host(name, port), a.allows_host(name, port) || b.allows_host(name, port));
         }
 
         #[test]

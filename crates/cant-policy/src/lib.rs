@@ -21,6 +21,6 @@ pub use build::{
     Built, Context, PolicyError, SYSTEM_BIN_DIRS, Skipped, UserGrant, build, display_path,
     find_program, resolve_entrypoint,
 };
-pub use policy::{Grant, Origin, Policy, intersect, not_permitted_by};
+pub use policy::{Grant, Origin, Policy, intersect, not_permitted_by, union_allow};
 pub use powerbox::{FileArg, file_args};
 pub use protect::{Collision, Protected, ProtectedPath, READ_ONLY_HOME_PATHS, SECRET_HOME_PATHS};

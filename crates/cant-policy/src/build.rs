@@ -492,6 +492,7 @@ pub fn build(
         unlocked: Vec::new(),
         policy: Policy {
             network: manifest.capabilities.network.any(),
+            net_allow: manifest.capabilities.network.allow_list(),
             unix_sockets: manifest.capabilities.unix_sockets,
             chmod_by_path: manifest.capabilities.chmod_by_path,
             env: manifest.env_patterns(),
