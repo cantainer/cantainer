@@ -152,7 +152,7 @@ jobs:
         run: |
           # Dependency order. Versions already on crates.io are skipped, so a re-run continues.
           ua='cantainer-release (https://github.com/cantainer/cantainer)'
-          for crate in cant-manifest cant-store cant-policy cant-launch cant-pack cant-registry cantainer; do
+          for crate in cant-manifest cant-proxy cant-store cant-policy cant-launch cant-pack cant-registry cantainer; do
             status="$(curl -sS -o /dev/null -w '%{http_code}' -A "$ua" \
               "https://crates.io/api/v1/crates/$crate/$VERSION")"
             if [ "$status" = 200 ]; then

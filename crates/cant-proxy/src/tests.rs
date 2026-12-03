@@ -1,0 +1,530 @@
+//! The proxy against local servers: a fake resolver maps names to them, and the deny check
+//! lets loopback through (the real one refuses it, tested last).
+
+use super::*;
+use std::io::BufRead;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+
+type Lines = Arc<Mutex<Vec<String>>>;
+
+fn log() -> (Log, Lines) {
+    let lines: Lines = Arc::new(Mutex::new(Vec::new()));
+    let l = Arc::clone(&lines);
+    (
+        Arc::new(move |s: &str| l.lock().expect("log").push(s.to_string())),
+        lines,
+    )
+}
+
+/// An echo server; returns its address.
+fn echo() -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = l.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut r = c.try_clone().expect("clone");
+                let mut w = c;
+                let _ = std::io::copy(&mut r, &mut w);
+            });
+        }
+    });
+    addr
+}
+
+fn rules(allow: &[&str]) -> Rules {
+    Rules {
+        allow: allow
+            .iter()
+            .map(|e| HostPort::parse(e).expect("entry"))
+            .collect(),
+        ..Rules::default()
+    }
+}
+
+/// Every name resolves to `to`; counts lookups.
+fn resolver(to: Vec<SocketAddr>, count: Arc<AtomicUsize>) -> Resolve {
+    Arc::new(move |_, port| {
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok(to
+            .iter()
+            .map(|a| SocketAddr::new(a.ip(), if a.port() == 0 { port } else { a.port() }))
+            .collect())
+    })
+}
+
+fn loopback_ok() -> Deny {
+    Arc::new(|ip: IpAddr| {
+        if ip.is_loopback() {
+            None
+        } else {
+            deny::denied(ip, &[])
+        }
+    })
+}
+
+fn start(p: Proxy) -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = l.local_addr().expect("addr");
+    p.serve(l);
+    addr
+}
+
+/// Sends `request` and returns the connection and the status line.
+fn ask(proxy: SocketAddr, request: &[u8]) -> (TcpStream, String) {
+    let mut s = TcpStream::connect(proxy).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    s.write_all(request).expect("write");
+    // Byte by byte: what follows the response head belongs to the tunnel.
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if s.read(&mut byte).expect("response") == 0 {
+            break;
+        }
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let status = head.lines().next().unwrap_or("").to_string();
+    (s, status)
+}
+
+fn connect_line(target: &str) -> Vec<u8> {
+    format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").into_bytes()
+}
+
+fn wait_for(lines: &Lines, needle: &str) -> String {
+    for _ in 0..200 {
+        if let Some(l) = lines
+            .lock()
+            .expect("log")
+            .iter()
+            .find(|l| l.contains(needle))
+        {
+            return l.clone();
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!(
+        "no log line with {needle:?}: {:?}",
+        lines.lock().expect("log")
+    );
+}
+
+#[test]
+fn an_allowed_name_is_tunnelled_both_ways() {
+    let server = echo();
+    let (log, lines) = log();
+    let n = Arc::new(AtomicUsize::new(0));
+    let p = Proxy::for_test(
+        rules(&["api.example.com"]),
+        log,
+        resolver(vec![server], Arc::clone(&n)),
+        loopback_ok(),
+    );
+    let proxy = start(p);
+    // The client's first bytes arrive together with the request head.
+    let mut req = connect_line("api.example.com:443");
+    req.extend_from_slice(b"early;");
+    let (mut s, status) = ask(proxy, &req);
+    assert_eq!(status, "HTTP/1.1 200 Connection Established");
+    s.write_all(b"hello").expect("write");
+    let mut buf = [0u8; 11];
+    s.read_exact(&mut buf).expect("echo");
+    assert_eq!(&buf, b"early;hello");
+    s.shutdown(Shutdown::Write).expect("half-close");
+    let mut rest = Vec::new();
+    s.read_to_end(&mut rest).expect("eof");
+    assert!(
+        wait_for(&lines, "allow CONNECT")
+            .contains(&format!("api.example.com:443 ip={}", server.ip()))
+    );
+    let close = wait_for(&lines, "close api.example.com:443");
+    assert!(close.contains("up=11 down=11"), "{close}");
+    assert_eq!(n.load(Ordering::SeqCst), 1, "resolved once");
+}
+
+#[test]
+fn refusals_come_before_any_lookup() {
+    let (log, lines) = log();
+    let n = Arc::new(AtomicUsize::new(0));
+    let p = Proxy::for_test(
+        rules(&["api.example.com", "*.ok.example:8443"]),
+        log,
+        resolver(vec![echo()], Arc::clone(&n)),
+        loopback_ok(),
+    );
+    let proxy = start(p);
+    for (req, want) in [
+        (
+            connect_line("other.example.com:443"),
+            "HTTP/1.1 403 Forbidden",
+        ),
+        (connect_line("api.example.com:80"), "HTTP/1.1 403 Forbidden"),
+        (connect_line("ok.example:8443"), "HTTP/1.1 403 Forbidden"),
+        (connect_line("127.0.0.1:443"), "HTTP/1.1 400 Bad Request"),
+        (
+            connect_line("api.example.com.:443"),
+            "HTTP/1.1 400 Bad Request",
+        ),
+        (
+            b"GET http://api.example.com/ HTTP/1.1\r\n\r\n".to_vec(),
+            "HTTP/1.1 405 Method Not Allowed",
+        ),
+    ] {
+        assert_eq!(
+            ask(proxy, &req).1,
+            want,
+            "{}",
+            String::from_utf8_lossy(&req)
+        );
+    }
+    assert_eq!(n.load(Ordering::SeqCst), 0, "no name was looked up");
+    let deny = wait_for(&lines, "deny 403 other.example.com:443");
+    assert!(deny.contains("reason=not in the allow list"), "{deny}");
+    wait_for(&lines, "reason=not CONNECT: GET http://api.example.com/");
+    // A wildcard allows names below it.
+    assert!(
+        ask(proxy, &connect_line("a.ok.example:8443"))
+            .1
+            .contains("200")
+    );
+}
+
+#[test]
+fn a_name_with_any_special_address_is_refused() {
+    let (log, lines) = log();
+    let n = Arc::new(AtomicUsize::new(0));
+    let ok: SocketAddr = "127.0.0.1:1".parse().expect("addr");
+    let private: SocketAddr = "10.0.0.1:1".parse().expect("addr");
+    let p = Proxy::for_test(
+        rules(&["a.example.com"]),
+        log,
+        resolver(vec![ok, private], n),
+        loopback_ok(),
+    );
+    let proxy = start(p);
+    assert_eq!(
+        ask(proxy, &connect_line("a.example.com:443")).1,
+        "HTTP/1.1 403 Forbidden"
+    );
+    let l = wait_for(&lines, "deny 403 a.example.com:443");
+    assert!(l.contains("resolves to 10.0.0.1: private network"), "{l}");
+}
+
+#[test]
+fn lookups_and_connections_that_fail() {
+    let (log, lines) = log();
+    let failing: Resolve = Arc::new(|_, _| Err(std::io::Error::other("no such host")));
+    let empty: Resolve = Arc::new(|_, _| Ok(Vec::new()));
+    let slow: Resolve = Arc::new(|_, _| {
+        std::thread::sleep(Duration::from_millis(500));
+        Ok(Vec::new())
+    });
+    // A port nothing listens on.
+    let closed = {
+        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+        l.local_addr().expect("addr")
+    };
+    let refused = resolver(vec![closed], Arc::new(AtomicUsize::new(0)));
+    let mut r = rules(&["a.example.com"]);
+    r.limits.dns = Duration::from_millis(100);
+    for (resolve, status, why) in [
+        (failing, "502", "lookup failed: no such host"),
+        (empty, "502", "the name has no address"),
+        (slow, "504", "lookup took too long"),
+        (refused, "502", "connecting to 127.0.0.1"),
+    ] {
+        let proxy = start(Proxy::for_test(
+            r.clone(),
+            Arc::clone(&log),
+            resolve,
+            loopback_ok(),
+        ));
+        assert!(
+            ask(proxy, &connect_line("a.example.com:443"))
+                .1
+                .contains(status),
+            "{why}"
+        );
+        wait_for(&lines, why);
+    }
+}
+
+#[test]
+fn heads_that_are_too_big_or_too_slow() {
+    let (log, lines) = log();
+    let mut r = rules(&["a.example.com"]);
+    r.limits.head = Duration::from_millis(100);
+    let proxy = start(Proxy::for_test(
+        r,
+        log,
+        resolver(vec![echo()], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    ));
+    let big = format!(
+        "CONNECT a.example.com:443 HTTP/1.1\r\nX: {}\r\n\r\n",
+        "a".repeat(9000)
+    );
+    assert!(ask(proxy, big.as_bytes()).1.contains("431"));
+    let (_s, status) = ask(proxy, b"CONNECT a.example.com:443 HTTP/1.1\r\n");
+    assert!(status.contains("408"), "{status}");
+    wait_for(&lines, "request head took too long");
+}
+
+#[test]
+fn tunnels_are_limited_and_idle_ones_end() {
+    let (log, lines) = log();
+    let mut r = rules(&["a.example.com"]);
+    r.limits.max_tunnels = 1;
+    r.limits.idle = Duration::from_millis(300);
+    let proxy = start(Proxy::for_test(
+        r,
+        log,
+        resolver(vec![echo()], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    ));
+    let (mut first, status) = ask(proxy, &connect_line("a.example.com:443"));
+    assert!(status.contains("200"));
+    assert!(
+        ask(proxy, &connect_line("a.example.com:443"))
+            .1
+            .contains("503"),
+        "one tunnel at a time"
+    );
+    wait_for(&lines, "reason=too many tunnels");
+    // Left idle, the first tunnel ends, and its slot is free again.
+    let mut rest = Vec::new();
+    first.read_to_end(&mut rest).expect("closed by the proxy");
+    wait_for(&lines, "close a.example.com:443 up=0 down=0");
+    assert!(
+        ask(proxy, &connect_line("a.example.com:443"))
+            .1
+            .contains("200")
+    );
+}
+
+/// A fake upstream proxy: answers `status` to a CONNECT, then echoes; records the request line.
+fn upstream(status: &'static str) -> (SocketAddr, Arc<Mutex<Option<String>>>) {
+    let seen = Arc::new(Mutex::new(None));
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = l.local_addr().expect("addr");
+    let s2 = Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let mut r = std::io::BufReader::new(c.try_clone().expect("clone"));
+            let mut line = String::new();
+            r.read_line(&mut line).expect("line");
+            *s2.lock().expect("seen") = Some(line.trim_end().to_string());
+            let mut h = String::new();
+            while r.read_line(&mut h).expect("header") > 2 {
+                h.clear();
+            }
+            let mut w = c;
+            w.write_all(format!("HTTP/1.1 {status}\r\n\r\n").as_bytes())
+                .expect("answer");
+            if status.starts_with("200") {
+                let _ = std::io::copy(&mut r, &mut w);
+            }
+        }
+    });
+    (addr, seen)
+}
+
+#[test]
+fn chaining_through_an_upstream_proxy() {
+    let (log, lines) = log();
+    let (up, seen) = upstream("200 OK");
+    let mut r = rules(&["api.example.com"]);
+    r.upstream = Some(Upstream {
+        host: up.ip().to_string(),
+        port: up.port(),
+    });
+    // The upstream resolves: no lookup here.
+    let n = Arc::new(AtomicUsize::new(0));
+    let proxy = start(Proxy::for_test(
+        r.clone(),
+        Arc::clone(&log),
+        resolver(vec![], Arc::clone(&n)),
+        loopback_ok(),
+    ));
+    let (mut s, status) = ask(proxy, &connect_line("api.example.com:443"));
+    assert!(status.contains("200"), "{status}");
+    s.write_all(b"ping").expect("write");
+    let mut buf = [0u8; 4];
+    s.read_exact(&mut buf).expect("echo");
+    assert_eq!(&buf, b"ping");
+    assert_eq!(
+        seen.lock().expect("seen").as_deref(),
+        Some("CONNECT api.example.com:443 HTTP/1.1")
+    );
+    assert!(wait_for(&lines, "allow CONNECT api.example.com:443").contains(&format!("via {up}")));
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+    // The allow list still applies first, and the upstream's refusal is ours.
+    assert!(
+        ask(proxy, &connect_line("other.example.com:443"))
+            .1
+            .contains("403")
+    );
+    let (up407, _) = upstream("407 Proxy Authentication Required");
+    r.upstream = Some(Upstream {
+        host: up407.ip().to_string(),
+        port: up407.port(),
+    });
+    let proxy = start(Proxy::for_test(
+        r.clone(),
+        Arc::clone(&log),
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    ));
+    assert!(
+        ask(proxy, &connect_line("api.example.com:443"))
+            .1
+            .contains("502")
+    );
+    wait_for(&lines, "upstream answered 407");
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .expect("bind")
+        .local_addr()
+        .expect("addr");
+    r.upstream = Some(Upstream {
+        host: closed.ip().to_string(),
+        port: closed.port(),
+    });
+    let proxy = start(Proxy::for_test(
+        r.clone(),
+        Arc::clone(&log),
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    ));
+    assert!(
+        ask(proxy, &connect_line("api.example.com:443"))
+            .1
+            .contains("502")
+    );
+    wait_for(&lines, "upstream unreachable");
+    r.upstream = Some(Upstream {
+        host: "nonexistent.invalid".into(),
+        port: 3128,
+    });
+    let proxy = start(Proxy::for_test(
+        r,
+        log,
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    ));
+    assert!(
+        ask(proxy, &connect_line("api.example.com:443"))
+            .1
+            .contains("502")
+    );
+    wait_for(&lines, "upstream lookup failed");
+}
+
+#[test]
+fn a_proxy_describes_its_rules() {
+    let (log, _) = log();
+    let p = Proxy::new(rules(&["a.example.com"]), log);
+    let d = format!("{p:?}");
+    assert!(
+        d.contains("a.example.com") && d.contains("active: 0"),
+        "{d}"
+    );
+}
+
+#[test]
+fn an_upstream_that_closes_without_answering() {
+    let (log, lines) = log();
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let up = l.local_addr().expect("addr");
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            drop(c);
+        }
+    });
+    let mut r = rules(&["api.example.com"]);
+    r.upstream = Some(Upstream {
+        host: up.ip().to_string(),
+        port: up.port(),
+    });
+    let proxy = start(Proxy::for_test(
+        r,
+        log,
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    ));
+    assert!(
+        ask(proxy, &connect_line("api.example.com:443"))
+            .1
+            .contains("502")
+    );
+    // Closed or reset, depending on timing: either way no answer, a 502.
+    wait_for(&lines, "deny 502 api.example.com:443 reason=upstream: ");
+}
+
+#[test]
+fn copying_stops_when_the_other_side_fails() {
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert_eq!(copy(&mut &b"data"[..], &mut Full), 0);
+    assert_eq!(copy(&mut &b"data"[..], &mut Vec::new()), 4);
+    assert!(Full.flush().is_ok());
+}
+
+#[test]
+fn upstream_urls() {
+    assert_eq!(
+        Upstream::parse("http://proxy.corp:3128/"),
+        Ok(Upstream {
+            host: "proxy.corp".into(),
+            port: 3128
+        })
+    );
+    assert_eq!(Upstream::parse("10.0.0.5:8080").expect("bare").port, 8080);
+    for (url, why) in [
+        ("https://p:3128", "http://"),
+        ("socks5://p:1080", "http://"),
+        ("http://user:pw@p:3128", "credentials"),
+        ("http://p:3128/path", "host:port"),
+        ("http://p", "no port"),
+        ("http://p:0", "bad port"),
+        ("http://:3128", "no host"),
+    ] {
+        let e = Upstream::parse(url).expect_err(url);
+        assert!(e.contains(why), "{url}: {e}");
+    }
+}
+
+#[test]
+fn the_real_proxy_refuses_this_machine() {
+    // `localhost` resolves to loopback, which the real deny table refuses: nothing here needs
+    // the network.
+    let (log, lines) = log();
+    let server = echo();
+    let proxy = start(Proxy::new(
+        rules(&[&format!("localhost:{}", server.port())]),
+        log,
+    ));
+    assert!(
+        ask(
+            proxy,
+            &connect_line(&format!("localhost:{}", server.port()))
+        )
+        .1
+        .contains("403")
+    );
+    // `::1` or 127.0.0.1: refused as loopback, or as an address of this machine.
+    wait_for(
+        &lines,
+        &format!("deny 403 localhost:{} reason=resolves to", server.port()),
+    );
+}

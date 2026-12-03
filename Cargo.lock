@@ -244,6 +244,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cant-proxy"
+version = "0.0.17"
+dependencies = [
+ "cant-manifest",
+ "proptest",
+]
+
+[[package]]
 name = "cant-registry"
 version = "0.0.17"
 dependencies = [
@@ -283,6 +291,7 @@ dependencies = [
  "cant-manifest",
  "cant-pack",
  "cant-policy",
+ "cant-proxy",
  "cant-registry",
  "cant-store",
  "clap",
