@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use cant_manifest::EnvPattern;
-use cant_manifest::net::HostPort;
+use cant_manifest::net::{HostPort, UserHost};
 use serde::{Deserialize, Serialize};
 
 use crate::Access;
@@ -73,6 +73,14 @@ pub struct Grant {
     pub dir: bool,
 }
 
+/// A host the user named for an allow list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserHostGrant {
+    pub host: UserHost,
+    /// Where it came from, for `--explain`: `--allow-host`, `GRAFANA_URL`, `argument 1`.
+    pub from: String,
+}
+
 /// Everything a cant may do.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
@@ -86,6 +94,13 @@ pub struct Policy {
     /// Until hosts are enforced (Phase 6.4), the launcher limits TCP connects to their ports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net_allow: Option<Vec<HostPort>>,
+    /// With `net_allow`: hosts the user named (`--allow-host`, a URL argument, an `allow_env`
+    /// variable). Unlike the manifest's entries they may be IP addresses and private hosts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub net_user: Vec<UserHostGrant>,
+    /// The user's hosts may also be loopback addresses (`--allow-loopback`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub net_loopback: bool,
     /// May open Unix domain sockets.
     #[serde(default)]
     pub unix_sockets: bool,
@@ -115,16 +130,20 @@ impl Policy {
     /// [`cant_manifest::net::canonical_name`]).
     pub fn allows_host(&self, name: &str, port: u16) -> bool {
         self.network
-            && self
-                .net_allow
-                .as_ref()
-                .is_none_or(|list| list.iter().any(|e| e.matches(name, port)))
+            && self.net_allow.as_ref().is_none_or(|list| {
+                list.iter().any(|e| e.matches(name, port))
+                    || self
+                        .net_user
+                        .iter()
+                        .any(|u| u.host.matches_name(name, port))
+            })
     }
 
     /// The TCP ports an allow list limits connects to (sorted, distinct), or `None` when any
     /// host and port is allowed.
     pub fn allowed_ports(&self) -> Option<Vec<u16>> {
         let mut ports: Vec<u16> = self.net_allow.as_ref()?.iter().map(|e| e.port).collect();
+        ports.extend(self.net_user.iter().map(|u| u.host.port));
         ports.sort_unstable();
         ports.dedup();
         Some(ports)
@@ -172,10 +191,20 @@ impl Policy {
 /// across `exec`, so the kernel already applies the intersection. `cant` uses this to explain
 /// the effective policy and to refuse early with a clear message.
 pub fn intersect(parent: &Policy, child: &Policy) -> Policy {
+    let net_allow = intersect_allow(parent.net_allow.as_deref(), child.net_allow.as_deref());
+    // A nested cant stays in its parent's network namespace, behind the parent's proxy: the
+    // hosts the user named for the parent still apply while the child has an allow list.
+    let user = net_allow.is_some() && parent.net_allow.is_some();
     let mut out = Policy {
         grants: Vec::new(),
         network: parent.network && child.network,
-        net_allow: intersect_allow(parent.net_allow.as_deref(), child.net_allow.as_deref()),
+        net_user: if user {
+            parent.net_user.clone()
+        } else {
+            Vec::new()
+        },
+        net_loopback: user && parent.net_loopback,
+        net_allow,
         unix_sockets: parent.unix_sockets && child.unix_sockets,
         chmod_by_path: parent.chmod_by_path && child.chmod_by_path,
         env: Vec::new(),
@@ -262,6 +291,47 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    #[test]
+    fn user_hosts_survive_nesting_and_serialization() {
+        let list = |e: &[&str]| {
+            Some(
+                e.iter()
+                    .map(|x| HostPort::parse(x).expect("entry"))
+                    .collect(),
+            )
+        };
+        let parent = Policy {
+            network: true,
+            net_allow: list(&["a.com"]),
+            net_user: vec![UserHostGrant {
+                host: UserHost::parse("10.0.0.5:6443").expect("host"),
+                from: "--allow-host".into(),
+            }],
+            net_loopback: true,
+            ..Policy::default()
+        };
+        let text = parent.to_toml().expect("toml");
+        assert_eq!(Policy::from_toml(&text).expect("back"), parent, "{text}");
+        let child = Policy {
+            network: true,
+            net_allow: list(&["a.com"]),
+            ..Policy::default()
+        };
+        let both = intersect(&parent, &child);
+        assert_eq!(both.net_user, parent.net_user);
+        assert!(both.net_loopback);
+        // A child that may reach any host is still behind the parent's proxy: the parent's
+        // list and hosts apply. A parent without a list has no user hosts to hand down.
+        let any = Policy {
+            network: true,
+            ..Policy::default()
+        };
+        let both = intersect(&parent, &any);
+        assert_eq!(both.net_user, parent.net_user);
+        assert!(intersect(&any, &child).net_user.is_empty());
+        assert!(!intersect(&any, &child).net_loopback);
+    }
+
     fn g(path: &str, access: Access) -> Grant {
         Grant {
             path: PathBuf::from(path),
@@ -336,6 +406,8 @@ mod tests {
     #[test]
     fn intersect_narrows_paths_and_rights() {
         let parent = Policy {
+            net_user: Vec::new(),
+            net_loopback: false,
             grants: vec![g("/home/u/proj", Access::RW), g("/usr", Access::RX)],
             network: true,
             net_allow: None,
@@ -344,6 +416,8 @@ mod tests {
             env: vec![pat("LC_*"), pat("TERM")],
         };
         let child = Policy {
+            net_user: Vec::new(),
+            net_loopback: false,
             grants: vec![
                 g("/home/u/proj/notes.txt", Access::RW),
                 g("/home/u", Access::R),
@@ -384,6 +458,8 @@ mod tests {
     #[test]
     fn intersect_with_empty_parent_is_empty() {
         let child = Policy {
+            net_user: Vec::new(),
+            net_loopback: false,
             grants: vec![g("/", Access::RW)],
             network: true,
             net_allow: None,
@@ -398,6 +474,8 @@ mod tests {
     #[test]
     fn toml_roundtrip() {
         let p = Policy {
+            net_user: Vec::new(),
+            net_loopback: false,
             grants: vec![
                 g("/a", Access::RX),
                 Grant {

@@ -36,6 +36,7 @@ fn operand_access(kind: OperandKind) -> Option<Access> {
         OperandKind::None => None,
         OperandKind::R => Some(Access::R),
         OperandKind::Rw => Some(Access::RW),
+        OperandKind::Url => None,
     }
 }
 
@@ -44,6 +45,7 @@ fn option_access(kind: OptionKind) -> Option<Access> {
         OptionKind::Value => None,
         OptionKind::R => Some(Access::R),
         OptionKind::Rw => Some(Access::RW),
+        OptionKind::Url => None,
     }
 }
 
@@ -55,8 +57,8 @@ enum Token<'a> {
     Option(&'a str, Option<(usize, &'a OsStr)>),
 }
 
-/// Returns every argument that names a file, according to `spec`.
-pub fn file_args(spec: &ArgSpec, args: &[OsString]) -> Vec<FileArg> {
+/// The tokens of `args`, without the leading value operands (`grep PATTERN FILE`).
+fn significant<'a>(spec: &'a ArgSpec, args: &'a [OsString]) -> Vec<Token<'a>> {
     let tokens = tokenize(spec, args);
     let value_from_option = tokens.iter().any(|t| {
         matches!(t, Token::Option(key, _) if spec.value_operands_unless.iter().any(|u| u == key))
@@ -66,7 +68,41 @@ pub fn file_args(spec: &ArgSpec, args: &[OsString]) -> Vec<FileArg> {
     } else {
         usize::from(spec.value_operands)
     };
+    tokens
+        .into_iter()
+        .filter(|t| match t {
+            Token::Operand(..) if skip > 0 => {
+                skip -= 1;
+                false
+            }
+            _ => true,
+        })
+        .collect()
+}
 
+/// The arguments `spec` declares as URLs (`operands = "url"`, options of kind `url`) that are
+/// `http://` or `https://` URLs, as typed. Others (mcp-remote's callback port) are left out.
+pub fn url_args(spec: &ArgSpec, args: &[OsString]) -> Vec<String> {
+    let is_url = |v: &OsStr| {
+        let v = v.to_string_lossy().to_ascii_lowercase();
+        v.starts_with("http://") || v.starts_with("https://")
+    };
+    significant(spec, args)
+        .into_iter()
+        .filter_map(|t| match t {
+            Token::Operand(_, v) if spec.operands == OperandKind::Url => Some(v),
+            Token::Option(key, Some((_, v))) if spec.options.get(key) == Some(&OptionKind::Url) => {
+                Some(v)
+            }
+            _ => None,
+        })
+        .filter(|v| is_url(v))
+        .map(|v| v.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Returns every argument that names a file, according to `spec`.
+pub fn file_args(spec: &ArgSpec, args: &[OsString]) -> Vec<FileArg> {
     let mut out = Vec::new();
     let mut push = |index: usize, value: &OsStr, access: Option<Access>| {
         // An empty string or "-" (stdin/stdout) is never a file grant.
@@ -81,9 +117,8 @@ pub fn file_args(spec: &ArgSpec, args: &[OsString]) -> Vec<FileArg> {
             });
         }
     };
-    for token in tokens {
+    for token in significant(spec, args) {
         match token {
-            Token::Operand(_, _) if skip > 0 => skip -= 1,
             Token::Operand(i, value) => push(i, value, operand_access(spec.operands)),
             Token::Option(key, Some((i, value))) => {
                 push(
@@ -155,6 +190,51 @@ fn tokenize<'a>(spec: &'a ArgSpec, args: &'a [OsString]) -> Vec<Token<'a>> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn url_arguments() {
+        let os = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
+        let s = spec(OperandKind::Url, &[("--header", OptionKind::Value)]);
+        assert_eq!(
+            url_args(
+                &s,
+                &os(&[
+                    "https://mcp.example.com/mcp",
+                    "3334",
+                    "--header",
+                    "https://x.com",
+                    "HTTP://B.com"
+                ])
+            ),
+            ["https://mcp.example.com/mcp", "HTTP://B.com"]
+        );
+        let s = spec(
+            OperandKind::None,
+            &[("--url", OptionKind::Url), ("-u", OptionKind::Url)],
+        );
+        assert_eq!(
+            url_args(
+                &s,
+                &os(&[
+                    "https://op.com",
+                    "--url=https://a.com",
+                    "-u",
+                    "http://b.com",
+                    "--url",
+                    "ftp://c"
+                ])
+            ),
+            ["https://a.com", "http://b.com"]
+        );
+        assert!(file_args(&s, &os(&["--url", "https://a.com"])).is_empty());
+        let mut s = spec(OperandKind::Url, &[]);
+        s.value_operands = 1;
+        assert_eq!(
+            url_args(&s, &os(&["https://skipped.com", "https://kept.com"])),
+            ["https://kept.com"]
+        );
+        assert!(file_args(&spec(OperandKind::Url, &[]), &os(&["https://a.com"])).is_empty());
+    }
 
     fn spec(operands: OperandKind, opts: &[(&str, OptionKind)]) -> ArgSpec {
         ArgSpec {

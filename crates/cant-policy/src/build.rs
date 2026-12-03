@@ -5,10 +5,13 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use std::collections::BTreeMap;
+
+use cant_manifest::net::UserHost;
 use cant_manifest::{Manifest, PROJECT_TRIGGER_NAMES, PathSpec};
 
 use crate::protect::{Collision, Protected};
-use crate::{Access, Grant, Origin, Policy, file_args};
+use crate::{Access, Grant, Origin, Policy, UserHostGrant, file_args, url_args};
 
 /// Fixed directories searched for bare program names. The caller's `$PATH` is never used:
 /// it is attacker-influenced in exactly the situations a sandbox is for.
@@ -32,6 +35,12 @@ pub struct Context {
     pub protected: Protected,
     /// The root of the can's files when running a can (`$CAN` in its manifest).
     pub can: Option<PathBuf>,
+    /// Hosts the user added with `--allow-host`.
+    pub allow_hosts: Vec<UserHost>,
+    /// `--allow-loopback`: the user's hosts may be loopback addresses.
+    pub allow_loopback: bool,
+    /// The environment `allow_env` variables are read from (the process's, by default).
+    pub env: BTreeMap<String, String>,
 }
 
 impl Context {
@@ -43,6 +52,9 @@ impl Context {
             cwd,
             protected,
             can: None,
+            allow_hosts: Vec::new(),
+            allow_loopback: false,
+            env: std::env::vars().collect(),
         }
     }
 
@@ -152,6 +164,14 @@ pub enum PolicyError {
         reason: String,
         /// Suggestion.
         hint: String,
+    },
+    /// A host the user named can't be used.
+    #[error("{cant}: {message}")]
+    Host {
+        /// Cant name.
+        cant: String,
+        /// What is wrong, and what to do.
+        message: String,
     },
     /// The entrypoint or an exec target could not be found.
     #[error("{cant}: program `{name}` not found in {}", SYSTEM_BIN_DIRS.join(", "))]
@@ -493,6 +513,8 @@ pub fn build(
         policy: Policy {
             network: manifest.capabilities.network.any(),
             net_allow: manifest.capabilities.network.allow_list(),
+            net_user: Vec::new(),
+            net_loopback: false,
             unix_sockets: manifest.capabilities.unix_sockets,
             chmod_by_path: manifest.capabilities.chmod_by_path,
             env: manifest.env_patterns(),
@@ -562,6 +584,10 @@ pub fn build(
         b.grant_arg(fa.index, &fa.value, fa.access)?;
     }
 
+    // 4b. Hosts the user named: URL arguments, `allow_env` variables, `--allow-host`.
+    b.policy.net_user = user_hosts(manifest, ctx, args)?;
+    b.policy.net_loopback = ctx.allow_loopback;
+
     // 5. Fixed environment variables.
     let env_set = manifest
         .env
@@ -622,6 +648,61 @@ pub fn build(
         env_set,
         entry_args,
     })
+}
+
+/// The hosts the user named for this run, each with where it came from (the first mention
+/// wins). `--allow-host` and `--allow-loopback` need an allow list to add to.
+fn user_hosts(
+    manifest: &Manifest,
+    ctx: &Context,
+    args: &[OsString],
+) -> Result<Vec<UserHostGrant>, PolicyError> {
+    let cant = &manifest.name;
+    let fail = |message: String| PolicyError::Host {
+        cant: cant.clone(),
+        message,
+    };
+    let net = &manifest.capabilities.network;
+    if !ctx.allow_hosts.is_empty() || ctx.allow_loopback {
+        let flag = if ctx.allow_hosts.is_empty() {
+            "--allow-loopback"
+        } else {
+            "--allow-host"
+        };
+        if !net.any() {
+            return Err(fail(format!(
+                "{flag} adds to an allow list, and {cant} has no network"
+            )));
+        }
+        if net.allow_list().is_none() {
+            return Err(fail(format!(
+                "{flag} adds to an allow list, and {cant} may already reach any host"
+            )));
+        }
+    }
+    let mut out: Vec<UserHostGrant> = Vec::new();
+    let mut add = |host: UserHost, from: String| {
+        if !out.iter().any(|g| g.host == host) {
+            out.push(UserHostGrant { host, from });
+        }
+    };
+    for (n, url) in url_args(&manifest.args, args).into_iter().enumerate() {
+        let host = UserHost::from_url(&url).map_err(|e| fail(format!("can't allow {e}")))?;
+        add(host, format!("argument {}", n + 1));
+    }
+    for name in net.allow_env() {
+        let value = manifest.env.set.get(name).or_else(|| ctx.env.get(name));
+        let Some(value) = value.filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let host = UserHost::from_env_value(value)
+            .map_err(|e| fail(format!("can't allow the host in {name}={value}: {e}")))?;
+        add(host, name.clone());
+    }
+    for host in &ctx.allow_hosts {
+        add(host.clone(), "--allow-host".into());
+    }
+    Ok(out)
 }
 
 /// Finds the entrypoint: (path as found, canonical path).
@@ -704,6 +785,107 @@ operands = "r"
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let grants: Vec<UserGrant> = grants.iter().map(|g| g.parse().expect("grant")).collect();
         build(&manifest, &ctx, &args, &grants)
+    }
+
+    #[test]
+    fn hosts_the_user_names_join_an_allow_list() {
+        let f = fixture();
+        let m = r#"
+manifest_version = 1
+name = "remote"
+version = "0"
+[entrypoint]
+path = "/bin/sh"
+[args]
+operands = "url"
+[capabilities]
+network = { allow = ["api.example.com"], allow_env = ["SERVER_URL", "EMPTY", "UNSET", "FIXED"] }
+[env]
+pass = ["SERVER_URL", "EMPTY", "UNSET"]
+set = { FIXED = "fixed.example.com:8443" }
+"#;
+        let manifest = Manifest::from_toml_str(m).expect("manifest");
+        let mut ctx = Context::new(f.home.clone(), f.work.clone());
+        ctx.env = [
+            (
+                "SERVER_URL".to_string(),
+                "http://10.0.0.5:3000/".to_string(),
+            ),
+            ("EMPTY".to_string(), String::new()),
+        ]
+        .into();
+        ctx.allow_hosts = vec![
+            UserHost::parse("[fd00::1]:6443").expect("host"),
+            UserHost::parse("mcp.example.com").expect("host"),
+        ];
+        ctx.allow_loopback = true;
+        let args: Vec<OsString> = ["https://mcp.example.com/mcp", "3334"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let p = build(&manifest, &ctx, &args, &[]).expect("built").policy;
+        let shown: Vec<String> = p
+            .net_user
+            .iter()
+            .map(|g| format!("{} {}", g.host, g.from))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "mcp.example.com:443 argument 1",
+                "10.0.0.5:3000 SERVER_URL",
+                "fixed.example.com:8443 FIXED",
+                "[fd00::1]:6443 --allow-host",
+            ],
+            "the --allow-host repeat of the argument's host is dropped"
+        );
+        assert!(p.net_loopback);
+        assert!(p.allows_host("mcp.example.com", 443) && p.allows_host("api.example.com", 443));
+        assert!(!p.allows_host("other.com", 443));
+        assert_eq!(p.allowed_ports(), Some(vec![443, 3000, 6443, 8443]));
+
+        // Values that don't name a host are refused, saying which.
+        let mut bad = ctx.clone();
+        bad.env
+            .insert("SERVER_URL".into(), "https://u:p@x.com".into());
+        let e = build(&manifest, &bad, &[], &[])
+            .expect_err("userinfo")
+            .to_string();
+        assert!(
+            e.contains("remote: can't allow the host in SERVER_URL=https://u:p@x.com"),
+            "{e}"
+        );
+        let args = [OsString::from("https://bad%2ehost/")];
+        let e = build(&manifest, &ctx, &args, &[])
+            .expect_err("url")
+            .to_string();
+        assert!(
+            e.contains("remote: can't allow `https://bad%2ehost/`"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn allow_host_needs_an_allow_list() {
+        let f = fixture();
+        let mut ctx = Context::new(f.home.clone(), f.work.clone());
+        ctx.allow_loopback = true;
+        let e = build(&Manifest::from_toml_str(CAT).expect("cat"), &ctx, &[], &[])
+            .expect_err("no network")
+            .to_string();
+        assert!(
+            e.contains("--allow-loopback adds to an allow list, and cat has no network"),
+            "{e}"
+        );
+        ctx.allow_hosts = vec![UserHost::parse("a.com").expect("host")];
+        let on = CAT.replace("[args]", "[capabilities]\nnetwork = true\n\n[args]");
+        let e = build(&Manifest::from_toml_str(&on).expect("on"), &ctx, &[], &[])
+            .expect_err("any host")
+            .to_string();
+        assert!(
+            e.contains("--allow-host adds to an allow list, and cat may already reach any host"),
+            "{e}"
+        );
     }
 
     fn cwd_children_manifest(extra: &str) -> String {
