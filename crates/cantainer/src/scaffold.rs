@@ -68,7 +68,7 @@ mod tests {
         let text = template("jq", "jq", Path::new("/usr/bin/jq"));
         let m = Manifest::from_toml_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(m.name, "jq");
-        assert!(!m.capabilities.network);
+        assert!(!m.capabilities.network.any());
         assert!(!m.capabilities.unix_sockets);
         assert!(m.capabilities.fs.ro.is_empty());
         assert!(m.capabilities.fs.rw.is_empty());
@@ -79,7 +79,7 @@ mod tests {
     fn odd_paths_cannot_inject_lines() {
         let text = template("x", "/tmp/x", Path::new("/tmp/a\nnetwork = true\n/x"));
         let m = Manifest::from_toml_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
-        assert!(!m.capabilities.network);
+        assert!(!m.capabilities.network.any());
     }
 
     #[test]

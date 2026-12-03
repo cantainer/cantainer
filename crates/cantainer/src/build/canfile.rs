@@ -1188,7 +1188,7 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             "$CAN/opt/can/github-mcp-server/github-mcp-server"
         );
         assert_eq!(g.manifest.entrypoint.args, ["stdio"]);
-        assert!(g.manifest.capabilities.network);
+        assert!(g.manifest.capabilities.network.any());
         assert_eq!(
             g.source.url_for("2.3.0", "arm64").as_deref(),
             Some(

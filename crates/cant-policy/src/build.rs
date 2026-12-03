@@ -491,7 +491,7 @@ pub fn build(
         ctx,
         unlocked: Vec::new(),
         policy: Policy {
-            network: manifest.capabilities.network,
+            network: manifest.capabilities.network.any(),
             unix_sockets: manifest.capabilities.unix_sockets,
             chmod_by_path: manifest.capabilities.chmod_by_path,
             env: manifest.env_patterns(),

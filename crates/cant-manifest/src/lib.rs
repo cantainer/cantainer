@@ -15,6 +15,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub mod net;
+
 /// The only manifest format version this crate understands.
 pub const MANIFEST_VERSION: u32 = 1;
 
@@ -151,9 +153,9 @@ pub enum OptionKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capabilities {
-    /// May create IP (and other non-Unix) sockets.
+    /// IP (and other non-Unix) sockets: `false`, `true`, or `{ allow = ["host:port", ...] }`.
     #[serde(default)]
-    pub network: bool,
+    pub network: Network,
     /// May create Unix domain sockets (and so reach local services such as D-Bus).
     #[serde(default)]
     pub unix_sockets: bool,
@@ -173,6 +175,90 @@ pub struct Capabilities {
     /// and the manifest directories are granted too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cants: Vec<String>,
+}
+
+/// `capabilities.network`: none, any host, or the hosts of an allow list (spec §3, §8). Entries
+/// are kept as written and checked by [`Manifest::problems`]; [`Network::allow_list`] parses them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Network {
+    #[default]
+    Off,
+    On,
+    Allow(Vec<String>),
+}
+
+impl Network {
+    /// Whether the cant may open IP sockets at all.
+    pub fn any(&self) -> bool {
+        !matches!(self, Network::Off)
+    }
+
+    /// The parsed allow list, or `None` for `false` and `true`. Entries that don't parse are
+    /// left out (a validated manifest has none).
+    pub fn allow_list(&self) -> Option<Vec<net::HostPort>> {
+        match self {
+            Network::Allow(entries) => Some(
+                entries
+                    .iter()
+                    .filter_map(|e| net::HostPort::parse(e).ok())
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+}
+
+impl From<bool> for Network {
+    fn from(on: bool) -> Self {
+        if on { Network::On } else { Network::Off }
+    }
+}
+
+impl Serialize for Network {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        match self {
+            Network::Off => s.serialize_bool(false),
+            Network::On => s.serialize_bool(true),
+            Network::Allow(entries) => {
+                let mut t = s.serialize_struct("Network", 1)?;
+                t.serialize_field("allow", entries)?;
+                t.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Network {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Network;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("`false`, `true` or `{ allow = [\"host:port\", ...] }`")
+            }
+            fn visit_bool<E>(self, on: bool) -> Result<Network, E> {
+                Ok(on.into())
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut m: A,
+            ) -> Result<Network, A::Error> {
+                let mut allow = None;
+                while let Some(key) = m.next_key::<String>()? {
+                    match key.as_str() {
+                        "allow" if allow.is_none() => allow = Some(m.next_value::<Vec<String>>()?),
+                        "allow" => return Err(serde::de::Error::duplicate_field("allow")),
+                        other => return Err(serde::de::Error::unknown_field(other, &["allow"])),
+                    }
+                }
+                allow
+                    .map(Network::Allow)
+                    .ok_or_else(|| serde::de::Error::missing_field("allow"))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// Filesystem grants. Paths may start with `~` (home) or `$CWD` (directory `cant` runs in).
@@ -699,6 +785,28 @@ impl Manifest {
                 bad(format!("capabilities.cants[{i}]"), e);
             }
         }
+        if let Network::Allow(entries) = &self.capabilities.network {
+            if entries.is_empty() {
+                bad(
+                    "capabilities.network.allow".into(),
+                    "is empty; write `network = false` for no network".into(),
+                );
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for (i, raw) in entries.iter().enumerate() {
+                match net::HostPort::parse(raw) {
+                    Ok(h) if !seen.insert(h.clone()) => bad(
+                        format!("capabilities.network.allow[{i}]"),
+                        format!("`{raw}` is listed twice (as {h})"),
+                    ),
+                    Ok(_) => {}
+                    Err(e) => bad(
+                        format!("capabilities.network.allow[{i}]"),
+                        format!("`{raw}` {e}"),
+                    ),
+                }
+            }
+        }
         for (i, raw) in self.env.pass.iter().enumerate() {
             if let Err(e) = EnvPattern::parse(raw) {
                 bad(format!("env.pass[{i}]"), e);
@@ -922,7 +1030,7 @@ pass = ["LANG", "LC_*"]
         let m = Manifest::from_toml_str(CAT).expect("valid");
         assert_eq!(m.name, "cat");
         assert_eq!(m.args.operands, OperandKind::R);
-        assert!(!m.capabilities.network);
+        assert!(!m.capabilities.network.any());
         assert_eq!(
             m.env_patterns(),
             vec![
@@ -1132,5 +1240,94 @@ pass = ["*", "LD_PRELOAD", "L*", "9X"]
         assert_eq!(p("LANG").intersect(&p("LC_*")), None);
         assert_eq!(p("TERM").intersect(&p("TERM")), Some(p("TERM")));
         assert_eq!(p("TERM").intersect(&p("HOME")), None);
+    }
+    #[test]
+    fn network_is_false_true_or_an_allow_list() {
+        let with = |net: &str| {
+            CAT.replace(
+                "[env]",
+                &format!("[capabilities]\nnetwork = {net}\n\n[env]"),
+            )
+        };
+        let off = Manifest::from_toml_str(CAT).expect("default");
+        assert_eq!(off.capabilities.network, Network::Off);
+        assert!(!off.capabilities.network.any() && off.capabilities.network.allow_list().is_none());
+        let on = Manifest::from_toml_str(&with("true")).expect("true");
+        assert_eq!(on.capabilities.network, Network::On);
+        assert!(on.capabilities.network.any() && on.capabilities.network.allow_list().is_none());
+        assert_eq!(
+            Manifest::from_toml_str(&with("false"))
+                .expect("false")
+                .capabilities
+                .network,
+            Network::Off
+        );
+        let allow = Manifest::from_toml_str(&with(
+            r#"{ allow = ["api.github.com", "*.example.com:8443"] }"#,
+        ))
+        .expect("allow");
+        let net = &allow.capabilities.network;
+        assert!(net.any());
+        let list = net.allow_list().expect("a list");
+        assert_eq!(
+            list.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["api.github.com:443", "*.example.com:8443"]
+        );
+        // Written back the same way, and read again to the same manifest.
+        for m in [&off, &on, &allow] {
+            let text = toml::to_string(m).expect("serialize");
+            assert_eq!(&Manifest::from_toml_str(&text).expect("again"), m, "{text}");
+        }
+        assert!(toml::to_string(&allow).expect("ser").contains("allow = ["));
+        // Not a bool or a table, a table without `allow`, another key, `allow` twice.
+        for (net, want) in [
+            ("\"yes\"", "expected `false`, `true` or"),
+            ("{}", "missing field `allow`"),
+            ("{ hosts = [] }", "unknown field `hosts`"),
+            ("{ allow = 3 }", "invalid type"),
+        ] {
+            let e = Manifest::from_toml_str(&with(net))
+                .expect_err(net)
+                .to_string();
+            assert!(e.contains(want), "{net}: {e}");
+        }
+        let e = toml::from_str::<Network>("allow = []\nallow = []").expect_err("duplicate");
+        assert!(e.to_string().contains("duplicate"), "{e}");
+        // Each bad entry is a problem of its own; an empty list and duplicates too.
+        let p = problems_of(&with(
+            r#"{ allow = ["10.0.0.1", "a.com", "a.com:443", "*.com"] }"#,
+        ));
+        let text = p
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            text.contains(
+                "capabilities.network.allow[0]: `10.0.0.1` `10.0.0.1` reads as an IP address"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("allow[2]: `a.com:443` is listed twice (as a.com:443)"),
+            "{text}"
+        );
+        assert!(text.contains("allow[3]: `*.com`"), "{text}");
+        assert_eq!(p.len(), 3, "{text}");
+        let p = problems_of(&with("{ allow = [] }"));
+        assert!(
+            p[0].to_string()
+                .contains("is empty; write `network = false`"),
+            "{}",
+            p[0]
+        );
+        // A list that didn't validate still gives the entries that parse.
+        assert_eq!(
+            Network::Allow(vec!["a.com".into(), "!".into()])
+                .allow_list()
+                .expect("list")
+                .len(),
+            1
+        );
     }
 }

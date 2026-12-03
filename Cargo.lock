@@ -207,6 +207,7 @@ dependencies = [
 name = "cant-manifest"
 version = "0.0.17"
 dependencies = [
+ "proptest",
  "serde",
  "thiserror",
  "toml",
