@@ -133,6 +133,42 @@ pub struct Plan {
     pub nested: bool,
     /// Shared libraries that could not be found (the loader will report them if needed).
     pub missing_libs: Vec<String>,
+    /// The loopback port of the proxy, when the cant runs in its own network namespace with an
+    /// allow list (see [`Plan::use_proxy`]).
+    pub netns_proxy: Option<u16>,
+}
+
+/// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
+/// (docs/NETWORK-ALLOWLIST.md §10.3: Go and Python read the upper- or lowercase variables;
+/// Node's `fetch` needs `NODE_USE_ENV_PROXY`).
+pub fn proxy_environment(port: u16) -> Vec<(OsString, OsString)> {
+    let url = format!("http://127.0.0.1:{port}");
+    let local = "localhost,127.0.0.1,::1";
+    [
+        ("HTTPS_PROXY", url.as_str()),
+        ("https_proxy", url.as_str()),
+        ("HTTP_PROXY", url.as_str()),
+        ("http_proxy", url.as_str()),
+        ("NO_PROXY", local),
+        ("no_proxy", local),
+        ("NODE_USE_ENV_PROXY", "1"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v.into()))
+    .collect()
+}
+
+impl Plan {
+    /// Runs the program behind the proxy listening on `port` inside its network namespace:
+    /// sets [`proxy_environment`] (replacing the user's values), and Landlock will allow TCP
+    /// connects to that port only.
+    pub fn use_proxy(&mut self, port: u16) {
+        let vars = proxy_environment(port);
+        self.env
+            .retain(|(k, _)| !vars.iter().any(|(name, _)| name == k));
+        self.env.extend(vars);
+        self.netns_proxy = Some(port);
+    }
 }
 
 /// Errors from planning or launching.
@@ -283,5 +319,49 @@ pub fn probe_kernel() -> KernelSupport {
     KernelSupport {
         landlock_abi: None,
         seccomp_arch: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_proxy_environment_replaces_the_users() {
+        let mut plan = Plan {
+            cant: "x".into(),
+            program: PathBuf::from("/bin/x"),
+            entrypoint: PathBuf::from("/bin/x"),
+            argv0: "x".into(),
+            args: Vec::new(),
+            env: vec![
+                ("HTTPS_PROXY".into(), "http://corp:3128".into()),
+                ("LANG".into(), "C".into()),
+            ],
+            policy: Policy::default(),
+            effective: Policy::default(),
+            nested: false,
+            missing_libs: Vec::new(),
+            netns_proxy: None,
+        };
+        plan.use_proxy(41000);
+        assert_eq!(plan.netns_proxy, Some(41000));
+        let get = |k: &str| {
+            plan.env
+                .iter()
+                .filter(|(n, _)| n == k)
+                .map(|(_, v)| v.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            get("HTTPS_PROXY"),
+            ["http://127.0.0.1:41000"],
+            "replaced, once"
+        );
+        assert_eq!(get("http_proxy"), ["http://127.0.0.1:41000"]);
+        assert_eq!(get("no_proxy"), ["localhost,127.0.0.1,::1"]);
+        assert_eq!(get("NODE_USE_ENV_PROXY"), ["1"]);
+        assert_eq!(get("LANG"), ["C"], "the rest stays");
+        assert_eq!(proxy_environment(1).len(), 7);
     }
 }

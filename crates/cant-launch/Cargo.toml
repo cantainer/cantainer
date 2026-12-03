@@ -21,7 +21,7 @@ thiserror.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock.workspace = true
 libc.workspace = true
-rustix = { workspace = true, features = ["process", "thread"] }
+rustix = { workspace = true, features = ["net", "process", "thread"] }
 seccompiler.workspace = true
 
 [dev-dependencies]

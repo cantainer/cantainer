@@ -16,6 +16,10 @@ pub enum Step {
     Setgroups,
     UidMap,
     GidMap,
+    /// Bringing the namespace's loopback interface up.
+    LoUp,
+    /// Binding the proxy's listener inside the namespace.
+    Bind,
 }
 
 impl Step {
@@ -26,14 +30,23 @@ impl Step {
             Step::Setgroups => "setgroups",
             Step::UidMap => "uid_map",
             Step::GidMap => "gid_map",
+            Step::LoUp => "lo_up",
+            Step::Bind => "bind",
         }
     }
 
     /// The step with this [`Step::code`].
     pub fn from_code(code: &str) -> Option<Step> {
-        [Step::Unshare, Step::Setgroups, Step::UidMap, Step::GidMap]
-            .into_iter()
-            .find(|s| s.code() == code)
+        [
+            Step::Unshare,
+            Step::Setgroups,
+            Step::UidMap,
+            Step::GidMap,
+            Step::LoUp,
+            Step::Bind,
+        ]
+        .into_iter()
+        .find(|s| s.code() == code)
     }
 }
 
@@ -44,6 +57,8 @@ impl fmt::Display for Step {
             Step::Setgroups => "writing /proc/self/setgroups",
             Step::UidMap => "writing /proc/self/uid_map",
             Step::GidMap => "writing /proc/self/gid_map",
+            Step::LoUp => "bringing up lo",
+            Step::Bind => "binding the proxy's listener",
         })
     }
 }
@@ -167,6 +182,115 @@ pub fn enter() -> Result<(), Failure> {
     })
 }
 
+/// `RTM_NEWLINK` for interface index 1 (`lo` in a new namespace) with `IFF_UP`, asking for an
+/// acknowledgement: a 16-byte `nlmsghdr` and a 16-byte `ifinfomsg`, in this machine's byte order.
+pub fn lo_up_message() -> Vec<u8> {
+    const RTM_NEWLINK: u16 = 16;
+    const NLM_F_REQUEST: u16 = 1;
+    const NLM_F_ACK: u16 = 4;
+    const IFF_UP: u32 = 1;
+    let mut m = Vec::with_capacity(32);
+    m.extend_from_slice(&32u32.to_ne_bytes()); // nlmsg_len
+    m.extend_from_slice(&RTM_NEWLINK.to_ne_bytes()); // nlmsg_type
+    m.extend_from_slice(&(NLM_F_REQUEST | NLM_F_ACK).to_ne_bytes()); // nlmsg_flags
+    m.extend_from_slice(&1u32.to_ne_bytes()); // nlmsg_seq
+    m.extend_from_slice(&0u32.to_ne_bytes()); // nlmsg_pid: the kernel fills it in
+    m.extend_from_slice(&[0, 0]); // ifi_family AF_UNSPEC, padding
+    m.extend_from_slice(&0u16.to_ne_bytes()); // ifi_type
+    m.extend_from_slice(&1i32.to_ne_bytes()); // ifi_index: lo
+    m.extend_from_slice(&IFF_UP.to_ne_bytes()); // ifi_flags
+    m.extend_from_slice(&IFF_UP.to_ne_bytes()); // ifi_change
+    m
+}
+
+/// The errno in the kernel's answer to [`lo_up_message`]: `Ok(())` for an acknowledgement
+/// (`NLMSG_ERROR` with error 0), `Err(errno)` otherwise (`EPROTO` for an unexpected answer).
+pub fn lo_up_answer(reply: &[u8]) -> Result<(), i32> {
+    const NLMSG_ERROR: u16 = 2;
+    const EPROTO: i32 = 71;
+    if reply.len() < 20 || u16::from_ne_bytes([reply[4], reply[5]]) != NLMSG_ERROR {
+        return Err(EPROTO);
+    }
+    match i32::from_ne_bytes([reply[16], reply[17], reply[18], reply[19]]) {
+        0 => Ok(()),
+        e => Err(-e),
+    }
+}
+
+/// Brings the namespace's `lo` up over netlink (no `ioctl`, so no `unsafe`).
+#[cfg(target_os = "linux")]
+fn lo_up() -> Result<(), i32> {
+    use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketType};
+    let errno = |e: rustix::io::Errno| e.raw_os_error();
+    let s = rustix::net::socket(AddressFamily::NETLINK, SocketType::RAW, None).map_err(errno)?;
+    rustix::net::send(&s, &lo_up_message(), SendFlags::empty()).map_err(errno)?;
+    let mut buf = [0u8; 256];
+    let (_, n) = rustix::net::recv(&s, &mut buf, RecvFlags::empty()).map_err(errno)?;
+    lo_up_answer(&buf[..n.min(buf.len())])
+}
+
+/// Enters the namespace ([`enter`]), brings `lo` up and binds the proxy's listener on
+/// 127.0.0.1 inside it. The same single-thread rule as [`enter`] applies.
+#[cfg(target_os = "linux")]
+pub fn enter_with_listener() -> Result<std::net::TcpListener, Failure> {
+    enter()?;
+    lo_up().map_err(|errno| Failure {
+        step: Step::LoUp,
+        errno,
+    })?;
+    std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| Failure {
+        step: Step::Bind,
+        errno: e.raw_os_error().unwrap_or(0),
+    })
+}
+
+/// Sends the listener (and nothing else) over the socketpair to the supervisor.
+#[cfg(target_os = "linux")]
+pub fn send_listener(
+    sock: impl std::os::fd::AsFd,
+    listener: &std::net::TcpListener,
+) -> std::io::Result<()> {
+    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
+    use std::os::fd::AsFd;
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut cmsg = SendAncillaryBuffer::new(&mut space);
+    let fds = [listener.as_fd()];
+    cmsg.push(SendAncillaryMessage::ScmRights(&fds));
+    rustix::net::sendmsg(
+        sock,
+        &[std::io::IoSlice::new(b"L")],
+        &mut cmsg,
+        SendFlags::empty(),
+    )?;
+    Ok(())
+}
+
+/// What the child sent: the listener, or (`None`) no descriptor, in which case it writes a
+/// [`report`] line next.
+#[cfg(target_os = "linux")]
+pub fn recv_listener(
+    sock: impl std::os::fd::AsFd,
+) -> std::io::Result<Option<std::net::TcpListener>> {
+    use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags};
+    let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+    let mut cmsg = RecvAncillaryBuffer::new(&mut space);
+    let mut byte = [0u8; 1];
+    rustix::net::recvmsg(
+        sock,
+        &mut [std::io::IoSliceMut::new(&mut byte)],
+        &mut cmsg,
+        RecvFlags::CMSG_CLOEXEC,
+    )?;
+    for m in cmsg.drain() {
+        if let RecvAncillaryMessage::ScmRights(mut fds) = m
+            && let Some(fd) = fds.next()
+        {
+            return Ok(Some(std::net::TcpListener::from(fd)));
+        }
+    }
+    Ok(None)
+}
+
 /// The line `cant __probe-netns` prints for a result.
 pub fn report(result: &Result<(), Failure>) -> String {
     match result {
@@ -269,6 +393,48 @@ mod tests {
             )
         );
         for s in [Step::Unshare, Step::UidMap, Step::GidMap] {
+            assert!(!s.to_string().is_empty());
+        }
+    }
+
+    #[test]
+    fn the_lo_up_message_and_its_answers() {
+        let m = lo_up_message();
+        assert_eq!(m.len(), 32);
+        assert_eq!(u32::from_ne_bytes([m[0], m[1], m[2], m[3]]), 32);
+        assert_eq!(u16::from_ne_bytes([m[4], m[5]]), 16, "RTM_NEWLINK");
+        assert_eq!(
+            u16::from_ne_bytes([m[6], m[7]]),
+            5,
+            "NLM_F_REQUEST | NLM_F_ACK"
+        );
+        assert_eq!(
+            i32::from_ne_bytes([m[20], m[21], m[22], m[23]]),
+            1,
+            "index of lo"
+        );
+        assert_eq!(
+            u32::from_ne_bytes([m[24], m[25], m[26], m[27]]),
+            1,
+            "IFF_UP"
+        );
+        assert_eq!(
+            u32::from_ne_bytes([m[28], m[29], m[30], m[31]]),
+            1,
+            "change IFF_UP"
+        );
+        let answer = |kind: u16, err: i32| {
+            let mut a = vec![0u8; 36];
+            a[4..6].copy_from_slice(&kind.to_ne_bytes());
+            a[16..20].copy_from_slice(&err.to_ne_bytes());
+            a
+        };
+        assert_eq!(lo_up_answer(&answer(2, 0)), Ok(()));
+        assert_eq!(lo_up_answer(&answer(2, -1)), Err(1), "EPERM");
+        assert_eq!(lo_up_answer(&answer(16, 0)), Err(71), "not an ack");
+        assert_eq!(lo_up_answer(&[0; 8]), Err(71), "too short");
+        for s in [Step::LoUp, Step::Bind] {
+            assert_eq!(Step::from_code(s.code()), Some(s));
             assert!(!s.to_string().is_empty());
         }
     }

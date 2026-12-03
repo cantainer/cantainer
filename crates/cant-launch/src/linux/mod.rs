@@ -174,6 +174,7 @@ pub fn plan(
         effective,
         nested: parent.is_some(),
         missing_libs,
+        netns_proxy: None,
     })
 }
 
@@ -256,7 +257,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
             create_pending(&g.path)?;
         }
     }
-    let enforced = landlock::restrict(&plan.policy)?;
+    let enforced = landlock::restrict(&plan.policy, plan.netns_proxy)?;
     if !plan.policy.network && enforced.abi < 4 {
         warn(&format!(
             "note: kernel Landlock ABI is {} (< 4), so there are no Landlock network rules; \

@@ -81,8 +81,21 @@ fn landlock_access(access: Access, is_dir: bool, is_char_device: bool) -> BitFla
     a
 }
 
+/// The TCP ports a cant may connect to, or `None` for any: the proxy's, in its own network
+/// namespace (nothing else is reachable there anyway); the allow list's where hosts can't be
+/// enforced (Phase 6.2); any for `network = true`.
+fn connect_ports(policy: &Policy, proxy: Option<u16>) -> Option<Vec<u16>> {
+    if !policy.network {
+        return None;
+    }
+    match proxy {
+        Some(port) if policy.net_allow.is_some() => Some(vec![port]),
+        _ => policy.allowed_ports(),
+    }
+}
+
 /// Restricts the calling process to `policy`. Irreversible; inherited across `exec`.
-pub fn restrict(policy: &Policy) -> Result<Enforced, LaunchError> {
+pub fn restrict(policy: &Policy, proxy: Option<u16>) -> Result<Enforced, LaunchError> {
     let mut ruleset = Ruleset::default()
         .handle_access(AccessFs::from_all(TARGET_ABI))
         .map_err(|e| err("filesystem rights", e))?;
@@ -90,11 +103,7 @@ pub fn restrict(policy: &Policy) -> Result<Enforced, LaunchError> {
     // Binding stays free (a program may listen, e.g. for an OAuth callback). Below ABI 4
     // the kernel has no network rules and this is dropped (best effort), which `--explain`
     // and the launcher report.
-    let ports = if policy.network {
-        policy.allowed_ports()
-    } else {
-        None
-    };
+    let ports = connect_ports(policy, proxy);
     if !policy.network {
         ruleset = ruleset
             .handle_access(AccessNet::from_all(TARGET_ABI))
@@ -181,6 +190,36 @@ pub fn probe_abi() -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn which_tcp_ports_a_cant_may_connect_to() {
+        let entry = |e: &str| cant_manifest::net::HostPort::parse(e).expect("entry");
+        let list = Policy {
+            network: true,
+            net_allow: Some(vec![entry("a.com"), entry("b.com:8443")]),
+            ..Policy::default()
+        };
+        assert_eq!(
+            connect_ports(&list, Some(41000)),
+            Some(vec![41000]),
+            "the proxy only"
+        );
+        assert_eq!(
+            connect_ports(&list, None),
+            Some(vec![443, 8443]),
+            "the list's ports"
+        );
+        let any = Policy {
+            network: true,
+            ..Policy::default()
+        };
+        assert_eq!(connect_ports(&any, Some(41000)), None, "no list: any port");
+        assert_eq!(
+            connect_ports(&Policy::default(), Some(41000)),
+            None,
+            "no network"
+        );
+    }
 
     #[test]
     fn path_fd_does_not_open_the_file() {
