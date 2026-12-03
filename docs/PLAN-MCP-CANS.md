@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: mcp-server-git (needs host exec targets in cans, below), the README table, then Phase 6. Coverage 91.70% of lines (0.0.17).**
+Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03); still open from Phase 5: mcp-server-git (needs host exec targets in cans, below) and the README table. Coverage 91.70% of lines (0.0.17).**
 
 ## Goal
 
@@ -56,7 +56,7 @@ Dockerfile is weak. Each line is a goal with a check, not a claim until the chec
 | Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (`SOURCE_DATE_EPOCH` exists; Phase 3 checks the rest) |
 | An image has no permission label | The label is the policy the kernel enforces, at the top of the file | already true (`cant run`) |
 | Layers dedupe only when identical | Per-file dedupe across all cans | already true (store, registry) |
-| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 7 |
+| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 8 |
 | Debug info and dev files ship by default | Stripped, maps and TypeScript excluded by the preset | size per can in the CI log |
 
 Where Docker stays better, and we don't compete: arbitrary build steps, non-Linux-native
@@ -390,13 +390,68 @@ limit). Plan:
 3. Docs: USING-CANS / man page; CHANGELOG.
 4. cans CI: one `cant push` per can with `--tag` for the moving tags (after the release).
 
-## Phase 6: `Canfile` stable
+## Phase 6: network host allowlists (maintainer, 2026-12-03: "the next phase")
+
+**What:** enforce `network.allow` (hosts and ports) instead of showing every networked can as
+"unrestricted network" (CANS.md Decision A). The research and the design are in
+[NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md): a user + network namespace with only `lo`, and a
+filtering HTTP `CONNECT` proxy in the watched-cant supervisor, whose listener is created inside
+the namespace and handed out over SCM_RIGHTS (Codex's design). Where the namespace can't be
+made (Ubuntu 24.04+ without the AppArmor profile, Docker), the can runs with the label saying
+**unrestricted network**, never pretending. The decision moves to ARCHITECTURE.md once the
+spike confirms it. Steps, each its own plan for the maintainer first:
+
+**6.1 Spike (P0).** A throwaway program (not in `cant`) that does NETWORK-ALLOWLIST.md §8 steps
+1-5 around one recipe, measured on: Ubuntu 26.04 (`cant-ubuntu`) with and without the profile,
+Fedora 42 (`cant-fedora`), Debian 13 and a default Docker container (Ubuntu 24.04 and WSL2 if
+available). Done when §10 of NETWORK-ALLOWLIST.md records, per system: where EPERM occurs,
+whether the profile attaches and survives a nested exec, whether the sysctl is readable, launch
+cost and teardown under churn, and, with an empty `resolv.conf`, that each of the 12 networked
+recipes reaches its API through the proxy while a proxy-unaware connect fails at once. Every
+**[unverified]** claim the spike can check is checked.
+
+**6.2 Probe and degrade (P0).** `cant check` and every launch probe namespace support (a forked
+child, ~1 ms) and report the failing step; without it the effective network is unrestricted,
+shown so in `--explain`, the label and session records. Manifest: `network.allow` validated with
+the §6 canonicaliser (wildcards `*.suffix` only).
+
+**6.3 `cant proxy` (P1).** NETWORK-ALLOWLIST.md §6 rules: allowlist before DNS, resolve once and
+dial the checked address, the deny table, strict canonicalisation, limits, one log line per
+decision; chaining through an inherited `HTTPS_PROXY` (corporate proxies, nesting).
+Property-tested canonicaliser shared with the manifest.
+
+**6.4 Launch (P1).** The supervisor path for cans with `network.allow`: namespace, listener
+handoff, injected proxy environment (`HTTPS_PROXY` and friends, `NODE_USE_ENV_PROXY=1`),
+Landlock connect only to the proxy port, seccomp closing datagram/raw/netlink sockets,
+`io_uring`, `setns` and `unshare`.
+
+**6.5 Distribution and CI (P1).** The `.deb` ships `/etc/apparmor.d/cant` (loaded in postinst,
+skipped on AppArmor 3); `cant setup apparmor` for `/usr/local/bin`; clear errors for `$HOME`
+installs. CI: a job that installs the `.deb` (or relaxes the sysctl) runs the namespace tests,
+and a stock-runner job tests the fallback on purpose.
+
+**6.6 Recipes (P1).** Each networked recipe's `network = true` becomes its real `allow` list;
+mcp-remote gets `--enable-proxy`; Kiali/NetObserv toolsets and exa's telemetry documented as
+unsupported behind the proxy; the cans CI tests every can through the proxy.
+
+**6.7 Nesting (P2).** A nested can keeps its parent's allowlist and the label says so; whether
+to allow `unshare(USER|NET)` for allowlisted children is decided after the spike.
+
+Done when: a can with `network.allow = ["api.github.com"]` reaches only that host on Ubuntu (with
+the `.deb`), Fedora and Debian, shows "unrestricted network" where it can't be enforced, and the
+cans CI publishes the networked recipes with real allow lists. Release as 0.2.0 (the
+recommendation) or earlier as experimental, the maintainer's call.
+
+Not in this phase: transparent mode (TUN + userspace stack), the seccomp-notify fallback, TLS
+checks (P3 in NETWORK-ALLOWLIST.md §8).
+
+## Phase 7: `Canfile` stable
 
 **What:** after Phase 5's recipes, freeze the format as `canfile_version = 1`, spec it under
 `spec/`, write the "add a can" contributor guide in `cans`, and release `cant` with `cant build`
 out of experimental.
 
-## Phase 7: public (existing CLAUDE.md steps 4-7)
+## Phase 8: public (existing CLAUDE.md steps 4-7)
 
 1. Signing and approval (CLAUDE.md step 4): Sigstore keyless in `cans`, verification in `cant`,
    first-run approval prompt, diff on update, `--approve-if-within`.
