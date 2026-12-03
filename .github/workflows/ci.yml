@@ -18,6 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show   # installs the toolchain from rust-toolchain.toml
+      # Compiled dependencies (about 250 crates), per job; saved only from main, so a pull
+      # request can read the cache but never write it. Not used by release.yml.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -26,6 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install programs used by the demo tests
         run: dev/apt-install.sh vim curl jq tree ripgrep
       - run: cargo test --workspace --lib --bins
@@ -39,6 +47,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install programs used by the demo tests
         run: dev/apt-install.sh vim curl jq tree ripgrep
       - name: Kernel support
@@ -61,6 +72,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install programs used by the tests
         run: dev/apt-install.sh curl
       - name: Allow unprivileged user namespaces
@@ -82,6 +96,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: dev/apt-install.sh musl-tools rpm vim curl jq tree ripgrep
       - run: cargo build --release --locked -p cantainer --target "$TARGET"
       - name: Build the .deb
@@ -140,6 +157,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build cant and the sandbox tests
         run: |
           t=$(cargo test --locked -p cantainer --test sandbox --no-run --message-format=json \
@@ -174,6 +194,9 @@ jobs:
         with:
           fetch-depth: 0 # build tests date cans by git commit times
       - run: rustup show && rustup component add llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
@@ -213,6 +236,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          key: ${{ matrix.target }}
       - name: C cross compiler (for ring)
         run: dev/apt-install.sh ${{ matrix.packages }}
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
@@ -228,6 +255,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install programs used by the demo tests, and musl-gcc (for ring)
         run: dev/apt-install.sh vim curl jq tree ripgrep musl-tools
       - run: cargo run --quiet --target aarch64-unknown-linux-musl -p cantainer -- check || true
@@ -249,6 +279,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: dev/apt-install.sh musl-tools
       - run: cargo build --release --locked --target x86_64-unknown-linux-musl -p cantainer
       - uses: actions/upload-artifact@v4
@@ -363,6 +396,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: dev/apt-install.sh musl-tools
       - run: cargo build --release --locked --target aarch64-unknown-linux-musl -p cantainer
       - uses: actions/upload-artifact@v4
