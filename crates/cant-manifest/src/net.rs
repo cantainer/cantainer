@@ -68,6 +68,12 @@ impl HostPort {
                          domain (`*.example.com`)"
                     ));
                 }
+                if is_public_suffix(suffix) {
+                    return Err(format!(
+                        "`*.{suffix}` would allow every name under the public suffix `{suffix}` \
+                         (anyone can register one); name a domain under it"
+                    ));
+                }
                 HostPattern::Suffix(suffix.to_string())
             }
             None => {
@@ -143,6 +149,12 @@ impl HostPort {
             port: self.port,
         })
     }
+}
+
+/// Whether `name` is itself on the Public Suffix List (`co.uk`, `github.io`,
+/// `s3.amazonaws.com`): names under it belong to unrelated owners.
+fn is_public_suffix(name: &str) -> bool {
+    psl::suffix(name.as_bytes()).is_some_and(|s| s.is_known() && s.as_bytes() == name.as_bytes())
 }
 
 fn parse_port(p: &str) -> Result<u16, String> {
@@ -244,6 +256,10 @@ mod tests {
         assert!(!w.matches("aexample.com", 443), "a label boundary");
         assert!(!w.matches("a.example.com", 80), "another port");
         assert!(ok("a.b").matches("a.b", 443));
+        // A domain under a public suffix is fine, and so is a name that is one, exactly.
+        assert!(ok("*.example.co.uk").matches("www.example.co.uk", 443));
+        assert!(ok("*.cantainer.github.io").matches("x.cantainer.github.io", 443));
+        assert_eq!(ok("github.io").host, HostPattern::Exact("github.io".into()));
         assert!(!ok("a.b").matches("x.a.b", 443));
     }
 
@@ -280,6 +296,9 @@ mod tests {
         refused(":443", "no host name");
         refused("*", "a wildcard may only");
         refused("*.com", "top-level domain");
+        refused("*.co.uk", "public suffix `co.uk`");
+        refused("*.github.io", "public suffix `github.io`");
+        refused("*.s3.amazonaws.com", "public suffix `s3.amazonaws.com`");
         refused("*.*.com", "contains `*`");
         refused("a.*.com", "a wildcard may only");
         refused("*example.com", "a wildcard may only");

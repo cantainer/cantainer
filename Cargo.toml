@@ -45,6 +45,9 @@ zip = { version = "~9.7.3", default-features = false }
 bzip2 = "0.6.1"
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 crc32fast = "1.5.0"
+# The Public Suffix List, to refuse allow-list wildcards like *.co.uk (verified 2026-12-03 on
+# crates.io; it is released with each list update).
+psl = "2.1.270"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = "1.1.8"
