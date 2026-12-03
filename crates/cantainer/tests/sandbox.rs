@@ -10,11 +10,15 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const CANT: &str = env!("CARGO_BIN_EXE_cant");
+/// The `cant` under test: `CANT_TEST_BIN` (an installed one, e.g. /usr/bin/cant from the
+/// .deb in CI), or this build's.
+fn cant_exe() -> std::ffi::OsString {
+    std::env::var_os("CANT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_cant").into())
+}
 
 /// Whether sandbox tests can run here; prints why not.
 fn supported() -> bool {
-    let out = Command::new(CANT)
+    let out = Command::new(cant_exe())
         .arg("check")
         .output()
         .expect("run cant check");
@@ -68,7 +72,7 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(CANT);
+        let mut c = Command::new(cant_exe());
         c.args(args)
             .current_dir(&self.work)
             .env_clear()
@@ -238,7 +242,7 @@ fn a_cant_with_network_can_resolve_host_names() {
 
 /// The kernel's Landlock ABI, from `cant check`.
 fn landlock_abi() -> Option<u32> {
-    let out = Command::new(CANT)
+    let out = Command::new(cant_exe())
         .arg("check")
         .output()
         .expect("cant check");
@@ -264,7 +268,7 @@ fn answering_server() -> u16 {
 
 /// Whether this system enforces allow lists' hosts (user + network namespaces work).
 fn hosts_enforced() -> bool {
-    let out = Command::new(CANT)
+    let out = Command::new(cant_exe())
         .arg("check")
         .output()
         .expect("cant check");
@@ -598,10 +602,17 @@ fn setup_apparmor_prints_and_refuses_a_writable_binary() {
         stdout(&o)
     );
     assert!(stdout(&o).contains("flags=(unconfined)"), "{}", stdout(&o));
-    // The test build lives in a directory its user owns: no profile for it, ever.
+    // Not as root: the test build lives in a directory its user owns, so no profile for it,
+    // ever; an installed cant (CANT_TEST_BIN) is told to use sudo, or that it needs none.
     let o = f.cant(&["setup", "apparmor"]);
     assert_eq!(o.status.code(), Some(125), "{}", stdout(&o));
-    assert!(stderr(&o).contains("won't give"), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(
+        err.contains("won't give")
+            || err.contains("needs root")
+            || err.contains("needs no profile"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -866,7 +877,7 @@ fn nested_cant_cannot_widen_rights() {
         return;
     }
     let f = Fixture::new();
-    let cant_bin = std::fs::canonicalize(CANT).expect("cant path");
+    let cant_bin = std::fs::canonicalize(cant_exe()).expect("cant path");
     // An "agent shell" that may run cant and cat, but holds no grant on notes.txt. The nested
     // `cant run cat` uses the built-in cat manifest.
     let m = sh_manifest(
@@ -1124,7 +1135,7 @@ fn library_curl_net_reaches_the_network_but_not_secrets() {
 
 /// Runs `cant run agent-sh -c SCRIPT` in the project, with `cant` on PATH and stdin closed.
 fn agent(f: &Fixture, dir: &Path, script: &str) -> Output {
-    let bin = std::fs::canonicalize(CANT).expect("cant path");
+    let bin = std::fs::canonicalize(cant_exe()).expect("cant path");
     let path = format!("{}:/usr/bin:/bin", bin.parent().expect("bin dir").display());
     f.command(&["run", "agent-sh", "-c", script])
         .current_dir(dir)
@@ -2024,7 +2035,7 @@ fn cargo_manifest(f: &Fixture) -> Option<(PathBuf, PathBuf, PathBuf)> {
         eprintln!("SKIP: no rustup toolchains at {}", rustup_home.display());
         return None;
     }
-    let shown = Command::new(CANT)
+    let shown = Command::new(cant_exe())
         .args(["show", "cargo"])
         .output()
         .expect("cant show cargo");

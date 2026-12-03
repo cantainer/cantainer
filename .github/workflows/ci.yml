@@ -66,9 +66,93 @@ jobs:
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Namespaces work
-        run: cargo run --quiet -p cantainer -- check | tee /dev/stderr | grep -q "host allowlists are enforced"
+        run: |
+          cargo run --quiet -p cantainer -- check | tee check.txt
+          grep -q "host allowlists are enforced" check.txt
       - name: Allow-list tests (with the network)
         run: cargo test -p cantainer --test sandbox allow_list -- --include-ignored --nocapture
+
+  apparmor:
+    # Stock Ubuntu, where AppArmor restricts user namespaces (the `sandbox` job shows the
+    # fallback). The .deb's profile, and then `cant setup apparmor` for /usr/local/bin, must
+    # make host allow lists enforced; removing them must bring the fallback back.
+    runs-on: ubuntu-latest
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show && rustup target add "$TARGET"
+      - run: dev/apt-install.sh musl-tools rpm vim curl jq tree ripgrep
+      - run: cargo build --release --locked -p cantainer --target "$TARGET"
+      - name: Build the .deb
+        run: |
+          packaging/tarball.sh 0.0.0-ci "$TARGET" "target/$TARGET/release/cant" out
+          ARCHES=x86_64 packaging/packages.sh 0.0.0-ci out
+      - name: Without a profile, cant says why and how
+        run: |
+          "target/$TARGET/release/cant" check | tee check.txt
+          grep -q "Ubuntu's AppArmor" check.txt
+      - name: Install the .deb; hosts are enforced
+        run: |
+          sudo apt-get install -y ./out/cantainer_*_amd64.deb
+          test -f /etc/apparmor.d/cant
+          sudo grep -q '^cant ' /sys/kernel/security/apparmor/profiles
+          cant check | tee check.txt
+          grep -q "host allowlists are enforced" check.txt
+      - name: Sandbox tests against /usr/bin/cant
+        env:
+          CANT_TEST_BIN: /usr/bin/cant
+        run: cargo test --locked -p cantainer --test sandbox -- --include-ignored
+      - name: Purge removes and unloads the profile
+        run: |
+          sudo apt-get purge -y cantainer
+          test ! -e /etc/apparmor.d/cant
+          ! sudo grep -q '^cant ' /sys/kernel/security/apparmor/profiles
+      - name: cant setup apparmor for /usr/local/bin/cant
+        run: |
+          sudo install -m 755 "target/$TARGET/release/cant" /usr/local/bin/cant
+          /usr/local/bin/cant check | tee check.txt
+          grep -q "sudo /usr/local/bin/cant setup apparmor" check.txt
+          sudo /usr/local/bin/cant setup apparmor
+          /usr/local/bin/cant check > check.txt
+          grep -q "host allowlists are enforced" check.txt
+          CANT_TEST_BIN=/usr/local/bin/cant cargo test --locked -p cantainer --test sandbox allow_list -- --include-ignored
+          sudo /usr/local/bin/cant setup apparmor --remove
+          test ! -e /etc/apparmor.d/cant.usr.local.bin.cant
+          /usr/local/bin/cant check > check.txt
+          grep -q "Ubuntu's AppArmor" check.txt
+
+  docker:
+    # Inside Docker: the default seccomp profile refuses user namespaces (fallback, with the
+    # hint); dist/cant-seccomp.json allows them, and host allow lists are enforced. The tests
+    # run as the runner's user (root would bypass file permissions some tests rely on), built
+    # here and mounted at the same path; the image matches the runner's Ubuntu (glibc).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Build cant and the sandbox tests
+        run: |
+          t=$(cargo test --locked -p cantainer --test sandbox --no-run --message-format=json \
+            | jq -r 'select(.target.name == "sandbox" and .executable != null) | .executable')
+          echo "TESTS=$t" >> "$GITHUB_ENV"
+      - name: Test image (the runner's Ubuntu, with curl)
+        run: |
+          . /etc/os-release
+          printf 'FROM ubuntu:%s\nRUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates\n' \
+            "$VERSION_ID" | docker build -t cant-test -
+      - name: Default seccomp profile, ports only
+        run: |
+          run() { docker run --rm -v "$PWD:$PWD" -w "$PWD" --user "$(id -u):$(id -g)" -e HOME=/tmp cant-test "$@"; }
+          run target/debug/cant check | tee check.txt
+          grep -q "seccomp=cant-seccomp.json" check.txt
+          run "$TESTS" allow_list --include-ignored
+      - name: With cant-seccomp.json, hosts are enforced
+        run: |
+          run() { docker run --rm --security-opt seccomp=dist/cant-seccomp.json -v "$PWD:$PWD" -w "$PWD" --user "$(id -u):$(id -g)" -e HOME=/tmp cant-test "$@"; }
+          run target/debug/cant check | tee check.txt
+          grep -q "host allowlists are enforced" check.txt
+          run "$TESTS" allow_list --include-ignored
 
   coverage:
     # Line coverage of the whole workspace, unit and integration tests, uploaded to Codecov.
