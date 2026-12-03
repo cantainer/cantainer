@@ -77,7 +77,8 @@ it was made for this. Then **Re-run failed jobs**: the workflow skips what is pu
 continues with the rest.
 
 New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4), `cant-proxy`
-(0.0.18; `CRATES_TOKEN` is set, run publish-new-crates with the crate `cant-proxy`).
+(0.0.18, through publish-new-crates; Trusted Publishing added and `CRATES_TOKEN` deleted
+2026-12-03).
 
 ## One-time setup (done 2026-11-12)
 
