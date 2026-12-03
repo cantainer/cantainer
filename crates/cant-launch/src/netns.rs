@@ -91,6 +91,34 @@ pub struct Facts {
     pub apparmor_label: Option<String>,
     /// `/.dockerenv`, `/run/.containerenv`, `$container`, or a container AppArmor label.
     pub in_container: bool,
+    /// This `cant`'s executable, canonical.
+    pub exe: Option<std::path::PathBuf>,
+    /// Whether [`root_owned`] holds for it: only then can an AppArmor profile cover it.
+    pub exe_root_owned: bool,
+}
+
+/// Whether `path` and every directory above it belong to root and can't be written by group
+/// or others: only such a binary can safely get an AppArmor profile (anyone who can replace it
+/// would get the profile's rights). The error names the first path that fails.
+pub fn root_owned(path: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    for p in path.ancestors() {
+        let m = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if m.uid() != 0 {
+            return Err(format!(
+                "{} belongs to uid {}, not root",
+                p.display(),
+                m.uid()
+            ));
+        }
+        if m.mode() & 0o022 != 0 {
+            return Err(format!(
+                "{} can be written by its group or others",
+                p.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Reads [`Facts`] from `/proc` and the root directory.
@@ -101,6 +129,7 @@ pub fn facts() -> Facts {
             .map(|s| s.trim().to_string())
     };
     let label = read("/proc/self/attr/apparmor/current");
+    let exe = std::env::current_exe().and_then(std::fs::canonicalize).ok();
     let in_container = std::path::Path::new("/.dockerenv").exists()
         || std::path::Path::new("/run/.containerenv").exists()
         || std::env::var_os("container").is_some()
@@ -116,6 +145,8 @@ pub fn facts() -> Facts {
             .and_then(|s| s.parse().ok()),
         apparmor_label: label,
         in_container,
+        exe_root_owned: exe.as_deref().is_some_and(|e| root_owned(e).is_ok()),
+        exe,
     }
 }
 
@@ -137,11 +168,28 @@ pub fn hint(f: &Failure, facts: &Facts) -> String {
              seccomp=cant-seccomp.json` (in Cantainer's release files), not with \
              `apparmor=unconfined`, `seccomp=unconfined` or `--privileged`"
             .into(),
-        (Step::Setgroups, EACCES) if facts.apparmor_restrict == Some(1) => "Ubuntu's AppArmor \
-             restricts user namespaces for programs without a profile \
-             (kernel.apparmor_restrict_unprivileged_userns = 1); Cantainer's .deb will \
-             install one for /usr/bin/cant"
-            .into(),
+        (Step::Setgroups, EACCES) if facts.apparmor_restrict == Some(1) => {
+            let why = "Ubuntu's AppArmor restricts user namespaces for programs without a \
+                       profile (kernel.apparmor_restrict_unprivileged_userns = 1)";
+            let fix = match &facts.exe {
+                Some(e) if e == std::path::Path::new("/usr/bin/cant") => {
+                    "the package's profile isn't loaded: `sudo apparmor_parser -r \
+                     /etc/apparmor.d/cant`, or reinstall the package"
+                        .to_string()
+                }
+                Some(e) if facts.exe_root_owned => {
+                    format!("give {0} one with `sudo {0} setup apparmor`", e.display())
+                }
+                Some(e) => format!(
+                    "no profile can safely cover {}, a path you can write: install the .deb, \
+                     or copy it to /usr/local/bin and run `sudo /usr/local/bin/cant setup \
+                     apparmor`",
+                    e.display()
+                ),
+                None => "install Cantainer's .deb, which has one".to_string(),
+            };
+            format!("{why}; {fix}")
+        }
         _ => "user namespaces aren't available to this user here".into(),
     }
 }
@@ -367,6 +415,30 @@ mod tests {
             ..Facts::default()
         };
         assert!(hint(&f(Step::Setgroups, 13), &ubuntu).contains("Ubuntu's AppArmor"));
+        assert!(hint(&f(Step::Setgroups, 13), &ubuntu).contains("install Cantainer's .deb"));
+        let at = |path: &str, root: bool| Facts {
+            exe: Some(path.into()),
+            exe_root_owned: root,
+            ..ubuntu.clone()
+        };
+        let h = hint(&f(Step::Setgroups, 13), &at("/usr/bin/cant", true));
+        assert!(
+            h.contains("sudo apparmor_parser -r /etc/apparmor.d/cant"),
+            "{h}"
+        );
+        let h = hint(&f(Step::Setgroups, 13), &at("/usr/local/bin/cant", true));
+        assert!(
+            h.contains("`sudo /usr/local/bin/cant setup apparmor`"),
+            "{h}"
+        );
+        let h = hint(
+            &f(Step::Setgroups, 13),
+            &at("/home/u/.cargo/bin/cant", false),
+        );
+        assert!(
+            h.contains("no profile can safely cover /home/u/.cargo/bin/cant"),
+            "{h}"
+        );
         let docker = Facts {
             apparmor_label: Some("docker-default (enforce)".into()),
             in_container: true,
@@ -462,6 +534,31 @@ mod tests {
         // This test process has several threads: unshare refuses, nothing changes.
         let f = enter_with_listener().expect_err("threads");
         assert_eq!(f.step, Step::Unshare);
+    }
+
+    #[test]
+    fn only_root_owned_paths_can_get_a_profile() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("cant");
+        std::fs::write(&file, "").expect("write");
+        use std::os::unix::fs::MetadataExt;
+        if std::fs::metadata(&file).expect("meta").uid() == 0 {
+            return; // running as root: everything here belongs to root
+        }
+        let e = root_owned(&file).expect_err("ours");
+        assert!(e.contains("not root"), "{e}");
+        assert!(
+            root_owned(std::path::Path::new("/no/such"))
+                .expect_err("missing")
+                .contains("/no/such")
+        );
+        // /tmp is writable by everyone (sticky): refused even when owned by root.
+        let e = root_owned(std::path::Path::new("/tmp")).expect_err("tmp");
+        assert!(
+            e.contains("/tmp can be written by its group or others"),
+            "{e}"
+        );
+        root_owned(std::path::Path::new("/usr/bin")).expect("system directories");
     }
 
     #[test]
