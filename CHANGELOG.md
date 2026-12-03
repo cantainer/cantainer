@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A container image, `ghcr.io/cantainer/cant`: the static binary (amd64 and arm64) and
+  `cant-seccomp.json`, to copy into any distribution's image with `COPY --from`. Signed by the
+  release workflow with Sigstore (keyless); `docs/INSTALL.md` shows how to verify it.
+
 ### Changed
 
 - The README is a short front page (pitch, install, first steps, MCP servers in a can, docs

@@ -182,6 +182,18 @@ jobs:
           run target/debug/cant check | tee check.txt
           grep -q "host allowlists are enforced" check.txt
           run "$TESTS" allow_list --include-ignored
+      - name: The cant image, copied into Ubuntu and Fedora images
+        # What users do with ghcr.io/cantainer/cant (packaging/image.sh); here with this build's
+        # binary, which is dynamically linked: the release puts the static one in the image.
+        run: |
+          packaging/image.sh load cant-image target/debug/cant
+          for base in ubuntu:24.04 fedora:42; do
+            printf 'FROM %s\nCOPY --from=cant-image /usr/bin/cant /usr/bin/cant\n' "$base" \
+              | docker build -t cant-on -
+            docker run --rm --security-opt seccomp=dist/cant-seccomp.json --user 1000:1000 \
+              -e HOME=/tmp cant-on cant check | tee check.txt
+            grep -q "host allowlists are enforced" check.txt
+          done
 
   coverage:
     # Line coverage of the whole workspace, unit and integration tests, uploaded to Codecov.

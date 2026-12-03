@@ -46,15 +46,19 @@ builds and publishes everything after a maintainer approves.
    job (see "A new crate").
 3. **GitHub release** with the tarballs, packages and checksums; notes from the changelog.
    A version with a `-` (e.g. `0.1.0-rc.1`) is marked as a pre-release.
-4. **APT and RPM repositories**: `packaging/update-repos.sh` adds the packages to
+4. **Container image**: `packaging/image.sh push` packs the two static binaries from the
+   tarballs into `ghcr.io/cantainer/cant:VERSION` (and `:latest` for a non-pre-release), one
+   index for amd64 and arm64, reproducible from the tag's commit time. `cosign sign` then signs
+   it by digest, keyless: the certificate names `release.yml` at this tag.
+5. **APT and RPM repositories**: `packaging/update-repos.sh` adds the packages to
    [cantainer/packages](https://github.com/cantainer/packages), regenerates and signs the
    metadata, and pushes; GitHub Pages serves it at <https://cantainer.github.io/packages/>.
-5. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
+6. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
    [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap).
-6. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
+7. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
    `AUR_SSH_KEY` is unset.
 
-Steps 4–6 are skipped for pre-releases. Every step skips or replaces what already exists, so
+Steps 5–7 are skipped for pre-releases. Every step skips or replaces what already exists, so
 after a failure fix the cause and click **Re-run failed jobs**.
 
 ## A new crate
@@ -93,6 +97,7 @@ New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4),
 | `release` environment secret `HOMEBREW_TAP_DEPLOY_KEY` | SSH deploy key with write access to `cantainer/homebrew-tap` |
 | `release` environment secret `PACKAGES_DEPLOY_KEY` | SSH deploy key with write access to `cantainer/packages` |
 | `cantainer/packages` → Settings → Pages | deploy from branch `main`, `/` |
+| `ghcr.io/cantainer/cant` → Package settings (after the first release that pushes it) | visibility **public**; linked to `cantainer/cantainer` (the image's source label does this) |
 | `release` environment secret `AUR_SSH_KEY` | **not set yet**: AUR registration was closed on 2026-11-12 |
 
 Secrets live on the environment, not the repository, so only approved release runs can read them.

@@ -481,6 +481,19 @@ unsupported behind the proxy; the cans CI tests every can through the proxy.
   `network = { allow = [] }` and drops its proxy variables from `[env] pass`.
 - [ ] Then in cantainer/cans: kubernetes-mcp-server's list, `CANT_VERSION` 0.0.21, publish.
 
+**6.10 Container image channel** (maintainer, 2026-12-03; 0.0.21). `ghcr.io/cantainer/cant`:
+`FROM scratch` with the release's static binary (amd64 + arm64 in one index; no per-distribution
+images: the binary has no dependencies) and `cant-seccomp.json`, used as
+`COPY --from=ghcr.io/cantainer/cant:VERSION /usr/bin/cant /usr/bin/cant`. Built by
+`packaging/image.sh` in the gated publish job, reproducible, signed by digest with cosign
+keyless (the maintainer asked for signing). CI copies it into Ubuntu and Fedora images and
+checks hosts are enforced with `cant-seccomp.json`. Docs: README (one table row), INSTALL.md
+(use and `cosign verify`), RELEASING.md. The maintainer makes the GHCR package public after its
+first push.
+- [x] Built and checked locally 2026-12-03: Ubuntu, Fedora and Alpine images with the layer
+  enforce hosts; two multi-arch builds give the same digest.
+- [ ] First push and signature with 0.0.21; package made public.
+
 **6.6b SOCKS5 upstream for `cant-proxy`** (maintainer, 2026-12-03). Some networks give only a
 SOCKS proxy. Add a SOCKS5 upstream next to the HTTP one: the same allow-list check first, then a
 SOCKS5 CONNECT that sends the host *name* (address type 3), so the SOCKS server resolves DNS as

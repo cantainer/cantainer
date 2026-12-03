@@ -10,6 +10,7 @@ package is called **`cantainer`**; the command it installs is **`cant`**.
 | Homebrew (on Linux or WSL) | `brew install cantainer/tap/cantainer` |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
+| A container image | [`COPY --from=ghcr.io/cantainer/cant`](#container-image) in your Dockerfile |
 | Anything else | [static binary](#static-binary) |
 
 Every channel installs the same static binary, built and signed by the
@@ -69,6 +70,27 @@ Download `cant-vX.Y.Z-<arch>-unknown-linux-musl.tar.gz` from the
 [releases](https://github.com/cantainer/cantainer/releases), check it against `SHA256SUMS`
 (signed as `SHA256SUMS.asc` with the [package key](../packaging/signing-key.asc)), and put `cant`
 on your `PATH`. It has no dependencies.
+
+## Container image
+
+`ghcr.io/cantainer/cant:VERSION` (and `:latest`) holds only the static binary, for amd64 and
+arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless image:
+
+```dockerfile
+FROM debian:trixie
+COPY --from=ghcr.io/cantainer/cant:0.0.21 /usr/bin/cant /usr/bin/cant
+```
+
+The image also has `/usr/share/cantainer/cant-seccomp.json`; run the container with it to
+enforce network allow lists ([below](#network-allow-lists-apparmor-and-docker)). Each image is
+signed by the release workflow with Sigstore (keyless). To check one with
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify ghcr.io/cantainer/cant:0.0.21 \
+  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.21 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ## Check it works
 

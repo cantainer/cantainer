@@ -4,7 +4,7 @@ name: release
 #
 #   verify  ─┐
 #   build   ─┴─> publish (environment `release`: waits for approval)
-#                  crates.io -> GitHub release -> APT/RPM repos -> Homebrew tap -> AUR
+#                  crates.io -> GitHub release -> image -> APT/RPM repos -> Homebrew tap -> AUR
 #
 # Every publish step can be re-run: anything already published is skipped or replaced. A re-run
 # uses this file as it was at the tag; to redo the package channels for an existing release with
@@ -107,7 +107,8 @@ jobs:
     environment: release
     permissions:
       contents: write   # GitHub release
-      id-token: write   # crates.io Trusted Publishing
+      id-token: write   # crates.io Trusted Publishing; keyless signing of the image
+      packages: write   # ghcr.io/cantainer/cant
     env:
       VERSION: ${{ needs.verify.outputs.version }}
       PRERELEASE: ${{ needs.verify.outputs.prerelease }}
@@ -186,6 +187,19 @@ jobs:
             gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
               --title "Cantainer $VERSION" --notes-file notes.md "${flags[@]}"
           fi
+
+      # --- Container image: the static binary as a layer for any distribution's image ---------
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - name: Image ghcr.io/cantainer/cant, signed
+        # Keyless: the signature names this workflow at this tag (Sigstore's Fulcio certificate,
+        # logged in Rekor). Users verify with the cosign command in docs/INSTALL.md.
+        run: |
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          packaging/image.sh push "$VERSION" dist "$RUNNER_TEMP/image-digest"
+          cosign sign --yes "$(cat "$RUNNER_TEMP/image-digest")"
+          cosign verify "$(cat "$RUNNER_TEMP/image-digest")" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
 
       # --- APT/RPM repositories, Homebrew tap, AUR ------------------------------------------
       - name: Publish to the package channels

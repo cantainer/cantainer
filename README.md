@@ -57,6 +57,7 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 | Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](docs/INSTALL.md#fedora-rhel-opensuse-rpm) |
 | Homebrew (Linux, WSL) | `brew install cantainer/tap/cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` |
+| a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](docs/INSTALL.md#container-image)) |
 | anything else | a signed [static binary](docs/INSTALL.md#static-binary) |
 
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.
