@@ -21,6 +21,7 @@ path = "src/main.rs"
 
 [dependencies]
 cant-launch.workspace = true
+cant-proxy.workspace = true
 cant-manifest.workspace = true
 cant-pack.workspace = true
 cant-registry.workspace = true

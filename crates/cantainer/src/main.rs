@@ -175,6 +175,21 @@ enum Command {
         /// bash, zsh, fish, elvish or powershell
         shell: clap_complete::Shell,
     },
+    /// Run the network allow-list proxy as a plain HTTPS proxy, to check an allow list
+    /// (experimental). Advisory only: without the network namespace a cant will get, a program
+    /// can simply ignore it
+    Proxy {
+        /// Allowed hosts, comma-separated, as in `network = { allow = [...] }`:
+        /// `api.github.com,*.example.com:8443`
+        #[arg(long, required = true, value_delimiter = ',')]
+        allow: Vec<String>,
+        /// Loopback address to listen on (port 0: any free port)
+        #[arg(long, default_value = "127.0.0.1:0")]
+        listen: std::net::SocketAddr,
+        /// An HTTP proxy to chain through: http://host:port
+        #[arg(long)]
+        upstream: Option<String>,
+    },
     /// Internal: try entering a user + network namespace and print `ok` or the failing step
     /// (run by `cant check` and `--explain` in a child, because it changes the process)
     #[command(hide = true, name = "__probe-netns")]
@@ -277,6 +292,11 @@ fn main() -> ExitCode {
         Command::Keep { session } => with_session(&session, &mut out, |s| session::keep(s.clone())),
         Command::Log { dir } => log(dir, &mut out),
         Command::Check => Ok(check(&mut out)),
+        Command::Proxy {
+            allow,
+            listen,
+            upstream,
+        } => proxy(&allow, listen, upstream.as_deref()),
         Command::ProbeNetns => {
             outln!(
                 out,
@@ -1057,6 +1077,55 @@ fn generated(
     let mut buf = Vec::new();
     generate(&mut buf).map_err(|e| Failure::new(e.to_string()))?;
     out.push_str(&String::from_utf8_lossy(&buf));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `cant proxy`: serves until killed. The listening address goes to stdout at once, one line
+/// per decision to stderr.
+fn proxy(
+    allow: &[String],
+    listen: std::net::SocketAddr,
+    upstream: Option<&str>,
+) -> Result<ExitCode, Failure> {
+    if !listen.ip().is_loopback() {
+        return Err(Failure::new(format!(
+            "won't listen on {listen}: anyone on the network could use the proxy; use a \
+             loopback address"
+        )));
+    }
+    let allow = allow
+        .iter()
+        .map(|e| {
+            cant_manifest::net::HostPort::parse(e)
+                .map_err(|why| Failure::new(format!("--allow `{e}` {why}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let upstream = upstream
+        .map(cant_proxy::Upstream::parse)
+        .transpose()
+        .map_err(Failure::new)?;
+    let listener = std::net::TcpListener::bind(listen)
+        .map_err(|e| Failure::new(format!("listen on {listen}: {e}")))?;
+    let addr = listener
+        .local_addr()
+        .map_err(|e| Failure::new(e.to_string()))?;
+    let rules = cant_proxy::Rules {
+        allow,
+        upstream,
+        ..cant_proxy::Rules::default()
+    };
+    let log: cant_proxy::Log = std::sync::Arc::new(|line: &str| eprintln!("cant proxy: {line}"));
+    {
+        use std::io::Write as _;
+        let mut o = std::io::stdout().lock();
+        let _ = writeln!(o, "{addr}");
+        let _ = o.flush();
+    }
+    eprintln!(
+        "cant proxy: listening on {addr}; advisory only (a program outside a cant's network \
+         namespace can ignore it): HTTPS_PROXY=http://{addr}"
+    );
+    let _ = cant_proxy::Proxy::new(rules, log).serve(listener).join();
     Ok(ExitCode::SUCCESS)
 }
 
