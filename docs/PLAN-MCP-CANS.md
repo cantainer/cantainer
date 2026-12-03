@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
+Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03; 6.1 spike done, next 6.2); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
 
 ## Goal
 
@@ -401,7 +401,13 @@ made (Ubuntu 24.04+ without the AppArmor profile, Docker), the can runs with the
 **unrestricted network**, never pretending. The decision moves to ARCHITECTURE.md once the
 spike confirms it. Steps, each its own plan for the maintainer first:
 
-**6.1 Spike (P0).** A throwaway program (not in `cant`) that does NETWORK-ALLOWLIST.md §8 steps
+**6.1 Spike (P0). Done 2026-12-03** (`dev/spikes/netns`, results in NETWORK-ALLOWLIST.md §10):
+the design works on Fedora 42, Debian 13 and Ubuntu with the AppArmor profile (nested exec
+included); stock Ubuntu fails at `setgroups` (EACCES), Docker at `unshare` (EPERM). All 12
+networked recipes reach their APIs through the proxy once `cant` injects the proxy variables
+(it drops them today) and `NODE_USE_ENV_PROXY=1`. New: on Fedora/Debian systemd-resolved's Unix
+socket resolves names inside the namespace; `cant`'s AF_UNIX block closes it, so 6.4 must keep
+it closed for allowlisted cans. Cost +0.13-0.7 ms per launch. A throwaway program (not in `cant`) that does NETWORK-ALLOWLIST.md §8 steps
 1-5 around one recipe, measured on: Ubuntu 26.04 (`cant-ubuntu`) with and without the profile,
 Fedora 42 (`cant-fedora`), Debian 13 and a default Docker container (Ubuntu 24.04 and WSL2 if
 available). Done when §10 of NETWORK-ALLOWLIST.md records, per system: where EPERM occurs,

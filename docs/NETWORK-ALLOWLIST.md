@@ -1,6 +1,6 @@
 # Network host allowlists: research and recommended approach
 
-Status: **proposal, nothing built.** Written 2026-12-02 from a research session (five parallel
+Status: **proposal; the spike (§10, 2026-12-03) confirms it.** Written 2026-12-02 from a research session (five parallel
 research tracks, source reading of the pinned recipe versions, two local measurements). It
 revisits [CANS.md](CANS.md) Decision A (host allowlist backlogged) and §7.3 (the smallest
 netns + proxy design). Per CLAUDE.md, the spike in §8 needs the maintainer's OK before it is
@@ -66,12 +66,11 @@ for unconfined processes, and the upstream sysctl table has no
 inside them", 24.04 release notes). The mechanism is the `unprivileged_userns` profile, which
 contains `audit deny capability`.
 
-So for `cant`, `unshare(CLONE_NEWUSER)` *succeeds* and the failure shows up a step later:
-writing `uid_map` fails with EPERM, and creating the netns or bringing `lo` up needs
-CAP_SYS_ADMIN/CAP_NET_ADMIN, which the profile denies. Whether a combined
-`unshare(CLONE_NEWUSER|CLONE_NEWNET)` fails at the syscall or one step later is
-**[unverified]**. `kernel.apparmor_restrict_unprivileged_unconfined=1` additionally closes the
-`aa-exec` profile-borrowing bypass; that it is on by default since 25.04 is **[unverified]**.
+So for `cant`, `unshare(CLONE_NEWUSER|CLONE_NEWNET)` *succeeds* and the failure shows up a step
+later: **writing `/proc/self/setgroups` fails with EACCES** (seen by the spike on Ubuntu 24.04
+x86-64 and arm64 and on 26.04, §10), before the uid map is ever written.
+`kernel.apparmor_restrict_unprivileged_unconfined=1` additionally closes the `aa-exec`
+profile-borrowing bypass; it is 1 by default on 26.04 and 0 on 24.04 (§10; 25.04 not checked).
 
 The standard fix is the profile podman, rootlesskit, Chrome, Flatpak and VS Code ship:
 
@@ -95,14 +94,15 @@ Profiles attach by **absolute executable path**, which decides everything:
 | `cargo install`, Linuxbrew, static binary in `$HOME` | Cannot be covered | Clear error naming the remedies. **Never** attach a profile to a user-writable path: any same-uid process could swap the binary and inherit `userns` |
 | `aa-exec -p podman cant …` | The bypass Ubuntu closed | Don't recommend it |
 | Ubuntu 22.04 and older | No restriction | Don't install the profile (AppArmor 3 doesn't know `userns`; how it treats an ABI 4.0 profile is **[unverified]**) |
-| Fedora, RHEL 8-10, Debian 11+, Arch, openSUSE, Alpine | Unprivileged userns allowed by default (Arch `linux-hardened` and RHEL 7 disable it) | Nothing; **defaults [unverified]** |
+| Fedora, RHEL 8-10, Debian 11+, Arch, openSUSE, Alpine | Unprivileged userns allowed by default (Arch `linux-hardened` and RHEL 7 disable it) | Nothing. Verified on Fedora 42 (kernel 6.14) and Debian 13 (6.12, `unprivileged_userns_clone=1`), §10; the others **[unverified]** |
 | WSL2 | Microsoft kernel, no Ubuntu patch: should work **[unverified]**; WSL1 has no userns | Nothing |
 | Inside Docker (default seccomp) | `unshare` and namespace `clone` need CAP_SYS_ADMIN; `clone3` returns ENOSYS | Unrestricted-network fallback |
 
 **Detection:** there is no reliable unprivileged flag. Probe in a forked child, about a
 millisecond: `unshare(USER|NET)`, `setgroups` = deny, uid and gid maps, `lo` up; report the
-step that failed. Use `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` (if readable,
-**[unverified]**) and `/proc/self/attr/apparmor/current` only to explain the error. `cant
+step that failed. Use `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` (readable without
+privileges on Ubuntu 24.04 and 26.04, §10) and `/proc/self/attr/apparmor/current` only to
+explain the error. `cant
 check` should report this next to the Landlock ABI, since how `cant` was installed now decides
 whether a label can be enforced.
 
@@ -151,13 +151,13 @@ Source reading of the exact pinned versions in `cantainer/cans` (16 recipes, 12 
 
 | Recipe | HTTP client | Behind a CONNECT proxy |
 |---|---|---|
-| github-mcp-server 2.3.0, mcp-grafana 2.4.0, terraform-mcp-server 1.4.1 | Go `DefaultTransport` / `ProxyFromEnvironment` | Works (go-tfe's own client **[unverified]**) |
+| github-mcp-server 2.3.0, mcp-grafana 2.4.0, terraform-mcp-server 1.4.1 | Go `DefaultTransport` / `ProxyFromEnvironment` | Works (§10: github, grafana and the Terraform Registry through the spike's proxy; go-tfe's own client, used only with a `TFE_TOKEN`, **[unverified]**) |
 | kubernetes-mcp-server 0.1.3 | client-go (`ProxyFromEnvironment`) | Works; the optional Kiali and NetObserv toolsets use a bare `http.Transport` and fail. A kubeconfig `proxy-url` overrides the environment |
 | brave-search 2.2.0, supabase 0.21.0, exa 3.5.1 | Node global `fetch` | **Only with `NODE_USE_ENV_PROXY=1`.** exa's analytics (bundled axios 1.15.2) send absolute-form plain requests a CONNECT-only proxy refuses: analytics only |
 | context7 4.9.1 | Its own undici `ProxyAgent` | Works |
 | notion 2.6.1 | axios 1.21 (CONNECT tunnel) | Works |
-| firecrawl 3.42.0 | axios 1.20.0 | Works (tunnelling inferred from the changelog **[unverified]**) |
-| mcp-remote 0.17.2 | npm undici `fetch` | **Only with `--enable-proxy`** |
+| firecrawl 3.42.0 | axios 1.20.0 | Works (§10) |
+| mcp-remote 0.17.2 | npm undici `fetch` | **With `NODE_USE_ENV_PROXY=1` or `--enable-proxy`**; with neither it fails (§10) |
 | mcp-server-fetch 2026.11.27 | httpx, `trust_env=True` | Works; its private-address guard ignores lookup failures, so SSRF protection falls to the proxy |
 
 Node 24.22.3 ignores `HTTPS_PROXY` by default. `NODE_USE_ENV_PROXY=1` (v24.0.0 / v22.21.0) and
@@ -174,9 +174,10 @@ Consequences for `cant`:
   overrides user values. A user's own corporate proxy becomes the cant proxy's upstream (the
   same chaining code as nesting, §7).
 - **No DNS in the can.** Proxy-aware clients send the hostname in CONNECT, so with an
-  IP-literal proxy URL the can needs no resolver (confirmed for httpx and axios; Go and undici
-  **[unverified]**).
-- **Recipe edits:** `--enable-proxy` in mcp-remote's args; document Kiali/NetObserv and exa
+  IP-literal proxy URL the can needs no resolver (confirmed for httpx and axios, and by the spike
+  for Go, client-go, undici and Node's `fetch`: every CONNECT named the host, §10).
+- **Recipe edits:** none needed for mcp-remote once `cant` sets `NODE_USE_ENV_PROXY=1` (§10);
+  supabase needs `supabase.com` as well as `api.supabase.com`; document Kiali/NetObserv and exa
   telemetry as unsupported; replace `network = true` with real `allow` lists once enforced.
 
 ## 6. The proxy: rules for `cant proxy`
@@ -260,7 +261,7 @@ log fd. One trusted binary, no daemon, one proxy per can, no `PR_SET_PDEATHSIG` 
 **The spike must also show**, end to end with an empty `resolv.conf`: each of the 12 recipes
 reaches its API through the proxy; proxy-unaware connects fail at once (ENETUNREACH or Landlock
 EACCES) rather than hang; mcp-remote's dispatcher really uses the proxy; abstract Unix sockets
-are per network namespace (host X11/D-Bus abstract sockets, **[unverified]**); and, in case the
+are per network namespace (confirmed, §10); and, in case the
 seccomp-notify fallback is ever built, that `pidfd_getfd` and Yama behave as expected on the
 target distributions.
 
@@ -268,6 +269,93 @@ target distributions.
 open), seccomp user notification as the primary mechanism (IP-shaped policy, large trusted
 surface; kept as a fallback), TLS interception, and sandbox-runtime's bind-mounted Unix-socket
 bridge (needs a mount namespace).
+
+## 10. Spike results (2026-12-03, Phase 6.1)
+
+The spike is `dev/spikes/netns` (its README says how to run it): a re-executed child enters a
+user + network namespace, brings `lo` up, binds a listener and hands it out over SCM_RIGHTS; the
+parent runs a minimal CONNECT proxy. `run-matrix.sh` ran the same checks everywhere; the
+GitHub runs are `netns-spike.yml` run 47047141958.
+
+### 10.1 Where the namespace can be made
+
+| Environment | Kernel | Stock | AppArmor profile for the binary | sysctl off |
+|---|---|---|---|---|
+| Ubuntu 24.04, GitHub x86-64 and arm64 | 7.0 (aws, azure) | **No: EACCES writing `/proc/self/setgroups`** (`unshare` succeeds) | Yes (label `netns-spike (unconfined)`) | Yes |
+| Ubuntu 26.04, GitHub x86-64 | 7.0 (azure) | No: same step, same error | Yes | Yes |
+| Fedora 42, Lima | 6.14.0-63.fc42 | Yes | n/a | n/a |
+| Debian 13, Lima | 6.12.115+deb13.1-cloud (`unprivileged_userns_clone=1`, AppArmor on, no restriction) | Yes | n/a | n/a |
+| OrbStack (Ubuntu 26.04, Fedora 42, Debian 13 userspace) | OrbStack 7.2.12 | Yes | n/a | n/a |
+| Docker, default seccomp (GitHub runners and OrbStack) | host's | **No: EPERM at `unshare`** (label `docker-default`) | n/a | n/a |
+
+- The sysctls are readable without privileges where they exist:
+  `apparmor_restrict_unprivileged_userns` = 1 on 24.04 and 26.04;
+  `apparmor_restrict_unprivileged_unconfined` = 0 on 24.04, **1 on 26.04**.
+- **Nested exec under the profile works:** the profiled spike created the namespace and exec'd
+  `cant` 0.0.17 (no profile of its own) inside it; `cant run cat` ran normally.
+- So on Ubuntu the design needs the profile on a root-owned `cant` (the `.deb`) or falls back,
+  as §3 says; everywhere else tested it works out of the box.
+
+### 10.2 Behaviour and cost (every environment where the namespace works)
+
+- Allowed host: HTTP 200, logged by name (`allow CONNECT example.com:443 ip=…`). Not allowed:
+  refused with 403 before any DNS query.
+- Proxy-unaware connects fail at once: by name 3-14 ms (no resolver, or connect refused), by IP
+  2-11 ms (`curl` exit 7). Nothing hangs.
+- **DNS inside the namespace:** none on Ubuntu (resolver at `127.0.0.53` over UDP). **On Fedora
+  42 and Debian 13 names still resolve**: `nsswitch.conf` has `resolve`, whose NSS module talks
+  to systemd-resolved over the pathname socket `/run/systemd/resolve/io.systemd.Resolve` (mode
+  0666), which no network namespace cuts off: a DNS exfiltration channel. **`cant` closes it
+  today**: inside a cant, `curl-net` got "Could not resolve host" on both, because the seccomp
+  baseline refuses `socket(AF_UNIX)` unless the label sets `unix_sockets`. A can with
+  `network.allow` and `unix_sockets = true` would reopen it: 6.4 must deny that socket path or
+  refuse the combination.
+- Abstract Unix sockets are per network namespace: a host abstract socket refused the connection
+  from inside (`ECONNREFUSED`) everywhere.
+- Cost of the namespace (churn of 1,000 full launches, each a process start plus namespace and
+  handoff, against the same start without it; p50): OrbStack +0.13-0.14 ms; Lima Fedora/Debian
+  +0.14 ms; GitHub x86-64 +0.35 ms, arm64 and 26.04 +0.6-0.7 ms. No growth over the run (first
+  and last tenth equal); with 8 in parallel 0.6-0.9 ms per launch. Entering alone (probe, p50):
+  `unshare` 0.12 ms, the rest 0.03 ms. Around `cant run cat` the spike added 0.4-1.9 ms, most of
+  it its own extra exec, which `cant`'s supervisor already does.
+
+### 10.3 The 12 networked recipes behind the proxy (OrbStack Ubuntu 26.04, arm64, cant 0.0.17)
+
+One real tool call each, with dummy keys: reaching the API is the test, not the answer.
+
+| Recipe | Host(s) in CONNECT | Result |
+|---|---|---|
+| brave-search-mcp-server | api.search.brave.com | 422 from Brave (invalid token) |
+| context7 | context7.com | OK (React found) |
+| exa-mcp-server | api.exa.ai | 401 from Exa; its analytics `POST https://api.agnost.ai/...` (absolute form) refused, as §5 predicted |
+| firecrawl-mcp | api.firecrawl.dev | 401 from Firecrawl |
+| github-mcp-server | api.github.com | 401 from GitHub |
+| mcp-server-fetch | example.com | OK (page fetched, robots.txt first) |
+| notion-mcp-server | api.notion.com | 401 from Notion |
+| supabase-mcp-server | **supabase.com** and api.supabase.com | 401 from Supabase; with only `api.supabase.com` allowed it starts with **0 tools** (it fetches from `supabase.com` at startup) |
+| mcp-grafana | play.grafana.org | OK; its usage statistics to `stats.grafana.org` refused (not allowed) |
+| terraform-mcp-server | registry.terraform.io | OK (modules found) |
+| kubernetes-mcp-server | k8s.example.com (from the kubeconfig) | client-go used the proxy; the name doesn't resolve, so the proxy answered 502 |
+| mcp-remote | mcp.deepwiki.com | OK (3 tools) |
+
+- **`cant` must inject the proxy variables.** In the first run, the 8 recipes whose `[env] pass`
+  lacks `HTTPS_PROXY` never reached the proxy (DNS errors inside): `cant` dropped the variables.
+  Passing them (a local change to those recipes) made all 8 work. 6.4 sets them past the pass
+  filter, as §5 said.
+- **`NODE_USE_ENV_PROXY=1` is needed** for Node's `fetch` (brave without it: "fetch failed").
+  mcp-remote works with it *or* with `--enable-proxy`, and fails with neither; no recipe change
+  is needed once `cant` sets the variable.
+- Not checked here: go-tfe with a real `TFE_TOKEN`, Kiali/NetObserv, Go's precedence of
+  lowercase and uppercase variables (both were set to the same value).
+
+### 10.4 Consequences for the next steps
+
+- 6.2 probe: the failing step to report on Ubuntu is `setgroups` (EACCES); in containers,
+  `unshare` (EPERM). Read the two AppArmor sysctls for the message.
+- 6.4 launch: inject the proxy environment past `[env] pass`; deny the systemd-resolved socket
+  (or `unix_sockets`) for allowlisted cans.
+- 6.5: the profile approach works as designed, nested exec included.
+- 6.6 recipes: supabase's allow list needs `supabase.com`; mcp-remote needs no flag.
 
 ## 9. Sources
 

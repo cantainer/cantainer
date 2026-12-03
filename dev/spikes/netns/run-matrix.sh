@@ -53,7 +53,7 @@ if [ "$usable" -eq 0 ]; then
 
   if [ -n "$cant" ]; then
     say "== cant inside the namespace"
-    "$spike" run --allow example.com -- "$cant" run cat /etc/hostname >/dev/null
+    "$spike" run --allow example.com -- "$cant" run cat /etc/os-release >/dev/null
     say "cant run cat inside: exit $?"
     say "mean of 200: cat $(mean_us cat /dev/null) us; cant run cat $(mean_us "$cant" run cat /dev/null) us; spike + cant run cat $(mean_us "$spike" run --allow example.com -- "$cant" run cat /dev/null) us"
   fi
