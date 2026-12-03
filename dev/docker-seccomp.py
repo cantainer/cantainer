@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Makes docker-seccomp.json: Docker's default seccomp profile plus exactly one rule, allowing
+"""Makes dist/cant-seccomp.json: Docker's default seccomp profile plus exactly one rule, allowing
 `unshare` with no flags but CLONE_NEWUSER and CLONE_NEWNET, so `cant` can enforce host
 allowlists in a container (docs/NETWORK-ALLOWLIST.md §10.5). Mount, PID, IPC, UTS and cgroup
 namespaces stay refused, as does everything else Docker refuses.
 
-  docker-seccomp.py MOBY_DEFAULT_JSON > docker-seccomp.json
+  dev/docker-seccomp.py MOBY_DEFAULT_JSON > dist/cant-seccomp.json
 
 MOBY_DEFAULT_JSON: moby/profiles seccomp/default.json at a pinned commit (see SOURCE).
 """

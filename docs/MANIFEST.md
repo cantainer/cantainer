@@ -126,7 +126,7 @@ Grants for files named on the command line:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `network` | `false` | May open IP and other non-Unix sockets (TCP, UDP, raw, netlink…). |
+| `network` | `false` | May open IP and other non-Unix sockets (TCP, UDP, raw, netlink…): `false`, `true` (any host), or `{ allow = ["host:port", ...] }` (see below). |
 | `unix_sockets` | `false` | May open Unix domain sockets, and so reach local services such as D-Bus, `docker.sock` or ssh-agent. |
 | `fs.ro` | `[]` | Paths to read: a file, or a whole directory tree. |
 | `fs.rw` | `[]` | Paths to read and write: create, modify, rename and delete within. |
@@ -164,7 +164,28 @@ The program's own executable, its ELF interpreter and its shared libraries are g
 automatically. So is a small runtime base: the loader cache, locale, time zone and terminfo
 data, the host's public CA trust store (`/etc/ssl/certs`, `/etc/pki/tls/certs` and the
 directories their entries point into, never `/etc/ssl/private`), plus `/dev/null`, `/dev/tty`, `/dev/zero`, `/dev/full`, `/dev/random` and `/dev/urandom`.
-A cant with `network = true` also gets what name resolution reads: `/etc/resolv.conf`,
+### `network = { allow = [...] }`
+
+An allow list names the hosts a cant may reach: `["api.github.com"]`, `["api.github.com:443",
+"*.example.com:8443"]`. An entry is `host` or `host:port` (a bare host means port 443); the
+host is a lowercase DNS name (`a-z`, `0-9`, `-`, `.`; Punycode for international names), or
+`*.name` for any name *below* `name` (not `name` itself; `*` and `*.com` are refused). IP
+addresses, trailing dots, `_`, `%`, `@`, brackets and names a resolver reads as numbers
+(`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list is
+refused: write `network = false`.
+
+**What is enforced today (cant 0.0.18):** TCP connections to the list's **ports** only, to any
+host (Landlock, kernel ABI ≥ 4; below that, nothing beyond `network = true`). **Hosts are not
+enforced yet**: that needs a user + network namespace and a filtering proxy
+(docs/NETWORK-ALLOWLIST.md, Phase 6 of the plan). `--explain` says exactly this, and whether
+this system can make the namespace (`host limits:`); `cant check` reports it too. In a
+container, `docker run --security-opt seccomp=cant-seccomp.json` (in `dist/` and the release
+files) lets it be made; don't add `apparmor=unconfined`, which brings Ubuntu's restriction back.
+
+For nested cants, the inner cant gets only the entries both allow (a name under an allowed
+wildcard, the deeper of two wildcards, equal ports).
+
+A cant with `network = true` (or an allow list) also gets what name resolution reads: `/etc/resolv.conf`,
 `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf` and `/etc/gai.conf`.
 Libraries of `exec` targets are resolved for files, but not for directories: a cant that runs
 programs from a directory must grant their libraries (the `cargo` manifest grants `/usr/lib`).

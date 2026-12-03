@@ -77,7 +77,7 @@ jobs:
             unshare --user --net true 2>/dev/null && echo "unshare user+net: ok" || echo "unshare user+net: refused";
             unshare --user --mount true 2>/dev/null && echo "unshare user+mount: ALLOWED" || echo "unshare user+mount: refused";
             /c run cat /etc/hostname >/dev/null && echo "cant run: ok" || echo "cant run: FAILED"'
-          p="$PWD/dev/spikes/netns/docker-seccomp.json"
+          p="$PWD/dist/cant-seccomp.json"
           for opts in "" "--security-opt seccomp=$p" "--security-opt seccomp=$p --security-opt apparmor=unconfined"; do
             echo "== docker run ${opts:-(default)}"
             docker run --rm $opts -v /usr/local/bin/netns-spike:/s/netns-spike:ro -v /usr/local/bin/cant:/c:ro ubuntu:24.04 sh -c "$check"

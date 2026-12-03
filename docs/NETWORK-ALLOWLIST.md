@@ -352,13 +352,13 @@ One real tool call each, with dummy keys: reaching the API is the test, not the 
 
 `cant` itself works in a default container (Landlock and seccomp install normally); only the
 namespace is refused, by Docker's seccomp profile (`unshare` needs CAP_SYS_ADMIN there).
-`dev/spikes/netns/docker-seccomp.json` is Moby's default profile (pinned commit) plus one rule:
-`unshare` with no flags but `CLONE_NEWUSER|CLONE_NEWNET` (made by `docker-seccomp.py`).
+`dist/cant-seccomp.json` is Moby's default profile (pinned commit) plus one rule: `unshare`
+with no flags but `CLONE_NEWUSER|CLONE_NEWNET` (made by `dev/docker-seccomp.py`).
 
 | `docker run` on Ubuntu 24.04 x86-64/arm64 and 26.04 hosts | AppArmor | User + net namespace | User + mount | `cant run` |
 |---|---|---|---|---|
 | default | `docker-default` | refused (EPERM at `unshare`) | refused | ok |
-| `--security-opt seccomp=docker-seccomp.json` | `docker-default` | **works** | refused | ok |
+| `--security-opt seccomp=cant-seccomp.json` | `docker-default` | **works** | refused | ok |
 | the same plus `--security-opt apparmor=unconfined` | unconfined | **refused** (EACCES at `setgroups`) | refused | ok |
 
 OrbStack's Docker (no AppArmor) matches the first two rows. So the profile alone is the whole

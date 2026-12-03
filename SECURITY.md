@@ -60,8 +60,9 @@ design does about each, are in its section 10. In short:
 - **Local store tampering:** cants can't write the store, and files are verified when written.
   Software running as you can still edit it until the store moves to fs-verity or composefs.
 - **Network host limits can't be enforced with Landlock and seccomp** (Landlock filters ports,
-  not addresses). Until a network-namespace proxy exists, a can's host allowlist is reported as
-  unrestricted network.
+  not addresses). Until the network-namespace proxy exists (Phase 6), a `network = { allow =
+  [...] }` list limits TCP connects to its **ports** only (kernel Landlock ABI ≥ 4), to any
+  host, and `--explain` says so. UDP is not limited by it.
 
 ## Known limitations
 

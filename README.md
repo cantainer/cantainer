@@ -25,7 +25,12 @@ resolves that day, running with all your rights, including your SSH keys, cloud 
 the network. A **can** packs the server, its runtime and the permissions it runs with into one
 pinned, reproducible artifact, and the kernel enforces those permissions. The memory server
 from the official MCP servers, as a can, has no network and can write only its own data
-directory. See [MCP servers in a can](#mcp-servers-in-a-can). Experimental.
+directory. A server that needs the network, GitHub's or Brave Search's, gets the network and
+none of your files, and a label can name the hosts it may talk to: `cant` already limits it
+to their ports, and limiting it to the hosts themselves is being built now (a private network
+namespace whose only way out is a filtering proxy). See
+[MCP servers in a can](#mcp-servers-in-a-can) and [the network](#the-network-what-a-server-may-reach).
+Experimental.
 
 ```console
 $ cant run cat ~/.ssh/id_rsa
@@ -134,8 +139,42 @@ name: `cant run ghcr.io/cantainer/server-filesystem:2.4.1 ~/notes ~/project`.
 > $ claude mcp add memory -- cant run "$PWD/server-memory.can"
 > ```
 
-More servers are on the way: GitHub's (network, but none of your files) and Python servers.
-See [docs/AGENTS.md](docs/AGENTS.md).
+Sixteen servers are packed and tested this way in CI, on amd64 and arm64: the official memory,
+filesystem, sequential-thinking, fetch and time servers, and GitHub's, Grafana's, HashiCorp's
+Terraform, Kubernetes, Context7, Brave Search, Exa, Firecrawl, Notion, Supabase and
+`mcp-remote` (a bridge to hosted MCP servers). Their recipes are in
+[cantainer/cans](https://github.com/cantainer/cans). See also [docs/AGENTS.md](docs/AGENTS.md).
+
+### The network: what a server may reach
+
+Most useful MCP servers talk to one API: GitHub's server to `api.github.com`, Brave Search's to
+`api.search.brave.com`. The API key you give them is only as safe as the hosts they can reach,
+so a can's label says which:
+
+```toml
+[capabilities]
+network = { allow = ["api.github.com"] }      # or false (none), or true (any host)
+```
+
+| | Today (`cant` 0.0.18) | Next (Phase 6, in progress) |
+|---|---|---|
+| `network = false` | no IP sockets at all (seccomp, Landlock) | the same |
+| `network = { allow = [...] }` | TCP connects only to the listed **ports**, to any host; the label says hosts aren't enforced yet | only the listed **hosts**: the server runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup |
+| Your files | none, either way | none |
+
+The design was tested first, not assumed ([docs/NETWORK-ALLOWLIST.md](docs/NETWORK-ALLOWLIST.md)
+§10): on Ubuntu, Fedora and Debian, with real kernels, all 12 networked servers above reached
+their APIs through the proxy by name; anything else was refused, and a program that ignores the
+proxy fails at once. It adds well under a millisecond to a launch.
+
+`cant run --explain` shows exactly what is enforced for a can, never more, and `cant check`
+says whether this system can make the namespace host limits need. On Ubuntu 24.04 and later
+that takes an AppArmor profile, which the `.deb` will install. In Docker, start the container
+with `--security-opt seccomp=cant-seccomp.json` (from [`dist/`](dist/cant-seccomp.json)): it
+allows a user and network namespace and nothing more. Don't add `apparmor=unconfined`.
+
+The published cans still say `network = true`; they get their allow lists when host limits
+ship, so that no label claims more than `cant` enforces.
 
 ### Building cans from recipes: `cant build`
 

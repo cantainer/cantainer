@@ -8,6 +8,19 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `capabilities.network = { allow = ["api.github.com", "*.example.com:8443"] }`, as the can
+  format spec has defined it: a strict allow-list syntax (lowercase DNS names, `*.name` for
+  subdomains, a bare host meaning port 443; IP addresses and anything ambiguous refused).
+  Enforced today: TCP connects only to the list's **ports** (Landlock ABI ≥ 4). Hosts are not
+  enforced yet (Phase 6), and `--explain` says so. Nested cants get the entries both allow.
+- `cant check` and `--explain` report whether this system can make a user + network
+  namespace (what host enforcement will need), and if not, the failing step and the fix:
+  Ubuntu's AppArmor restriction, a container's seccomp profile, or sysctls.
+- `dist/cant-seccomp.json`: Docker's default seccomp profile plus `unshare` of a user + network
+  namespace only, for `docker run --security-opt seccomp=cant-seccomp.json`.
+
 ## [0.0.17] - 2026-12-01
 
 ### Changed

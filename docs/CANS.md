@@ -22,7 +22,7 @@ decided them on 2026-11-16:
 
 | | Decision |
 |---|---|
-| **A** Host allowlist | **Backlog.** 0.1.0 has no host enforcement. The `network = { allow = [...] }` field stays in the spec, and `cant` shows, records and approves it as **unrestricted network** until enforcement exists ([spec §8](../spec/can-format.md#8-honest-labels)). The netns + proxy design in §7.3 waits in the backlog. |
+| **A** Host allowlist | **In progress: Phase 6** (maintainer, 2026-12-03; design and spike in [NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md)). Since `cant` 0.0.18 the `network = { allow = [...] }` field parses and limits TCP connects to its **ports**; hosts are shown as not enforced ([spec §8](../spec/can-format.md#8-honest-labels)) until the netns + proxy launch (6.3/6.4). |
 | **B** MCP servers | **Go servers first** (static binaries), then one Node server, then Python as time allows. Node and Python trees use **per-package bundles** ([spec §4.3](../spec/can-format.md#43-bundles)), so a package version shared by several servers is one blob. Shared base cans (a signed `node-22` can that servers build on) are backlogged. |
 | **C** `/proc/self/exe` | **Document in v1, fix in v2** with mount namespaces. |
 

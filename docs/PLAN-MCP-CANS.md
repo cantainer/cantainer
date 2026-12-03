@@ -9,7 +9,7 @@ step, read its entry, propose the step's plan to the maintainer and wait for an 
 When a step is done, tick it here in the same commit series, with the commit hashes. If reality
 forces a change, change this file first and say so; don't drift from it silently.
 
-Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03; 6.1 spike done, next 6.2); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
+Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03; 6.1 spike and 6.2 done, next 6.3); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
 
 ## Goal
 
@@ -416,7 +416,10 @@ cost and teardown under churn, and, with an empty `resolv.conf`, that each of th
 recipes reaches its API through the proxy while a proxy-unaware connect fails at once. Every
 **[unverified]** claim the spike can check is checked.
 
-**6.2 Probe and degrade (P0).** `cant check` and every launch probe namespace support (a forked
+**6.2 Probe and degrade (P0). Done 2026-12-03** (0.0.18): `network = { allow = [...] }`
+parses (`cant_manifest::net`, the shared canonicaliser), intersects for nested cants, limits
+TCP connects to its ports; `cant check`, `--explain` and `cant inspect` report namespace
+support with the failing step and fix; `dist/cant-seccomp.json`. Plan text as approved: `cant check` and every launch probe namespace support (a forked
 child, ~1 ms) and report the failing step; without it the effective network is unrestricted,
 shown so in `--explain`, the label and session records. **Docker and other containers
 (maintainer, 2026-12-03):** where the namespace can't be made, still enforce the allow list's
@@ -438,7 +441,7 @@ Landlock connect only to the proxy port, seccomp closing datagram/raw/netlink so
 **6.5 Distribution and CI (P1).** The `.deb` ships `/etc/apparmor.d/cant` (loaded in postinst,
 skipped on AppArmor 3); `cant setup apparmor` for `/usr/local/bin`; clear errors for `$HOME`
 installs. **Docker:** ship `cant-seccomp.json` (Moby's default plus `unshare` with only
-`CLONE_NEWUSER|CLONE_NEWNET`; prototype `dev/spikes/netns/docker-seccomp.json`) with the
+`CLONE_NEWUSER|CLONE_NEWNET`; in the repository as `dist/cant-seccomp.json`, made by `dev/docker-seccomp.py`) with the
 `.deb` and the release files, document `docker run --security-opt seccomp=cant-seccomp.json`
 (enough on Ubuntu hosts too, spike §10.4; never with `apparmor=unconfined`, which brings
 Ubuntu's restriction back), and never recommend `seccomp=unconfined`, `SYS_ADMIN` or
