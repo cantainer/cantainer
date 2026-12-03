@@ -27,6 +27,8 @@ use cant_policy::Policy;
 #[cfg(target_os = "linux")]
 mod linux;
 
+pub mod netns;
+
 #[cfg(target_os = "linux")]
 pub use linux::elf::{
     ElfError, Resolved, in_merged_usr, resolve as resolve_libraries,

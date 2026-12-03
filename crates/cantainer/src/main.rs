@@ -7,6 +7,7 @@
 mod build;
 mod catalog;
 mod compose;
+mod netinfo;
 #[cfg(target_os = "linux")]
 mod progress;
 mod scaffold;
@@ -174,6 +175,10 @@ enum Command {
         /// bash, zsh, fish, elvish or powershell
         shell: clap_complete::Shell,
     },
+    /// Internal: try entering a user + network namespace and print `ok` or the failing step
+    /// (run by `cant check` and `--explain` in a child, because it changes the process)
+    #[command(hide = true, name = "__probe-netns")]
+    ProbeNetns,
     /// Write the man pages (cant.1, cant-run.1, ...) into DIR, for packaging
     #[command(hide = true)]
     Man {
@@ -272,6 +277,14 @@ fn main() -> ExitCode {
         Command::Keep { session } => with_session(&session, &mut out, |s| session::keep(s.clone())),
         Command::Log { dir } => log(dir, &mut out),
         Command::Check => Ok(check(&mut out)),
+        Command::ProbeNetns => {
+            outln!(
+                out,
+                "{}",
+                cant_launch::netns::report(&cant_launch::netns::enter())
+            );
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Completions { shell } => generated(&mut out, |buf| {
             clap_complete::generate(shell, &mut Cli::command(), "cant", buf);
             Ok(())
@@ -563,7 +576,19 @@ fn yes_no(allowed: bool) -> &'static str {
 }
 
 fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
-    outln!(out, "network:      {}", yes_no(policy.network));
+    if policy.network && policy.net_allow.is_some() {
+        // Only for allow lists: these probes cost a little and say nothing otherwise.
+        let abi = cant_launch::probe_kernel().landlock_abi;
+        outln!(out, "network:      {}", netinfo::describe(policy, abi));
+        let probe = netinfo::probe();
+        outln!(
+            out,
+            "host limits:  {}",
+            netinfo::host_limits(probe.as_ref(), &cant_launch::netns::facts())
+        );
+    } else {
+        outln!(out, "network:      {}", netinfo::describe(policy, None));
+    }
     outln!(out, "unix sockets: {}", yes_no(policy.unix_sockets));
     let env: Vec<String> = policy.env.iter().map(ToString::to_string).collect();
     outln!(
@@ -1075,6 +1100,17 @@ fn check(out: &mut String) -> ExitCode {
         } else {
             ok = false;
             format!("not supported on {}", std::env::consts::ARCH)
+        }
+    );
+    let probe = netinfo::probe();
+    outln!(
+        out,
+        "netns:    {}",
+        match &probe {
+            Some(Ok(())) => "user + network namespaces work (host allowlists can be enforced \
+                             here once cant does)"
+                .to_string(),
+            other => netinfo::host_limits(other.as_ref(), &cant_launch::netns::facts()),
         }
     );
     if ok {

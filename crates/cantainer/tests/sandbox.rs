@@ -236,6 +236,90 @@ fn a_cant_with_network_can_resolve_host_names() {
     assert!(!o.status.success(), "{}", stdout(&o));
 }
 
+/// The kernel's Landlock ABI, from `cant check`.
+fn landlock_abi() -> Option<u32> {
+    let out = Command::new(CANT)
+        .arg("check")
+        .output()
+        .expect("cant check");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.lines()
+        .find_map(|l| l.strip_prefix("landlock: ABI "))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+}
+
+/// A local HTTP server that answers every connection with `200 OK`; returns its port.
+fn answering_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            use std::io::Write as _;
+            let _ = c.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        }
+    });
+    port
+}
+
+#[test]
+fn an_allow_list_limits_tcp_connects_to_its_ports() {
+    if !supported() || !have("curl") {
+        return;
+    }
+    let f = Fixture::new();
+    let allowed = answering_server();
+    let other = answering_server();
+    let m = f.manifest(
+        "curl-allow",
+        &format!(
+            "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
+             network = {{ allow = [\"localhost:{allowed}\"] }}\nfs.ro = [\"/etc/ssl/certs\"]\n"
+        ),
+    );
+    let m = m.to_str().expect("utf8");
+    let get = |port: u16| {
+        f.cant(&[
+            "run",
+            m,
+            "-sS",
+            "--max-time",
+            "5",
+            &format!("http://127.0.0.1:{port}/"),
+        ])
+    };
+    let o = get(allowed);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    let o = get(other);
+    if landlock_abi().is_some_and(|a| a >= 4) {
+        assert!(
+            !o.status.success(),
+            "port {other} isn't in the list: {}",
+            stdout(&o)
+        );
+        assert!(stderr(&o).contains("Failed to connect"), "{}", stderr(&o));
+    } else {
+        eprintln!("SKIP: Landlock ABI < 4 can't limit ports");
+    }
+
+    // --explain says what is enforced, and whether hosts could be.
+    let o = f.cant(&["run", "--explain", m]);
+    let out = stdout(&o);
+    assert!(
+        out.contains("network:      TCP ports ") || out.contains("any host and port"),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("allow list: localhost:{allowed}")),
+        "{out}"
+    );
+    assert!(out.contains("host limits:  "), "{out}");
+    // And cant check reports the namespaces.
+    let o = f.cant(&["check"]);
+    assert!(stdout(&o).contains("netns:    "), "{}", stdout(&o));
+}
+
 #[test]
 fn symlink_to_secret_is_refused() {
     if !supported() || !have("cat") {

@@ -264,6 +264,13 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
             enforced.abi
         ));
     }
+    if plan.policy.network && plan.policy.net_allow.is_some() && enforced.abi < 4 {
+        warn(&format!(
+            "note: kernel Landlock ABI is {} (< 4), so the allow list's ports aren't enforced: \
+             this cant may reach any host on any port",
+            enforced.abi
+        ));
+    }
     seccomp::install(&plan.policy)?;
     Ok(())
 }

@@ -4,7 +4,7 @@ use std::os::unix::fs::FileTypeExt;
 
 use cant_policy::{Access, Policy};
 use landlock::{
-    ABI, Access as _, AccessFs, AccessNet, BitFlags, LandlockStatus, PathBeneath, Ruleset,
+    ABI, Access as _, AccessFs, AccessNet, BitFlags, LandlockStatus, NetPort, PathBeneath, Ruleset,
     RulesetAttr, RulesetCreatedAttr, RulesetStatus, Scope,
 };
 
@@ -86,9 +86,22 @@ pub fn restrict(policy: &Policy) -> Result<Enforced, LaunchError> {
     let mut ruleset = Ruleset::default()
         .handle_access(AccessFs::from_all(TARGET_ABI))
         .map_err(|e| err("filesystem rights", e))?;
+    // An allow list: TCP connects only to its ports, until hosts are enforced (Phase 6.4).
+    // Binding stays free (a program may listen, e.g. for an OAuth callback). Below ABI 4
+    // the kernel has no network rules and this is dropped (best effort), which `--explain`
+    // and the launcher report.
+    let ports = if policy.network {
+        policy.allowed_ports()
+    } else {
+        None
+    };
     if !policy.network {
         ruleset = ruleset
             .handle_access(AccessNet::from_all(TARGET_ABI))
+            .map_err(|e| err("network rights", e))?;
+    } else if ports.is_some() {
+        ruleset = ruleset
+            .handle_access(AccessNet::ConnectTcp)
             .map_err(|e| err("network rights", e))?;
     }
     let mut scopes: BitFlags<Scope> = Scope::Signal.into();
@@ -117,6 +130,11 @@ pub fn restrict(policy: &Policy) -> Result<Enforced, LaunchError> {
         created = created
             .add_rule(PathBeneath::new(fd, access))
             .map_err(|e| err(&format!("rule for {}", grant.path.display()), e))?;
+    }
+    for port in ports.iter().flatten() {
+        created = created
+            .add_rule(NetPort::new(*port, AccessNet::ConnectTcp))
+            .map_err(|e| err(&format!("rule for TCP port {port}"), e))?;
     }
     if policy.unix_sockets {
         // ABI 9+: connecting to pathname Unix sockets is a filesystem right.
