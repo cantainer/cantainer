@@ -469,7 +469,7 @@ SOCKS5 CONNECT that sends the host *name* (address type 3), so the SOCKS server 
 `socks5h` does, optionally with a user name and password (RFC 1929). Chosen from the user's
 `ALL_PROXY`/`all_proxy` (`socks5h://` or `socks5://`, both sending the name) when there is no
 http:// `HTTPS_PROXY`. Small, fits `Upstream`/`through`; tests against a local fake SOCKS server
-keep `cant-proxy` at 100%. Schedule: with 6.6 or right after, the maintainer's call.
+keep `cant-proxy` at 100%. Scheduled right after 6.6 (maintainer, 2026-12-03).
 
 **6.7 Nesting (P2).** A nested can keeps its parent's allowlist and the label says so; whether
 to allow `unshare(USER|NET)` for allowlisted children is decided after the spike.
