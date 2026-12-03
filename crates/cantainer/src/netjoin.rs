@@ -40,6 +40,15 @@ pub fn refusal_line(cant: &str, d: &cant_proxy::Decision) -> Option<String> {
         cant_proxy::Decision::Refused { target, reason, .. } if target.is_empty() => {
             Some(format!("{cant}: the proxy refused a request ({reason})"))
         }
+        cant_proxy::Decision::Refused { target, reason, .. }
+            if reason == "not in the allow list" =>
+        {
+            let host = target.strip_suffix(":443").unwrap_or(target);
+            Some(format!(
+                "{cant} may not reach {target} (not in its allow list; to allow it: cant run \
+                 --allow-host {host} ...)"
+            ))
+        }
         cant_proxy::Decision::Refused { target, reason, .. } => {
             Some(format!("{cant} may not reach {target} ({reason})"))
         }
@@ -85,7 +94,12 @@ pub struct Supervisor {
 #[cfg(target_os = "linux")]
 impl Supervisor {
     /// Makes the directory (mode 0700, under the temporary directory) and the socket.
-    pub fn new(cant: &str, allow: Vec<HostPort>) -> std::io::Result<Supervisor> {
+    pub fn new(
+        cant: &str,
+        allow: Vec<HostPort>,
+        user: Vec<cant_manifest::net::UserHost>,
+        loopback: bool,
+    ) -> std::io::Result<Supervisor> {
         use std::os::unix::fs::DirBuilderExt;
         let base = std::env::temp_dir();
         let mut n = 0u32;
@@ -112,6 +126,8 @@ impl Supervisor {
             listener,
             rules: cant_proxy::Rules {
                 allow,
+                user,
+                loopback,
                 upstream,
                 ..cant_proxy::Rules::default()
             },
@@ -217,7 +233,10 @@ mod tests {
         };
         assert_eq!(
             refusal_line("gh", &refused).as_deref(),
-            Some("gh may not reach other.com:443 (not in the allow list)")
+            Some(
+                "gh may not reach other.com:443 (not in its allow list; to allow it: cant run \
+                 --allow-host other.com ...)"
+            )
         );
         let bad = Decision::Refused {
             status: 405,
@@ -257,7 +276,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_supervisor_refuses_a_stranger_and_cleans_up() {
-        let s = Supervisor::new("x", Vec::new()).expect("supervisor");
+        let s = Supervisor::new("x", Vec::new(), Vec::new(), false).expect("supervisor");
         let path = s.path().to_path_buf();
         let dir = path.parent().expect("dir").to_path_buf();
         use std::os::unix::fs::PermissionsExt;
@@ -276,7 +295,7 @@ mod tests {
         );
         assert!(!dir.exists(), "socket and directory removed");
         // Nobody connects: it gives up.
-        let s = Supervisor::new("x", Vec::new()).expect("supervisor");
+        let s = Supervisor::new("x", Vec::new(), Vec::new(), false).expect("supervisor");
         let e = s
             .serve(1, std::time::Duration::from_millis(50))
             .expect_err("timeout");
@@ -286,7 +305,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_cant_that_cant_enter_sends_no_listener() {
-        let s = Supervisor::new("x", Vec::new()).expect("supervisor");
+        let s = Supervisor::new("x", Vec::new(), Vec::new(), false).expect("supervisor");
         let path = s.path().to_path_buf();
         let me = i32::try_from(std::process::id()).expect("pid");
         let served = std::thread::spawn(move || s.serve(me, std::time::Duration::from_secs(10)));

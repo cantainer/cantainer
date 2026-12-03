@@ -66,14 +66,28 @@ pub fn describe(policy: &Policy, abi: Option<i32>, hosts: bool) -> String {
     let Some(list) = &policy.net_allow else {
         return "allowed, any host".into();
     };
-    let entries: Vec<String> = list.iter().map(ToString::to_string).collect();
-    let entries = if entries.is_empty() {
-        "nothing in common with the enclosing cant's".to_string()
+    let mut entries: Vec<String> = list.iter().map(ToString::to_string).collect();
+    entries.extend(
+        policy
+            .net_user
+            .iter()
+            .map(|g| format!("{} ({})", g.host, g.from)),
+    );
+    let none = entries.is_empty();
+    let mut entries = if none {
+        "no host yet (add one with --allow-host)".to_string()
     } else {
         entries.join(", ")
     };
+    if policy.net_loopback {
+        entries.push_str("; loopback allowed for the hosts you added");
+    }
     if hosts {
-        return format!("only {entries}");
+        return if none {
+            entries
+        } else {
+            format!("only {entries}")
+        };
     }
     let ports = policy.allowed_ports().unwrap_or_default();
     if abi.is_some_and(|a| a >= 4) {
@@ -111,6 +125,25 @@ mod tests {
     }
 
     #[test]
+    fn hosts_the_user_added_are_listed_with_their_source() {
+        let mut p = policy(true, Some(&["a.com"]));
+        p.net_user = vec![cant_policy::UserHostGrant {
+            host: cant_manifest::net::UserHost::parse("10.0.0.5:6443").expect("host"),
+            from: "--allow-host".into(),
+        }];
+        p.net_loopback = true;
+        assert_eq!(
+            describe(&p, Some(9), true),
+            "only a.com:443, 10.0.0.5:6443 (--allow-host); loopback allowed for the hosts you added"
+        );
+        assert!(describe(&p, Some(9), false).starts_with("TCP ports 443, 6443 only"));
+        assert_eq!(
+            describe(&policy(true, Some(&[])), Some(9), true),
+            "no host yet (add one with --allow-host)"
+        );
+    }
+
+    #[test]
     fn the_network_line_says_what_is_enforced() {
         assert_eq!(describe(&policy(false, None), Some(9), true), "denied");
         assert_eq!(
@@ -139,7 +172,7 @@ mod tests {
         let none = policy(true, Some(&[]));
         assert_eq!(
             describe(&none, Some(9), false),
-            "no TCP port, to any host (allow list: nothing in common with the enclosing cant's; \
+            "no TCP port, to any host (allow list: no host yet (add one with --allow-host); \
              hosts aren't enforced here)"
         );
     }

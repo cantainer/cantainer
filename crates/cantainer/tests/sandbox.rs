@@ -403,7 +403,7 @@ fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
     assert!(!o.status.success());
     assert!(
         stderr(&o)
-            .contains("cant: curl-allow may not reach other.invalid:443 (not in the allow list)"),
+            .contains("cant: curl-allow may not reach other.invalid:443 (not in its allow list; to allow it: cant run --allow-host other.invalid ...)"),
         "{}",
         stderr(&o)
     );
@@ -451,6 +451,120 @@ fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
             "network:      only localhost:{host}, example.com:443"
         )),
         "{out}"
+    );
+}
+
+#[test]
+fn hosts_the_user_adds_and_loopback_on_request() {
+    if !supported() || !have("curl") || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let server = answering_server();
+    let local = format!("localhost:{server}");
+    let m = curl_allow(&f, "\"example.com\"");
+    let m = m.to_str().expect("utf8");
+    // Through the proxy to a server on this machine's loopback (NO_PROXY names localhost, so
+    // an empty --noproxy overrides it).
+    let get = |flags: &[&str]| {
+        let mut a = vec!["run"];
+        a.extend_from_slice(flags);
+        a.extend_from_slice(&[m, "-sS", "--max-time", "5", "--noproxy", "", "-p"]);
+        let url = format!("http://{local}/");
+        a.push(&url);
+        f.cant(&a)
+    };
+    let o = get(&[]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains(&format!("to allow it: cant run --allow-host {local} ...")),
+        "{}",
+        stderr(&o)
+    );
+    let o = get(&["--allow-host", &local]);
+    assert!(!o.status.success(), "loopback needs the flag");
+    assert!(
+        stderr(&o).contains("; cant run --allow-loopback allows it"),
+        "{}",
+        stderr(&o)
+    );
+    let o = get(&["--allow-host", &local, "--allow-loopback"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    // --explain shows where each host came from.
+    let o = f.cant(&[
+        "run",
+        "--explain",
+        "--allow-host",
+        &local,
+        "--allow-loopback",
+        m,
+    ]);
+    let out = stdout(&o);
+    assert!(
+        out.contains(&format!(
+            "only example.com:443, {local} (--allow-host); loopback allowed for the hosts you added"
+        )),
+        "{out}"
+    );
+    // A cant without a list has nothing to add to.
+    let cat = f.manifest("cat-net", "[entrypoint]\npath = \"cat\"\n");
+    let o = f.cant(&["run", "--allow-host", "a.com", cat.to_str().expect("utf8")]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("--allow-host adds to an allow list, and cat-net has no network"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn a_url_argument_allows_its_host() {
+    if !supported() || !have("curl") || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let server = answering_server();
+    let m = f.manifest(
+        "curl-url",
+        "[entrypoint]\npath = \"curl\"\n[args]\noperands = \"url\"\n[capabilities]\n\
+         network = { allow = [] }\nfs.ro = [\"/etc/ssl/certs\"]\n",
+    );
+    let m = m.to_str().expect("utf8");
+    let url = format!("http://localhost:{server}/");
+    let o = f.cant(&[
+        "run",
+        "--allow-loopback",
+        m,
+        "-sS",
+        "--max-time",
+        "5",
+        "--noproxy",
+        "",
+        "-p",
+        &url,
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    let out = stdout(&f.cant(&["run", "--explain", "--allow-loopback", m, &url]));
+    assert!(
+        out.contains(&format!("only localhost:{server} (argument 1)")),
+        "{out}"
+    );
+    // Only that host: another is refused.
+    let o = f.cant(&[
+        "run",
+        m,
+        "-sS",
+        "--max-time",
+        "5",
+        &url,
+        "https://other.invalid/",
+    ]);
+    assert!(
+        stderr(&o).contains("may not reach other.invalid:443"),
+        "{}",
+        stderr(&o)
     );
 }
 

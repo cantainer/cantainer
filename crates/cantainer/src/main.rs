@@ -235,6 +235,16 @@ struct RunArgs {
     #[arg(long = "grant", value_name = "PATH[:ACCESS]")]
     grants: Vec<UserGrant>,
 
+    /// For a cant with a network allow list: also allow HOST[:PORT] (port 443 by default). It
+    /// may be a private host or an IP address (`10.0.0.5:6443`, `[fd00::1]:443`). Repeatable.
+    #[arg(long = "allow-host", value_name = "HOST[:PORT]", value_parser = parse_allow_host)]
+    allow_hosts: Vec<cant_manifest::net::UserHost>,
+
+    /// Let the hosts you allow (with --allow-host, a URL argument or a variable such as
+    /// GRAFANA_URL) be loopback or this machine's own addresses: services on this machine
+    #[arg(long)]
+    allow_loopback: bool,
+
     /// Cant name (looked up in ~/.config/cantainer/cants, /etc/cantainer/cants, then the
     /// built-in cants) or path to a manifest
     cant: String,
@@ -458,12 +468,23 @@ fn open_can(_name: &str, _home: &Path) -> Result<(Found, PathBuf, cant_launch::C
     Err(Failure::new("cans run on Linux only"))
 }
 
+/// `--allow-host`'s value.
+fn parse_allow_host(s: &str) -> Result<cant_manifest::net::UserHost, String> {
+    cant_manifest::net::UserHost::parse(s)
+}
+
+/// Hosts the user added on the command line: `--allow-host` entries and `--allow-loopback`.
+type NetFlags<'a> = (&'a [cant_manifest::net::UserHost], bool);
+
 fn prepare(
     name: &str,
     args: &[OsString],
     grants: &[UserGrant],
+    (allow_hosts, allow_loopback): NetFlags<'_>,
 ) -> Result<(Found, Context, Plan, Vec<cant_policy::Skipped>), Failure> {
     let mut ctx = context()?;
+    ctx.allow_hosts = allow_hosts.to_vec();
+    ctx.allow_loopback = allow_loopback;
     let (found, can_start) = if can_layout(name).is_some() || cant_registry::is_reference(name) {
         let (found, root, start) = open_can(name, &ctx.home)?;
         ctx = ctx.with_can(root);
@@ -503,7 +524,12 @@ fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
         ),
         _ => None,
     };
-    let (found, ctx, mut plan, skipped) = prepare(&args.cant, &args.args, &args.grants)?;
+    let (found, ctx, mut plan, skipped) = prepare(
+        &args.cant,
+        &args.args,
+        &args.grants,
+        (&args.allow_hosts, args.allow_loopback),
+    )?;
     if args.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
         return Ok(ExitCode::SUCCESS);
@@ -601,7 +627,14 @@ fn network_setup(
     let probe = netinfo::probe();
     #[cfg(target_os = "linux")]
     if matches!(probe, Some(Ok(()))) {
-        let sup = netjoin::Supervisor::new(&plan.cant, allow)
+        let user = plan
+            .effective
+            .net_user
+            .iter()
+            .map(|g| g.host.clone())
+            .collect();
+        let loopback = plan.effective.net_loopback;
+        let sup = netjoin::Supervisor::new(&plan.cant, allow, user, loopback)
             .map_err(|e| Failure::new(format!("can't set up {}'s proxy: {e}", plan.cant)))?;
         let env = vec![(netjoin::NETNS_ENV, sup.path().as_os_str().to_owned())];
         let cant = plan.cant.clone();
@@ -789,7 +822,7 @@ fn print_explain(
 }
 
 fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
-    let (found, ctx, plan, skipped) = prepare(name, &[], &[])?;
+    let (found, ctx, plan, skipped) = prepare(name, &[], &[], (&[], false))?;
     let text = found.text;
     let digest = cant_store::Digest::of_file(&plan.entrypoint)
         .map_err(|e| Failure::new(format!("{}: {e}", plan.entrypoint.display())))?;
