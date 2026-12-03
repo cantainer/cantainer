@@ -7,6 +7,14 @@
 # and writes cantainer_VERSION-1_{amd64,arm64}.deb and cantainer-VERSION-1.{x86_64,aarch64}.rpm
 # next to them. Uses only dpkg-deb and rpmbuild, so no packaging tool is downloaded.
 #
+# ARCHES (default "x86_64 aarch64") picks the architectures, e.g. ARCHES=x86_64 in CI.
+#
+# Both formats ship cant-seccomp.json (Docker: --security-opt seccomp=...) and the AppArmor
+# profile in /usr/share/cantainer. The .deb's postinst copies the profile to
+# /etc/apparmor.d/cant and loads it where AppArmor 4 is in use (Ubuntu 24.04+ allows user
+# namespaces, which network allow lists need, only to programs with a profile); postrm unloads
+# and deletes it.
+#
 # When SIGNING_KEY_FPR is set, the .rpm files are signed with that key from the GnuPG keyring.
 # (APT signs the repository metadata, not the .deb files; see update-repos.sh.)
 set -euo pipefail
@@ -36,6 +44,8 @@ stage() { # stage SRC DEST ZSHDIR (Debian and Fedora look for zsh completions in
   install -Dm644 "$src/completions/cant.fish" "$dest/usr/share/fish/vendor_completions.d/cant.fish"
   install -Dm644 -t "$dest/usr/share/man/man1" "$src"/man/*.1.gz
   install -dm755 "$dest/etc/cantainer/cants"
+  install -Dm644 "$root/packaging/apparmor/cant" "$dest/usr/share/cantainer/apparmor/cant"
+  install -Dm644 "$root/dist/cant-seccomp.json" "$dest/usr/share/cantainer/cant-seccomp.json"
   install -Dm644 -t "$dest/usr/share/doc/cantainer" "$src/README.md" "$src/CHANGELOG.md"
   install -Dm644 -t "$dest/usr/share/licenses/cantainer" "$src/LICENSE-MIT" "$src/LICENSE-APACHE"
 }
@@ -78,6 +88,40 @@ Description: $summary
  declares and the files named on its command line. The kernel enforces this
  with Landlock and seccomp. No daemon, no root. Installs the \`cant\` command.
 EOF
+  cat > "$pkg/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+# Network allow lists need user namespaces; Ubuntu 24.04+ allows them only to programs with an
+# AppArmor profile. Load cant's where AppArmor 4 is in use (an ABI 4.0 profile doesn't parse on
+# AppArmor 3, which doesn't restrict user namespaces anyway). Never fail the install over it:
+# without the profile, cant warns and limits allow lists to their ports.
+set -e
+if [ "$1" = configure ] \
+  && [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] \
+  && [ -e /etc/apparmor.d/abi/4.0 ] \
+  && command -v apparmor_parser >/dev/null 2>&1; then
+  if ! { cp /usr/share/cantainer/apparmor/cant /etc/apparmor.d/cant \
+    && apparmor_parser -r -W /etc/apparmor.d/cant; }; then
+    echo "cantainer: couldn't load the AppArmor profile /etc/apparmor.d/cant;" \
+      "cant will warn that network allow lists' hosts aren't enforced" >&2
+  fi
+fi
+exit 0
+EOF
+  cat > "$pkg/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+# Unload and delete the AppArmor profile postinst installed (kept on upgrade).
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  if [ -e /etc/apparmor.d/cant ]; then
+    if command -v apparmor_parser >/dev/null 2>&1; then
+      apparmor_parser -R /etc/apparmor.d/cant 2>/dev/null || true
+    fi
+    rm -f /etc/apparmor.d/cant
+  fi
+fi
+exit 0
+EOF
+  chmod 0755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/postrm"
   find "$pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
   dpkg-deb --root-owner-group -Zxz --build "$pkg" "$dist/cantainer_${pkgversion}-${release}_${arch}.deb" >/dev/null
 }
@@ -115,6 +159,7 @@ cp -a $top/stage/. %{buildroot}/
 /usr/share/zsh/site-functions/_cant
 /usr/share/fish/vendor_completions.d/cant.fish
 /usr/share/man/man1/cant*.1.gz
+/usr/share/cantainer
 %doc /usr/share/doc/cantainer
 %license /usr/share/licenses/cantainer
 EOF
@@ -129,7 +174,7 @@ EOF
   cp "$top/RPMS/$arch/cantainer-$pkgversion-$release.$arch.rpm" "$dist/"
 }
 
-for arch in x86_64 aarch64; do
+for arch in ${ARCHES:-x86_64 aarch64}; do
   case "$arch" in x86_64) debarch=amd64 ;; aarch64) debarch=arm64 ;; esac
   name="cant-v$version-$arch-unknown-linux-musl"
   tar -xzf "$dist/$name.tar.gz" -C "$work"

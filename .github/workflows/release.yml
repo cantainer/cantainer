@@ -138,6 +138,10 @@ jobs:
       - name: Build .deb and .rpm packages, checksums
         run: |
           packaging/packages.sh "$VERSION" dist
+          # A release file on purpose (it is also in the .deb/.rpm): Docker users start their
+          # container with --security-opt seccomp=cant-seccomp.json. It lives in the repository's
+          # dist/, the directory the build artifacts are downloaded into.
+          test -f dist/cant-seccomp.json
           cd dist
           sha256sum -- * > SHA256SUMS
           gpg --batch --local-user "$SIGNING_KEY_FPR" --armor --detach-sign SHA256SUMS
