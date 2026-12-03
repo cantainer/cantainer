@@ -15,9 +15,13 @@ set -euo pipefail
 sudo=()
 [ "$(id -u)" -eq 0 ] || sudo=(sudo)
 
+# A mirror that stops answering must fail the attempt, not hang the job (2026-12-03: a cross
+# job sat in apt for over 7 minutes).
+net=(-o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=3)
+
 attempts=3
 for i in $(seq 1 "$attempts"); do
-  if "${sudo[@]}" apt-get update; then
+  if "${sudo[@]}" apt-get "${net[@]}" update; then
     break
   fi
   if [ "$i" -eq "$attempts" ]; then
@@ -28,4 +32,4 @@ for i in $(seq 1 "$attempts"); do
   sleep 30
 done
 
-"${sudo[@]}" apt-get install -y --no-install-recommends "$@"
+"${sudo[@]}" apt-get "${net[@]}" install -y --no-install-recommends "$@"

@@ -195,21 +195,26 @@ jobs:
     # Every target we support or ship must build warning-free: libc's syscall tables differ
     # between architectures and C libraries (0.0.2's first release run failed on aarch64-musl).
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - x86_64-unknown-linux-musl
-          - aarch64-unknown-linux-gnu
-          - aarch64-unknown-linux-musl
-          - riscv64gc-unknown-linux-gnu
+        # Each target installs only its own C compiler (ring has C and assembly); clang and LLVM
+        # are hundreds of MB and only aarch64-musl needs them.
+        include:
+          - target: x86_64-unknown-linux-musl
+            packages: musl-tools
+          - target: aarch64-unknown-linux-gnu
+            packages: gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          - target: aarch64-unknown-linux-musl
+            packages: clang llvm musl-tools
+          - target: riscv64gc-unknown-linux-gnu
+            packages: gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
     steps:
       - uses: actions/checkout@v4
       - run: rustup show && rustup target add ${{ matrix.target }}
-      - name: C cross compilers (for ring)
-        run: |
-          dev/apt-install.sh clang llvm musl-tools \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
+      - name: C cross compiler (for ring)
+        run: dev/apt-install.sh ${{ matrix.packages }}
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
         env:
           # ring has C and assembly; aarch64 musl has no packaged cross compiler, so clang builds
