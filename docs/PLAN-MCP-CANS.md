@@ -418,7 +418,11 @@ recipes reaches its API through the proxy while a proxy-unaware connect fails at
 
 **6.2 Probe and degrade (P0).** `cant check` and every launch probe namespace support (a forked
 child, ~1 ms) and report the failing step; without it the effective network is unrestricted,
-shown so in `--explain`, the label and session records. Manifest: `network.allow` validated with
+shown so in `--explain`, the label and session records. **Docker and other containers
+(maintainer, 2026-12-03):** where the namespace can't be made, still enforce the allow list's
+*ports* with Landlock (ABI ≥ 4): the label and `--explain` say "any host, port 443 only (hosts
+not enforced here: …)", never a host list they can't enforce. `cant check` names the cause
+(container seccomp, Ubuntu AppArmor) and the fix (the profile from 6.5). Manifest: `network.allow` validated with
 the §6 canonicaliser (wildcards `*.suffix` only).
 
 **6.3 `cant proxy` (P1).** NETWORK-ALLOWLIST.md §6 rules: allowlist before DNS, resolve once and
@@ -433,7 +437,13 @@ Landlock connect only to the proxy port, seccomp closing datagram/raw/netlink so
 
 **6.5 Distribution and CI (P1).** The `.deb` ships `/etc/apparmor.d/cant` (loaded in postinst,
 skipped on AppArmor 3); `cant setup apparmor` for `/usr/local/bin`; clear errors for `$HOME`
-installs. CI: a job that installs the `.deb` (or relaxes the sysctl) runs the namespace tests,
+installs. **Docker:** ship `cant-seccomp.json` (Moby's default plus `unshare` with only
+`CLONE_NEWUSER|CLONE_NEWNET`; prototype `dev/spikes/netns/docker-seccomp.json`) with the
+`.deb` and the release files, document `docker run --security-opt seccomp=cant-seccomp.json`
+(enough on Ubuntu hosts too, spike §10.4; never with `apparmor=unconfined`, which brings
+Ubuntu's restriction back), and never recommend `seccomp=unconfined`, `SYS_ADMIN` or
+`--privileged`. CI runs cant's tests in a
+container with that profile. CI: a job that installs the `.deb` (or relaxes the sysctl) runs the namespace tests,
 and a stock-runner job tests the fallback on purpose.
 
 **6.6 Recipes (P1).** Each networked recipe's `network = true` becomes its real `allow` list;

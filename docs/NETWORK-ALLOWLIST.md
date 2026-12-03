@@ -348,10 +348,30 @@ One real tool call each, with dummy keys: reaching the API is the test, not the 
 - Not checked here: go-tfe with a real `TFE_TOKEN`, Kiali/NetObserv, Go's precedence of
   lowercase and uppercase variables (both were set to the same value).
 
-### 10.4 Consequences for the next steps
+### 10.4 Docker (2026-12-03, run 47060551459 and OrbStack)
+
+`cant` itself works in a default container (Landlock and seccomp install normally); only the
+namespace is refused, by Docker's seccomp profile (`unshare` needs CAP_SYS_ADMIN there).
+`dev/spikes/netns/docker-seccomp.json` is Moby's default profile (pinned commit) plus one rule:
+`unshare` with no flags but `CLONE_NEWUSER|CLONE_NEWNET` (made by `docker-seccomp.py`).
+
+| `docker run` on Ubuntu 24.04 x86-64/arm64 and 26.04 hosts | AppArmor | User + net namespace | User + mount | `cant run` |
+|---|---|---|---|---|
+| default | `docker-default` | refused (EPERM at `unshare`) | refused | ok |
+| `--security-opt seccomp=docker-seccomp.json` | `docker-default` | **works** | refused | ok |
+| the same plus `--security-opt apparmor=unconfined` | unconfined | **refused** (EACCES at `setgroups`) | refused | ok |
+
+OrbStack's Docker (no AppArmor) matches the first two rows. So the profile alone is the whole
+fix, on Ubuntu hosts too: `docker-default` doesn't block user namespaces, and Ubuntu's
+restriction applies to *unconfined* processes, so turning AppArmor off brings it back. The docs
+must say not to add `apparmor=unconfined` (nor `seccomp=unconfined`, `SYS_ADMIN` or
+`--privileged`, which also work but give far more).
+
+### 10.5 Consequences for the next steps
 
 - 6.2 probe: the failing step to report on Ubuntu is `setgroups` (EACCES); in containers,
-  `unshare` (EPERM). Read the two AppArmor sysctls for the message.
+  `unshare` (EPERM), and the fix to name is `--security-opt seccomp=cant-seccomp.json`. Read the
+  two AppArmor sysctls for the message. Where nothing can be made, enforce ports only.
 - 6.4 launch: inject the proxy environment past `[env] pass`; deny the systemd-resolved socket
   (or `unix_sockets`) for allowlisted cans.
 - 6.5: the profile approach works as designed, nested exec included.
