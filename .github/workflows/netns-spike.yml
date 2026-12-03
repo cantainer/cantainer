@@ -71,9 +71,17 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           dev/spikes/netns/run-matrix.sh /usr/local/bin/netns-spike /usr/local/bin/cant 2>&1 | tee sysctl.txt
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 || true
-      - name: 4. Default Docker container
+      - name: "4. Docker: default, cant's seccomp profile, profile without AppArmor"
         run: |
-          docker run --rm -v /usr/local/bin/netns-spike:/netns-spike:ro ubuntu:24.04 /netns-spike probe 2>&1 | tee docker.txt
+          check='/s/netns-spike probe 2>&1 | grep -E "apparmor label|FAILED|namespace:";
+            unshare --user --net true 2>/dev/null && echo "unshare user+net: ok" || echo "unshare user+net: refused";
+            unshare --user --mount true 2>/dev/null && echo "unshare user+mount: ALLOWED" || echo "unshare user+mount: refused";
+            /c run cat /etc/hostname >/dev/null && echo "cant run: ok" || echo "cant run: FAILED"'
+          p="$PWD/dev/spikes/netns/docker-seccomp.json"
+          for opts in "" "--security-opt seccomp=$p" "--security-opt seccomp=$p --security-opt apparmor=unconfined"; do
+            echo "== docker run ${opts:-(default)}"
+            docker run --rm $opts -v /usr/local/bin/netns-spike:/s/netns-spike:ro -v /usr/local/bin/cant:/c:ro ubuntu:24.04 sh -c "$check"
+          done 2>&1 | tee docker.txt
       - uses: actions/upload-artifact@v4
         with:
           name: netns-spike-${{ matrix.runner }}
