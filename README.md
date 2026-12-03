@@ -156,11 +156,11 @@ so a can's label says which:
 network = { allow = ["api.github.com"] }      # or false (none), or true (any host)
 ```
 
-| | Today (`cant` 0.0.18) | Next (Phase 6, in progress) |
+| | Where user namespaces work | Elsewhere (e.g. stock Ubuntu ≥ 24.04 until 6.5's AppArmor profile, default Docker) |
 |---|---|---|
 | `network = false` | no IP sockets at all (seccomp, Landlock) | the same |
-| `network = { allow = [...] }` | TCP connects only to the listed **ports**, to any host; the label says hosts aren't enforced yet | only the listed **hosts**: the server runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup |
-| Your files | none, either way | none |
+| `network = { allow = [...] }` | only the listed **hosts**: the server runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup | TCP connects only to the listed **ports**, to any host, with a warning that says why hosts aren't enforced |
+| Your files | none | none |
 
 The design was tested first, not assumed ([docs/NETWORK-ALLOWLIST.md](docs/NETWORK-ALLOWLIST.md)
 §10): on Ubuntu, Fedora and Debian, with real kernels, all 12 networked servers above reached

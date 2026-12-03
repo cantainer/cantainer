@@ -59,10 +59,15 @@ design does about each, are in its section 10. In short:
   `--approve-if-within` policies so that agents and CI don't depend on clicking.
 - **Local store tampering:** cants can't write the store, and files are verified when written.
   Software running as you can still edit it until the store moves to fs-verity or composefs.
-- **Network host limits can't be enforced with Landlock and seccomp** (Landlock filters ports,
-  not addresses). Until the network-namespace proxy exists (Phase 6), a `network = { allow =
-  [...] }` list limits TCP connects to its **ports** only (kernel Landlock ABI ≥ 4), to any
-  host, and `--explain` says so. UDP is not limited by it.
+- **Network host limits need user namespaces.** Landlock filters ports, not addresses, so a
+  `network = { allow = [...] }` cant runs in its own user + network namespace with only
+  loopback, behind a filtering `CONNECT` proxy run by `cant` outside it (`cant-proxy`). Where
+  the namespace can't be made (Ubuntu's AppArmor restriction, Docker's default seccomp
+  profile), the list limits TCP connects to its **ports** only (kernel Landlock ABI ≥ 4), to any
+  host, UDP is not limited, and `cant` warns on every run. The proxy trusts the name in
+  `CONNECT`, not the TLS SNI or `Host` header inside the tunnel: an allowed host that relays
+  (a CDN front, an open proxy) is as far as a cant can reach. An allow list can't be combined
+  with `unix_sockets = true` (local services such as systemd-resolved reach the network).
 
 ## Known limitations
 

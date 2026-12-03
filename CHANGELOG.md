@@ -8,6 +8,22 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- Host allow lists are enforced (Phase 6.4): a cant with `network = { allow = [...] }` runs in
+  its own user + network namespace with only loopback, and its one way out is `cant-proxy`, run
+  by `cant` outside it. The program gets `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` (both cases) and
+  `NODE_USE_ENV_PROXY=1`; a user's `http://` `HTTPS_PROXY` is chained through. Refusals are
+  reported on stderr (`cant: gh may not reach other.com:443 (not in the allow list)`).
+  Where the namespace can't be made, the 0.0.18 behaviour (ports only) with a warning naming
+  the reason. `--explain` and `cant check` say which applies.
+- `cant_proxy::Decision`: the proxy's log callback gets structured decisions.
+
+### Security
+
+- An allow list together with `unix_sockets = true` is refused: Unix sockets reach local
+  services (systemd-resolved, Docker, D-Bus) that could reach the network around the list.
+
 ## [0.0.18] - 2026-12-03
 
 ### Added

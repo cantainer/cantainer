@@ -383,8 +383,20 @@ in CANS.md section 11:
 = [...] }` will run in a user + network namespace with only loopback; a listener made inside it
 is handed out over SCM_RIGHTS to a filtering `CONNECT` proxy in the supervisor, its only way out
 (6.4). Landlock filters ports, never addresses, and seccomp can't read a `sockaddr`, so nothing
-weaker can enforce a host. Until 6.4, an allow list limits TCP connects to its ports (Landlock)
-and `--explain` says hosts aren't enforced.
+weaker can enforce a host. Where the namespace can't be made, an allow list limits TCP connects
+to its ports (Landlock) and `cant` warns (maintainer's choice over refusing to run, 2026-12-03).
+
+**As built (6.4, `cant` 0.0.19).** The `cant` the user starts supervises (as for watched cants)
+and starts `cant` again. The listener handoff goes over a Unix socket in a fresh 0700
+directory named by `CANT_NETNS`, not an inherited socketpair: claiming an inherited descriptor
+by number needs `unsafe` (`OwnedFd::from_raw_fd`), which the crates forbid. The supervisor
+accepts only its own child (`SO_PEERCRED`) and removes the socket at once. `lo` comes up over
+netlink (`RTM_NEWLINK`), not `ioctl(SIOCSIFFLAGS)`, for the same reason. Inside, Landlock allows
+TCP connects only to the proxy's port; the user maps to itself (not root), so `execve` leaves
+the program no capabilities in its namespace. Rejected: refusing allow lists where namespaces
+don't work (breaks every networked can on stock Ubuntu until 6.5); letting `unix_sockets` with
+an allow list (systemd-resolved's socket resolves names around the proxy): refused in the
+manifest.
 
 **The proxy is its own crate, `cant-proxy`** (maintainer's choice): it parses bytes from the
 sandboxed program and decides where to connect, so it is kept small (threads and `std::net`, no

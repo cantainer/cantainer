@@ -175,11 +175,16 @@ addresses, trailing dots, `_`, `%`, `@`, brackets and names a resolver reads as 
 (`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list is
 refused: write `network = false`.
 
-**What is enforced today (cant 0.0.18):** TCP connections to the list's **ports** only, to any
-host (Landlock, kernel ABI ≥ 4; below that, nothing beyond `network = true`). **Hosts are not
-enforced yet**: that needs a user + network namespace and a filtering proxy
-(docs/NETWORK-ALLOWLIST.md, Phase 6 of the plan). `--explain` says exactly this, and whether
-this system can make the namespace (`host limits:`); `cant check` reports it too. In a
+**What is enforced:** where user + network namespaces work, only the listed **hosts**: the cant
+runs in its own network namespace with only loopback, and its one way out is a filtering
+`CONNECT` proxy that `cant` runs outside (docs/NETWORK-ALLOWLIST.md). The program gets
+`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `NODE_USE_ENV_PROXY=1` whatever
+`[env] pass` says; a user's own `http://` `HTTPS_PROXY` is chained through. A program that
+ignores the proxy can't connect at all. Refused connections are reported on stderr
+(`cant: gh may not reach other.com:443 (not in the allow list)`). Where the namespace can't be
+made, TCP connections to the list's **ports** only, to any host (Landlock, kernel ABI ≥ 4), with
+a warning naming the reason. `--explain` says which applies (`host limits:`); `cant check`
+reports it too. An allow list can't be combined with `unix_sockets = true`. In a
 container, `docker run --security-opt seccomp=cant-seccomp.json` (in `dist/` and the release
 files) lets it be made; don't add `apparmor=unconfined`, which brings Ubuntu's restriction back.
 
