@@ -5,7 +5,10 @@
 [![CI](https://github.com/cantainer/cantainer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cantainer/cantainer/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/github/cantainer/cantainer/graph/badge.svg?token=5LIS944P4C)](https://codecov.io/github/cantainer/cantainer)
 [![crates.io](https://img.shields.io/crates/v/cantainer.svg)](https://crates.io/crates/cantainer)
+[![Downloads](https://img.shields.io/crates/d/cantainer.svg)](https://crates.io/crates/cantainer)
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/cantainer.svg)](#license)
+[![Linux ≥ 6.2](https://img.shields.io/badge/linux-%E2%89%A5%206.2-blue)](#install)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-red)](SECURITY.md)
 
 **By default, you can't.**
@@ -95,6 +98,10 @@ pass = ["LANG", "LC_*"]
 ```
 
 ## MCP servers in a can
+
+<p align="center">
+  <img src="misc/can.png" width="360" alt="A can labelled cantainer, grep 3.11: program + libc + ld.so, manifest + SBOM. MAY: read (args only); not net; not ~/.ssh. sha256:71e5b8...">
+</p>
 
 Most MCP servers start as `npx -y some-server`: whatever npm resolves that day, running with
 all your rights. A **can** packs a program, its runtime and libraries, an SBOM and its
