@@ -441,7 +441,11 @@ handoff, injected proxy environment (`HTTPS_PROXY` and friends, `NODE_USE_ENV_PR
 Landlock connect only to the proxy port, seccomp closing datagram/raw/netlink sockets,
 `io_uring`, `setns` and `unshare`.
 
-**6.5 Distribution and CI (P1).** The `.deb` ships `/etc/apparmor.d/cant` (loaded in postinst,
+**6.5 Distribution and CI (P1).** **Done 2026-12-03** (unreleased, 0.0.19): as planned, plus
+`cant setup apparmor` refusing binaries others can write (GitHub's runners make
+`/usr/local/bin` writable by others, so CI uses `/usr/lib/cant-ci`); CI jobs `apparmor` (the
+`.deb` on stock Ubuntu: enforced, purge, setup) and `docker` (default seccomp: fallback;
+`cant-seccomp.json`: enforced). The `.deb` ships `/etc/apparmor.d/cant` (loaded in postinst,
 skipped on AppArmor 3); `cant setup apparmor` for `/usr/local/bin`; clear errors for `$HOME`
 installs. **Docker:** ship `cant-seccomp.json` (Moby's default plus `unshare` with only
 `CLONE_NEWUSER|CLONE_NEWNET`; in the repository as `dist/cant-seccomp.json`, made by `dev/docker-seccomp.py`) with the
@@ -467,6 +471,23 @@ to allow `unshare(USER|NET)` for allowlisted children is decided after the spike
   `GIT_PYTHON_GIT_EXECUTABLE=/usr/bin/git`.
 - The README table: every published can with its label in one line (Phase 5's done
   criterion).
+
+**6.9 User documentation site** (maintainer, 2026-12-03: "phase 6 or later"). Customer-facing
+docs built with MkDocs and published on GitHub Pages, so users stop learning Cantainer from the
+README and design notes. Propose a plan first; to settle then:
+- Content: install (per channel, with the Ubuntu AppArmor note), quickstart, running cants,
+  manifests (from MANIFEST.md), cans and `cant build` (CANFILE.md), MCP servers in a can,
+  network allow lists (what is enforced where, Docker), agents (AGENTS.md), CLI reference
+  generated from clap (the man pages' source), troubleshooting (`cant check` messages), FAQ.
+  Design notes (ARCHITECTURE.md, NETWORK-ALLOWLIST.md, plans) stay in the repository, linked.
+- One source: the site's pages are the user docs; the README shrinks to pitch, install and
+  links, so the two don't drift.
+- Tooling: MkDocs with Material, a pinned `requirements.txt`, `mkdocs build --strict` in CI
+  (broken links fail), deploy from `main` with the Pages Actions workflow.
+- Where: Pages already serves `cantainer/packages` at cantainer.github.io/packages (APT/RPM
+  repos); the site would be cantainer.github.io/cantainer from this repository, or the org
+  page cantainer.github.io (a `cantainer.github.io` repository), or a custom domain: the
+  maintainer's choice. Versioned docs (`mike`) only once there is a stable release.
 
 Done when: a can with `network.allow = ["api.github.com"]` reaches only that host on Ubuntu (with
 the `.deb`), Fedora and Debian, shows "unrestricted network" where it can't be enforced, and the

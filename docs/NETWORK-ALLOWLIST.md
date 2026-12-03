@@ -1,6 +1,6 @@
 # Network host allowlists: research and recommended approach
 
-Status: **decided (ARCHITECTURE.md); 6.1 spike (§10), 6.2 and 6.3 (`cant-proxy`, 0.0.18) and 6.4 (launch, ARCHITECTURE.md "As built") done, 6.5 next.** Written 2026-12-02 from a research session (five parallel
+Status: **decided (ARCHITECTURE.md); 6.1 spike (§10), 6.2 and 6.3 (`cant-proxy`, 0.0.18) 6.4 (launch, ARCHITECTURE.md "As built") and 6.5 (AppArmor profile in the `.deb`, `cant setup apparmor`, `cant-seccomp.json`, CI on stock Ubuntu and in Docker) done, 6.6 next.** Written 2026-12-02 from a research session (five parallel
 research tracks, source reading of the pinned recipe versions, two local measurements). It
 revisits [CANS.md](CANS.md) Decision A (host allowlist backlogged) and §7.3 (the smallest
 netns + proxy design). Per CLAUDE.md, the spike in §8 needs the maintainer's OK before it is

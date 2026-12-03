@@ -19,6 +19,15 @@ Security-relevant changes are listed under **Security**.
   the reason. `--explain` and `cant check` say which applies.
 - `cant_proxy::Decision`: the proxy's log callback gets structured decisions.
 
+- The `.deb` loads an AppArmor profile for `/usr/bin/cant` (Ubuntu 24.04+ allows user
+  namespaces, which allow lists need, only to programs with one), where AppArmor 4 is in use;
+  removing the package unloads it. Both packages ship it and `cant-seccomp.json` in
+  `/usr/share/cantainer`.
+- `cant setup apparmor [--print] [--remove]`: the same profile for a `cant` elsewhere, if only
+  root can write it and the directories above it.
+- The namespace hint names the fix for where `cant` is installed (load the package's profile,
+  `sudo PATH setup apparmor`, or why a user-writable path can't be covered).
+
 ### Changed
 
 - `cant-proxy` logs a refusal before it answers the client, so the reason comes before the

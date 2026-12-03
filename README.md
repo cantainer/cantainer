@@ -156,7 +156,7 @@ so a can's label says which:
 network = { allow = ["api.github.com"] }      # or false (none), or true (any host)
 ```
 
-| | Where user namespaces work | Elsewhere (e.g. stock Ubuntu ≥ 24.04 until 6.5's AppArmor profile, default Docker) |
+| | Where user namespaces work (Fedora, Debian, Ubuntu with the `.deb`, Docker with `cant-seccomp.json`) | Elsewhere (e.g. Ubuntu ≥ 24.04 with `cant` from cargo or Homebrew, Docker's default profile) |
 |---|---|---|
 | `network = false` | no IP sockets at all (seccomp, Landlock) | the same |
 | `network = { allow = [...] }` | only the listed **hosts**: the server runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup | TCP connects only to the listed **ports**, to any host, with a warning that says why hosts aren't enforced |
@@ -168,10 +168,17 @@ their APIs through the proxy by name; anything else was refused, and a program t
 proxy fails at once. It adds well under a millisecond to a launch.
 
 `cant run --explain` shows exactly what is enforced for a can, never more, and `cant check`
-says whether this system can make the namespace host limits need. On Ubuntu 24.04 and later
-that takes an AppArmor profile, which the `.deb` will install. In Docker, start the container
-with `--security-opt seccomp=cant-seccomp.json` (from [`dist/`](dist/cant-seccomp.json)): it
-allows a user and network namespace and nothing more. Don't add `apparmor=unconfined`.
+says whether this system can make the namespace host limits need, and if not, how to fix it. On
+Ubuntu 24.04 and later that takes an AppArmor profile for the `cant` binary: the `.deb` installs
+and loads it for `/usr/bin/cant`; for a copy in another directory only root can write (often
+`/usr/local/bin`), run `sudo /usr/local/bin/cant setup apparmor` (`--print` shows it first).
+A `cant` in a directory anyone but root can write (`cargo install`, Homebrew) can't safely get
+one: anything that can replace the binary would get its rights, so `cant` refuses. In Docker, start the container with `--security-opt
+seccomp=cant-seccomp.json` (a release file, in the packages as
+`/usr/share/cantainer/cant-seccomp.json`, and in [`dist/`](dist/cant-seccomp.json)): Docker's
+default profile plus a user and network namespace, nothing more. Don't add
+`apparmor=unconfined` (it brings Ubuntu's restriction back), `seccomp=unconfined`, `SYS_ADMIN`
+or `--privileged`.
 
 The published cans still say `network = true`; they get their allow lists when host limits
 ship, so that no label claims more than `cant` enforces.
@@ -241,6 +248,8 @@ repositories and the Homebrew tap start with version 0.0.2.
 
 Every channel installs the same static binary, built and signed by the
 [release workflow](docs/RELEASING.md), with shell completions and man pages (except cargo).
+On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile network allow
+lists need (see [The network](#the-network-what-a-server-may-reach)); `cant check` says whether they are enforced.
 
 ### Debian and Ubuntu (APT)
 

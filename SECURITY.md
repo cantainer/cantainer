@@ -68,6 +68,14 @@ design does about each, are in its section 10. In short:
   `CONNECT`, not the TLS SNI or `Host` header inside the tunnel: an allowed host that relays
   (a CDN front, an open proxy) is as far as a cant can reach. An allow list can't be combined
   with `unix_sockets = true` (local services such as systemd-resolved reach the network).
+- **The AppArmor profile** (`/etc/apparmor.d/cant`, from the `.deb`, or `cant setup
+  apparmor`) is `flags=(unconfined)` plus `userns`, attached to the `cant` binary's path only:
+  it lets `cant` create the user namespace Ubuntu otherwise refuses, and confines nothing (cant
+  confines what it runs with Landlock and seccomp). `cant setup apparmor` refuses a binary that
+  anyone but root could replace (the file or any directory above it not root-owned, or
+  writable by group or others), since whoever replaces it would get `userns`.
+  `cant-seccomp.json` is Docker's default profile plus `unshare` with only
+  `CLONE_NEWUSER|CLONE_NEWNET`.
 
 ## Known limitations
 

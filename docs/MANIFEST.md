@@ -184,9 +184,12 @@ ignores the proxy can't connect at all. Refused connections are reported on stde
 (`cant: gh may not reach other.com:443 (not in the allow list)`). Where the namespace can't be
 made, TCP connections to the list's **ports** only, to any host (Landlock, kernel ABI ≥ 4), with
 a warning naming the reason. `--explain` says which applies (`host limits:`); `cant check`
-reports it too. An allow list can't be combined with `unix_sockets = true`. In a
-container, `docker run --security-opt seccomp=cant-seccomp.json` (in `dist/` and the release
-files) lets it be made; don't add `apparmor=unconfined`, which brings Ubuntu's restriction back.
+reports it too, with the fix. An allow list can't be combined with `unix_sockets = true`. On
+Ubuntu 24.04+, the `.deb` loads the AppArmor profile `/usr/bin/cant` needs; for another
+root-only path, `sudo PATH setup apparmor`. In a container, `docker run --security-opt
+seccomp=cant-seccomp.json` (a release file, and `/usr/share/cantainer/cant-seccomp.json` in the
+packages) lets it be made; don't add `apparmor=unconfined`, which brings Ubuntu's restriction
+back.
 
 For nested cants, the inner cant gets only the entries both allow (a name under an allowed
 wildcard, the deeper of two wildcards, equal ports).

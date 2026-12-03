@@ -398,6 +398,17 @@ don't work (breaks every networked can on stock Ubuntu until 6.5); letting `unix
 an allow list (systemd-resolved's socket resolves names around the proxy): refused in the
 manifest.
 
+**Distribution (6.5).** The `.deb` ships the profile in `/usr/share/cantainer/apparmor/cant`
+and its postinst copies it to `/etc/apparmor.d/cant` and loads it only where AppArmor 4 is in
+use (`/etc/apparmor.d/abi/4.0`): an ABI 4.0 profile doesn't parse on AppArmor 3, which has no
+user-namespace restriction anyway; a failure never fails the install. Not a conffile, so
+AppArmor-3 systems never have it. `cant setup apparmor` covers other paths only when root alone
+can write the binary and every directory above it (GitHub's runners make `/usr/local/bin`
+writable by others: refused, correctly). One source: `packaging/apparmor/cant` equals
+`apparmor::profile` for `/usr/bin/cant`, tested. Rejected: `dh_apparmor` (no debhelper in the
+dpkg-deb build), shipping a profile for user-writable paths, recommending `aa-exec`, the
+sysctl, or `apparmor=unconfined` in Docker.
+
 **The proxy is its own crate, `cant-proxy`** (maintainer's choice): it parses bytes from the
 sandboxed program and decides where to connect, so it is kept small (threads and `std::net`, no
 async runtime), depends only on the manifest's canonicaliser (proxy and manifest agree on what a

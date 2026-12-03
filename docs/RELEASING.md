@@ -36,8 +36,11 @@ builds and publishes everything after a maintainer approves.
 
 `publish` steps:
 
-1. Build `.deb` and `.rpm` packages (`packaging/packages.sh`), sign the `.rpm` files, write
-   `SHA256SUMS` and its signature `SHA256SUMS.asc`.
+1. Build `.deb` and `.rpm` packages (`packaging/packages.sh`; both carry
+   `/usr/share/cantainer/{apparmor/cant,cant-seccomp.json}`, and the `.deb` loads the AppArmor
+   profile in postinst), sign the `.rpm` files, write `SHA256SUMS` and its signature
+   `SHA256SUMS.asc`. `cant-seccomp.json` (from the repository's `dist/`) is a release file too;
+   the step fails without it.
 2. **crates.io**: publish the seven crates in dependency order via Trusted Publishing (no stored
    token). Versions already on crates.io are skipped. A crate never published before stops the
    job (see "A new crate").
