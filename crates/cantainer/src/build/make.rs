@@ -924,6 +924,10 @@ mod tests {
         std::fs::write(&f, b"\x7fELF").expect("write");
         assert!(has_symtab(&f));
         assert!(has_symtab(&dir.path().join("missing")));
+        // Unknown counts as a library (no interpreter) for has_interpreter.
+        assert!(!has_interpreter(&dir.path().join("missing")));
+        std::fs::write(&f, b"\x7fELF").expect("write");
+        assert!(!has_interpreter(&f));
     }
 
     #[test]
@@ -1063,14 +1067,19 @@ mod tests {
 
     #[test]
     fn the_cache_follows_xdg_cache_home_when_it_is_absolute() {
-        // XDG_CACHE_HOME can't be set from a test without `unsafe`, so test the home default
-        // and what Env::new would do with each value.
+        // XDG_CACHE_HOME can't be set from a test without `unsafe`: Env::with takes its value.
         let home = Path::new("/home/u");
-        let env = Env::new(home);
-        match std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from) {
-            Some(p) if p.is_absolute() => assert_eq!(env.cache, p.join("cantainer/build")),
-            _ => assert_eq!(env.cache, home.join(".cache/cantainer/build")),
+        assert_eq!(
+            Env::with(home, Some("/xdg".into())).cache,
+            Path::new("/xdg/cantainer/build")
+        );
+        for relative in [Some("xdg".into()), None] {
+            assert_eq!(
+                Env::with(home, relative).cache,
+                home.join(".cache/cantainer/build")
+            );
         }
+        let _ = Env::new(home);
         // Any path survives the trip into the strip manifest and back.
         for p in ["/tmp/a\"b", "/tmp/it's", "/tmp/a'b\"c", "/tmp/plain"] {
             let v: toml::Table = toml::from_str(&format!("x = {}", toml_string(p))).expect("toml");

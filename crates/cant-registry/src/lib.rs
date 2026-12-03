@@ -830,6 +830,89 @@ pub fn installed(
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn installed_cans_are_found_by_reference() {
+        let data = tempfile::tempdir().expect("tempdir");
+        let zero = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        let tagged = parse("localhost:9/x:1").expect("ref");
+        let pinned = parse(&format!("localhost:9/x@{zero}")).expect("ref");
+        let latest = parse("localhost:9/x").expect("ref");
+        assert!(ref_path(data.path(), &tagged).ends_with("localhost:9/x/tag-1"));
+        assert!(
+            ref_path(data.path(), &pinned)
+                .ends_with(format!("localhost:9/x/{}", zero.replace(':', "-")))
+        );
+        assert!(ref_path(data.path(), &latest).ends_with("localhost:9/x/tag-latest"));
+        // Not pulled: none.
+        assert!(installed(data.path(), &tagged).expect("none").is_none());
+        // A record that's cut short, or names no digest: corrupt.
+        let path = ref_path(data.path(), &tagged);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, "only one line\n").expect("write");
+        assert!(
+            installed(data.path(), &tagged)
+                .expect_err("short")
+                .to_string()
+                .contains("corrupt")
+        );
+        std::fs::write(&path, "a\nnot-a-digest\n").expect("write");
+        assert!(
+            installed(data.path(), &tagged)
+                .expect_err("digest")
+                .to_string()
+                .contains("corrupt")
+        );
+        // A record whose can has been removed since: none.
+        std::fs::write(&path, format!("{zero}\n{zero}\n")).expect("write");
+        assert!(installed(data.path(), &tagged).expect("gone").is_none());
+    }
+
+    #[test]
+    fn a_push_is_checked_before_anything_is_sent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let quiet = |_: Event| {};
+        let attempt = |r: &str, tags: &[&str], layout: &Path| {
+            let tags: Vec<String> = tags.iter().map(ToString::to_string).collect();
+            push(
+                layout,
+                &parse(r).expect("reference"),
+                &tags,
+                &RegistryAuth::Anonymous,
+                &quiet,
+            )
+            .expect_err(r)
+            .to_string()
+        };
+        let zero = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        let e = attempt(&format!("localhost:9/x@{zero}"), &[], dir.path());
+        assert!(e.contains("push needs a tag"), "{e}");
+        let e = attempt("localhost:9/x:1", &[".bad"], dir.path());
+        assert!(e.contains("`.bad` isn't a tag"), "{e}");
+        let e = attempt("localhost:9/x:1", &[], dir.path());
+        assert!(
+            e.contains(&dir.path().display().to_string()),
+            "no index.json: {e}"
+        );
+        std::fs::write(
+            dir.path().join("index.json"),
+            r#"{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}"#,
+        )
+        .expect("write");
+        let e = attempt("localhost:9/x:1", &[], dir.path());
+        assert!(e.contains("exactly one can"), "{e}");
+        std::fs::write(
+            dir.path().join("index.json"),
+            format!(
+                r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{zero}","size":1}}]}}"#
+            ),
+        )
+        .expect("write");
+        let e = attempt("localhost:9/x:1", &[], dir.path());
+        assert!(e.contains("expected a can index"), "{e}");
+        assert!(parse("not a reference").is_err());
+    }
+
     #[test]
     fn tags_follow_the_distribution_spec() {
         let longest = "x".repeat(128);

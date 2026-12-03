@@ -273,13 +273,9 @@ impl<'de> Deserialize<'de> for Network {
                 let mut env = None;
                 while let Some(key) = m.next_key::<String>()? {
                     match key.as_str() {
-                        "allow" if allow.is_none() => allow = Some(m.next_value::<Vec<String>>()?),
-                        "allow_env" if env.is_none() => env = Some(m.next_value::<Vec<String>>()?),
-                        "allow" | "allow_env" => {
-                            return Err(serde::de::Error::custom(format!(
-                                "duplicate field `{key}`"
-                            )));
-                        }
+                        // TOML refuses a key given twice before this sees it.
+                        "allow" => allow = Some(m.next_value::<Vec<String>>()?),
+                        "allow_env" => env = Some(m.next_value::<Vec<String>>()?),
                         other => {
                             return Err(serde::de::Error::unknown_field(
                                 other,
@@ -716,14 +712,10 @@ impl Manifest {
                     "contains a NUL byte".into(),
                 );
             } else if arg.starts_with("$CAN") {
-                // Expanded at run time, so it must be a well-formed path inside the can.
-                match PathSpec::parse(arg, false) {
-                    Ok(PathSpec::Can(_)) => {}
-                    Ok(_) => bad(
-                        format!("entrypoint.args[{i}]"),
-                        "must be `$CAN` or `$CAN/...`".into(),
-                    ),
-                    Err(e) => bad(format!("entrypoint.args[{i}]"), e),
+                // Expanded at run time, so it must be a well-formed path inside the can
+                // (anything starting with `$CAN` parses as one, or not at all).
+                if let Err(e) = PathSpec::parse(arg, false) {
+                    bad(format!("entrypoint.args[{i}]"), e);
                 }
             }
         }
@@ -1009,6 +1001,65 @@ pass = ["LANG", "LC_*"]
             Err(ManifestError::Invalid(p)) => p,
             other => panic!("expected validation failure, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn every_field_is_checked() {
+        let base = |top: &str, rest: &str| {
+            format!(
+                "manifest_version = 1\nname = \"m\"\nversion = \"0\"\n{top}\n[entrypoint]\n{rest}"
+            )
+        };
+        for (text, field, want) in [
+            (
+                base(
+                    &format!("description = \"{}\"", "x".repeat(600)),
+                    "path = \"cat\"",
+                ),
+                "description",
+                "one line",
+            ),
+            (
+                base("", "path = \"$CWD\""),
+                "entrypoint.path",
+                "must be an absolute path",
+            ),
+            (base("", "path = \"\""), "entrypoint.path", "path is empty"),
+            (
+                base("", "path = \"cat\"\nargs = [\"a\\u0000b\"]"),
+                "entrypoint.args[0]",
+                "NUL",
+            ),
+            (
+                base("", "path = \"cat\"\nargs = [\"$CANDY\"]"),
+                "entrypoint.args[0]",
+                "only the `$CWD` and `$CAN` variables",
+            ),
+            (
+                base("", "path = \"cat\"\n[env]\nset = { A = \"x\\u0000\" }"),
+                "env.set.A",
+                "NUL",
+            ),
+            (
+                base("", "path = \"cat\"\n[env]\nset = { A = \"$CWD/*\" }"),
+                "env.set.A",
+                "not a single path",
+            ),
+        ] {
+            let p = problems_of(&text);
+            let found = p
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                found.contains(field) && found.contains(want),
+                "{field}: wanted {want:?} in:\n{found}"
+            );
+        }
+        let e = Manifest::from_file(std::path::Path::new("/no/such/manifest.toml"))
+            .expect_err("missing");
+        assert!(e.to_string().contains("/no/such/manifest.toml"), "{e}");
     }
 
     #[test]

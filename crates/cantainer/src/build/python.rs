@@ -693,6 +693,21 @@ mod tests {
         assert!(bad("https://x/x-1.tar.gz", &sha).contains("source distribution"));
         assert!(bad("https://x/x-1-py3-none-any.whl", "md5").contains("SHA-256"));
         assert!(wheels(&serde_json::json!({})).is_err());
+        for (item, want) in [
+            (serde_json::json!({"metadata": {}}), "without a name"),
+            (
+                serde_json::json!({"metadata": {"name": "x"}}),
+                "x has no version",
+            ),
+            (
+                serde_json::json!({"metadata": {"name": "x", "version": "1"}}),
+                "x has no URL",
+            ),
+        ] {
+            let e = wheels(&serde_json::json!({"install": [item]})).expect_err(want);
+            assert!(e.contains(want), "{e}");
+        }
+        assert!(platform_args("riscv64", "3.12.16").is_err());
         assert_eq!(
             license(&serde_json::json!({"license": "Apache-2.0"})).as_deref(),
             Some("Apache-2.0")

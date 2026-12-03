@@ -403,6 +403,33 @@ pub(crate) mod tests {
         let mut truncated = ar(&[("data.tar.xz", b"0123456789")]);
         truncated.truncate(truncated.len() - 4);
         assert!(read_bytes(&truncated).is_err());
+        // Broken ar member headers: short, bad magic, bad name, bad size; an odd-sized member
+        // before the data is skipped with its padding byte.
+        let header = |name: &[u8], size: &[u8], end: &[u8]| {
+            let mut h = b"!<arch>\n".to_vec();
+            let mut field = |v: &[u8], width: usize| {
+                h.extend_from_slice(v);
+                h.extend(std::iter::repeat_n(b' ', width - v.len()));
+            };
+            field(name, 16);
+            field(b"0", 32);
+            field(size, 10);
+            h.extend_from_slice(end);
+            h
+        };
+        for (bytes, want) in [
+            (b"!<arch>\nshort".to_vec(), "truncated ar member header"),
+            (header(b"data.tar", b"1", b"xx"), "bad ar member header"),
+            (header(b"\xff", b"1", b"`\n"), "bad ar member name"),
+            (header(b"data.tar", b"x", b"`\n"), "bad ar member size"),
+        ] {
+            assert_eq!(data_member(&bytes).map(|_| ()), Err(want.to_string()));
+        }
+        let mut odd = header(b"debian-binary", b"1", b"`\n");
+        odd.extend_from_slice(b"x\n");
+        odd.extend(header(b"data.tar", b"2", b"`\n").split_off(8));
+        odd.extend_from_slice(b"ok");
+        assert_eq!(data_member(&odd), Ok(("data.tar", &b"ok"[..])));
         let e = read_bytes(&deb(&[("../escape", 0o644, b"x")]))
             .map(|_| ())
             .expect_err("escape");
