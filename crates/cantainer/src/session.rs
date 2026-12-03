@@ -749,6 +749,56 @@ mod tests {
     }
 
     #[test]
+    fn running_sessions_and_states_refuse_what_they_must() {
+        if !isolated() {
+            return;
+        }
+        let f = fx();
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        let id = s.short().to_string();
+        // Still running (this process is its supervisor): diff says so, revert refuses.
+        let running = find(&f.home, &id).expect("find");
+        assert!(describe(&running).expect("diff").contains("still running"));
+        let e = revert(find(&f.home, &id).expect("find"), false).expect_err("running");
+        assert!(e.contains("is still running"), "{e}");
+        assert!(
+            pending(&f.home, &f.work).is_empty(),
+            "a live session isn't pending"
+        );
+        // The supervisor died before checking: the next look finishes the session.
+        std::fs::remove_file(s.path.join("running")).expect("rm");
+        plant(&f);
+        let open = pending(&f.home, &f.work);
+        assert_eq!(open.len(), 1, "finished by pending");
+        drop(before);
+        // keep: only an open session, once.
+        let kept = keep(find(&f.home, &id).expect("find")).expect("keep");
+        assert!(kept.starts_with("kept the changes of session"), "{kept}");
+        let e = keep(find(&f.home, &id).expect("find")).expect_err("kept");
+        assert!(
+            e.contains("is kept, not open") || e.contains("not open"),
+            "{e}"
+        );
+        // Lookups that can't name one session.
+        let e = find(&f.home, "zz").expect_err("not hex");
+        assert!(e.contains("is not a session ID"), "{e}");
+        let e = find(&f.home, &"0".repeat(MIN_PREFIX.max(4))).expect_err("none");
+        assert!(
+            e.contains("no session") || e.contains("sessions start with"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn ages_read_like_people_say_them() {
+        let t = now();
+        assert_eq!(ago(t), "just now");
+        assert_eq!(ago(t - 120), "2 min ago");
+        assert_eq!(ago(t - 2 * 3600), "2 h ago");
+        assert_eq!(ago(t - 3 * 86400), "3 days ago");
+    }
+
+    #[test]
     fn unchanged_run_leaves_no_session() {
         if !isolated() {
             return;

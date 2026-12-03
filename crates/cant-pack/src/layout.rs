@@ -657,3 +657,55 @@ pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<Merged, Error> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bytes xz can't shrink (xorshift output).
+    fn noise(n: usize) -> Vec<u8> {
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x.to_le_bytes()[0]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn files_are_stored_compressed_only_when_that_pays() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let w = Writer::create(&dir.path().join("can")).expect("writer");
+        assert!(
+            Writer::create(&dir.path().join("can")).is_err(),
+            "must not exist yet"
+        );
+        let random = dir.path().join("random");
+        std::fs::write(&random, noise(64 * 1024)).expect("write");
+        let (desc, d, size) = w.put_file_compressed(&random).expect("put");
+        assert_eq!(desc.media_type, FILE_MEDIA_TYPE, "noise is kept as it is");
+        assert_eq!((desc.size, size), (64 * 1024, 64 * 1024));
+        assert_eq!(desc.digest, d.to_string());
+        let text = dir.path().join("text");
+        std::fs::write(&text, "the same line again\n".repeat(5000)).expect("write");
+        let (desc, _, size) = w.put_file_compressed(&text).expect("put");
+        assert_eq!(desc.media_type, FILE_XZ_MEDIA_TYPE);
+        assert!(desc.size < size / 10, "{} of {size}", desc.size);
+        // The same files again: the blobs are already there.
+        assert_eq!(
+            w.put_file_compressed(&random).expect("again").0,
+            w.put_file_compressed(&random).expect("again").0
+        );
+        assert_eq!(
+            w.put_file_compressed(&text).expect("again").0.media_type,
+            FILE_XZ_MEDIA_TYPE
+        );
+        let bundle = w.put_bundle_compressed(&random).expect("bundle").0;
+        assert_eq!(bundle.media_type, BUNDLE_MEDIA_TYPE);
+        // A file that isn't there.
+        assert!(w.put_file_compressed(&dir.path().join("missing")).is_err());
+    }
+}

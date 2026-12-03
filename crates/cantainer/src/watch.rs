@@ -721,6 +721,48 @@ mod tests {
     }
 
     #[test]
+    fn big_files_fifos_deep_trees_and_bad_snapshots() {
+        let (_d, work) = project();
+        // A hook bigger than MAX_BLOB: hashed, its content not kept.
+        let big = work.join(".git/hooks/pre-commit");
+        std::fs::write(
+            &big,
+            vec![b'x'; usize::try_from(MAX_BLOB).expect("size") + 1],
+        )
+        .expect("big");
+        // A FIFO among the hooks is "other".
+        let fifo = work.join(".git/hooks/pipe");
+        let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+        // A tree deeper than TREE_DEPTH under .githooks.
+        let mut deep = work.join(".githooks");
+        for n in 0..=TREE_DEPTH + 1 {
+            deep = deep.join(format!("d{n}"));
+        }
+        std::fs::create_dir_all(&deep).expect("deep");
+        let snap = collect(&work);
+        let e = &snap.entries[".git/hooks/pre-commit"];
+        assert_eq!(e.kind, FileKind::File);
+        assert!(e.content.is_none(), "too big to keep");
+        if made.is_ok_and(|s| s.success()) {
+            assert_eq!(snap.entries[".git/hooks/pipe"].kind, FileKind::Other);
+        }
+        assert!(snap.truncated, "the deep tree was cut off");
+        // Saved and loaded back; a damaged index is refused.
+        let dir = work.join("saved");
+        save(&dir, &snap).expect("save");
+        assert_eq!(load(&dir).expect("load").entries.len(), snap.entries.len());
+        for bad in [
+            "v2 nope\n",
+            "v1 truncated=0\nonly-two fields\n",
+            "v1 truncated=0\nd nokind 644 a\n",
+        ] {
+            std::fs::write(dir.join("index"), bad).expect("write");
+            let e = load(&dir).expect_err(bad);
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{bad}");
+        }
+    }
+
+    #[test]
     fn nothing_changed_is_nothing() {
         let (_d, w) = project();
         let a = collect(&w);

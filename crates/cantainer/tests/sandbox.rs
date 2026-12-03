@@ -1347,6 +1347,50 @@ fn run_tool(f: &Fixture, m: &Path, script: &str) -> Output {
 }
 
 #[test]
+fn a_supervised_cant_passes_on_a_signal_and_dies_from_it() {
+    use std::os::unix::process::ExitStatusExt;
+    if !library_ready(&["sh", "git", "sleep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    git_init(&f);
+    let m = project_shell(&f);
+    // The project shell is watched, so `cant` supervises it. stdin isn't a terminal, so the
+    // supervisor forwards SIGTERM (and SIGINT) to the program.
+    let mut child = f
+        .command(&[
+            "run",
+            m.to_str().expect("utf8"),
+            "-c",
+            "echo ready; exec sleep 30",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(child.stdout.take().expect("stdout")),
+        &mut line,
+    )
+    .expect("ready");
+    assert_eq!(line.trim(), "ready");
+    let started = std::time::Instant::now();
+    let killed = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("kill");
+    assert!(killed.success());
+    let status = child.wait().expect("wait");
+    assert_eq!(status.signal(), Some(15), "{status:?}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "sleep wasn't stopped"
+    );
+}
+
+#[test]
 fn watched_cant_changes_are_reported_and_revertible() {
     if !library_ready(&["sh", "git", "cat"]) {
         return;
