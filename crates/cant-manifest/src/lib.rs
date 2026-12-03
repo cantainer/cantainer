@@ -135,6 +135,9 @@ pub enum OperandKind {
     R,
     /// Operands are files or directories to read and write.
     Rw,
+    /// Operands that are `http://` or `https://` URLs add their host to the allow list; other
+    /// operands add nothing. Needs `capabilities.network = { allow = [...] }`.
+    Url,
 }
 
 /// Treatment of the value of an option.
@@ -147,6 +150,8 @@ pub enum OptionKind {
     R,
     /// The value is a file or directory to read and write.
     Rw,
+    /// The value is a URL whose host joins the allow list (see [`OperandKind::Url`]).
+    Url,
 }
 
 /// Declared capabilities.
@@ -184,7 +189,12 @@ pub enum Network {
     #[default]
     Off,
     On,
-    Allow(Vec<String>),
+    /// `{ allow = [...], allow_env = [...] }`: the listed hosts, plus the host each named
+    /// variable holds (a URL or `host[:port]`) when it is set.
+    Allow {
+        hosts: Vec<String>,
+        env: Vec<String>,
+    },
 }
 
 impl Network {
@@ -197,13 +207,21 @@ impl Network {
     /// left out (a validated manifest has none).
     pub fn allow_list(&self) -> Option<Vec<net::HostPort>> {
         match self {
-            Network::Allow(entries) => Some(
-                entries
+            Network::Allow { hosts, .. } => Some(
+                hosts
                     .iter()
                     .filter_map(|e| net::HostPort::parse(e).ok())
                     .collect(),
             ),
             _ => None,
+        }
+    }
+
+    /// The variables whose values name allowed hosts (`allow_env`).
+    pub fn allow_env(&self) -> &[String] {
+        match self {
+            Network::Allow { env, .. } => env,
+            _ => &[],
         }
     }
 }
@@ -220,9 +238,14 @@ impl Serialize for Network {
         match self {
             Network::Off => s.serialize_bool(false),
             Network::On => s.serialize_bool(true),
-            Network::Allow(entries) => {
-                let mut t = s.serialize_struct("Network", 1)?;
-                t.serialize_field("allow", entries)?;
+            Network::Allow { hosts, env } => {
+                let mut t = s.serialize_struct("Network", 2)?;
+                t.serialize_field("allow", hosts)?;
+                if env.is_empty() {
+                    t.skip_field("allow_env")?;
+                } else {
+                    t.serialize_field("allow_env", env)?;
+                }
                 t.end()
             }
         }
@@ -235,7 +258,9 @@ impl<'de> Deserialize<'de> for Network {
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = Network;
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("`false`, `true` or `{ allow = [\"host:port\", ...] }`")
+                f.write_str(
+                    "`false`, `true` or `{ allow = [\"host:port\", ...], allow_env = [\"VAR\", ...] }`",
+                )
             }
             fn visit_bool<E>(self, on: bool) -> Result<Network, E> {
                 Ok(on.into())
@@ -245,16 +270,29 @@ impl<'de> Deserialize<'de> for Network {
                 mut m: A,
             ) -> Result<Network, A::Error> {
                 let mut allow = None;
+                let mut env = None;
                 while let Some(key) = m.next_key::<String>()? {
                     match key.as_str() {
                         "allow" if allow.is_none() => allow = Some(m.next_value::<Vec<String>>()?),
-                        "allow" => return Err(serde::de::Error::duplicate_field("allow")),
-                        other => return Err(serde::de::Error::unknown_field(other, &["allow"])),
+                        "allow_env" if env.is_none() => env = Some(m.next_value::<Vec<String>>()?),
+                        "allow" | "allow_env" => {
+                            return Err(serde::de::Error::custom(format!(
+                                "duplicate field `{key}`"
+                            )));
+                        }
+                        other => {
+                            return Err(serde::de::Error::unknown_field(
+                                other,
+                                &["allow", "allow_env"],
+                            ));
+                        }
                     }
                 }
-                allow
-                    .map(Network::Allow)
-                    .ok_or_else(|| serde::de::Error::missing_field("allow"))
+                let hosts = allow.ok_or_else(|| serde::de::Error::missing_field("allow"))?;
+                Ok(Network::Allow {
+                    hosts,
+                    env: env.unwrap_or_default(),
+                })
             }
         }
         d.deserialize_any(V)
@@ -785,7 +823,38 @@ impl Manifest {
                 bad(format!("capabilities.cants[{i}]"), e);
             }
         }
-        if let Network::Allow(entries) = &self.capabilities.network {
+        let url_args = self.args.operands == OperandKind::Url
+            || self.args.options.values().any(|k| *k == OptionKind::Url);
+        if url_args && self.capabilities.network.allow_list().is_none() {
+            bad(
+                "args".into(),
+                "URL arguments add hosts to an allow list; they need `capabilities.network = { \
+                 allow = [...] }`"
+                    .into(),
+            );
+        }
+        if let Network::Allow {
+            hosts: entries,
+            env,
+        } = &self.capabilities.network
+        {
+            let patterns = self.env_patterns();
+            for (i, name) in env.iter().enumerate() {
+                let field = format!("capabilities.network.allow_env[{i}]");
+                if let Err(e) = validate_env_name(name) {
+                    bad(field, e);
+                } else if !self.env.set.contains_key(name)
+                    && !patterns.iter().any(|p| p.matches(name))
+                {
+                    bad(
+                        field,
+                        format!(
+                            "`{name}` isn't passed to the program (`[env] pass`) or set by `[env] \
+                             set`: the program must see the host it was allowed"
+                        ),
+                    );
+                }
+            }
             if self.capabilities.unix_sockets {
                 bad(
                     "capabilities.network.allow".into(),
@@ -795,10 +864,12 @@ impl Manifest {
                         .into(),
                 );
             }
-            if entries.is_empty() {
+            if entries.is_empty() && env.is_empty() && !url_args {
                 bad(
                     "capabilities.network.allow".into(),
-                    "is empty; write `network = false` for no network".into(),
+                    "is empty; write `network = false` for no network (an empty list needs \
+                     `allow_env` or URL arguments to add hosts)"
+                        .into(),
                 );
             }
             let mut seen = std::collections::BTreeSet::new();
@@ -1342,12 +1413,76 @@ pass = ["*", "LD_PRELOAD", "L*", "9X"]
             "{}",
             p[0]
         );
+        // allow_env: the variables must reach the program; with them, `allow` may be empty.
+        let env = |net: &str, env: &str| {
+            CAT.replace("operands = \"r\"", "")
+                .replace(
+                    "[env]",
+                    &format!("[capabilities]\nnetwork = {net}\n\n[env]"),
+                )
+                .replace("pass = [\"LANG\", \"LC_*\"]", env)
+        };
+        let ok = env(
+            r#"{ allow = [], allow_env = ["GRAFANA_URL", "GH_HOST"] }"#,
+            "pass = [\"GRAFANA_*\"]\nset = { GH_HOST = \"ghe.corp.com\" }",
+        );
+        let m = Manifest::from_toml_str(&ok).expect("allow_env");
+        assert_eq!(
+            m.capabilities.network.allow_env(),
+            ["GRAFANA_URL", "GH_HOST"]
+        );
+        assert_eq!(m.capabilities.network.allow_list(), Some(Vec::new()));
+        let text = toml::to_string(&m).expect("ser");
+        assert!(text.contains("allow_env = ["), "{text}");
+        assert_eq!(Manifest::from_toml_str(&text).expect("again"), m);
+        assert!(Network::On.allow_env().is_empty());
+        let p = problems_of(&env(
+            r#"{ allow = ["a.com"], allow_env = ["NOT_PASSED", "bad-name"] }"#,
+            "pass = [\"LANG\"]",
+        ));
+        let text = p
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            text.contains("allow_env[0]: `NOT_PASSED` isn't passed to the program"),
+            "{text}"
+        );
+        assert!(text.contains("allow_env[1]:"), "{text}");
+        let e = toml::from_str::<Network>("allow = []\nallow_env = []\nallow_env = []")
+            .expect_err("duplicate");
+        assert!(e.to_string().contains("duplicate"), "{e}");
+        // URL arguments: they need an allow list, and let it be empty.
+        let url = |net: &str, args: &str| {
+            CAT.replace("operands = \"r\"", args).replace(
+                "[env]",
+                &format!("[capabilities]\nnetwork = {net}\n\n[env]"),
+            )
+        };
+        assert!(Manifest::from_toml_str(&url("{ allow = [] }", "operands = \"url\"")).is_ok());
+        assert!(
+            Manifest::from_toml_str(&url(
+                "{ allow = [] }",
+                "[args.options]\n\"--url\" = \"url\""
+            ))
+            .is_ok()
+        );
+        let p = problems_of(&url("true", "operands = \"url\""));
+        assert!(
+            p[0].to_string().contains("URL arguments add hosts"),
+            "{}",
+            p[0]
+        );
         // A list that didn't validate still gives the entries that parse.
         assert_eq!(
-            Network::Allow(vec!["a.com".into(), "!".into()])
-                .allow_list()
-                .expect("list")
-                .len(),
+            Network::Allow {
+                hosts: vec!["a.com".into(), "!".into()],
+                env: Vec::new()
+            }
+            .allow_list()
+            .expect("list")
+            .len(),
             1
         );
     }

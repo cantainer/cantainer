@@ -220,9 +220,225 @@ pub fn canonical_name(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
+/// What a host the user names (`--allow-host`, a URL argument, an `allow_env` variable) points
+/// at: a canonical name (`localhost` included) or an IP address. Unlike a manifest's entries,
+/// no wildcards, and IP addresses are allowed: users name their own private hosts.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UserTarget {
+    Name(String),
+    Ip(std::net::IpAddr),
+}
+
+/// A host and port the user named.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserHost {
+    pub host: UserTarget,
+    pub port: u16,
+}
+
+impl UserHost {
+    /// Parses `host`, `host:port`, `1.2.3.4[:port]` or `[v6][:port]`; a bare host means port
+    /// 443. Names follow [`canonical_name`]; IPv4 must be a plain dotted quad and IPv6 has no
+    /// zone (`%eth0`).
+    pub fn parse(entry: &str) -> Result<Self, String> {
+        Self::parse_with_port(entry, DEFAULT_PORT)
+    }
+
+    fn parse_with_port(entry: &str, default: u16) -> Result<Self, String> {
+        if entry.is_empty() {
+            return Err("is empty".into());
+        }
+        if !entry.is_ascii() {
+            return Err("must be ASCII (write international names in Punycode, xn--...)".into());
+        }
+        if let Some(rest) = entry.strip_prefix('[') {
+            let (ip, after) = rest
+                .split_once(']')
+                .ok_or_else(|| format!("`{entry}` has no closing `]`"))?;
+            let ip: std::net::Ipv6Addr = ip
+                .parse()
+                .map_err(|_| format!("`[{ip}]` is not an IPv6 address"))?;
+            let port = match after {
+                "" => default,
+                _ => match after.strip_prefix(':') {
+                    Some(p) => parse_port(p)?,
+                    None => return Err(format!("`{entry}` has text after `]`")),
+                },
+            };
+            return Ok(UserHost {
+                host: UserTarget::Ip(ip.into()),
+                port,
+            });
+        }
+        if entry.matches(':').count() > 1 {
+            return Err("an IPv6 address goes in brackets: `[fd00::1]:443`".into());
+        }
+        let (host, port) = match entry.split_once(':') {
+            Some((h, p)) => (h, parse_port(p)?),
+            None => (entry, default),
+        };
+        let host = match host.parse::<std::net::Ipv4Addr>() {
+            Ok(ip) => UserTarget::Ip(ip.into()),
+            Err(_) => UserTarget::Name(canonical_name(host)?.to_string()),
+        };
+        Ok(UserHost { host, port })
+    }
+
+    /// The host and port of an `http://` or `https://` URL (default port 80 or 443). Strict:
+    /// no user name or password, the host as [`UserHost::parse`] reads it (case folded).
+    pub fn from_url(url: &str) -> Result<Self, String> {
+        let (scheme, rest) = url
+            .split_once("://")
+            .ok_or_else(|| format!("`{url}` is not a URL (http:// or https://)"))?;
+        let default = match scheme.to_ascii_lowercase().as_str() {
+            "https" => 443,
+            "http" => 80,
+            _ => {
+                return Err(format!(
+                    "`{url}`: only http:// and https:// URLs name a host"
+                ));
+            }
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(format!("`{url}` has a user name or password; leave it out"));
+        }
+        Self::parse_with_port(&authority.to_ascii_lowercase(), default)
+            .map_err(|e| format!("`{url}`: {e}"))
+    }
+
+    /// A value of an `allow_env` variable: a URL, or a host as for [`UserHost::parse`].
+    pub fn from_env_value(value: &str) -> Result<Self, String> {
+        if value.contains("://") {
+            Self::from_url(value)
+        } else {
+            Self::parse(value)
+        }
+    }
+
+    /// Whether this is the name `name` (canonical) and `port`.
+    pub fn matches_name(&self, name: &str, port: u16) -> bool {
+        self.port == port && matches!(&self.host, UserTarget::Name(n) if n == name)
+    }
+
+    /// Whether this is the address `ip` and `port`.
+    pub fn matches_ip(&self, ip: std::net::IpAddr, port: u16) -> bool {
+        self.port == port && self.host == UserTarget::Ip(ip)
+    }
+}
+
+impl fmt::Display for UserHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.host {
+            UserTarget::Name(n) => write!(f, "{n}:{}", self.port),
+            UserTarget::Ip(std::net::IpAddr::V4(ip)) => write!(f, "{ip}:{}", self.port),
+            UserTarget::Ip(std::net::IpAddr::V6(ip)) => write!(f, "[{ip}]:{}", self.port),
+        }
+    }
+}
+
+impl serde::Serialize for UserHost {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for UserHost {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        UserHost::parse(&text).map_err(|e| serde::de::Error::custom(format!("`{text}` {e}")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_the_user_names() {
+        let u = |s: &str| UserHost::parse(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+        let ip = |s: &str| UserTarget::Ip(s.parse().expect("ip"));
+        assert_eq!(u("grafana.corp.com").to_string(), "grafana.corp.com:443");
+        assert_eq!(u("localhost:3000").to_string(), "localhost:3000");
+        assert_eq!(u("10.0.0.5:6443").host, ip("10.0.0.5"));
+        assert_eq!(u("10.0.0.5").port, 443);
+        assert_eq!(u("[fd00::1]:8443").to_string(), "[fd00::1]:8443");
+        assert_eq!(u("[fd00::1]").port, 443);
+        for (bad, why) in [
+            ("", "is empty"),
+            ("bücher.de", "ASCII"),
+            ("[fd00::1", "no closing"),
+            ("[nope]", "not an IPv6"),
+            ("[fd00::1]x", "text after"),
+            ("fd00::1", "in brackets"),
+            ("[fe80::1%eth0]", "not an IPv6"),
+            ("127.1", "reads as an IP address"),
+            ("01.2.3.4", "reads as an IP address"),
+            ("*.corp.com", "contains `*`"),
+            ("Corp.com", "lowercase"),
+            ("a.com:0", "port"),
+        ] {
+            let e = UserHost::parse(bad).expect_err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        let h = u("a.com:8443");
+        assert!(h.matches_name("a.com", 8443) && !h.matches_name("a.com", 443));
+        assert!(!h.matches_ip("10.0.0.5".parse().expect("ip"), 8443));
+        let h = u("10.0.0.5:6443");
+        assert!(h.matches_ip("10.0.0.5".parse().expect("ip"), 6443));
+        assert!(!h.matches_name("10.0.0.5", 6443));
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct W {
+            h: UserHost,
+        }
+        let text = toml::to_string(&W {
+            h: u("[fd00::1]:1"),
+        })
+        .expect("ser");
+        assert_eq!(text.trim(), "h = \"[fd00::1]:1\"");
+        assert_eq!(toml::from_str::<W>(&text).expect("de").h, u("[fd00::1]:1"));
+        assert!(toml::from_str::<W>("h = \"*.a.com\"").is_err());
+    }
+
+    #[test]
+    fn hosts_of_urls() {
+        let url = |s: &str| UserHost::from_url(s).unwrap_or_else(|e| panic!("{s}: {e}"));
+        assert_eq!(
+            url("https://mcp.example.com/mcp").to_string(),
+            "mcp.example.com:443"
+        );
+        assert_eq!(
+            url("http://Grafana.Corp.com:3000/").to_string(),
+            "grafana.corp.com:3000"
+        );
+        assert_eq!(url("HTTP://localhost").to_string(), "localhost:80");
+        assert_eq!(
+            url("https://10.0.0.5:6443?x#y").to_string(),
+            "10.0.0.5:6443"
+        );
+        assert_eq!(url("https://[fd00::1]/a").to_string(), "[fd00::1]:443");
+        for (bad, why) in [
+            ("mcp.example.com", "not a URL"),
+            ("ftp://a.com", "only http"),
+            ("https://user:pw@a.com/", "user name or password"),
+            ("https://a%2ecom/", "contains `%`"),
+            ("https://", "is empty"),
+            ("https://a.com:99999/", "port"),
+        ] {
+            let e = UserHost::from_url(bad).expect_err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        assert_eq!(
+            UserHost::from_env_value("https://ghe.corp.com").expect("url"),
+            url("https://ghe.corp.com")
+        );
+        assert_eq!(
+            UserHost::from_env_value("ghe.corp.com")
+                .expect("host")
+                .to_string(),
+            "ghe.corp.com:443"
+        );
+    }
 
     fn ok(s: &str) -> HostPort {
         HostPort::parse(s).unwrap_or_else(|e| panic!("{s}: {e}"))
