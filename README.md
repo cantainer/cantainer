@@ -36,6 +36,20 @@ $ cant run vim notes.txt       # vim works normally, but can write only notes.tx
 > **Status: experimental.** Cantainer is a young, unaudited security tool. Read
 > [SECURITY.md](SECURITY.md) for the threat model and known limitations before relying on it.
 
+## The words
+
+- **Cantainer** is the project: the runtime, its packages and its docs.
+- **`cant`** is the command-line tool you install. `cant run`, `cant list`, `cant pull` and the
+  rest are its subcommands.
+- **A cant** is one program running in the sandbox: an ordinary executable plus a
+  **manifest**, a short TOML file that declares what the program may read, write, run and
+  reach. `cant` ships manifests for common tools; you can write your own.
+- **A can** is a cant packed for distribution: the program, its runtime and libraries, its
+  manifest and an SBOM in one pinned OCI artifact. You `cant pull` it from a registry and
+  `cant run` it like any other cant. A **Canfile** is the recipe `cant build` makes a can from.
+- **The label** is what a can's manifest says it may do. `cant inspect` shows it before you
+  run anything.
+
 ## Why
 
 On a normal Linux system every program you run can read your SSH keys, talk to the network and
