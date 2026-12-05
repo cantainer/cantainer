@@ -183,7 +183,19 @@ for arch in ${ARCHES:-x86_64 aarch64}; do
 done
 
 if [ -n "${SIGNING_KEY_FPR:-}" ]; then
-  rpmsign --addsign --define "_gpg_name $SIGNING_KEY_FPR" "$dist"/cantainer-"$pkgversion"-"$release".*.rpm >/dev/null
+  # rpm 6 (Ubuntu 26.04 runners) signs in its new header tag only, which rpm 4 (Fedora 42, RHEL
+  # 9 and 10, openSUSE) doesn't read: dnf there said "The package is not signed" (0.0.20-0.0.21).
+  # --rpmv4 adds the legacy signature; rpm 4.18 doesn't know the option and makes only that one.
+  legacy=()
+  if rpmsign --help 2>&1 | grep -q -- --rpmv4; then legacy=(--rpmv4); fi
+  rpmsign --addsign "${legacy[@]}" --define "_gpg_name $SIGNING_KEY_FPR" \
+    "$dist"/cantainer-"$pkgversion"-"$release".*.rpm >/dev/null
+  for f in "$dist"/cantainer-"$pkgversion"-"$release".*.rpm; do
+    if [ "$(rpm -qp --qf '%{RSAHEADER:pgpsig}' "$f")" = "(none)" ]; then
+      echo "packages: $f has no rpm v4 signature (rpm 4 would call it unsigned)" >&2
+      exit 1
+    fi
+  done
 fi
 
 ls -1 "$dist"/cantainer[_-]"$pkgversion"*
