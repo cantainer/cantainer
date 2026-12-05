@@ -56,7 +56,7 @@ Dockerfile is weak. Each line is a goal with a check, not a claim until the chec
 | Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (`SOURCE_DATE_EPOCH` exists; Phase 3 checks the rest) |
 | An image has no permission label | The label is the policy the kernel enforces, at the top of the file | already true (`cant run`) |
 | Layers dedupe only when identical | Per-file dedupe across all cans | already true (store, registry) |
-| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 8 |
+| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 9 |
 | Debug info and dev files ship by default | Stripped, maps and TypeScript excluded by the preset | size per can in the CI log |
 
 Where Docker stays better, and we don't compete: arbitrary build steps, non-Linux-native
@@ -539,17 +539,53 @@ recommendation) or earlier as experimental, the maintainer's call.
 Not in this phase: transparent mode (TUN + userspace stack), the seccomp-notify fallback, TLS
 checks (P3 in NETWORK-ALLOWLIST.md §8).
 
-## Phase 7: `Canfile` stable
+## Phase 7: can reports (generic; after the 0.0.21 release)
+
+Maintainer, 2026-12-05: a generic improvement, not MCP-specific. The idea came from scanning MCP
+servers with mcp-scanner (github.com/devlab-group/mcp-scanner); generalized: **a can carries the
+results of checks run on its exact contents**, from any scanner that writes SARIF (osv-scanner,
+grype, trivy, semgrep, CodeQL, mcp-scanner). `cant` stays neutral: it runs scanners, keeps and
+shows their reports, and lets a policy require them; it ships no scanner and no scanner rules.
+Propose each step's plan before building it.
+
+- [ ] 7.1 **`cant scan CAN -- SCANNER ARGS...`**: runs the scanner as a cant with read-only
+  access to the can's installed files (the bytes that run; `{}` in the arguments is that tree),
+  no network, nothing else. Captures SARIF (stdout or a named file), checks it parses, stores it
+  next to the can, keyed by the can's digest, with the scanner's name, version and the time.
+  Scanning untrusted code is a sandbox's job, so the scanner is confined too.
+- [ ] 7.2 **`cant inspect` shows reports**: one line each (`osv-scanner 2.x, 2026-12-10: 0 high,
+  2 medium`); `--json` for tools.
+- [ ] 7.3 **osv-scanner on every can's SBOM** in the cans CI: known vulnerabilities in the can's
+  packages (what the backlogged `cant audit` was for). Report-only first.
+- [ ] 7.4 **Label lint from test runs**: run a can's `[test]` (or a scripted session) and collect
+  what `cant` refused and what the label granted but the run never used (paths, hosts, exec
+  targets). Too tight shows as refusals, too loose as unused grants. Needs no scanner; works for
+  every can.
+- [ ] 7.5 **Reports travel with the can**: `cant push` attaches them as OCI referrers (with the
+  ghcr.io tag fallback, as planned for signatures), `cant pull` fetches them. Rides on Phase 9's
+  signing work: a report is signed by whoever produced it (the cans CI identity).
+- [ ] 7.6 **More scanners per recipe and gating**: recipes name extra scanners (semgrep for cans
+  with source; mcp-scanner for MCP servers, on the staged tree, never a fresh download; for
+  release-binary recipes, the source at the binary's recorded commit, e.g. Go's `vcs.revision`).
+  Report-only with SARIF in GitHub code scanning first; then per-recipe baselines (each accepted
+  finding with its reason) and CI fails only on new high findings. A scan that can't finish is
+  reported as such, never as clean.
+- [ ] 7.7 **Policy**: `--approve-if-within POLICY` (Phase 9) may require reports ("osv-scanner,
+  no high findings, at most 30 days old").
+
+Scanner versions are pinned and their release attestations checked, like any other input.
+
+## Phase 8: `Canfile` stable
 
 **What:** after Phase 5's recipes, freeze the format as `canfile_version = 1`, spec it under
 `spec/`, write the "add a can" contributor guide in `cans`, and release `cant` with `cant build`
 out of experimental.
 
-## Phase 8: public (existing CLAUDE.md steps 4-7)
+## Phase 9: public (existing CLAUDE.md steps 4-7)
 
 1. Signing and approval (CLAUDE.md step 4): Sigstore keyless in `cans`, verification in `cant`,
    first-run approval prompt, diff on update, `--approve-if-within`.
-2. `cant inspect REF`, `cant gc`, `cant audit` (step 5).
+2. `cant inspect REF`, `cant gc` (step 5); `cant audit` is Phase 7's osv-scanner report.
 3. Licensing (step 6): GPL/LGPL sources as referrers (glibc, libstdc++ are in every Node can),
    licenses in the SBOM. Then make the GHCR packages public.
 4. `docs/MCP.md`, the demo (an agent tries to read `~/.ssh` through an MCP can and fails),
