@@ -90,6 +90,16 @@ design does about each, are in its section 10. In short:
 
 These are current gaps. Most are kernel limits, and some are planned work.
 
+- **Hardlinked package stores (fixed in 0.0.21 where user namespaces work).** Landlock checks
+  the path a file is opened by, not the file itself, and can't take single files out of a
+  writable directory. pnpm, Bun and uv (and Yarn with `nmMode: hardlinks-*`) fill
+  `node_modules` or `.venv` with hard links to one shared store in your home directory, so a
+  cant that may write the project (`agent-sh`, `git`, `cargo`, a filesystem MCP server given
+  the project) could change a stored package for every other project that uses it. From
+  0.0.21, `cant` mounts those trees read-only for such cants, in a private mount namespace
+  (tool caches such as `node_modules/.cache` stay writable); where user namespaces don't work
+  it warns and the trees stay writable (`cant check` says which applies). Hard links elsewhere
+  (`git clone --local` objects, links you made) aren't covered.
 - **No sandbox below Landlock ABI 3** (Linux 6.2). `cant` refuses to run there. `cant check`
   tells you what your kernel supports.
 - **Every cant can read the host's public CA trust store** (`/etc/ssl/certs`,

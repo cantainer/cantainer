@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- A cant that may write a project could change a shared package store (pnpm, Bun, uv, Yarn's
+  hardlink modes) through the hard links in `node_modules` or `.venv`: Landlock checks paths, not
+  files. `cant` now mounts those trees read-only for such cants where user namespaces work, and
+  warns elsewhere. Found by the package-manager research (docs/research/PM-SCRIPTS-AS-CANS.md).
+
 ### Added
 
 - A container image, `ghcr.io/cantainer/cant`: the static binary (amd64 and arm64) and

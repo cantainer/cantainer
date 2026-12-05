@@ -217,3 +217,10 @@ agent-sh inherits Cantainer's limits ([SECURITY.md](../SECURITY.md)): the kernel
 file metadata (names, sizes) outside the grants can still be seen with `stat`, inherited file
 descriptors stay usable, and seccomp is a deny list. Signals to your other processes are only
 blocked on Linux ≥ 6.12 (Landlock ABI 6).
+
+**Projects installed with pnpm, Bun or uv.** Their `node_modules` and `.venv` hold hard links
+into a store shared by all your projects, and a writable project would let agent-sh change
+that store. From 0.0.21, `cant` mounts `node_modules` and `.venv` read-only for agent-sh and
+the other cants that write the project (caches such as `node_modules/.cache` stay writable), so
+install packages outside agent-sh. Where user namespaces don't work, `cant` warns instead
+([SECURITY.md](../SECURITY.md#known-limitations)).
