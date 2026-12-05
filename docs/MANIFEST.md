@@ -183,7 +183,8 @@ public suffix such as `*.co.uk` or `*.github.io` are refused, per the Public Suf
 addresses, trailing dots, `_`, `%`, `@`, brackets and names a resolver reads as numbers
 (`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list
 (`allow = []`) allows only the hosts the user adds when running it (below), and nothing
-without them; for no network at all, write `network = false`.
+without them (`--explain`: `no host yet (add one with --allow-host)`); for no network at all,
+write `network = false`.
 
 **Hosts the user names.** Some servers reach hosts only their user knows: their Grafana, their
 Kubernetes API server, a remote MCP server. Three ways add them, each only for that run:
@@ -198,7 +199,10 @@ Kubernetes API server, a remote MCP server. Three ways add them, each only for t
 
 Unlike the manifest's entries, these may be IP addresses (`10.0.0.5:6443`, `[fd00::1]:443`)
 and may resolve to private addresses (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7).
-Loopback and this machine's own addresses only with `cant run --allow-loopback`; link-local
+Loopback and this machine's own addresses only with `cant run --allow-loopback`. When the user
+names a loopback host (`localhost:3000`, `127.0.0.1:9090`), the cant's `NO_PROXY` is empty and
+its port is forwarded inside the cant's namespace, so clients that never proxy loopback (Go)
+reach it too; link-local
 (cloud metadata), multicast and the other special-purpose blocks never. `--explain` lists each
 host with where it came from: `only api.github.com:443, ghe.corp.com:443 (GITHUB_HOST),
 10.0.0.5:6443 (--allow-host)`.
@@ -207,7 +211,10 @@ host with where it came from: `only api.github.com:443, ghe.corp.com:443 (GITHUB
 runs in its own network namespace with only loopback, and its one way out is a filtering
 `CONNECT` proxy that `cant` runs outside (docs/NETWORK-ALLOWLIST.md). The program gets
 `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `NODE_USE_ENV_PROXY=1` whatever
-`[env] pass` says; a user's own `http://` `HTTPS_PROXY` is chained through. A program that
+`[env] pass` says. The user's own proxy is chained through: an `http://` `HTTPS_PROXY`, or a
+`socks5://`/`socks5h://` `ALL_PROXY` (the SOCKS server resolves the name), with a login in the URL
+if needed; hosts the user's `NO_PROXY` matches are dialed directly, after the same allow-list
+check. A program that
 ignores the proxy can't connect at all. Refused connections are reported on stderr
 (`cant: gh may not reach other.com:443 (not in its allow list; to allow it: cant run
 --allow-host other.com ...)`). Where the namespace can't be

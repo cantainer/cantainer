@@ -162,7 +162,12 @@ Hosts only you know join a can's list for one run:
   (`cant run mcp-remote.can https://mcp.example.com/mcp` allows that host).
 
 These may be private hosts or IP addresses; a service on your own machine also needs
-`--allow-loopback`. Cloud metadata addresses are always refused. `cant run --explain` shows
+`--allow-loopback` (`cant run --allow-loopback --allow-host localhost:3000 CAN`).
+
+**Behind a proxy.** Set your proxy as usual and `cant` sends the can's allowed connections
+through it: `HTTPS_PROXY=http://user:pass@proxy.corp:8080`, or
+`ALL_PROXY=socks5h://proxy.corp:1080`. Hosts in your `NO_PROXY` are reached directly. Passwords
+never appear in `cant`'s messages; `cant run --explain` shows the proxy (`upstream:`). Cloud metadata addresses are always refused. `cant run --explain` shows
 every host and where it came from, and a refusal says how to allow the host.
 
 ## Limitations today

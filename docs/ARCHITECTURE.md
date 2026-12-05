@@ -452,6 +452,31 @@ local services are a real use case, and the flag keeps DNS from pointing a name 
 unasked). Rejected: a fixed list per recipe (can't name the user's hosts), a "public internet"
 mode for mcp-server-fetch (it stays `network = true`).
 
+**Loopback hosts inside the namespace (6.6c, `cant` 0.0.21).** With `--allow-loopback` and a
+loopback host (`localhost:3000`), 0.0.20 still set `NO_PROXY=localhost,127.0.0.1,::1`, so
+clients dialed the cant's own empty loopback and failed. Emptying `NO_PROXY` fixes Node,
+Python and curl, but Go's `httpproxy` never proxies `localhost` or loopback addresses. So for
+each such port the allow-list child binds `127.0.0.1:PORT` and `[::1]:PORT` in its namespace
+(listeners passed to the supervisor over the existing socket, `SCM_RIGHTS`), and the supervisor
+forwards each connection to the same address and port on the host (`127.0.0.1` and `::1` for
+`localhost`, else the address the user named). The proxy's own checks don't apply there: the
+user named exactly that port. Forwarding inside the namespace was the maintainer's choice
+(2026-12-05).
+
+**Empty allow lists (6.6c).** `allow = []` is accepted: kubernetes-mcp-server's API server is
+in the user's kubeconfig, so only `--allow-host` can name it. Without a host, the cant reaches
+nothing, and `--explain` says `no host yet (add one with --allow-host)`.
+
+**The user's proxy (6.6b, `cant` 0.0.21).** The cant's proxy reaches allowed hosts through the
+user's own proxy when one is set: `http://` from `HTTPS_PROXY`, else SOCKS5 from `ALL_PROXY`
+(both `socks5://` and `socks5h://` send the host name, so the SOCKS server resolves it, as the
+proxy never resolves names for a host it forwards). Logins from the URL go as Basic or RFC 1929
+user/password and are redacted in every message. `NO_PROXY` follows Go's rules (suffix match,
+leading dot, `*`, ports, CIDR for IP hosts); matching hosts are dialed directly, after the
+allow-list check, which `NO_PROXY` never bypasses. Honoring `NO_PROXY`, and logins for both
+upstream kinds, were the maintainer's choices (2026-12-05). Not supported: SOCKS4, and
+`HTTP_PROXY` (clients use it for plain HTTP, not for `CONNECT`).
+
 **Coverage of the exec path (2026-12-03).** A successful `cant run` ends in `exec`, which
 skips the profiler's exit handler, so the code that ran in that process was never measured.
 In coverage builds only, `cant_launch::flush_coverage` calls `__llvm_profile_write_file` before

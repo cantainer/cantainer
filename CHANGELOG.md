@@ -17,16 +17,33 @@ Security-relevant changes are listed under **Security**.
 
 ### Added
 
+- Proxies: the user's SOCKS5 proxy (`ALL_PROXY=socks5://` or `socks5h://`, sending host
+  names) as the allow-list proxy's upstream, logins in either proxy's URL (Basic, RFC 1929;
+  redacted in messages), and the user's `NO_PROXY` for hosts reached directly. `cant run
+  --explain` shows an `upstream:` line; `cant proxy --no-upstream` ignores the variables.
+- Package-manager trees (`node_modules`, virtualenvs) under a writable directory are mounted
+  read-only, with tool caches writable (Security, above); `--explain` shows a `read-only:` line,
+  `cant check` a `pkgtrees:` line.
 - A container image, `ghcr.io/cantainer/cant`: the static binary (amd64 and arm64) and
   `cant-seccomp.json`, to copy into any distribution's image with `COPY --from`. Signed by the
   release workflow with Sigstore (keyless); `docs/INSTALL.md` shows how to verify it.
 
 ### Changed
 
+- `network = { allow = [] }` is accepted: only hosts the user adds (`--allow-host`, `allow_env`,
+  URL arguments) are reachable; `--explain` says `no host yet` without them.
 - The README is a short front page (pitch, install, first steps, MCP servers in a can, docs
   list). Install details moved to `docs/INSTALL.md`, the comparison to `docs/COMPARISON.md`,
   development setup, the benchmark and the repository layout to `CONTRIBUTING.md`, and the
   network guide to `docs/USING-CANS.md`.
+
+### Fixed
+
+- `--allow-loopback` with `localhost`, `127.0.0.1` or `::1`: `NO_PROXY` no longer sends those
+  past the proxy, and their ports are forwarded inside the cant's namespace, so Go clients
+  (which never proxy loopback) reach them too.
+- A child that exited before reading the forwarded ports no longer fails the run with
+  "connection reset".
 
 ## [0.0.20] - 2026-12-03
 

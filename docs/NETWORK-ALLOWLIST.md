@@ -173,6 +173,12 @@ Consequences for `cant`:
   `localhost,127.0.0.1,::1` and `NODE_USE_ENV_PROXY=1` itself, outside the pass filter, and
   overrides user values. A user's own corporate proxy becomes the cant proxy's upstream (the
   same chaining code as nesting, §7).
+  *Since 0.0.21:* the upstream may be `http://` (`HTTPS_PROXY`) or SOCKS5 (`ALL_PROXY`,
+  `socks5://` or `socks5h://`, the host name sent in the CONNECT, RFC 1928 address type 3), each
+  with an optional login (Basic, RFC 1929); the user's `NO_PROXY` (Go's matching rules) sends
+  matching hosts direct, after the allow-list check. When the user allows a loopback host,
+  `NO_PROXY` is empty (Go's `httpproxy` never proxies `localhost` or loopback addresses whatever
+  `NO_PROXY` says, so the port is also forwarded inside the namespace: see ARCHITECTURE.md).
 - **No DNS in the can.** Proxy-aware clients send the hostname in CONNECT, so with an
   IP-literal proxy URL the can needs no resolver (confirmed for httpx and axios, and by the spike
   for Go, client-go, undici and Node's `fetch`: every CONNECT named the host, §10).

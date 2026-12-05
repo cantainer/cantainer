@@ -468,17 +468,19 @@ unsupported behind the proxy; the cans CI tests every can through the proxy.
   hosts enforced (#2; 97 jobs green with hosts enforced).
 
 **6.6c Fixes found testing the recipes (0.0.21, with 6.6b).**
-- [ ] 1. `--allow-loopback` for `localhost`, `127.0.0.1`, `::1`: `proxy_environment` sets
+- [x] 1. `--allow-loopback` for `localhost`, `127.0.0.1`, `::1`: `proxy_environment` sets
   `NO_PROXY=localhost,127.0.0.1,::1`, so proxy-aware clients (Go, Node, Python, curl) dial those
   directly and the sandbox refuses it (mcp-grafana with `GRAFANA_URL=http://localhost:3999`:
   `dial tcp [::1]:3999: connect: permission denied`). A name resolving to loopback works. Fix:
   with `--allow-loopback`, leave the loopback names out of `NO_PROXY`. The sandbox test passed
   only because it gives curl an empty `--noproxy`; test with the client's defaults instead.
-- [ ] 2. An allow list only the user fills: 0.0.20 refuses `allow = []` unless `allow_env` or
+- [x] 2. An allow list only the user fills: 0.0.20 refuses `allow = []` unless `allow_env` or
   URL arguments can add hosts, but kubernetes-mcp-server's API server comes only from
   `--allow-host` (it is in the kubeconfig). Accept `allow = []`; `--explain` and a refusal say
   "no host yet (add one with --allow-host)". Then kubernetes-mcp-server gets
   `network = { allow = [] }` and drops its proxy variables from `[env] pass`.
+  Done 2026-12-05 (509b5f7): `NO_PROXY` empty with a loopback host, and its ports forwarded
+  inside the namespace (Go never proxies loopback); empty lists accepted.
 - [ ] Then in cantainer/cans: kubernetes-mcp-server's list, `CANT_VERSION` 0.0.21, publish.
 
 **6.10 Container image channel** (maintainer, 2026-12-03; 0.0.21). `ghcr.io/cantainer/cant`:
@@ -501,6 +503,9 @@ SOCKS5 CONNECT that sends the host *name* (address type 3), so the SOCKS server 
 `ALL_PROXY`/`all_proxy` (`socks5h://` or `socks5://`, both sending the name) when there is no
 http:// `HTTPS_PROXY`. Small, fits `Upstream`/`through`; tests against a local fake SOCKS server
 keep `cant-proxy` at 100%. Scheduled right after 6.6 (maintainer, 2026-12-03).
+- [x] Done 2026-12-05 (5264995): SOCKS5 and HTTP upstreams with logins (maintainer: both),
+  the user's `NO_PROXY` honored (maintainer's choice), `cant proxy --no-upstream`, `upstream:`
+  in `--explain`; fake SOCKS server tests.
 
 **6.7 Nesting (P2).** A nested can keeps its parent's allowlist and the label says so; whether
 to allow `unshare(USER|NET)` for allowlisted children is decided after the spike.
@@ -591,12 +596,16 @@ directory, private `TMPDIR`, no hardlinked files, leftovers killed). Host packag
 MCP-specific. Propose each step's plan before building it; the open questions are in the
 report's §12.
 
-- [ ] 8.0 **Hardlinked stores (G1, an existing hole, high priority).** Any cant with write
+- [x] 8.0 **Hardlinked stores (G1, an existing hole, high priority).** Any cant with write
   access to the project (`agent-sh` today) can rewrite pnpm's global store, Bun's cache or a
   hardlinked uv cache through `node_modules`: Landlock checks paths, not inodes (report §3.5,
   reproduced). Document now (SECURITY.md, AGENTS.md); then mitigate (copy/clone modes for
   the built-in cants, an `st_nlink` check before rw grants, `cant check` warning). The
   maintainer may want this before Phase 8 proper.
+  Done in 0.0.21 (maintainer: now, no ~100 ms walk; 9300a92, b43925a): `node_modules` and
+  virtualenvs under writable directories (and one level down) mounted read-only in a mount
+  namespace, caches writable, a warning where user namespaces don't work. Follow-ups: Docker
+  (`cant-seccomp.json` allows only the network namespace), `cant check --hardlinks DIR`.
 - [ ] 8.1 **Protected token files (G7):** `~/.config/pnpm/auth.ini`, `~/.yarnrc.yml`,
   `~/.bunfig.toml`, uv credentials, `pip.conf`, Composer `auth.json`.
 - [ ] 8.2 **Runtime prerequisites:** supervised per-package cants (G2: a detached child

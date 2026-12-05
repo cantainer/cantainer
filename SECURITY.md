@@ -73,7 +73,13 @@ design does about each, are in its section 10. In short:
   such a name's DNS can point it at another private host on that port. Loopback and this
   machine's own addresses need `--allow-loopback`: services on loopback often trust any local
   caller. Link-local (cloud metadata, 169.254.169.254) is refused even then. A manifest's own
-  entries never reach private addresses.
+  entries never reach private addresses. A loopback host the user allows is reachable by its
+  port from inside the cant's namespace (forwarded by `cant`), so any program in that cant can
+  connect to it, not only proxy-aware clients.
+- **The user's proxy** (`HTTPS_PROXY`, `ALL_PROXY`) is used for allowed hosts only; `NO_PROXY`
+  makes `cant` dial a host directly but never allows one. A login in the proxy URL stays with
+  `cant`: the program gets `cant`'s own proxy URL, and messages show the URL without the
+  password.
 - **The AppArmor profile** (`/etc/apparmor.d/cant`, from the `.deb`, or `cant setup
   apparmor`) is `flags=(unconfined)` plus `userns`, attached to the `cant` binary's path only:
   it lets `cant` create the user namespace Ubuntu otherwise refuses, and confines nothing (cant

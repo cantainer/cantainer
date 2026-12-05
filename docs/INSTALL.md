@@ -118,3 +118,10 @@ and `cant check` explains how to fix it:
   namespace, nothing more. Don't add `apparmor=unconfined` (it brings Ubuntu's restriction
   back), `seccomp=unconfined`, `SYS_ADMIN` or `--privileged`.
 - **Fedora, Debian** and most other distributions need nothing.
+
+The same user namespace lets `cant` mount `node_modules` and `.venv` read-only for cants that
+write a project ([SECURITY.md](../SECURITY.md#known-limitations)); where it can't, `cant` warns.
+In Docker they stay writable for now: `cant-seccomp.json` allows the network namespace only.
+
+Behind a proxy (`HTTPS_PROXY=http://...`, or `ALL_PROXY=socks5h://...`, with a login if needed),
+cans with an allow list reach their hosts through it; `NO_PROXY` is honored.
