@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cant_policy::{Origin, Policy};
+use cant_policy::{Grant, Origin, Policy};
 
 /// Caches inside `node_modules` that tools write (eslint, babel, vite, vitest): mounted
 /// writable again on top of the read-only tree. `.cache` is created when missing.
@@ -18,10 +18,11 @@ pub const WRITABLE_CACHES: &[&str] = &[".cache", ".vite", ".vite-temp", ".vitest
 /// The package-manager trees under the directories `policy` lets the cant write: for each
 /// writable directory `d` (from the manifest, the command line or `--grant`), `d/node_modules`
 /// and `d/.venv` or `d/venv` with a `pyvenv.cfg`, and the same one level down (workspaces). A
-/// tree that is itself granted writable, or holds such a grant, is the user's choice and is
-/// left alone. Sorted, distinct.
+/// tree the manifest grants writable itself (`$CWD/*` grants each entry) is one too. A tree the
+/// user named (`--grant`, or as an argument), or that holds a path they named, is their choice
+/// and is left alone. Sorted, distinct.
 pub fn shared_trees(policy: &Policy) -> Vec<PathBuf> {
-    let writable: Vec<&Path> = policy
+    let writable: Vec<&Grant> = policy
         .grants
         .iter()
         .filter(|g| {
@@ -32,10 +33,22 @@ pub fn shared_trees(policy: &Policy) -> Vec<PathBuf> {
                     Origin::Manifest | Origin::Argument { .. } | Origin::User
                 )
         })
+        .collect();
+    let named: Vec<&Path> = writable
+        .iter()
+        .filter(|g| g.origin != Origin::Manifest)
         .map(|g| g.path.as_path())
         .collect();
     let mut out = Vec::new();
-    for dir in writable.iter().filter(|d| is_dir(d)) {
+    for dir in writable
+        .iter()
+        .map(|g| g.path.as_path())
+        .filter(|d| is_dir(d))
+    {
+        if is_tree(dir) {
+            out.push(dir.to_path_buf());
+            continue;
+        }
         let mut places = vec![dir.to_path_buf()];
         if let Ok(entries) = std::fs::read_dir(dir) {
             places.extend(
@@ -49,12 +62,13 @@ pub fn shared_trees(policy: &Policy) -> Vec<PathBuf> {
         for place in places {
             for name in ["node_modules", ".venv", "venv"] {
                 let tree = place.join(name);
-                if is_tree(&tree) && !writable.iter().any(|w| w.starts_with(&tree)) {
+                if is_tree(&tree) {
                     out.push(tree);
                 }
             }
         }
     }
+    out.retain(|t| !named.iter().any(|n| n.starts_with(t)));
     out.sort();
     out.dedup();
     out
@@ -88,7 +102,7 @@ fn is_tree(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cant_policy::{Access, Grant};
+    use cant_policy::Access;
 
     fn grant(path: &Path, access: Access, origin: Origin) -> Grant {
         Grant {
@@ -159,6 +173,36 @@ mod tests {
             grant(&proj.join(".venv"), Access::RW, Origin::User),
         ];
         assert_eq!(shared_trees(&p), [proj.join("node_modules")]);
+        // `$CWD/*` grants each entry: a tree granted by the manifest is read-only itself, and
+        // nothing inside it is searched; `packages` is searched like any writable directory.
+        std::fs::create_dir_all(proj.join("node_modules/dep/node_modules")).expect("mkdir");
+        p.grants = [".venv", "node_modules", "packages", "src"]
+            .iter()
+            .map(|e| grant(&proj.join(e), Access::RW, Origin::Manifest))
+            .collect();
+        assert_eq!(
+            shared_trees(&p),
+            [
+                proj.join(".venv"),
+                proj.join("node_modules"),
+                proj.join("packages/api/.venv"),
+                proj.join("packages/web/node_modules"),
+            ]
+        );
+        // The same tree named on the command line stays writable.
+        p.grants.push(grant(
+            &proj.join("node_modules"),
+            Access::RW,
+            Origin::Argument { index: 0 },
+        ));
+        assert_eq!(
+            shared_trees(&p),
+            [
+                proj.join(".venv"),
+                proj.join("packages/api/.venv"),
+                proj.join("packages/web/node_modules"),
+            ]
+        );
         // A symlinked node_modules isn't followed; a missing directory is skipped.
         let link = t.path().join("linked");
         std::fs::create_dir_all(&link).expect("mkdir");

@@ -2659,6 +2659,23 @@ fn package_trees_are_read_only_for_cants_that_write_the_project() {
 }
 
 #[test]
+fn package_trees_granted_one_by_one_are_read_only_too() {
+    if !supported() || !have("sh") {
+        return;
+    }
+    let f = Fixture::new();
+    let store = hardlinked_project(&f);
+    // `$CWD/*` (cargo, cargo-net) grants node_modules and .venv as entries of their own.
+    std::fs::write(f.work.join("plain.txt"), "").expect("write");
+    let m = f.manifest(
+        "entries",
+        "[entrypoint]\npath = \"sh\"\nargs = [\"-c\"]\n[capabilities]\nfs.rw = [\"$CWD/*\"]\n",
+    );
+    let o = f.cant(&["run", m.to_str().expect("utf8"), WRITES]);
+    check_writes(&o, &store);
+}
+
+#[test]
 fn package_trees_are_read_only_behind_the_proxy_too() {
     if !supported() || !have("sh") || !hosts_enforced() {
         return;
