@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-05
+
 ### Security
 
 - A cant that may write a project could change a shared package store (pnpm, Bun, uv, Yarn's
@@ -473,7 +475,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.20...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.21...HEAD
+[0.0.21]: https://github.com/cantainer/cantainer/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/cantainer/cantainer/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/cantainer/cantainer/compare/v0.0.18...v0.0.19
 [0.0.18]: https://github.com/cantainer/cantainer/compare/v0.0.17...v0.0.18
