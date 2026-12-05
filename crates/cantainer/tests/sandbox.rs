@@ -464,20 +464,28 @@ fn hosts_the_user_adds_and_loopback_on_request() {
     let local = format!("localhost:{server}");
     let m = curl_allow(&f, "\"example.com\"");
     let m = m.to_str().expect("utf8");
-    // Through the proxy to a server on this machine's loopback (NO_PROXY names localhost, so
-    // an empty --noproxy overrides it).
-    let get = |flags: &[&str]| {
+    // Through the proxy to a server on this machine's loopback, with curl's own defaults: a
+    // loopback host the user added takes localhost out of NO_PROXY (it once stayed in, and
+    // proxy-aware clients dialled it directly and were refused).
+    let get_at = |host: &str, flags: &[&str]| {
         let mut a = vec!["run"];
         a.extend_from_slice(flags);
-        a.extend_from_slice(&[m, "-sS", "--max-time", "5", "--noproxy", "", "-p"]);
-        let url = format!("http://{local}/");
+        a.extend_from_slice(&[m, "-sS", "--max-time", "5", "-p"]);
+        let url = format!("http://{host}/");
         a.push(&url);
         f.cant(&a)
     };
+    let get = |flags: &[&str]| get_at(&local, flags);
+    // Not added: localhost is the cant's own loopback (NO_PROXY), where nothing listens.
     let o = get(&[]);
     assert!(!o.status.success());
+    // Through the proxy (a name that isn't loopback), the refusal says how to allow it.
+    let o = get_at(&format!("not-listed.invalid:{server}"), &[]);
+    assert!(!o.status.success());
     assert!(
-        stderr(&o).contains(&format!("to allow it: cant run --allow-host {local} ...")),
+        stderr(&o).contains(&format!(
+            "to allow it: cant run --allow-host not-listed.invalid:{server} ..."
+        )),
         "{}",
         stderr(&o)
     );
@@ -491,6 +499,33 @@ fn hosts_the_user_adds_and_loopback_on_request() {
     let o = get(&["--allow-host", &local, "--allow-loopback"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(stdout(&o), "ok");
+    // Loopback addresses as well as the name.
+    let v4 = format!("127.0.0.1:{server}");
+    let o = get_at(&v4, &["--allow-host", &v4, "--allow-loopback"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    // A client that never sends loopback to a proxy (Go's net/http): the port inside the
+    // namespace forwards to this machine's, with the flag, and refuses with a hint without it.
+    let direct = |flags: &[&str]| {
+        let mut a = vec!["run"];
+        a.extend_from_slice(flags);
+        let url = format!("http://{local}/");
+        a.extend_from_slice(&[m, "-sS", "--max-time", "5", "--noproxy", "*", &url]);
+        f.cant(&a)
+    };
+    let o = direct(&["--allow-host", &local, "--allow-loopback"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    let o = direct(&["--allow-host", &local]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains(&format!(
+            "may not reach localhost:{server} (this machine's loopback; cant run \
+             --allow-loopback allows it)"
+        )),
+        "{}",
+        stderr(&o)
+    );
     // --explain shows where each host came from.
     let o = f.cant(&[
         "run",
@@ -503,7 +538,8 @@ fn hosts_the_user_adds_and_loopback_on_request() {
     let out = stdout(&o);
     assert!(
         out.contains(&format!(
-            "only example.com:443, {local} (--allow-host); loopback allowed for the hosts you added"
+            "only example.com:443, {local} (--allow-host); loopback allowed for the hosts you \
+             added (localhost goes through the proxy"
         )),
         "{out}"
     );
@@ -516,6 +552,36 @@ fn hosts_the_user_adds_and_loopback_on_request() {
         "{}",
         stderr(&o)
     );
+}
+
+#[test]
+fn an_empty_allow_list_reaches_only_the_hosts_the_user_adds() {
+    if !supported() || !have("curl") || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let server = answering_server();
+    let local = format!("127.0.0.1:{server}");
+    let m = curl_allow(&f, "");
+    let m = m.to_str().expect("utf8");
+    let get = |flags: &[&str]| {
+        let mut a = vec!["run"];
+        a.extend_from_slice(flags);
+        let url = format!("http://{local}/");
+        // -p: a CONNECT tunnel (the proxy refuses plain HTTP requests); -f: an HTTP error fails.
+        a.extend_from_slice(&[m, "-sSf", "-p", "--max-time", "5", &url]);
+        f.cant(&a)
+    };
+    let o = f.cant(&["run", "--explain", m]);
+    assert!(
+        stdout(&o).contains("no host yet (add one with --allow-host)"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(!get(&[]).status.success());
+    let o = get(&["--allow-host", &local, "--allow-loopback"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
 }
 
 #[test]

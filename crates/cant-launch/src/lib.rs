@@ -144,9 +144,18 @@ pub struct Plan {
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
 /// (docs/NETWORK-ALLOWLIST.md §10.3: Go and Python read the upper- or lowercase variables;
 /// Node's `fetch` needs `NODE_USE_ENV_PROXY`).
-pub fn proxy_environment(port: u16) -> Vec<(OsString, OsString)> {
+///
+/// `NO_PROXY` keeps the namespace's own loopback direct, except with `loopback` (the user added
+/// `localhost` or a loopback address): then those must reach the proxy, which allows this
+/// machine's loopback with `--allow-loopback` and otherwise refuses with a hint, so `NO_PROXY`
+/// is empty.
+pub fn proxy_environment(port: u16, loopback: bool) -> Vec<(OsString, OsString)> {
     let url = format!("http://127.0.0.1:{port}");
-    let local = "localhost,127.0.0.1,::1";
+    let local = if loopback {
+        ""
+    } else {
+        "localhost,127.0.0.1,::1"
+    };
     [
         ("HTTPS_PROXY", url.as_str()),
         ("https_proxy", url.as_str()),
@@ -163,10 +172,11 @@ pub fn proxy_environment(port: u16) -> Vec<(OsString, OsString)> {
 
 impl Plan {
     /// Runs the program behind the proxy listening on `port` inside its network namespace:
-    /// sets [`proxy_environment`] (replacing the user's values), and Landlock will allow TCP
-    /// connects to that port only.
+    /// sets [`proxy_environment`] (replacing the user's values; loopback through the proxy
+    /// when the user added a loopback host), and Landlock will allow TCP connects to that port
+    /// only.
     pub fn use_proxy(&mut self, port: u16) {
-        let vars = proxy_environment(port);
+        let vars = proxy_environment(port, self.effective.user_names_loopback());
         self.env
             .retain(|(k, _)| !vars.iter().any(|(name, _)| name == k));
         self.env.extend(vars);
@@ -376,13 +386,14 @@ mod tests {
         };
         plan.use_proxy(41000);
         assert_eq!(plan.netns_proxy, Some(41000));
-        let get = |k: &str| {
+        fn values(plan: &Plan, k: &str) -> Vec<String> {
             plan.env
                 .iter()
                 .filter(|(n, _)| n == k)
                 .map(|(_, v)| v.to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-        };
+                .collect()
+        }
+        let get = |k: &str| values(&plan, k);
         assert_eq!(
             get("HTTPS_PROXY"),
             ["http://127.0.0.1:41000"],
@@ -392,6 +403,15 @@ mod tests {
         assert_eq!(get("no_proxy"), ["localhost,127.0.0.1,::1"]);
         assert_eq!(get("NODE_USE_ENV_PROXY"), ["1"]);
         assert_eq!(get("LANG"), ["C"], "the rest stays");
-        assert_eq!(proxy_environment(1).len(), 7);
+        assert_eq!(proxy_environment(1, false).len(), 7);
+        // A loopback host the user added: localhost goes to the proxy too.
+        plan.effective.net_user = vec![cant_policy::UserHostGrant {
+            host: cant_manifest::net::UserHost::parse("localhost:3000").expect("host"),
+            from: "--allow-host".into(),
+        }];
+        plan.use_proxy(41001);
+        assert_eq!(values(&plan, "NO_PROXY"), [""]);
+        assert_eq!(values(&plan, "no_proxy"), [""]);
+        assert_eq!(values(&plan, "HTTPS_PROXY"), ["http://127.0.0.1:41001"]);
     }
 }

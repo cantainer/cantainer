@@ -149,6 +149,28 @@ impl Policy {
         Some(ports)
     }
 
+    /// Whether the user added a host that names loopback (`localhost`, `127.0.0.1`, `::1`):
+    /// then loopback must reach the proxy, not stay direct (`NO_PROXY`).
+    pub fn user_names_loopback(&self) -> bool {
+        self.net_user.iter().any(|u| u.host.names_loopback())
+    }
+
+    /// The ports of the loopback hosts the user added (sorted, distinct). Inside the network
+    /// namespace these are forwarded to this machine's loopback with `--allow-loopback`, and
+    /// refused with a hint without it, for programs that never send loopback to a proxy (Go's
+    /// `net/http`).
+    pub fn loopback_ports(&self) -> Vec<u16> {
+        let mut ports: Vec<u16> = self
+            .net_user
+            .iter()
+            .filter(|u| u.host.names_loopback())
+            .map(|u| u.host.port)
+            .collect();
+        ports.sort_unstable();
+        ports.dedup();
+        ports
+    }
+
     /// Whether an environment variable passes through.
     pub fn passes_env(&self, name: &str) -> bool {
         self.env.iter().any(|p| p.matches(name))
@@ -320,6 +342,18 @@ mod tests {
         let both = intersect(&parent, &child);
         assert_eq!(both.net_user, parent.net_user);
         assert!(both.net_loopback);
+        assert!(both.loopback_ports().is_empty(), "10.0.0.5 isn't loopback");
+        let mut lo = both.clone();
+        lo.net_user.push(UserHostGrant {
+            host: UserHost::parse("localhost:3000").expect("host"),
+            from: "GRAFANA_URL".into(),
+        });
+        lo.net_user.push(UserHostGrant {
+            host: UserHost::parse("127.0.0.1:3000").expect("host"),
+            from: "--allow-host".into(),
+        });
+        assert_eq!(lo.loopback_ports(), [3000]);
+        assert!(lo.user_names_loopback());
         // A child that may reach any host is still behind the parent's proxy: the parent's
         // list and hosts apply. A parent without a list has no user hosts to hand down.
         let any = Policy {

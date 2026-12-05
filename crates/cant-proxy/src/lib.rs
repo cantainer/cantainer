@@ -404,6 +404,38 @@ impl Drop for Slot<'_> {
     }
 }
 
+/// Forwards connections on `listener` (a loopback port inside the cant's network namespace) to
+/// the first of `targets` (this machine's loopback, the same port) that accepts, one thread per
+/// connection, at most `limits.max_tunnels` at once. For loopback hosts the user added with
+/// `--allow-loopback`: Go's `net/http` never sends loopback to a proxy, so those connections
+/// must work without one. A connection no target accepts is closed.
+pub fn forward(
+    listener: TcpListener,
+    targets: Vec<SocketAddr>,
+    limits: Limits,
+) -> std::thread::JoinHandle<()> {
+    let active = Arc::new(AtomicUsize::new(0));
+    let targets = Arc::new(targets);
+    std::thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let (active, targets) = (Arc::clone(&active), Arc::clone(&targets));
+            std::thread::spawn(move || {
+                let n = active.fetch_add(1, Ordering::SeqCst);
+                let _slot = Slot(&active);
+                if n >= limits.max_tunnels {
+                    return;
+                }
+                if let Some(server) = targets
+                    .iter()
+                    .find_map(|a| TcpStream::connect_timeout(a, limits.connect).ok())
+                {
+                    splice(client, server, &[], limits.idle);
+                }
+            });
+        }
+    })
+}
+
 /// Copies both ways until both sides are done (half-close on EOF) or a side is idle for
 /// `idle`. Returns the bytes sent up (client to server, `early` first) and down.
 fn splice(client: TcpStream, server: TcpStream, early: &[u8], idle: Duration) -> (u64, u64) {

@@ -856,14 +856,6 @@ impl Manifest {
                         .into(),
                 );
             }
-            if entries.is_empty() && env.is_empty() && !url_args {
-                bad(
-                    "capabilities.network.allow".into(),
-                    "is empty; write `network = false` for no network (an empty list needs \
-                     `allow_env` or URL arguments to add hosts)"
-                        .into(),
-                );
-            }
             let mut seen = std::collections::BTreeSet::new();
             for (i, raw) in entries.iter().enumerate() {
                 match net::HostPort::parse(raw) {
@@ -1457,13 +1449,10 @@ pass = ["*", "LD_PRELOAD", "L*", "9X"]
             "{}",
             p[0]
         );
-        let p = problems_of(&with("{ allow = [] }"));
-        assert!(
-            p[0].to_string()
-                .contains("is empty; write `network = false`"),
-            "{}",
-            p[0]
-        );
+        // An empty list: only the hosts the user adds at run time (`--allow-host`), e.g. a
+        // Kubernetes API server named in a kubeconfig.
+        let m = Manifest::from_toml_str(&with("{ allow = [] }")).expect("empty list");
+        assert_eq!(m.capabilities.network.allow_list(), Some(Vec::new()));
         // allow_env: the variables must reach the program; with them, `allow` may be empty.
         let env = |net: &str, env: &str| {
             CAT.replace("operands = \"r\"", "")

@@ -82,6 +82,12 @@ pub fn describe(policy: &Policy, abi: Option<i32>, hosts: bool) -> String {
     if policy.net_loopback {
         entries.push_str("; loopback allowed for the hosts you added");
     }
+    if policy.user_names_loopback() {
+        entries.push_str(
+            " (localhost goes through the proxy, so the cant's own loopback services aren't \
+             reachable by that name)",
+        );
+    }
     if hosts {
         return if none {
             entries
@@ -140,6 +146,18 @@ mod tests {
         assert_eq!(
             describe(&policy(true, Some(&[])), Some(9), true),
             "no host yet (add one with --allow-host)"
+        );
+        p.net_user = vec![cant_policy::UserHostGrant {
+            host: cant_manifest::net::UserHost::parse("localhost:3000").expect("host"),
+            from: "--allow-host".into(),
+        }];
+        assert!(
+            describe(&p, Some(9), true).ends_with(
+                "(localhost goes through the proxy, so the cant's own loopback services aren't \
+                 reachable by that name)"
+            ),
+            "{}",
+            describe(&p, Some(9), true)
         );
     }
 

@@ -319,6 +319,14 @@ pub fn send_listener(
     Ok(())
 }
 
+/// Ends the listeners the child sends after the proxy's (the forwarded loopback ports): a
+/// message with no descriptor, which [`recv_listener`] reads as `None`.
+#[cfg(target_os = "linux")]
+pub fn send_end(sock: impl std::os::fd::AsFd) -> std::io::Result<()> {
+    rustix::net::send(sock, b"E", rustix::net::SendFlags::empty())?;
+    Ok(())
+}
+
 /// What the child sent: the listener, or (`None`) no descriptor, in which case it writes a
 /// [`report`] line next.
 #[cfg(target_os = "linux")]

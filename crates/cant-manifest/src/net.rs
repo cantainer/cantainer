@@ -325,6 +325,15 @@ impl UserHost {
     pub fn matches_ip(&self, ip: std::net::IpAddr, port: u16) -> bool {
         self.port == port && self.host == UserTarget::Ip(ip)
     }
+
+    /// Whether it names loopback literally: `localhost` (or a name under it) or a loopback
+    /// address. These are the targets `NO_PROXY` would keep away from the proxy.
+    pub fn names_loopback(&self) -> bool {
+        match &self.host {
+            UserTarget::Name(n) => n == "localhost" || n.ends_with(".localhost"),
+            UserTarget::Ip(ip) => ip.is_loopback(),
+        }
+    }
 }
 
 impl fmt::Display for UserHost {
@@ -398,6 +407,19 @@ mod tests {
         assert_eq!(text.trim(), "h = \"[fd00::1]:1\"");
         assert_eq!(toml::from_str::<W>(&text).expect("de").h, u("[fd00::1]:1"));
         assert!(toml::from_str::<W>("h = \"*.a.com\"").is_err());
+        // What NO_PROXY would keep direct: localhost, names under it, loopback addresses.
+        for (h, lo) in [
+            ("localhost:3000", true),
+            ("app.localhost", true),
+            ("127.0.0.1:9", true),
+            ("127.1.2.3", true),
+            ("[::1]:80", true),
+            ("notlocalhost", false),
+            ("10.0.0.5", false),
+            ("grafana.local", false),
+        ] {
+            assert_eq!(u(h).names_loopback(), lo, "{h}");
+        }
     }
 
     #[test]

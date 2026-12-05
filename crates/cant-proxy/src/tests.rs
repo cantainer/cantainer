@@ -637,3 +637,40 @@ fn an_ip_the_user_named_is_dialled_without_a_lookup() {
     );
     drop(lines);
 }
+
+#[test]
+fn loopback_ports_are_forwarded_to_the_first_target_that_accepts() {
+    let target = echo();
+    // A closed port first: the forwarder moves on to the next target.
+    let closed = {
+        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+        l.local_addr().expect("addr")
+    };
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let at = l.local_addr().expect("addr");
+    forward(l, vec![closed, target], Limits::default());
+    let mut c = TcpStream::connect(at).expect("connect");
+    c.write_all(b"ping").expect("write");
+    let mut buf = [0u8; 4];
+    c.read_exact(&mut buf).expect("echo");
+    assert_eq!(&buf, b"ping");
+
+    // No target accepts: the connection is closed.
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let at = l.local_addr().expect("addr");
+    forward(l, vec![closed], Limits::default());
+    let mut c = TcpStream::connect(at).expect("connect");
+    assert_eq!(c.read(&mut buf).unwrap_or(0), 0);
+
+    // Over the tunnel limit: closed at once.
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let at = l.local_addr().expect("addr");
+    let limits = Limits {
+        max_tunnels: 0,
+        ..Limits::default()
+    };
+    forward(l, vec![target], limits);
+    let mut c = TcpStream::connect(at).expect("connect");
+    let _ = c.write_all(b"x");
+    assert_eq!(c.read(&mut buf).unwrap_or(0), 0);
+}

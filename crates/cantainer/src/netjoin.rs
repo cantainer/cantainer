@@ -79,6 +79,110 @@ pub fn upstream_from(
     }
 }
 
+/// The loopback ports bound inside the namespace: those of the loopback hosts the user added
+/// (Go's `net/http` never sends loopback to a proxy). With `--allow-loopback` they forward to
+/// this machine's loopback; without it they refuse with a hint.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn forward_ports(rules: &cant_proxy::Rules) -> Vec<u16> {
+    let mut ports: Vec<u16> = rules
+        .user
+        .iter()
+        .filter(|u| u.names_loopback())
+        .map(|u| u.port)
+        .collect();
+    ports.sort_unstable();
+    ports.dedup();
+    ports
+}
+
+/// Where a forwarded `port` goes on this machine: the loopback addresses the user named for it
+/// (`localhost` means both 127.0.0.1 and ::1).
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn forward_targets(rules: &cant_proxy::Rules, port: u16) -> Vec<std::net::SocketAddr> {
+    use cant_manifest::net::UserTarget;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    let mut out = Vec::new();
+    for u in rules
+        .user
+        .iter()
+        .filter(|u| u.port == port && u.names_loopback())
+    {
+        let ips = match &u.host {
+            UserTarget::Ip(ip) => vec![*ip],
+            UserTarget::Name(_) => vec![
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                IpAddr::V6(Ipv6Addr::LOCALHOST),
+            ],
+        };
+        for ip in ips {
+            let a = SocketAddr::new(ip, port);
+            if !out.contains(&a) {
+                out.push(a);
+            }
+        }
+    }
+    out
+}
+
+/// The line the supervisor sends the child: the ports to forward, comma-separated.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn ports_line(ports: &[u16]) -> String {
+    let p: Vec<String> = ports.iter().map(ToString::to_string).collect();
+    format!("{}\n", p.join(","))
+}
+
+/// Reads [`ports_line`] back (without its newline).
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn parse_ports(line: &str) -> std::io::Result<Vec<u16>> {
+    if line.is_empty() {
+        return Ok(Vec::new());
+    }
+    line.split(',')
+        .map(|p| {
+            p.parse::<u16>()
+                .ok()
+                .filter(|p| *p > 0)
+                .ok_or_else(|| std::io::Error::other(format!("bad port from the supervisor: {p}")))
+        })
+        .collect()
+}
+
+/// Without `--allow-loopback`: closes each connection to a loopback host the user added and
+/// says how to allow it.
+#[cfg(target_os = "linux")]
+fn refuse_loopback(listener: std::net::TcpListener, cant: String, port: u16) {
+    std::thread::spawn(move || {
+        for c in listener.incoming().flatten() {
+            drop(c);
+            eprintln!("cant: {}", loopback_refusal(&cant, port));
+        }
+    });
+}
+
+/// The line for a refused loopback connection.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn loopback_refusal(cant: &str, port: u16) -> String {
+    format!(
+        "{cant} may not reach localhost:{port} (this machine's loopback; cant run \
+         --allow-loopback allows it)"
+    )
+}
+
 /// The supervisor's side: a socket in a fresh private directory, and the rules the proxy will
 /// enforce. Linux only (`SO_PEERCRED`), like supervision itself.
 #[cfg(target_os = "linux")]
@@ -174,8 +278,17 @@ impl Supervisor {
                 peer.pid.as_raw_nonzero()
             )));
         }
+        // The loopback ports to forward; the child binds them inside the namespace and sends
+        // them after the proxy's listener, then an end marker.
+        let forwards = forward_ports(&self.rules);
+        // A child that failed to enter has closed the socket: the receive below says so.
+        let _ = stream.write_all(ports_line(&forwards).as_bytes());
         let listener = cant_launch::netns::recv_listener(&stream)?
             .ok_or_else(|| std::io::Error::other("the cant sent no listener"))?;
+        let mut forwarders = Vec::new();
+        while let Some(l) = cant_launch::netns::recv_listener(&stream)? {
+            forwarders.push(l);
+        }
         let cant = self.cant.clone();
         let log: cant_proxy::Log = std::sync::Arc::new(move |d: &cant_proxy::Decision| {
             if let Some(line) = refusal_line(&cant, d) {
@@ -183,6 +296,19 @@ impl Supervisor {
             }
         });
         cant_proxy::Proxy::new(self.rules.clone(), log).serve(listener);
+        for l in forwarders {
+            let port = l.local_addr()?.port();
+            if !forwards.contains(&port) {
+                return Err(std::io::Error::other(format!(
+                    "the cant sent a listener on port {port}, which isn't forwarded"
+                )));
+            }
+            if self.rules.loopback {
+                cant_proxy::forward(l, forward_targets(&self.rules, port), self.rules.limits);
+            } else {
+                refuse_loopback(l, self.cant.clone(), port);
+            }
+        }
         stream.write_all(&[READY])
     }
 }
@@ -199,6 +325,21 @@ pub fn join(path: &Path) -> std::io::Result<u16> {
     let port = listener.local_addr()?.port();
     cant_launch::netns::send_listener(&stream, &listener)?;
     drop(listener);
+    // The loopback ports to forward: bound here, inside the namespace, on 127.0.0.1 and ::1
+    // (where the kernel has IPv6), and handed to the supervisor.
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while stream.read(&mut byte)? == 1 && byte[0] != b'\n' {
+        line.push(byte[0]);
+    }
+    for p in parse_ports(&String::from_utf8_lossy(&line))? {
+        let v4 = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, p))?;
+        cant_launch::netns::send_listener(&stream, &v4)?;
+        if let Ok(v6) = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, p)) {
+            cant_launch::netns::send_listener(&stream, &v6)?;
+        }
+    }
+    cant_launch::netns::send_end(&stream)?;
     let mut ready = [0u8; 1];
     stream.read_exact(&mut ready)?;
     if ready[0] != READY {
@@ -271,6 +412,42 @@ mod tests {
             note.expect("note")
                 .contains("not chaining through HTTPS_PROXY=https://corp:443")
         );
+    }
+
+    #[test]
+    fn loopback_hosts_are_forwarded_or_refused() {
+        let u = |h: &str| cant_manifest::net::UserHost::parse(h).expect("host");
+        let mut rules = cant_proxy::Rules {
+            user: vec![
+                u("localhost:3000"),
+                u("127.0.0.1:3000"),
+                u("[::1]:9090"),
+                u("10.0.0.5:6443"),
+            ],
+            ..cant_proxy::Rules::default()
+        };
+        assert_eq!(forward_ports(&rules), [3000, 9090]);
+        assert_eq!(
+            loopback_refusal("grafana", 3000),
+            "grafana may not reach localhost:3000 (this machine's loopback; cant run \
+             --allow-loopback allows it)"
+        );
+        rules.loopback = true;
+        assert_eq!(forward_ports(&rules), [3000, 9090]);
+        let a = |s: &str| s.parse::<std::net::SocketAddr>().expect("addr");
+        assert_eq!(
+            forward_targets(&rules, 3000),
+            [a("127.0.0.1:3000"), a("[::1]:3000")]
+        );
+        assert_eq!(forward_targets(&rules, 9090), [a("[::1]:9090")]);
+        assert!(forward_targets(&rules, 6443).is_empty(), "not loopback");
+        assert_eq!(ports_line(&[3000, 9090]), "3000,9090\n");
+        assert_eq!(ports_line(&[]), "\n");
+        assert_eq!(parse_ports("3000,9090").expect("ports"), [3000, 9090]);
+        assert!(parse_ports("").expect("none").is_empty());
+        for bad in ["0", "x", "3000,", "70000"] {
+            assert!(parse_ports(bad).is_err(), "{bad}");
+        }
     }
 
     #[cfg(target_os = "linux")]

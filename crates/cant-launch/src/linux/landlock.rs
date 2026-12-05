@@ -89,7 +89,14 @@ fn connect_ports(policy: &Policy, proxy: Option<u16>) -> Option<Vec<u16>> {
         return None;
     }
     match proxy {
-        Some(port) if policy.net_allow.is_some() => Some(vec![port]),
+        // Behind the proxy: its port, and the loopback ports forwarded inside the namespace.
+        Some(port) if policy.net_allow.is_some() => {
+            let mut ports = vec![port];
+            ports.extend(policy.loopback_ports());
+            ports.sort_unstable();
+            ports.dedup();
+            Some(ports)
+        }
         _ => policy.allowed_ports(),
     }
 }
@@ -218,6 +225,23 @@ mod tests {
             Some(vec![443, 8443]),
             "the list's ports"
         );
+        // Loopback hosts the user added are forwarded (or refused, without --allow-loopback)
+        // inside the namespace: their ports too.
+        let user = |h: &str| cant_policy::UserHostGrant {
+            host: cant_manifest::net::UserHost::parse(h).expect("host"),
+            from: "--allow-host".into(),
+        };
+        let mut lo = Policy {
+            net_user: vec![
+                user("localhost:3000"),
+                user("[::1]:3000"),
+                user("10.0.0.5:6443"),
+            ],
+            ..list.clone()
+        };
+        assert_eq!(connect_ports(&lo, Some(41000)), Some(vec![3000, 41000]));
+        lo.net_user.clear();
+        assert_eq!(connect_ports(&lo, Some(41000)), Some(vec![41000]));
         let any = Policy {
             network: true,
             ..Policy::default()

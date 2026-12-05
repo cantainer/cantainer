@@ -172,8 +172,9 @@ host is a lowercase DNS name (`a-z`, `0-9`, `-`, `.`; Punycode for international
 `*.name` for any name *below* `name` (not `name` itself; `*`, `*.com` and any wildcard over a
 public suffix such as `*.co.uk` or `*.github.io` are refused, per the Public Suffix List). IP
 addresses, trailing dots, `_`, `%`, `@`, brackets and names a resolver reads as numbers
-(`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list is
-refused (write `network = false`), unless the user's hosts can fill it (below).
+(`127.1`, `0x7f.1`) are refused, so a list can't say more than it seems to. An empty list
+(`allow = []`) allows only the hosts the user adds when running it (below), and nothing
+without them; for no network at all, write `network = false`.
 
 **Hosts the user names.** Some servers reach hosts only their user knows: their Grafana, their
 Kubernetes API server, a remote MCP server. Three ways add them, each only for that run:

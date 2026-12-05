@@ -935,6 +935,22 @@ set = { FIXED = "fixed.example.com:8443" }
             e.contains("--allow-host adds to an allow list, and cat may already reach any host"),
             "{e}"
         );
+        // An empty list: only what the user adds.
+        let empty = CAT.replace(
+            "[args]",
+            "[capabilities]\nnetwork = { allow = [] }\n\n[args]",
+        );
+        let empty = Manifest::from_toml_str(&empty).expect("empty list");
+        ctx.allow_hosts = Vec::new();
+        let p = build(&empty, &ctx, &[], &[]).expect("empty").policy;
+        assert!(p.network);
+        assert_eq!(p.allowed_ports(), Some(Vec::new()), "no port at all");
+        ctx.allow_hosts = vec![UserHost::parse("k8s.corp:6443").expect("host")];
+        let p = build(&empty, &ctx, &[], &[]).expect("empty").policy;
+        assert_eq!(p.allowed_ports(), Some(vec![6443]));
+        assert!(p.allows_host("k8s.corp", 6443));
+        assert!(!p.allows_host("k8s.corp", 443));
+        assert!(!p.allows_host("api.github.com", 443));
     }
 
     fn cwd_children_manifest(extra: &str) -> String {
