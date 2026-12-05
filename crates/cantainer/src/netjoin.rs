@@ -11,7 +11,6 @@
 //! `unsafe`, which the crates forbid. Where the namespace can't be made (the supervisor probes
 //! first), [`NETNS_ENV`] is [`UNAVAILABLE`] and the cant runs with its allow list's ports only.
 
-use std::ffi::OsStr;
 use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
@@ -56,25 +55,42 @@ pub fn refusal_line(cant: &str, d: &cant_proxy::Decision) -> Option<String> {
     }
 }
 
-/// The user's own proxy (`HTTPS_PROXY`, then `https_proxy`) to chain through, if it is an
-/// `http://` one; anything else is reported and not used.
+/// The user's own proxy to chain through: `HTTPS_PROXY`, `https_proxy`, `ALL_PROXY` or
+/// `all_proxy`, the first one set (`http://`, `socks5://` or `socks5h://`, with or without a
+/// login), and their `NO_PROXY` (or `no_proxy`), whose hosts are dialled directly. A value that
+/// can't be used is reported (without its password) and not used. `get` reads a variable.
 #[cfg_attr(
     all(not(target_os = "linux"), not(test)),
     expect(dead_code, reason = "only Linux supervises")
 )]
 pub fn upstream_from(
-    https_proxy: Option<&OsStr>,
-    lower: Option<&OsStr>,
-) -> (Option<cant_proxy::Upstream>, Option<String>) {
-    let Some(raw) = https_proxy.or(lower) else {
-        return (None, None);
+    get: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> (
+    Option<cant_proxy::Upstream>,
+    cant_proxy::NoProxy,
+    Option<String>,
+) {
+    let no_proxy = ["NO_PROXY", "no_proxy"]
+        .iter()
+        .find_map(|n| get(n))
+        .map(|v| cant_proxy::NoProxy::parse(&v.to_string_lossy()))
+        .unwrap_or_default();
+    let Some((name, raw)) = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
+        .iter()
+        .find_map(|n| get(n).filter(|v| !v.is_empty()).map(|v| (*n, v)))
+    else {
+        return (None, no_proxy, None);
     };
     let raw = raw.to_string_lossy();
     match cant_proxy::Upstream::parse(&raw) {
-        Ok(up) => (Some(up), None),
+        Ok(up) => (Some(up), no_proxy, None),
         Err(e) => (
             None,
-            Some(format!("not chaining through HTTPS_PROXY={raw}: {e}")),
+            no_proxy,
+            Some(format!(
+                "not chaining through {name}={}: {e}",
+                cant_proxy::redact(&raw)
+            )),
         ),
     }
 }
@@ -183,6 +199,26 @@ fn loopback_refusal(cant: &str, port: u16) -> String {
     )
 }
 
+/// A child that exited without reading the port list resets the socket (Linux reports
+/// unread data as `ECONNRESET` or `EPIPE`): that is the same as sending nothing.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn gone_is_none<T>(r: std::io::Result<Option<T>>) -> std::io::Result<Option<T>> {
+    match r {
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+            ) =>
+        {
+            Ok(None)
+        }
+        other => other,
+    }
+}
+
 /// The supervisor's side: a socket in a fresh private directory, and the rules the proxy will
 /// enforce. Linux only (`SO_PEERCRED`), like supervision itself.
 #[cfg(target_os = "linux")]
@@ -217,10 +253,7 @@ impl Supervisor {
         };
         let path = dir.join("s");
         let listener = std::os::unix::net::UnixListener::bind(&path)?;
-        let (upstream, note) = upstream_from(
-            std::env::var_os("HTTPS_PROXY").as_deref(),
-            std::env::var_os("https_proxy").as_deref(),
-        );
+        let (upstream, no_upstream, note) = upstream_from(|n| std::env::var_os(n));
         if let Some(note) = note {
             eprintln!("cant: {note}");
         }
@@ -233,6 +266,7 @@ impl Supervisor {
                 user,
                 loopback,
                 upstream,
+                no_upstream,
                 ..cant_proxy::Rules::default()
             },
             cant: cant.to_string(),
@@ -283,10 +317,10 @@ impl Supervisor {
         let forwards = forward_ports(&self.rules);
         // A child that failed to enter has closed the socket: the receive below says so.
         let _ = stream.write_all(ports_line(&forwards).as_bytes());
-        let listener = cant_launch::netns::recv_listener(&stream)?
+        let listener = gone_is_none(cant_launch::netns::recv_listener(&stream))?
             .ok_or_else(|| std::io::Error::other("the cant sent no listener"))?;
         let mut forwarders = Vec::new();
-        while let Some(l) = cant_launch::netns::recv_listener(&stream)? {
+        while let Some(l) = gone_is_none(cant_launch::netns::recv_listener(&stream))? {
             forwarders.push(l);
         }
         let cant = self.cant.clone();
@@ -398,19 +432,45 @@ mod tests {
     }
 
     #[test]
-    fn the_users_proxy_is_chained_when_it_is_http() {
-        let os = |s: &str| std::ffi::OsString::from(s);
-        assert_eq!(upstream_from(None, None), (None, None));
-        let (up, note) = upstream_from(Some(&os("http://corp:3128")), Some(&os("http://other:1")));
+    fn the_users_proxy_is_chained_http_or_socks() {
+        let env = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect();
+            move |n: &str| {
+                vars.iter()
+                    .find(|(k, _)| k == n)
+                    .map(|(_, v)| std::ffi::OsString::from(v))
+            }
+        };
+        let (up, no, note) = upstream_from(env(&[]));
+        assert!(up.is_none() && no.is_empty() && note.is_none());
+        let (up, _, note) = upstream_from(env(&[
+            ("HTTPS_PROXY", "http://corp:3128"),
+            ("https_proxy", "http://other:1"),
+            ("ALL_PROXY", "socks5h://s:1080"),
+        ]));
         assert_eq!(up.expect("chained").host, "corp", "HTTPS_PROXY first");
         assert!(note.is_none());
-        let (up, _) = upstream_from(None, Some(&os("http://lower:8080")));
+        let (up, _, _) = upstream_from(env(&[("https_proxy", "http://lower:8080")]));
         assert_eq!(up.expect("lowercase").port, 8080);
-        let (up, note) = upstream_from(Some(&os("https://corp:443")), None);
+        // ALL_PROXY when no HTTPS_PROXY is set (an empty one doesn't count).
+        let (up, no, _) = upstream_from(env(&[
+            ("HTTPS_PROXY", ""),
+            ("all_proxy", "socks5h://u:pw@socks.corp"),
+            ("no_proxy", "*.corp,10.0.0.0/8"),
+        ]));
+        let up = up.expect("socks");
+        assert_eq!(up.to_string(), "socks5h://socks.corp:1080");
+        assert!(!no.is_empty());
+        let (up, _, note) = upstream_from(env(&[("HTTPS_PROXY", "https://u:secret@corp:443")]));
         assert!(up.is_none());
+        let note = note.expect("note");
         assert!(
-            note.expect("note")
-                .contains("not chaining through HTTPS_PROXY=https://corp:443")
+            note.contains("not chaining through HTTPS_PROXY=https://u:***@corp:443")
+                && !note.contains("secret"),
+            "{note}"
         );
     }
 
@@ -448,6 +508,15 @@ mod tests {
         for bad in ["0", "x", "3000,", "70000"] {
             assert!(parse_ports(bad).is_err(), "{bad}");
         }
+        use std::io::{Error, ErrorKind};
+        for kind in [ErrorKind::ConnectionReset, ErrorKind::BrokenPipe] {
+            assert!(matches!(
+                gone_is_none::<u8>(Err(Error::from(kind))),
+                Ok(None)
+            ));
+        }
+        assert!(gone_is_none::<u8>(Err(Error::other("x"))).is_err());
+        assert!(matches!(gone_is_none(Ok(Some(1))), Ok(Some(1))));
     }
 
     #[cfg(target_os = "linux")]

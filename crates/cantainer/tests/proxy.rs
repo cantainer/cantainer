@@ -90,7 +90,7 @@ fn cant_proxy_refuses_bad_arguments() {
         (&["--allow", "*.co.uk"][..], "--allow `*.co.uk`"),
         (
             &["--allow", "a.com", "--upstream", "https://p:1"][..],
-            "must be an http:// proxy",
+            "must be an http://, socks5:// or socks5h:// proxy",
         ),
     ] {
         let mut c = Command::new(CANT);

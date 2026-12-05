@@ -340,8 +340,10 @@ fn chaining_through_an_upstream_proxy() {
     let (up, seen) = upstream("200 OK");
     let mut r = rules(&["api.example.com"]);
     r.upstream = Some(Upstream {
+        kind: Kind::Http,
         host: up.ip().to_string(),
         port: up.port(),
+        auth: None,
     });
     // The upstream resolves: no lookup here.
     let n = Arc::new(AtomicUsize::new(0));
@@ -361,7 +363,9 @@ fn chaining_through_an_upstream_proxy() {
         seen.lock().expect("seen").as_deref(),
         Some("CONNECT api.example.com:443 HTTP/1.1")
     );
-    assert!(wait_for(&lines, "allow CONNECT api.example.com:443").contains(&format!("via {up}")));
+    assert!(
+        wait_for(&lines, "allow CONNECT api.example.com:443").contains(&format!("via http://{up}"))
+    );
     assert_eq!(n.load(Ordering::SeqCst), 0);
     // The allow list still applies first, and the upstream's refusal is ours.
     assert!(
@@ -371,8 +375,10 @@ fn chaining_through_an_upstream_proxy() {
     );
     let (up407, _) = upstream("407 Proxy Authentication Required");
     r.upstream = Some(Upstream {
+        kind: Kind::Http,
         host: up407.ip().to_string(),
         port: up407.port(),
+        auth: None,
     });
     let proxy = start(Proxy::for_test(
         r.clone(),
@@ -391,8 +397,10 @@ fn chaining_through_an_upstream_proxy() {
         .local_addr()
         .expect("addr");
     r.upstream = Some(Upstream {
+        kind: Kind::Http,
         host: closed.ip().to_string(),
         port: closed.port(),
+        auth: None,
     });
     let proxy = start(Proxy::for_test(
         r.clone(),
@@ -407,8 +415,10 @@ fn chaining_through_an_upstream_proxy() {
     );
     wait_for(&lines, "upstream unreachable");
     r.upstream = Some(Upstream {
+        kind: Kind::Http,
         host: "nonexistent.invalid".into(),
         port: 3128,
+        auth: None,
     });
     let proxy = start(Proxy::for_test(
         r,
@@ -447,8 +457,10 @@ fn an_upstream_that_closes_without_answering() {
     });
     let mut r = rules(&["api.example.com"]);
     r.upstream = Some(Upstream {
+        kind: Kind::Http,
         host: up.ip().to_string(),
         port: up.port(),
+        auth: None,
     });
     let proxy = start(Proxy::for_test(
         r,
@@ -479,30 +491,6 @@ fn copying_stops_when_the_other_side_fails() {
     assert_eq!(copy(&mut &b"data"[..], &mut Full), 0);
     assert_eq!(copy(&mut &b"data"[..], &mut Vec::new()), 4);
     assert!(Full.flush().is_ok());
-}
-
-#[test]
-fn upstream_urls() {
-    assert_eq!(
-        Upstream::parse("http://proxy.corp:3128/"),
-        Ok(Upstream {
-            host: "proxy.corp".into(),
-            port: 3128
-        })
-    );
-    assert_eq!(Upstream::parse("10.0.0.5:8080").expect("bare").port, 8080);
-    for (url, why) in [
-        ("https://p:3128", "http://"),
-        ("socks5://p:1080", "http://"),
-        ("http://user:pw@p:3128", "credentials"),
-        ("http://p:3128/path", "host:port"),
-        ("http://p", "no port"),
-        ("http://p:0", "bad port"),
-        ("http://:3128", "no host"),
-    ] {
-        let e = Upstream::parse(url).expect_err(url);
-        assert!(e.contains(why), "{url}: {e}");
-    }
 }
 
 #[test]
@@ -673,4 +661,34 @@ fn loopback_ports_are_forwarded_to_the_first_target_that_accepts() {
     let mut c = TcpStream::connect(at).expect("connect");
     let _ = c.write_all(b"x");
     assert_eq!(c.read(&mut buf).unwrap_or(0), 0);
+}
+
+#[test]
+fn hosts_in_no_proxy_skip_the_upstream() {
+    let (log, lines) = log();
+    let target = echo();
+    let (up, seen) = upstream("200 OK");
+    let mut r = rules(&["direct.example.com", "api.example.com"]);
+    r.upstream = Some(Upstream::parse(&format!("http://{up}")).expect("up"));
+    r.no_upstream = NoProxy::parse("direct.example.com");
+    let n = Arc::new(AtomicUsize::new(0));
+    let proxy = start(Proxy::for_test(
+        r,
+        log,
+        resolver(vec![target], Arc::clone(&n)),
+        loopback_ok(),
+    ));
+    // Listed in NO_PROXY: looked up and dialled here, with every check.
+    let (_s, status) = ask(proxy, &connect_line("direct.example.com:443"));
+    assert!(status.contains("200"), "{status}");
+    assert!(wait_for(&lines, "allow CONNECT direct.example.com:443").contains("ip=127.0.0.1"));
+    assert_eq!(n.load(Ordering::SeqCst), 1);
+    assert!(
+        seen.lock().expect("seen").is_none(),
+        "the upstream saw nothing"
+    );
+    // Not listed: through the upstream.
+    let (_s, status) = ask(proxy, &connect_line("api.example.com:443"));
+    assert!(status.contains("200"), "{status}");
+    assert!(wait_for(&lines, "allow CONNECT api.example.com:443").contains("via http://"));
 }

@@ -208,9 +208,14 @@ enum Command {
         /// Loopback address to listen on (port 0: any free port)
         #[arg(long, default_value = "127.0.0.1:0")]
         listen: std::net::SocketAddr,
-        /// An HTTP proxy to chain through: http://host:port
+        /// A proxy to chain through: http://[user:pass@]host:port or
+        /// socks5h://[user:pass@]host[:port]
         #[arg(long)]
         upstream: Option<String>,
+        /// Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes,
+        /// IPs, CIDRs, optional :port; `*` for all)
+        #[arg(long, requires = "upstream")]
+        no_upstream: Option<String>,
     },
     /// Internal: try entering a user + network namespace and print `ok` or the failing step
     /// (run by `cant check` and `--explain` in a child, because it changes the process)
@@ -331,7 +336,8 @@ fn main() -> ExitCode {
             allow,
             listen,
             upstream,
-        } => proxy(&allow, listen, upstream.as_deref()),
+            no_upstream,
+        } => proxy(&allow, listen, upstream.as_deref(), no_upstream.as_deref()),
         Command::ProbeNetns => {
             outln!(
                 out,
@@ -746,6 +752,12 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
             "host limits:  {}",
             netinfo::host_limits(probe.as_ref(), &cant_launch::netns::facts())
         );
+        if hosts {
+            let (up, no, note) = netjoin::upstream_from(|n| std::env::var_os(n));
+            if let Some(line) = netinfo::upstream_line(up.as_ref(), &no, note.as_deref()) {
+                outln!(out, "upstream:     {line}");
+            }
+        }
     } else {
         outln!(
             out,
@@ -1230,6 +1242,7 @@ fn proxy(
     allow: &[String],
     listen: std::net::SocketAddr,
     upstream: Option<&str>,
+    no_upstream: Option<&str>,
 ) -> Result<ExitCode, Failure> {
     if !listen.ip().is_loopback() {
         return Err(Failure::new(format!(
@@ -1256,6 +1269,7 @@ fn proxy(
     let rules = cant_proxy::Rules {
         allow,
         upstream,
+        no_upstream: cant_proxy::NoProxy::parse(no_upstream.unwrap_or("")),
         ..cant_proxy::Rules::default()
     };
     let log: cant_proxy::Log =

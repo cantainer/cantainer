@@ -113,6 +113,27 @@ pub fn describe(policy: &Policy, abi: Option<i32>, hosts: bool) -> String {
     }
 }
 
+/// The `--explain` line about the user's own proxy, which the cant's proxy chains through;
+/// `None` when there is none. Never shows a password.
+pub fn upstream_line(
+    up: Option<&cant_proxy::Upstream>,
+    no_proxy: &cant_proxy::NoProxy,
+    note: Option<&str>,
+) -> Option<String> {
+    match (up, note) {
+        (Some(u), _) => Some(format!(
+            "through your proxy {u}{}",
+            if no_proxy.is_empty() {
+                ""
+            } else {
+                " (hosts in NO_PROXY go direct)"
+            }
+        )),
+        (None, Some(n)) => Some(format!("none ({n})")),
+        (None, None) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,6 +149,26 @@ mod tests {
             }),
             ..Policy::default()
         }
+    }
+
+    #[test]
+    fn the_users_proxy_is_named_without_its_password() {
+        let up = cant_proxy::Upstream::parse("socks5h://u:secret@s.corp").expect("up");
+        let none = cant_proxy::NoProxy::default();
+        assert_eq!(
+            upstream_line(Some(&up), &none, None).as_deref(),
+            Some("through your proxy socks5h://s.corp:1080")
+        );
+        let some = cant_proxy::NoProxy::parse(".corp");
+        assert_eq!(
+            upstream_line(Some(&up), &some, None).as_deref(),
+            Some("through your proxy socks5h://s.corp:1080 (hosts in NO_PROXY go direct)")
+        );
+        assert_eq!(
+            upstream_line(None, &none, Some("not chaining")).as_deref(),
+            Some("none (not chaining)")
+        );
+        assert_eq!(upstream_line(None, &none, None), None);
     }
 
     #[test]

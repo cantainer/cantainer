@@ -554,6 +554,100 @@ fn hosts_the_user_adds_and_loopback_on_request() {
     );
 }
 
+/// A SOCKS5 proxy (no login) that sends every tunnel to the local port `to`, and records the
+/// names it was asked for.
+fn socks_server(to: u16) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read as _, Write as _};
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let names = std::sync::Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let names = std::sync::Arc::clone(&names);
+            std::thread::spawn(move || {
+                let mut b = [0u8; 5];
+                // Greeting (no login), then CONNECT with a name.
+                if c.read_exact(&mut b[..3]).is_err() || c.write_all(&[5, 0]).is_err() {
+                    return;
+                }
+                if c.read_exact(&mut b).is_err() || b[3] != 3 {
+                    return;
+                }
+                let mut name = vec![0u8; usize::from(b[4]) + 2];
+                if c.read_exact(&mut name).is_err() {
+                    return;
+                }
+                name.truncate(name.len() - 2);
+                names
+                    .lock()
+                    .expect("names")
+                    .push(String::from_utf8_lossy(&name).into_owned());
+                let Ok(server) = std::net::TcpStream::connect(("127.0.0.1", to)) else {
+                    return;
+                };
+                let _ = c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+                let (mut r, mut w) = (
+                    c.try_clone().expect("clone"),
+                    server.try_clone().expect("clone"),
+                );
+                std::thread::spawn(move || std::io::copy(&mut r, &mut w));
+                let (mut r, mut w) = (server, c);
+                let _ = std::io::copy(&mut r, &mut w);
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[test]
+fn a_cant_reaches_its_hosts_through_the_users_socks_proxy() {
+    if !supported() || !have("curl") || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let (socks, seen) = socks_server(answering_server());
+    let m = curl_allow(&f, "\"example.com:80\"");
+    let m = m.to_str().expect("utf8");
+    let run = |url: &str| {
+        f.command(&["run", m, "-sSf", "-p", "--max-time", "5", url])
+            .env("ALL_PROXY", format!("socks5h://127.0.0.1:{socks}"))
+            .output()
+            .expect("run")
+    };
+    // Allowed: the cant's proxy chains through the SOCKS proxy, sending the name.
+    let o = run("http://example.com/");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    assert_eq!(*seen.lock().expect("seen"), ["example.com"]);
+    // Not allowed: refused before the SOCKS proxy hears of it.
+    let o = run("http://other.invalid/");
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("may not reach other.invalid:80"),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(seen.lock().expect("seen").len(), 1);
+    // --explain names the upstream, never its password.
+    let o = f
+        .command(&["run", "--explain", m])
+        .env(
+            "ALL_PROXY",
+            format!("socks5h://me:secret@127.0.0.1:{socks}"),
+        )
+        .env("NO_PROXY", ".corp")
+        .output()
+        .expect("explain");
+    let out = stdout(&o);
+    assert!(
+        out.contains(&format!(
+            "upstream:     through your proxy socks5h://127.0.0.1:{socks} (hosts in NO_PROXY go direct)"
+        )) && !out.contains("secret"),
+        "{out}"
+    );
+}
+
 #[test]
 fn an_empty_allow_list_reaches_only_the_hosts_the_user_adds() {
     if !supported() || !have("curl") || !hosts_enforced() {

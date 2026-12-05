@@ -12,6 +12,7 @@
 
 pub mod deny;
 mod request;
+pub mod upstream;
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
@@ -22,6 +23,7 @@ use std::time::{Duration, Instant};
 use cant_manifest::net::{HostPort, UserHost};
 
 pub use request::{Connect, Refusal};
+pub use upstream::{Auth, Kind, NoProxy, Upstream, redact};
 
 /// Time and size limits (NETWORK-ALLOWLIST.md §6).
 #[derive(Debug, Clone, Copy)]
@@ -47,45 +49,6 @@ impl Default for Limits {
     }
 }
 
-/// An upstream HTTP proxy to chain through (the user's own `HTTPS_PROXY`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Upstream {
-    pub host: String,
-    pub port: u16,
-}
-
-impl Upstream {
-    /// `http://host:port` (or `host:port`); no credentials, no path.
-    pub fn parse(url: &str) -> Result<Upstream, String> {
-        let rest = url.strip_prefix("http://").unwrap_or(url);
-        if url.starts_with("https://") || rest.contains("://") {
-            return Err(format!("upstream `{url}` must be an http:// proxy"));
-        }
-        let rest = rest.strip_suffix('/').unwrap_or(rest);
-        if rest.contains('@') {
-            return Err("upstream proxy credentials aren't supported".into());
-        }
-        if rest.contains('/') {
-            return Err(format!("upstream `{url}` must be http://host:port"));
-        }
-        let (host, port) = rest
-            .rsplit_once(':')
-            .ok_or_else(|| format!("upstream `{url}` has no port"))?;
-        let port = port
-            .parse::<u16>()
-            .ok()
-            .filter(|p| *p > 0)
-            .ok_or_else(|| format!("upstream `{url}` has a bad port"))?;
-        if host.is_empty() {
-            return Err(format!("upstream `{url}` has no host"));
-        }
-        Ok(Upstream {
-            host: host.to_string(),
-            port,
-        })
-    }
-}
-
 /// What the proxy allows and how.
 #[derive(Debug, Clone, Default)]
 pub struct Rules {
@@ -96,6 +59,8 @@ pub struct Rules {
     /// The user's hosts may also be loopback and this machine's own addresses.
     pub loopback: bool,
     pub upstream: Option<Upstream>,
+    /// The user's `NO_PROXY`: these targets are dialled directly, not through `upstream`.
+    pub no_upstream: NoProxy,
     pub limits: Limits,
 }
 
@@ -244,11 +209,15 @@ impl Proxy {
             return self.refuse(&mut client, 403, &target, "not in the allow list", ms());
         }
         let (upstream, via) = match &self.rules.upstream {
-            Some(up) => match self.through(up, &c) {
-                Ok(s) => (s, format!("via {}:{}", up.host, up.port)),
-                Err((status, why)) => return self.refuse(&mut client, status, &target, &why, ms()),
-            },
-            None => match self.dial(&c, user) {
+            Some(up) if !self.rules.no_upstream.matches(&c) => {
+                match up.open(&c, self.rules.limits.connect) {
+                    Ok(s) => (s, format!("via {up}")),
+                    Err((status, why)) => {
+                        return self.refuse(&mut client, status, &target, &why, ms());
+                    }
+                }
+            }
+            _ => match self.dial(&c, user) {
                 Ok((s, ip)) => (s, format!("ip={ip}")),
                 Err((status, why)) => return self.refuse(&mut client, status, &target, &why, ms()),
             },
@@ -345,33 +314,6 @@ impl Proxy {
             Ok(Err(e)) => Err((502, format!("lookup failed: {e}"))),
             Err(_) => Err((504, "lookup took too long".into())),
         }
-    }
-
-    /// Opens the tunnel through the upstream proxy, which does the resolving.
-    fn through(&self, up: &Upstream, c: &Connect) -> Result<TcpStream, (u16, String)> {
-        let addrs = (up.host.as_str(), up.port)
-            .to_socket_addrs()
-            .map_err(|e| (502, format!("upstream lookup failed: {e}")))?;
-        let mut s = addrs
-            .into_iter()
-            .find_map(|a| TcpStream::connect_timeout(&a, self.rules.limits.connect).ok())
-            .ok_or_else(|| (502, "upstream unreachable".to_string()))?;
-        let target = format!("{}:{}", c.host, c.port);
-        // A failed write shows as the missing answer read next.
-        let _ =
-            s.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes());
-        let _ = s.set_read_timeout(Some(self.rules.limits.connect));
-        let (head, rest) = request::read_head(&mut s, self.rules.limits.max_head)
-            .map_err(|r| (502, format!("upstream: {}", r.reason)))?;
-        let status = std::str::from_utf8(&head)
-            .ok()
-            .and_then(|h| h.split(' ').nth(1))
-            .unwrap_or("");
-        if status != "200" || !rest.is_empty() {
-            return Err((502, format!("upstream answered {status}")));
-        }
-        let _ = s.set_read_timeout(None);
-        Ok(s)
     }
 
     #[cfg(test)]
