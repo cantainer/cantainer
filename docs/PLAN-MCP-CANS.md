@@ -56,7 +56,7 @@ Dockerfile is weak. Each line is a goal with a check, not a claim until the chec
 | Image digest changes on every build | Reproducible: same Canfile, same can digest | build twice on two machines, compare digests (`SOURCE_DATE_EPOCH` exists; Phase 3 checks the rest) |
 | An image has no permission label | The label is the policy the kernel enforces, at the top of the file | already true (`cant run`) |
 | Layers dedupe only when identical | Per-file dedupe across all cans | already true (store, registry) |
-| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 9 |
+| SBOM and signature are add-ons | SBOM always; signature from the `cans` workflow identity | SBOM now; signing in Phase 10 |
 | Debug info and dev files ship by default | Stripped, maps and TypeScript excluded by the preset | size per can in the CI log |
 
 Where Docker stays better, and we don't compete: arbitrary build steps, non-Linux-native
@@ -562,7 +562,7 @@ Propose each step's plan before building it.
   targets). Too tight shows as refusals, too loose as unused grants. Needs no scanner; works for
   every can.
 - [ ] 7.5 **Reports travel with the can**: `cant push` attaches them as OCI referrers (with the
-  ghcr.io tag fallback, as planned for signatures), `cant pull` fetches them. Rides on Phase 9's
+  ghcr.io tag fallback, as planned for signatures), `cant pull` fetches them. Rides on Phase 10's
   signing work: a report is signed by whoever produced it (the cans CI identity).
 - [ ] 7.6 **More scanners per recipe and gating**: recipes name extra scanners (semgrep for cans
   with source; mcp-scanner for MCP servers, on the staged tree, never a fresh download; for
@@ -570,18 +570,56 @@ Propose each step's plan before building it.
   Report-only with SARIF in GitHub code scanning first; then per-recipe baselines (each accepted
   finding with its reason) and CI fails only on new high findings. A scan that can't finish is
   reported as such, never as clean.
-- [ ] 7.7 **Policy**: `--approve-if-within POLICY` (Phase 9) may require reports ("osv-scanner,
+- [ ] 7.7 **Policy**: `--approve-if-within POLICY` (Phase 10) may require reports ("osv-scanner,
   no high findings, at most 30 days old").
 
 Scanner versions are pinned and their release attestations checked, like any other input.
 
-## Phase 8: `Canfile` stable
+## Phase 8: package-manager install scripts as cants (generic; after the 0.0.21 release)
+
+Maintainer, 2026-12-05: research first, adopt as a phase if it fits. The research
+([docs/research/PM-SCRIPTS-AS-CANS.md](research/PM-SCRIPTS-AS-CANS.md), experiments in
+`cant-ubuntu` with cant 0.0.20) found a **good match**: the existing primitives confined real
+npm 12 installs in both phases (no trojaned sibling package, no token, no network, no `.bin`,
+`.github/workflows`, systemd unit or `.pth` writes, no `/proc/<pid>/environ` reads). Shape: a
+`cant install` subcommand outside the sandbox (like the supervisor) that reads the lockfile and
+the package manager's own approval list (`allowScripts`, `allowBuilds`, `trustedDependencies`,
+`dependenciesMeta`), then runs **phase 1** (fetch: network and registry token, no package
+code) and **phase 2** (one offline cant per approved package, writing only that package's
+directory, private `TMPDIR`, no hardlinked files, leftovers killed). Host package managers
+(npm, Yarn, pip) first; the native-binary managers (pnpm 12, Bun, uv) also as cans. Not
+MCP-specific. Propose each step's plan before building it; the open questions are in the
+report's §12.
+
+- [ ] 8.0 **Hardlinked stores (G1, an existing hole, high priority).** Any cant with write
+  access to the project (`agent-sh` today) can rewrite pnpm's global store, Bun's cache or a
+  hardlinked uv cache through `node_modules`: Landlock checks paths, not inodes (report §3.5,
+  reproduced). Document now (SECURITY.md, AGENTS.md); then mitigate (copy/clone modes for
+  the built-in cants, an `st_nlink` check before rw grants, `cant check` warning). The
+  maintainer may want this before Phase 8 proper.
+- [ ] 8.1 **Protected token files (G7):** `~/.config/pnpm/auth.ini`, `~/.yarnrc.yml`,
+  `~/.bunfig.toml`, uv credentials, `pip.conf`, Composer `auth.json`.
+- [ ] 8.2 **Runtime prerequisites:** supervised per-package cants (G2: a detached child
+  survived), `utime_by_path` (G5: setuptools builds fail with EPERM), Yarn's proxy variables
+  (G6), per-run `TMPDIR` (G3), a file granted by a variable's value (G8, setup-node's
+  `NPM_CONFIG_USERCONFIG`).
+- [ ] 8.3 **`cant install` for npm:** built-in `npm-fetch` / `npm-scripts`, refusals (npm < 11
+  with git deps, non-registry entries), `npm rebuild ./node_modules/<path> --no-bin-links` per
+  package; the malicious-fixture suite (report §11, ten cases) on Ubuntu with namespaces, the
+  stock-runner fallback and Fedora.
+- [ ] 8.4 **pnpm, Bun, Yarn adapters**, then 8.5 **uv and pip** (wheels only by default;
+  approved sdists built offline per package), 8.6 **watch-list additions** (G10:
+  `.github/workflows`, `.npmrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `package.json` scripts,
+  `*.pth`), 8.7 **package managers as cans** in cantainer/cans (pnpm, uv, Bun), 8.8 **CI and
+  docs** (`docs/INSTALL-SCRIPTS.md`).
+
+## Phase 9: `Canfile` stable
 
 **What:** after Phase 5's recipes, freeze the format as `canfile_version = 1`, spec it under
 `spec/`, write the "add a can" contributor guide in `cans`, and release `cant` with `cant build`
 out of experimental.
 
-## Phase 9: public (existing CLAUDE.md steps 4-7)
+## Phase 10: public (existing CLAUDE.md steps 4-7)
 
 1. Signing and approval (CLAUDE.md step 4): Sigstore keyless in `cans`, verification in `cant`,
    first-run approval prompt, diff on update, `--approve-if-within`.
