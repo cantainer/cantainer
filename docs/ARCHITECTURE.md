@@ -285,7 +285,51 @@ Rejected:
 - **Waiting for every leftover process**: an agent's `npm run dev &` would hang the command.
 - **Letting the agent accept its own changes**: sessions are a protected path.
 - **Read-only bind mounts in a user namespace**: strongest, but needs user namespaces
-  (restricted on Ubuntu 24.04). Revisit with the network namespace work for cans.
+  (restricted on Ubuntu 24.04). Revisited in 0.0.21 for package-manager trees only (below),
+  where a write is never part of the work and the risk outlives the run.
+
+### Package-manager trees: read-only mounts (2026-12-06, `cant` 0.0.21)
+
+pnpm, Bun and uv (and Yarn's `nmMode: hardlinks-*`) fill `node_modules` and `.venv` with hard
+links into one store shared by all of the user's projects. Landlock checks the path a file is
+opened by, not the file, and can't take files out of a writable directory, so a cant that may
+write the project could change a stored package for every project
+([research](research/PM-SCRIPTS-AS-CANS.md) §3.5, reproduced with pnpm 10 in hardlink mode).
+
+Decision: for each writable directory a cant gets (manifest, argument, `--grant`), `cant` looks
+for `node_modules` and virtualenvs (`.venv`/`venv` with `pyvenv.cfg`) at the top and one level
+down, plus trees the manifest grants directly (`$CWD/*` grants each entry). That's one
+`read_dir` and a few `stat` calls, no walk. Each tree is bound onto itself and remounted
+read-only in the cant's own mount namespace, before Landlock (a restricted process may not
+change mounts) and seccomp (which keeps the program from undoing them). Tool caches inside
+`node_modules` (`.cache`, created if missing; `.vite`, `.vite-temp`, `.vitest`) get their own
+writable mounts first: a bind mount copies the flags of the mount its source is on. The remount
+keeps the flags the user namespace locks (`nosuid`, `nodev`, `noexec`, atime). A tree the user
+named (`--grant`, an argument) stays writable. The cost was measured at about 0.45 ms per launch
+when a tree exists (probe child included) and nothing otherwise
+([CONTRIBUTING.md](../CONTRIBUTING.md#startup-benchmark)).
+
+Where it runs: the allow-list child is already in its own user namespace and only unshares
+`CLONE_NEWNS`; otherwise the single-threaded launching process enters a user and mount
+namespace. Ubuntu without cant's AppArmor profile allows `unshare(CLONE_NEWUSER)` but refuses
+the mounts, which would leave the cant half set up, so a child (`cant __probe-readonly`) tries
+first, only when a tree exists; the supervisor passes the result to its child
+(`CANT_READONLY`). If the probe fails, `cant` warns and names the trees; after a successful
+probe, a failing mount is an error (fail closed). Nested cants inherit the mounts. Docker's
+`cant-seccomp.json` allows only `CLONE_NEWUSER|CLONE_NEWNET`, so in Docker the guard warns
+(follow-up).
+
+Rejected:
+
+- **Checking every file's link count at launch**: covers all hard links, but walking a large
+  `node_modules` takes about 100 ms (maintainer: no).
+- **Refusing to run in such projects**: agents work in them all day.
+- **Detecting and reverting changes afterwards**: the store is changed during the run, and
+  other projects may use it in the meantime.
+- **Package managers' copy modes**: only cover future installs, and cost disk space.
+
+Not covered: hard links elsewhere (`git clone --local` objects, links the user made) and trees
+deeper than one level below a writable directory.
 
 ### Manifest lookup
 

@@ -151,6 +151,15 @@ must create `target/` and `Cargo.lock` in a fresh project. Only the top level is
 nested `.envrc`, `.vscode` or a submodule's `.git` inside a granted subdirectory is writable
 (see [SECURITY.md](../SECURITY.md)).
 
+**Package trees stay read-only.** Under each writable directory (from `fs.rw`, an argument or
+`--grant`) and one level down, `node_modules` and virtualenvs (`.venv` or `venv` with a
+`pyvenv.cfg`) are mounted read-only for the cant, because pnpm, Bun and uv fill them with hard
+links into a store that every project shares. Caches inside `node_modules` (`.cache`, `.vite`,
+`.vite-temp`, `.vitest`) stay writable. To let a cant change such a tree, name it:
+`cant run --grant ./node_modules:rw ...`. Where user namespaces don't work, `cant` warns and the trees stay
+writable; `--explain` and `cant check` show which applies. See
+[ARCHITECTURE.md](ARCHITECTURE.md#package-manager-trees-read-only-mounts-2026-12-06-cant-0021).
+
 Paths in `fs.ro`, `fs.rw` and `exec` take one of these forms:
 
 - `/absolute/path`

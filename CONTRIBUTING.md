@@ -62,7 +62,10 @@ About **1.4 ms** per launch: manifest parsing, library resolution, building the 
 seccomp rules, and the extra `execve`. Watched cants cost more (the launch is planned twice and
 the project's hooks are snapshotted): `cant run git status` took about 8 ms and
 `cant run agent-sh -c true` about 12 ms on the same machine (2026-11-16, mean of 50 runs). A
-network allow list adds well under a millisecond.
+network allow list adds well under a millisecond. Mounting `node_modules` and `.venv` read-only
+for a cant that writes the project added about 0.45 ms (2.24 ms → 2.69 ms, mean of 500 runs of a
+`cat` with `fs.rw = ["$CWD"]`, probe child included; 2026-12-06, OrbStack VM on Apple silicon);
+without such a tree nothing changes.
 
 ## Demo recording
 
