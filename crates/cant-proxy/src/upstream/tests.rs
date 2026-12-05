@@ -142,6 +142,13 @@ fn no_proxy_like_go() {
     assert!(!m("10.example", 1), "a name never matches an IP entry");
     assert!(!m("[::1]", 1), "IPv4 nets don't match IPv6");
     assert!(!n.is_empty());
+    let ips = NoProxy::parse("[fd00::7], 10.9.9.9:8080");
+    let m = |h: &str, p: u16| ips.matches(&target(h, p));
+    assert!(
+        m("[fd00::7]", 1) && m("[fd00::7]", 443),
+        "[v6] without a port: any port"
+    );
+    assert!(m("10.9.9.9", 8080) && !m("10.9.9.9", 443), "ip:port");
     assert!(NoProxy::parse("").is_empty() && NoProxy::parse(" , ").is_empty());
     let all = NoProxy::parse("x, *");
     assert!(all.matches(&target("anything.com", 443)) && !all.is_empty());

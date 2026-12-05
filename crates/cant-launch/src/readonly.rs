@@ -203,6 +203,17 @@ mod tests {
                 proj.join("packages/web/node_modules"),
             ]
         );
+        // A directory that can't be listed still has its own trees checked.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let shut = t.path().join("shut");
+            std::fs::create_dir_all(shut.join("node_modules")).expect("mkdir");
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+            p.grants = vec![grant(&shut, Access::RW, Origin::Manifest)];
+            assert_eq!(shared_trees(&p), [shut.join("node_modules")]);
+            std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        }
         // A symlinked node_modules isn't followed; a missing directory is skipped.
         let link = t.path().join("linked");
         std::fs::create_dir_all(&link).expect("mkdir");

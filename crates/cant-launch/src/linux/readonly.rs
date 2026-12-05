@@ -109,6 +109,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_missing_tree_fails_before_any_mount() {
+        let e = read_only(Path::new("/nonexistent/node_modules")).expect_err("no such tree");
+        assert_eq!(e.step, Step::Mount);
+        assert_eq!(e.errno, rustix::io::Errno::NOENT.raw_os_error());
+    }
+
+    #[test]
     fn remounts_keep_the_locked_flags() {
         assert_eq!(locked(StatVfsMountFlags::empty()), MountFlags::STRICTATIME);
         assert_eq!(
