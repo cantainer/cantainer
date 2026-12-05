@@ -221,6 +221,10 @@ enum Command {
     /// (run by `cant check` and `--explain` in a child, because it changes the process)
     #[command(hide = true, name = "__probe-netns")]
     ProbeNetns,
+    /// Internal: try mounting a directory read-only in a user + mount namespace and print `ok`
+    /// or the failing step (package trees of cants that write the project)
+    #[command(hide = true, name = "__probe-readonly")]
+    ProbeReadonly,
     /// Write the man pages (cant.1, cant-run.1, ...) into DIR, for packaging
     #[command(hide = true)]
     Man {
@@ -343,6 +347,14 @@ fn main() -> ExitCode {
                 out,
                 "{}",
                 cant_launch::netns::report(&cant_launch::netns::enter_with_listener().map(drop))
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::ProbeReadonly => {
+            outln!(
+                out,
+                "{}",
+                cant_launch::netns::report(&cant_launch::probe_readonly())
             );
             Ok(ExitCode::SUCCESS)
         }
@@ -519,6 +531,10 @@ fn prepare(
     Ok((found, ctx, plan, skipped))
 }
 
+/// Set by a supervisor for the `cant` it starts: `ok` when package trees can be mounted
+/// read-only here (its probe passed), `no` otherwise.
+const READONLY_ENV: &str = "CANT_READONLY";
+
 fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
     // Started by a supervisor for an allowlisted cant: enter the network namespace first,
     // while this process has a single thread.
@@ -559,6 +575,15 @@ fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
             return run_supervised(&ctx, &plan, watched, allow);
         }
     }
+    if !plan.readonly.is_empty() {
+        // Package trees read-only: the allow-list child is in its own user namespace already;
+        // a supervisor says whether the namespaces work; otherwise ask a probe child.
+        plan.readonly_lock = proxy_port.is_some()
+            || match std::env::var_os(READONLY_ENV) {
+                Some(v) => v == "ok",
+                None => matches!(netinfo::probe_readonly(), Some(Ok(()))),
+            };
+    }
     if let Some(port) = proxy_port {
         plan.use_proxy(port);
     }
@@ -595,10 +620,14 @@ fn run_supervised(
     } else {
         None
     };
-    let (env, after) = match allow {
+    let (mut env, after) = match allow {
         Some(list) => network_setup(plan, list)?,
         None => (Vec::new(), None),
     };
+    if !plan.readonly.is_empty() {
+        let ok = matches!(netinfo::probe_readonly(), Some(Ok(())));
+        env.push((READONLY_ENV, if ok { "ok" } else { "no" }.into()));
+    }
     let outcome = supervise::run(session.as_ref().map(|(s, _)| s.id.as_str()), env, after);
     // Check even if starting the program failed: something may have run.
     if let Some((sess, before)) = session {
@@ -819,7 +848,34 @@ fn print_explain(
             "attenuation:  running inside another cant; showing the intersection"
         );
     }
+    // Before print_policy: its Landlock probe restricts this process, and children of a
+    // Landlock-restricted process can't mount.
+    let readonly_ok =
+        !plan.readonly.is_empty() && matches!(netinfo::probe_readonly(), Some(Ok(())));
     print_policy(out, ctx, &plan.effective);
+    if !plan.readonly.is_empty() {
+        let trees: Vec<String> = plan
+            .readonly
+            .iter()
+            .map(|t| display_path(t, &ctx.home))
+            .collect();
+        let ok = readonly_ok;
+        outln!(
+            out,
+            "read-only:    {}",
+            if ok {
+                format!(
+                    "{} (package stores may be hardlinked there)",
+                    trees.join(", ")
+                )
+            } else {
+                format!(
+                    "none: {} stay writable here (user namespaces don't work; see cant check)",
+                    trees.join(", ")
+                )
+            }
+        );
+    }
     for s in skipped {
         outln!(
             out,
@@ -1316,6 +1372,9 @@ fn check(out: &mut String) -> ExitCode {
         .map(|s| s.trim().to_owned())
         .unwrap_or_else(|_| std::env::consts::OS.to_owned());
     outln!(out, "kernel:   {release}");
+    // First: the Landlock probe below restricts this process, and children of a
+    // Landlock-restricted process can't mount.
+    let readonly = netinfo::probe_readonly();
     let support = cant_launch::probe_kernel();
     let mut ok = true;
     match support.landlock_abi {
@@ -1362,6 +1421,11 @@ fn check(out: &mut String) -> ExitCode {
                 "user + network namespaces work (host allowlists are enforced)".to_string(),
             other => netinfo::host_limits(other.as_ref(), &cant_launch::netns::facts()),
         }
+    );
+    outln!(
+        out,
+        "pkgtrees: {}",
+        netinfo::readonly_line(readonly.as_ref())
     );
     if ok {
         outln!(out, "ok: cants can run here");

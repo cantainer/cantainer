@@ -2,6 +2,7 @@
 
 pub mod elf;
 pub mod landlock;
+pub(crate) mod readonly;
 pub mod seccomp;
 
 use std::ffi::OsString;
@@ -170,6 +171,12 @@ pub fn plan(
         program = loader.clone();
     }
 
+    // A nested cant stays in its enclosing cant's mounts (and can't make new ones).
+    let readonly = if parent.is_some() {
+        Vec::new()
+    } else {
+        crate::readonly::shared_trees(&policy)
+    };
     Ok(Plan {
         cant: manifest.name.clone(),
         program,
@@ -180,8 +187,10 @@ pub fn plan(
         policy,
         effective,
         nested: parent.is_some(),
+        readonly,
         missing_libs,
         netns_proxy: None,
+        readonly_lock: false,
     })
 }
 
@@ -263,6 +272,14 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
             create_pending_dir(&g.path)?;
         } else {
             create_pending(&g.path)?;
+        }
+    }
+    if !plan.readonly.is_empty() {
+        if plan.readonly_lock {
+            readonly::lock(&plan.readonly, plan.netns_proxy.is_some())
+                .map_err(|f| LaunchError::ReadOnly(f.to_string()))?;
+        } else {
+            warn(&crate::readonly::not_locked(&plan.readonly));
         }
     }
     let enforced = landlock::restrict(&plan.policy, plan.netns_proxy)?;

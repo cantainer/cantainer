@@ -187,7 +187,8 @@ pub fn restrict(policy: &Policy, proxy: Option<u16>) -> Result<Enforced, LaunchE
 
 /// Reports the kernel's Landlock ABI by applying a no-op ruleset to the calling process
 /// (it handles only `Execute` and then allows it everywhere). The `landlock` crate has no
-/// other public way to ask. Call this only from a short-lived process.
+/// other public way to ask. Call this only from a short-lived process, and after anything that
+/// must still mount (a Landlock-restricted process and its children can't).
 pub fn probe_abi() -> Option<i32> {
     let ruleset = Ruleset::default()
         .handle_access(AccessFs::Execute)

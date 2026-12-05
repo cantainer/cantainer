@@ -31,6 +31,7 @@ use cant_policy::Policy;
 mod linux;
 
 pub mod netns;
+pub mod readonly;
 
 #[cfg(target_os = "linux")]
 pub use linux::elf::{
@@ -139,6 +140,13 @@ pub struct Plan {
     /// The loopback port of the proxy, when the cant runs in its own network namespace with an
     /// allow list (see [`Plan::use_proxy`]).
     pub netns_proxy: Option<u16>,
+    /// Package-manager trees to mount read-only ([`readonly::shared_trees`]); empty for a
+    /// nested cant, which stays in its enclosing cant's mounts.
+    pub readonly: Vec<PathBuf>,
+    /// Whether to mount them: set by the caller once it knows a user + mount namespace works
+    /// here (or the cant is already in its own user namespace). Otherwise the launch warns
+    /// that they stay writable.
+    pub readonly_lock: bool,
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
@@ -219,6 +227,10 @@ pub enum LaunchError {
     /// Building or applying a seccomp filter failed.
     #[error("seccomp setup failed: {0}")]
     Seccomp(String),
+
+    /// Mounting package-manager trees read-only failed after the probe said it works.
+    #[error("can't mount package trees read-only: {0}")]
+    ReadOnly(String),
     /// A writable command-line file could not be created.
     #[error("cannot create {path}: {source}")]
     Create {
@@ -268,6 +280,23 @@ pub struct KernelSupport {
     pub landlock_abi: Option<i32>,
     /// Whether this build can install seccomp filters on this architecture.
     pub seccomp_arch: bool,
+}
+
+/// Whether package-manager trees can be mounted read-only here ([`readonly`]): enters a user +
+/// mount namespace and mounts a directory read-only. Changes the calling process for good, so
+/// it runs in a short-lived child (`cant __probe-readonly`).
+#[cfg(target_os = "linux")]
+pub fn probe_readonly() -> Result<(), netns::Failure> {
+    linux::readonly::probe()
+}
+
+/// No namespaces off Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn probe_readonly() -> Result<(), netns::Failure> {
+    Err(netns::Failure {
+        step: netns::Step::Unshare,
+        errno: 38, // ENOSYS
+    })
 }
 
 /// Completes `built` into a launch plan.
@@ -383,6 +412,8 @@ mod tests {
             nested: false,
             missing_libs: Vec::new(),
             netns_proxy: None,
+            readonly: Vec::new(),
+            readonly_lock: false,
         };
         plan.use_proxy(41000);
         assert_eq!(plan.netns_proxy, Some(41000));

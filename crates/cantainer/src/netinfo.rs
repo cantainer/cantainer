@@ -7,9 +7,19 @@ use cant_policy::Policy;
 /// Runs `cant __probe-netns` (the namespace steps change the process that runs them, so they
 /// run in a child). `None` when the probe itself couldn't run.
 pub fn probe() -> Option<Result<(), Failure>> {
+    run_probe("__probe-netns")
+}
+
+/// Runs `cant __probe-readonly`: can package trees be mounted read-only here (a user + mount
+/// namespace)? `None` when the probe itself couldn't run.
+pub fn probe_readonly() -> Option<Result<(), Failure>> {
+    run_probe("__probe-readonly")
+}
+
+fn run_probe(command: &str) -> Option<Result<(), Failure>> {
     let exe = std::env::current_exe().ok()?;
     let out = std::process::Command::new(exe)
-        .arg("__probe-netns")
+        .arg(command)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
@@ -25,6 +35,20 @@ pub fn host_limits(probe: Option<&Result<(), Failure>>, facts: &netns::Facts) ->
         }
         Some(Err(f)) => format!("not possible here: {f}; {}", netns::hint(f, facts)),
         None => "unknown (the namespace probe couldn't run)".into(),
+    }
+}
+
+/// `cant check`'s line about read-only package trees, from a probe result.
+pub fn readonly_line(probe: Option<&Result<(), Failure>>) -> String {
+    match probe {
+        Some(Ok(())) => {
+            "node_modules and .venv are mounted read-only for cants that write the project".into()
+        }
+        Some(Err(f)) => format!(
+            "not possible here ({f}): node_modules and .venv stay writable for cants that write \
+             the project"
+        ),
+        None => "unknown (the probe couldn't run)".into(),
     }
 }
 
@@ -152,6 +176,22 @@ mod tests {
     }
 
     #[test]
+    fn check_says_whether_package_trees_are_protected() {
+        assert!(readonly_line(Some(&Ok(()))).contains("mounted read-only"));
+        let f = Failure {
+            step: netns::Step::Mount,
+            errno: 1,
+        };
+        assert!(
+            readonly_line(Some(&Err(f)))
+                .starts_with("not possible here (mounting a directory read-only: Operation not"),
+            "{}",
+            readonly_line(Some(&Err(f)))
+        );
+        assert!(readonly_line(None).starts_with("unknown"));
+    }
+
+    #[test]
     fn the_users_proxy_is_named_without_its_password() {
         let up = cant_proxy::Upstream::parse("socks5h://u:secret@s.corp").expect("up");
         let none = cant_proxy::NoProxy::default();
@@ -250,7 +290,7 @@ mod tests {
         };
         let w = not_enforced("gh", &list, Some(&Err(f)), &docker);
         assert!(
-            w.starts_with("hosts aren't enforced here (unshare(CLONE_NEWUSER|CLONE_NEWNET)"),
+            w.starts_with("hosts aren't enforced here (unshare(CLONE_NEWUSER)"),
             "{w}"
         );
         assert!(w.contains("seccomp=cant-seccomp.json"), "{w}");

@@ -2580,3 +2580,108 @@ fn cargo_builds_but_build_scripts_cannot_reach_secrets() {
         "[core]\n"
     );
 }
+
+// ---- package trees read-only (hardlinked stores) ----------------------------------------------
+
+/// Whether this system mounts package trees read-only (`cant check`).
+fn readonly_works() -> bool {
+    let out = Command::new(cant_exe())
+        .arg("check")
+        .output()
+        .expect("cant check");
+    String::from_utf8_lossy(&out.stdout).contains("pkgtrees: node_modules and .venv are mounted")
+}
+
+/// A project whose `node_modules` and `.venv` hold hard links into a "store" outside it, as
+/// pnpm and uv make them. Returns the store's two files.
+fn hardlinked_project(f: &Fixture) -> (PathBuf, PathBuf) {
+    let store = f.home.join("store");
+    std::fs::create_dir_all(&store).expect("store");
+    let (js, py) = (store.join("pkg.js"), store.join("lib.py"));
+    std::fs::write(&js, "original js\n").expect("write");
+    std::fs::write(&py, "original py\n").expect("write");
+    std::fs::create_dir_all(f.work.join("node_modules/pkg")).expect("mkdir");
+    std::fs::create_dir_all(f.work.join(".venv")).expect("mkdir");
+    std::fs::write(f.work.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").expect("write");
+    std::fs::hard_link(&js, f.work.join("node_modules/pkg/index.js")).expect("link");
+    std::fs::hard_link(&py, f.work.join(".venv/lib.py")).expect("link");
+    (js, py)
+}
+
+/// Tries each write and prints what happened.
+const WRITES: &str = "for t in node_modules/pkg/index.js .venv/lib.py; do \
+    (echo evil >> $t) 2>/dev/null && echo wrote $t || echo refused $t; done; \
+    (echo c > node_modules/.cache/c) 2>/dev/null && echo wrote cache || echo refused cache; \
+    (echo p > plain.txt) 2>/dev/null && echo wrote plain || echo refused plain";
+
+fn check_writes(o: &Output, store: &(PathBuf, PathBuf)) {
+    let out = stdout(o);
+    assert!(o.status.success(), "{out}{}", stderr(o));
+    assert!(out.contains("wrote plain"), "{out}");
+    if readonly_works() {
+        for t in ["node_modules/pkg/index.js", ".venv/lib.py"] {
+            assert!(out.contains(&format!("refused {t}")), "{out}");
+        }
+        assert!(out.contains("wrote cache"), "caches stay writable: {out}");
+        assert_eq!(
+            std::fs::read_to_string(&store.0).expect("js"),
+            "original js\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&store.1).expect("py"),
+            "original py\n"
+        );
+    } else {
+        assert!(stderr(o).contains("stay writable here"), "{}", stderr(o));
+    }
+}
+
+#[test]
+fn package_trees_are_read_only_for_cants_that_write_the_project() {
+    if !supported() || !have("sh") {
+        return;
+    }
+    let f = Fixture::new();
+    let store = hardlinked_project(&f);
+    let m = f.manifest(
+        "writer",
+        "[entrypoint]\npath = \"sh\"\nargs = [\"-c\"]\n[capabilities]\nfs.rw = [\"$CWD\"]\n",
+    );
+    let m = m.to_str().expect("utf8");
+    let o = f.cant(&["run", m, WRITES]);
+    check_writes(&o, &store);
+    // --explain says which trees are read-only, or that they stay writable.
+    let out = stdout(&f.cant(&["run", "--explain", m, "x"]));
+    assert!(
+        out.contains("read-only:    ") && out.contains("node_modules"),
+        "{out}"
+    );
+}
+
+#[test]
+fn package_trees_are_read_only_behind_the_proxy_too() {
+    if !supported() || !have("sh") || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let store = hardlinked_project(&f);
+    // An allow list: the cant is in its own user + network namespace already.
+    let m = f.manifest(
+        "writer-net",
+        "[entrypoint]\npath = \"sh\"\nargs = [\"-c\"]\n[capabilities]\nfs.rw = [\"$CWD\"]\n\
+         network = { allow = [\"example.com\"] }\n",
+    );
+    let o = f.cant(&["run", m.to_str().expect("utf8"), WRITES]);
+    check_writes(&o, &store);
+}
+
+#[test]
+fn agent_sh_cant_change_a_shared_package_store() {
+    if !library_ready(&["bash"]) {
+        return;
+    }
+    let f = Fixture::new().with_project();
+    let store = hardlinked_project(&f);
+    let o = agent(&f, &f.work, WRITES);
+    check_writes(&o, &store);
+}

@@ -20,6 +20,8 @@ pub enum Step {
     LoUp,
     /// Binding the proxy's listener inside the namespace.
     Bind,
+    /// Making the mount namespace's mounts private, or a mount there.
+    Mount,
 }
 
 impl Step {
@@ -32,6 +34,7 @@ impl Step {
             Step::GidMap => "gid_map",
             Step::LoUp => "lo_up",
             Step::Bind => "bind",
+            Step::Mount => "mount",
         }
     }
 
@@ -44,6 +47,7 @@ impl Step {
             Step::GidMap,
             Step::LoUp,
             Step::Bind,
+            Step::Mount,
         ]
         .into_iter()
         .find(|s| s.code() == code)
@@ -53,12 +57,13 @@ impl Step {
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Step::Unshare => "unshare(CLONE_NEWUSER|CLONE_NEWNET)",
+            Step::Unshare => "unshare(CLONE_NEWUSER)",
             Step::Setgroups => "writing /proc/self/setgroups",
             Step::UidMap => "writing /proc/self/uid_map",
             Step::GidMap => "writing /proc/self/gid_map",
             Step::LoUp => "bringing up lo",
             Step::Bind => "binding the proxy's listener",
+            Step::Mount => "mounting a directory read-only",
         })
     }
 }
@@ -200,6 +205,19 @@ pub fn hint(f: &Failure, facts: &Facts) -> String {
 /// it has a single thread (`cant __probe-netns` calls it first thing).
 #[cfg(target_os = "linux")]
 pub fn enter() -> Result<(), Failure> {
+    enter_with(rustix::thread::UnshareFlags::NEWNET)
+}
+
+/// Like [`enter`], with a new mount namespace instead of a network one (read-only package
+/// trees for a cant that writes the project, without changing its network).
+#[cfg(target_os = "linux")]
+pub fn enter_for_mounts() -> Result<(), Failure> {
+    enter_with(rustix::thread::UnshareFlags::NEWNS)
+}
+
+/// A new user namespace plus `also`, with this user mapped to itself.
+#[cfg(target_os = "linux")]
+fn enter_with(also: rustix::thread::UnshareFlags) -> Result<(), Failure> {
     use rustix::thread::UnshareFlags;
     let uid = rustix::process::getuid().as_raw();
     let gid = rustix::process::getgid().as_raw();
@@ -213,7 +231,7 @@ pub fn enter() -> Result<(), Failure> {
     // process with several threads leaves them in different namespaces. This process has one
     // thread, and the crates forbid `unsafe`.
     #[allow(deprecated)]
-    rustix::thread::unshare(UnshareFlags::NEWUSER | UnshareFlags::NEWNET)
+    rustix::thread::unshare(UnshareFlags::NEWUSER | also)
         .map_err(std::io::Error::from)
         .map_err(fail(Step::Unshare))?;
     std::fs::write("/proc/self/setgroups", "deny").map_err(fail(Step::Setgroups))?;
@@ -397,6 +415,10 @@ mod tests {
                 step: Step::GidMap,
                 errno: 22,
             }),
+            Err(Failure {
+                step: Step::Mount,
+                errno: 1,
+            }),
         ] {
             assert_eq!(parse_report(&report(&r)), Some(r));
         }
@@ -405,7 +427,7 @@ mod tests {
             "OK",
             "failed",
             "failed unshare",
-            "failed mount 1",
+            "failed nope 1",
             "failed unshare x",
             "failed unshare 1 2",
         ] {
