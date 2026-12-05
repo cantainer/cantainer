@@ -15,10 +15,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # aarch64 musl has no packaged cross compiler; clang targets it from other hosts (ring needs no
-# libc headers). On an aarch64 host, musl-gcc is the native compiler.
+# libc headers). On an aarch64 host, musl-gcc is the native compiler, and x86_64 musl needs
+# clang instead (musl-gcc there is an aarch64 compiler).
 if [ "$(uname -m)" != aarch64 ]; then
   export CC_aarch64_unknown_linux_musl=${CC_aarch64_unknown_linux_musl:-clang}
   export AR_aarch64_unknown_linux_musl=${AR_aarch64_unknown_linux_musl:-llvm-ar}
+else
+  export CC_x86_64_unknown_linux_musl=${CC_x86_64_unknown_linux_musl:-clang}
+  export AR_x86_64_unknown_linux_musl=${AR_x86_64_unknown_linux_musl:-llvm-ar}
 fi
 
 targets=(
