@@ -203,6 +203,9 @@ enum Command {
     Completions {
         /// bash, zsh, fish, elvish or powershell
         shell: clap_complete::Shell,
+        /// The command to complete: cant, or canx (for packaging)
+        #[arg(long, hide = true, default_value = "cant", value_parser = ["cant", "canx"])]
+        command: String,
     },
     /// Run the network allow-list proxy as a plain HTTPS proxy, to check an allow list
     /// (experimental). Advisory only: without the network namespace a cant will get, a program
@@ -232,7 +235,7 @@ enum Command {
     /// or the failing step (package trees of cants that write the project)
     #[command(hide = true, name = "__probe-readonly")]
     ProbeReadonly,
-    /// Write the man pages (cant.1, cant-run.1, ...) into DIR, for packaging
+    /// Write the man pages (cant.1, cant-run.1, ..., canx.1) into DIR, for packaging
     #[command(hide = true)]
     Man {
         /// Existing directory to write into
@@ -453,11 +456,16 @@ fn main() -> ExitCode {
             );
             Ok(ExitCode::SUCCESS)
         }
-        Command::Completions { shell } => generated(&mut out, |buf| {
-            clap_complete::generate(shell, &mut Cli::command(), "cant", buf);
+        Command::Completions { shell, command } => generated(&mut out, |buf| {
+            if command == "canx" {
+                clap_complete::generate(shell, &mut CanxCli::command(), "canx", buf);
+            } else {
+                clap_complete::generate(shell, &mut Cli::command(), "cant", buf);
+            }
             Ok(())
         }),
         Command::Man { dir } => clap_mangen::generate_to(Cli::command(), &dir)
+            .and_then(|()| clap_mangen::generate_to(CanxCli::command(), &dir))
             .map(|()| ExitCode::SUCCESS)
             .map_err(|e| Failure::new(format!("{}: {e}", dir.display()))),
     };

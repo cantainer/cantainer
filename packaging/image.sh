@@ -19,6 +19,8 @@ ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT
 cp "$root/packaging/image/Dockerfile" "$root/dist/cant-seccomp.json" \
   "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$ctx/"
+# canx is cant under another name: a symlink (copied as one from a directory; scratch has no ln).
+mkdir "$ctx/links" && ln -s cant "$ctx/links/canx"
 labels=(
   --label "org.opencontainers.image.source=https://github.com/cantainer/cantainer"
   --label "org.opencontainers.image.description=cant, the Cantainer CLI: a static binary to copy into any image"

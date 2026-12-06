@@ -94,8 +94,15 @@ impl Fixture {
         self.command(args).output().expect("run cant")
     }
 
-    /// `canx ARGS`: the same binary through a `canx` symlink, as the packages install it.
+    /// `canx ARGS`: the same binary through a `canx` symlink, as the packages install it
+    /// (`CANT_TEST_CANX`, such as /usr/bin/canx, or a symlink to `cant_exe()` made here).
     fn canx(&self, args: &[&str]) -> Output {
+        if let Some(installed) = std::env::var_os("CANT_TEST_CANX") {
+            return self
+                .command_of(Path::new(&installed), args)
+                .output()
+                .expect("run canx");
+        }
         let link = self.home.join("bin/canx");
         if !link.exists() {
             std::fs::create_dir_all(self.home.join("bin")).expect("mkdir");

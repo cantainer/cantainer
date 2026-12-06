@@ -45,10 +45,13 @@ sha256sums_aarch64=('$sha_aarch64')
 package() {
   cd "cant-v$version-\$CARCH-unknown-linux-musl"
   install -Dm755 cant "\$pkgdir/usr/bin/cant"
+  ln -s cant "\$pkgdir/usr/bin/canx"
   install -dm755 "\$pkgdir/etc/cantainer/cants"
-  install -Dm644 completions/cant.bash "\$pkgdir/usr/share/bash-completion/completions/cant"
-  install -Dm644 completions/_cant "\$pkgdir/usr/share/zsh/site-functions/_cant"
-  install -Dm644 completions/cant.fish "\$pkgdir/usr/share/fish/vendor_completions.d/cant.fish"
+  for c in cant canx; do
+    install -Dm644 completions/\$c.bash "\$pkgdir/usr/share/bash-completion/completions/\$c"
+    install -Dm644 completions/_\$c "\$pkgdir/usr/share/zsh/site-functions/_\$c"
+    install -Dm644 completions/\$c.fish "\$pkgdir/usr/share/fish/vendor_completions.d/\$c.fish"
+  done
   install -Dm644 -t "\$pkgdir/usr/share/man/man1" man/*.1.gz
   install -Dm644 -t "\$pkgdir/usr/share/doc/cantainer" README.md CHANGELOG.md
   install -Dm644 -t "\$pkgdir/usr/share/licenses/\$pkgname" LICENSE-MIT LICENSE-APACHE

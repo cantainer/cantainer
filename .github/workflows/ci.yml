@@ -112,13 +112,20 @@ jobs:
       - name: Install the .deb; hosts are enforced
         run: |
           sudo apt-get install -y ./out/cantainer_*_amd64.deb
+          test "$(readlink /usr/bin/canx)" = cant
+          canx --version | grep -q "^canx "
+          test -f /usr/share/bash-completion/completions/canx -a -f /usr/share/man/man1/canx.1.gz
           test -f /etc/apparmor.d/cant
           sudo grep -q '^cant ' /sys/kernel/security/apparmor/profiles
           cant check | tee check.txt
           grep -q "host allowlists are enforced" check.txt
-      - name: Sandbox tests against /usr/bin/cant
+      - name: Start a test registry
+        run: dev/registry.sh install && dev/registry.sh start
+      - name: Sandbox tests against /usr/bin/cant (and /usr/bin/canx, under the same profile)
         env:
           CANT_TEST_BIN: /usr/bin/cant
+          CANT_TEST_CANX: /usr/bin/canx
+          CANT_TEST_REGISTRY: 127.0.0.1:5000
         run: cargo test --locked -p cantainer --test sandbox -- --include-ignored
       - name: Purge removes and unloads the profile
         run: |
@@ -188,12 +195,17 @@ jobs:
         run: |
           packaging/image.sh load cant-image target/debug/cant
           for base in ubuntu:24.04 fedora:42; do
-            printf 'FROM %s\nCOPY --from=cant-image /usr/bin/cant /usr/bin/cant\n' "$base" \
+            printf 'FROM %s\nCOPY --from=cant-image /usr/bin/cant /usr/bin/cant\nRUN ln -s cant /usr/bin/canx\n' "$base" \
               | docker build -t cant-on -
             docker run --rm --security-opt seccomp=dist/cant-seccomp.json --user 1000:1000 \
               -e HOME=/tmp cant-on cant check | tee check.txt
             grep -q "host allowlists are enforced" check.txt
+            docker run --rm cant-on canx --version | grep -q "^canx "
           done
+          # The image itself carries canx as a symlink.
+          docker create --name cant-image-files cant-image /x >/dev/null
+          docker export cant-image-files | tar -tvf - | grep -q 'usr/bin/canx -> cant'
+          docker rm cant-image-files >/dev/null
 
   coverage:
     # Line coverage of the whole workspace, unit and integration tests, uploaded to Codecov.

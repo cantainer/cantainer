@@ -8,6 +8,7 @@
 FROM scratch
 ARG TARGETARCH
 COPY --chmod=0755 cant-${TARGETARCH} /usr/bin/cant
+COPY links/ /usr/bin/
 COPY --chmod=0644 cant-seccomp.json /usr/share/cantainer/cant-seccomp.json
 COPY --chmod=0644 LICENSE-MIT LICENSE-APACHE /usr/share/doc/cantainer/
 ENTRYPOINT ["/usr/bin/cant"]

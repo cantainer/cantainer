@@ -24,6 +24,7 @@ trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/$name" "$outdir"
 install -m 755 "$binary" "$work/$name/cant"
+ln -s cant "$work/$name/canx" # canx is cant under another name
 install -m 644 "$root/README.md" "$root/CHANGELOG.md" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" \
   "$work/$name/"
 
@@ -31,6 +32,9 @@ mkdir -p "$work/$name/completions" "$work/$name/man"
 "$binary" completions bash > "$work/$name/completions/cant.bash"
 "$binary" completions zsh > "$work/$name/completions/_cant"
 "$binary" completions fish > "$work/$name/completions/cant.fish"
+"$binary" completions bash --command canx > "$work/$name/completions/canx.bash"
+"$binary" completions zsh --command canx > "$work/$name/completions/_canx"
+"$binary" completions fish --command canx > "$work/$name/completions/canx.fish"
 "$binary" man "$work/$name/man"
 gzip -9n "$work/$name"/man/*.1
 find "$work/$name" -type f ! -name cant -exec chmod 0644 {} +

@@ -38,9 +38,11 @@ class Cantainer < Formula
 
   def install
     bin.install "cant"
+    bin.install_symlink bin/"cant" => "canx"
     bash_completion.install "completions/cant.bash" => "cant"
-    zsh_completion.install "completions/_cant"
-    fish_completion.install "completions/cant.fish"
+    bash_completion.install "completions/canx.bash" => "canx"
+    zsh_completion.install "completions/_cant", "completions/_canx"
+    fish_completion.install "completions/cant.fish", "completions/canx.fish"
     man1.install Dir["man/*.1.gz"]
     doc.install "README.md", "CHANGELOG.md"
   end

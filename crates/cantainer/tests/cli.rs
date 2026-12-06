@@ -54,6 +54,14 @@ fn completions_and_man_pages() {
     let o = run(&mut cant(dir.path(), &["man", man.to_str().expect("utf8")]));
     assert!(o.status.success(), "{}", text(&o.stderr));
     assert!(man.join("cant.1").is_file() && man.join("cant-run.1").is_file());
+    assert!(man.join("canx.1").is_file() && man.join("cant-x.1").is_file());
+    // canx's own completions, for packaging.
+    let o = run(&mut cant(
+        dir.path(),
+        &["completions", "bash", "--command", "canx"],
+    ));
+    assert!(text(&o.stdout).contains("_canx()"), "{}", text(&o.stdout));
+    assert!(!text(&o.stdout).contains("__probe"), "no cant subcommands");
     // A directory that isn't there.
     let o = run(&mut cant(dir.path(), &["man", "/no/such/dir"]));
     assert_eq!(o.status.code(), Some(125));

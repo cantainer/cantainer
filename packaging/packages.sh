@@ -39,9 +39,13 @@ trap 'rm -rf "$work"' EXIT
 stage() { # stage SRC DEST ZSHDIR (Debian and Fedora look for zsh completions in different places)
   local src="$1" dest="$2" zshdir="$3"
   install -Dm755 "$src/cant" "$dest/usr/bin/cant"
-  install -Dm644 "$src/completions/cant.bash" "$dest/usr/share/bash-completion/completions/cant"
-  install -Dm644 "$src/completions/_cant" "$dest$zshdir/_cant"
-  install -Dm644 "$src/completions/cant.fish" "$dest/usr/share/fish/vendor_completions.d/cant.fish"
+  ln -s cant "$dest/usr/bin/canx"
+  local c
+  for c in cant canx; do
+    install -Dm644 "$src/completions/$c.bash" "$dest/usr/share/bash-completion/completions/$c"
+    install -Dm644 "$src/completions/_$c" "$dest$zshdir/_$c"
+    install -Dm644 "$src/completions/$c.fish" "$dest/usr/share/fish/vendor_completions.d/$c.fish"
+  done
   install -Dm644 -t "$dest/usr/share/man/man1" "$src"/man/*.1.gz
   install -dm755 "$dest/etc/cantainer/cants"
   install -Dm644 "$root/packaging/apparmor/cant" "$dest/usr/share/cantainer/apparmor/cant"
@@ -86,7 +90,8 @@ Homepage: $homepage
 Description: $summary
  Cantainer runs a program as a "cant": it can touch only what its manifest
  declares and the files named on its command line. The kernel enforces this
- with Landlock and seccomp. No daemon, no root. Installs the \`cant\` command.
+ with Landlock and seccomp. No daemon, no root. Installs the \`cant\` and
+ \`canx\` commands.
 EOF
   cat > "$pkg/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
@@ -145,7 +150,8 @@ AutoReqProv:    no
 %description
 Cantainer runs a program as a "cant": it can touch only what its manifest
 declares and the files named on its command line. The kernel enforces this
-with Landlock and seccomp. No daemon, no root. Installs the \`cant\` command.
+with Landlock and seccomp. No daemon, no root. Installs the \`cant\` and
+\`canx\` commands.
 
 %install
 mkdir -p %{buildroot}
@@ -153,12 +159,17 @@ cp -a $top/stage/. %{buildroot}/
 
 %files
 /usr/bin/cant
+/usr/bin/canx
 %dir /etc/cantainer
 %dir /etc/cantainer/cants
 /usr/share/bash-completion/completions/cant
+/usr/share/bash-completion/completions/canx
 /usr/share/zsh/site-functions/_cant
+/usr/share/zsh/site-functions/_canx
 /usr/share/fish/vendor_completions.d/cant.fish
+/usr/share/fish/vendor_completions.d/canx.fish
 /usr/share/man/man1/cant*.1.gz
+/usr/share/man/man1/canx.1.gz
 /usr/share/cantainer
 %doc /usr/share/doc/cantainer
 %license /usr/share/licenses/cantainer

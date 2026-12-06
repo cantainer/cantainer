@@ -94,7 +94,12 @@ jobs:
         run: dev/apt-install.sh vim curl jq tree ripgrep
       - name: Sandbox tests against the static build
         run: cargo test --locked -p cantainer --target "$TARGET" --test sandbox
-      - run: packaging/tarball.sh "$VERSION" "$TARGET" "target/$TARGET/release/cant" dist
+      - name: Tarball (with canx, a symlink to cant)
+        run: |
+          packaging/tarball.sh "$VERSION" "$TARGET" "target/$TARGET/release/cant" dist
+          tar -tvzf "dist/cant-v$VERSION-$TARGET.tar.gz" | grep -q "/canx -> cant$"
+          d=$(mktemp -d) && tar -xzf "dist/cant-v$VERSION-$TARGET.tar.gz" -C "$d"
+          "$d/cant-v$VERSION-$TARGET/canx" --version | grep -qx "canx $VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ matrix.target }}
