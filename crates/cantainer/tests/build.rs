@@ -484,6 +484,14 @@ fn bundles_are_not_downloaded_twice() {
     let reference = format!("{registry}/bundles-{unique}/tool:1");
     let o = f.cant(&["push", "-q", "b.can", &reference]);
     assert!(o.status.success(), "push: {}", out(&o));
+    // Unsigned: accepted only through the user's trust policy.
+    let cfg = f.home.join(".config/cantainer");
+    std::fs::create_dir_all(&cfg).expect("mkdir");
+    std::fs::write(
+        cfg.join("policy.toml"),
+        format!("[[trust]]\nmatch = \"{registry}/*\"\nsignature = \"none\"\n"),
+    )
+    .expect("write policy");
     let o = f.cant(&["pull", "-q", &reference]);
     assert!(o.status.success(), "pull: {}", out(&o));
     // Again: only the config, the tree and the SBOM; the bundle's files are all here.

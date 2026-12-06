@@ -25,6 +25,8 @@
 #![forbid(unsafe_code)]
 
 pub mod fetch;
+#[cfg(target_os = "linux")]
+pub mod signed;
 pub mod sigstore;
 pub mod trust;
 
@@ -480,6 +482,8 @@ pub struct Pulled {
     pub digest: String,
     pub downloaded: usize,
     pub reused: usize,
+    /// How its signature was checked.
+    pub signature: signed::Record,
 }
 
 #[cfg(target_os = "linux")]
@@ -510,6 +514,10 @@ async fn manifest_at(
 #[cfg(target_os = "linux")]
 /// Pulls `reference` and installs it under the data directory `data` (`store/`, `cans/`).
 ///
+/// First, before any blob, the can's signature is checked as the trust `policy`'s entry for
+/// its repository asks (Sigstore's trust root is cached in `data/sigstore`); a can the policy
+/// doesn't accept isn't downloaded.
+///
 /// Blobs are downloaded into `data/.pull-<index digest>/`. If the pull fails or is
 /// interrupted, that directory stays, and pulling the same can again keeps the blobs in it that
 /// still match their digests. It is removed once the can is installed.
@@ -517,11 +525,13 @@ pub fn pull(
     reference: &Reference,
     data: &Path,
     auth: &RegistryAuth,
+    policy: &trust::Policy,
     report: Report<'_>,
 ) -> Result<Pulled, Error> {
     let store =
         FsStore::open(&data.join("store")).map_err(|e| msg(format!("{}: {e}", data.display())))?;
-    let (staging, digest, downloaded, reused) = pull_into(reference, &store, data, auth, report)?;
+    let (staging, digest, downloaded, reused, signature) =
+        pull_into(reference, &store, data, auth, policy, report)?;
     let can = cant_pack::install::install(&staging, data)?;
     let _ = std::fs::remove_dir_all(&staging);
     let pulled = Pulled {
@@ -529,6 +539,7 @@ pub fn pull(
         digest,
         downloaded,
         reused,
+        signature,
     };
     record_ref(data, reference, &pulled)?;
     Ok(pulled)
@@ -541,14 +552,17 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 
 #[cfg(target_os = "linux")]
 /// Downloads into a layout directory `data/.pull-<index digest>`: the documents, and only the
-/// file blobs the store doesn't have. Returns the directory, the index digest and the counts.
+/// file blobs the store doesn't have. Returns the directory, the index digest, the counts and
+/// the signature check.
+#[allow(clippy::type_complexity)]
 fn pull_into(
     reference: &Reference,
     store: &FsStore,
     data: &Path,
     auth: &RegistryAuth,
+    policy: &trust::Policy,
     report: Report<'_>,
-) -> Result<(std::path::PathBuf, String, usize, usize), Error> {
+) -> Result<(std::path::PathBuf, String, usize, usize, signed::Record), Error> {
     let client = client(reference);
     let rt = runtime()?;
     rt.block_on(async {
@@ -565,6 +579,8 @@ fn pull_into(
         if top.artifact_type.as_deref() != Some(ARTIFACT_TYPE) {
             return Err(msg(format!("{reference} is not a can")));
         }
+        let signature =
+            signed::check(&client, reference, auth, &top_digest, policy, data, report).await?;
         let platform = this_platform();
         let mdesc = top
             .manifests
@@ -774,7 +790,7 @@ fn pull_into(
             &staging.join("index.json"),
             &serde_json::to_vec(&layout_index).map_err(|e| msg(e.to_string()))?,
         )?;
-        Ok((staging, top_digest, downloaded, reused))
+        Ok((staging, top_digest, downloaded, reused, signature))
     })
 }
 
@@ -798,6 +814,7 @@ fn record_ref(data: &Path, reference: &Reference, pulled: &Pulled) -> Result<(),
     let path = ref_path(data, reference);
     std::fs::create_dir_all(path.parent().expect("has parent"))
         .map_err(|e| msg(format!("{}: {e}", path.display())))?;
+    pulled.signature.write(&path)?;
     write(
         &path,
         format!("{}\n{}\n", pulled.digest, pulled.can.digest).as_bytes(),
@@ -805,19 +822,42 @@ fn record_ref(data: &Path, reference: &Reference, pulled: &Pulled) -> Result<(),
 }
 
 #[cfg(target_os = "linux")]
-/// The installed can a reference was pulled as, if it was pulled.
+/// How the can a reference was pulled as was signed, if it was pulled (and recorded).
+pub fn signature(data: &Path, reference: &Reference) -> Result<Option<signed::Record>, Error> {
+    signed::Record::read(&ref_path(data, reference))
+}
+
+#[cfg(target_os = "linux")]
+/// The installed can a reference was pulled as, if it was pulled, and if the trust `policy`
+/// as it is now accepts how its signature was checked then. A can pulled by a `cant` that
+/// didn't check signatures (0.0.23 and earlier) has no record, and is refused until pulled
+/// again.
 pub fn installed(
     data: &Path,
     reference: &Reference,
+    policy: &trust::Policy,
 ) -> Result<Option<cant_pack::install::Installed>, Error> {
     let path = ref_path(data, reference);
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(None);
     };
     let mut lines = text.lines();
-    let (Some(_index), Some(manifest)) = (lines.next(), lines.next()) else {
+    let (Some(index), Some(manifest)) = (lines.next(), lines.next()) else {
         return Err(msg(format!("{}: corrupt", path.display())));
     };
+    let again = format!("cant pull {reference}");
+    let record = signed::Record::read(&path)?.ok_or_else(|| {
+        msg(format!(
+            "it was pulled before cant checked signatures; pull it again: {again}"
+        ))
+    })?;
+    if record.index != index {
+        return Err(msg(format!(
+            "its signature record doesn't match it; pull it again: {again}"
+        )));
+    }
+    let repository = format!("{}/{}", reference.registry(), reference.repository());
+    record.allowed(&repository, policy).map_err(msg)?;
     let d: Digest = manifest
         .parse()
         .map_err(|_| msg(format!("{}: corrupt", path.display())))?;
@@ -846,28 +886,66 @@ mod tests {
                 .ends_with(format!("localhost:9/x/{}", zero.replace(':', "-")))
         );
         assert!(ref_path(data.path(), &latest).ends_with("localhost:9/x/tag-latest"));
+        let builtin = trust::Policy::from_files(&[]).expect("built in");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("policy.toml");
+        std::fs::write(
+            &file,
+            "[[trust]]\nmatch = \"localhost:9/*\"\nsignature = \"none\"",
+        )
+        .expect("write");
+        let none = trust::Policy::from_files(&[file]).expect("valid");
+        let check = |p: &trust::Policy| installed(data.path(), &tagged, p);
         // Not pulled: none.
-        assert!(installed(data.path(), &tagged).expect("none").is_none());
+        assert!(check(&builtin).expect("none").is_none());
         // A record that's cut short, or names no digest: corrupt.
         let path = ref_path(data.path(), &tagged);
         std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
         std::fs::write(&path, "only one line\n").expect("write");
         assert!(
-            installed(data.path(), &tagged)
+            check(&none)
                 .expect_err("short")
                 .to_string()
                 .contains("corrupt")
         );
-        std::fs::write(&path, "a\nnot-a-digest\n").expect("write");
+        // Pulled by a cant that didn't check signatures: pull again.
+        std::fs::write(&path, format!("{zero}\n{zero}\n")).expect("write");
+        let e = check(&none).expect_err("no record").to_string();
+        assert!(e.contains("pulled before cant checked signatures"), "{e}");
+        assert!(e.contains("cant pull localhost:9/x:1"), "{e}");
+        let record = |index: &str| signed::Record {
+            index: index.into(),
+            signer: None,
+            issuer: None,
+            logged: None,
+            entry: "entry localhost:9/* in policy.toml".into(),
+        };
+        record("sha256:1").write(&path).expect("write");
+        let e = check(&none).expect_err("other index").to_string();
+        assert!(e.contains("doesn't match"), "{e}");
+        record(zero).write(&path).expect("write");
+        assert_eq!(
+            signature(data.path(), &tagged).expect("read"),
+            Some(record(zero))
+        );
+        // Unsigned, and the policy no longer takes that.
+        let e = check(&builtin).expect_err("no entry").to_string();
         assert!(
-            installed(data.path(), &tagged)
+            e.contains("no trust policy entry covers localhost:9/x"),
+            "{e}"
+        );
+        std::fs::write(&path, "a\nnot-a-digest\n").expect("write");
+        record("a").write(&path).expect("write");
+        assert!(
+            check(&none)
                 .expect_err("digest")
                 .to_string()
                 .contains("corrupt")
         );
         // A record whose can has been removed since: none.
         std::fs::write(&path, format!("{zero}\n{zero}\n")).expect("write");
-        assert!(installed(data.path(), &tagged).expect("gone").is_none());
+        record(zero).write(&path).expect("write");
+        assert!(check(&none).expect("gone").is_none());
     }
 
     #[test]

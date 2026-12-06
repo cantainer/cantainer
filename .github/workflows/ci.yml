@@ -230,10 +230,18 @@ jobs:
         run: dev/apt-install.sh vim curl jq tree ripgrep binutils
       - name: Local OCI registry for the push/pull tests
         run: dev/registry.sh install && dev/registry.sh start
+      # For the signed-can test: cosign signs a can with a key, through Rekor.
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Coverage
         env:
           CANT_TEST_REGISTRY: 127.0.0.1:5000
-        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+        run: |
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --no-report --workspace --locked
+          # A network test (Rekor, Sigstore's TUF repository), so ignored by default.
+          cargo llvm-cov --no-report --locked -p cantainer --test sandbox \
+            -- --ignored signed_cans_pull_only_with_their_signers_signature
+          cargo llvm-cov report --lcov --output-path lcov.info
       - uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

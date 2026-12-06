@@ -546,13 +546,15 @@ fn can_layout(name: &str) -> Option<PathBuf> {
 fn open_can(name: &str, home: &Path) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
     let can = if cant_registry::is_reference(name) {
         let reference = cant_registry::parse(name).map_err(|e| Failure::new(e.to_string()))?;
-        // Until cans are signed, nothing from a registry runs unless the user pulled it.
-        cant_registry::installed(&data_dir(home), &reference)
+        let policy = cant_registry::trust::Policy::load(home).map_err(Failure::new)?;
+        // Nothing from a registry runs unless the user pulled it (pulling checks the
+        // signature); the record of that check must still satisfy the policy.
+        cant_registry::installed(&data_dir(home), &reference, &policy)
             .map_err(|e| Failure::new(format!("{name} can't be used: {e}")))?
             .ok_or_else(|| {
                 Failure::new(format!(
-                    "{name} isn't pulled; cans from registries aren't signed yet, so pull it \
-                     yourself first: cant pull {name}"
+                    "{name} isn't pulled; pull it first (that checks its signature): \
+                     cant pull {name}"
                 ))
             })?
     } else {
@@ -1016,6 +1018,7 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     let digest = cant_store::Digest::of_file(&plan.entrypoint)
         .map_err(|e| Failure::new(format!("{}: {e}", plan.entrypoint.display())))?;
     outln!(out, "manifest: {}", found.source);
+    print_signature(out, name, &ctx.home);
     outln!(out, "---");
     out.push_str(&text);
     if !text.ends_with('\n') {
@@ -1048,6 +1051,20 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     }
     Ok(ExitCode::SUCCESS)
 }
+
+/// How a pulled can (a registry reference) was signed, as recorded when it was pulled.
+#[cfg(target_os = "linux")]
+fn print_signature(out: &mut String, name: &str, home: &Path) {
+    let record = cant_registry::parse(name)
+        .ok()
+        .and_then(|r| cant_registry::signature(&data_dir(home), &r).ok().flatten());
+    if let Some(record) = record {
+        outln!(out, "signature: {}", record.summary());
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn print_signature(_out: &mut String, _name: &str, _home: &Path) {}
 
 /// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
 fn can_preset(home: &Path, digest: &str) -> Option<String> {
@@ -1260,9 +1277,13 @@ fn push(
     if !tags.is_empty() {
         outln!(out, "also tagged: {}", tags.join(", "));
     }
+    // Sign by digest: a tag can move between signing and pulling.
     outln!(
         out,
-        "note: not signed (signatures are the next step for cans)"
+        "note: cant push doesn't sign; to sign it: cosign sign {}/{}@{}",
+        r.registry(),
+        r.repository(),
+        pushed.digest
     );
     Ok(ExitCode::SUCCESS)
 }
@@ -1272,13 +1293,14 @@ fn pull(reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Fail
     let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
     let data = data_dir(&home);
+    let policy = cant_registry::trust::Policy::load(&home).map_err(Failure::new)?;
     let meter = progress::Meter::new(
         format!("pulling {reference}"),
         "downloading",
         "already here",
         quiet,
     );
-    let result = cant_registry::pull(&r, &data, &cant_registry::credentials(), &|e| {
+    let result = cant_registry::pull(&r, &data, &cant_registry::credentials(), &policy, &|e| {
         meter.event(e)
     });
     let (state, took) = meter.finish();
@@ -1304,11 +1326,14 @@ fn pull(reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Fail
         "installed in {}",
         display_path(&data.join("cans").join(pulled.can.digest.hex()), &home)
     );
-    outln!(
-        out,
-        "warning: this can is NOT signed; it runs with what its manifest declares. \
-         Check it first: cant inspect {reference}"
-    );
+    outln!(out, "signature: {}", pulled.signature.summary());
+    if pulled.signature.signer.is_none() {
+        outln!(
+            out,
+            "warning: this can is NOT signed; it runs with what its manifest declares. \
+             Check it first: cant inspect {reference}"
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

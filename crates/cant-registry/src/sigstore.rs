@@ -30,7 +30,9 @@ pub enum Signer {
     /// A keyless signature: the certificate's subject (a workflow URI, an email) and the OIDC
     /// issuer that vouched for it, both matched exactly.
     Identity { identity: String, issuer: String },
-    /// A signature made with this public key (PEM, as `cosign generate-key-pair` writes it).
+    /// A signature made with this public key (PEM, as `cosign generate-key-pair` writes it),
+    /// recorded in the transparency log like a keyless one: `sigstore-verify` accepts no
+    /// signature without a log entry or a timestamp authority's timestamp.
     Key { pem: String },
 }
 
@@ -76,19 +78,28 @@ pub fn verify(
             })
         }
         Signer::Key { pem } => {
+            let fingerprint = key_fingerprint(pem)?;
             let key = DerPublicKey::from_pem(pem).map_err(|e| format!("bad public key: {e}"))?;
-            let fingerprint = cant_store::Digest::of_bytes(key.as_bytes());
             let policy = PublicKeyVerificationPolicy::new(key);
             let result = verifier
                 .verify(artifact, &bundle, &policy)
                 .map_err(|e| e.to_string())?;
             Ok(Verified {
-                signer: format!("key {fingerprint}"),
+                signer: fingerprint,
                 issuer: None,
                 logged: result.integrated_time().map(|t| t.as_second()),
             })
         }
     }
+}
+
+/// How a key signer is named: `key sha256:…`, the digest of its DER SubjectPublicKeyInfo.
+pub fn key_fingerprint(pem: &str) -> Result<String, String> {
+    let key = DerPublicKey::from_pem(pem).map_err(|e| format!("bad public key: {e}"))?;
+    Ok(format!(
+        "key {}",
+        cant_store::Digest::of_bytes(key.as_bytes())
+    ))
 }
 
 /// The signer named in a keyless bundle's certificate, unchecked: only for saying who signed
@@ -123,8 +134,10 @@ fn predicate(bundle: &Bundle) -> Result<(), String> {
     Ok(())
 }
 
-/// Makes [`RingProvider`] `sigstore-verify`'s backend, once per process.
-fn install() {
+/// Makes [`RingProvider`] `sigstore-verify`'s backend, once per process. Anything that uses
+/// the sigstore crates (verifying, and the TUF client checking its metadata) calls it first:
+/// without a backend they panic.
+pub(crate) fn install() {
     static RING: RingProvider = RingProvider;
     // Fails only if a provider is already installed: ours, by an earlier call.
     let _ = sigstore_verify::crypto::install_default_provider(&RING);
@@ -214,7 +227,7 @@ impl CryptoProvider for RingProvider {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use sigstore_verify::trust_root::SIGSTORE_PRODUCTION_TRUSTED_ROOT;
 
@@ -363,14 +376,34 @@ mod tests {
         )
         .expect("test setup");
         let pem = spki_pem_p256(sig::KeyPair::public_key(&pair).as_ref());
-        let e = verify(BUNDLE, DIGEST, &Signer::Key { pem }, &root()).expect_err("refused");
+        let key = Signer::Key { pem: pem.clone() };
+        let e = verify(BUNDLE, DIGEST, &key, &root()).expect_err("refused");
         assert!(e.contains("contains a certificate"), "{e}");
+        assert!(
+            key_fingerprint(&pem)
+                .expect("valid")
+                .starts_with("key sha256:")
+        );
         let bad = Signer::Key { pem: "nope".into() };
         assert!(
             verify(BUNDLE, DIGEST, &bad, &root())
                 .expect_err("refused")
                 .contains("bad public key")
         );
+    }
+
+    /// A new P-256 public key (cosign's default kind), PEM.
+    pub(crate) fn new_key_pem() -> String {
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = sig::EcdsaKeyPair::generate_pkcs8(&sig::ECDSA_P256_SHA256_ASN1_SIGNING, &rng)
+            .expect("test setup");
+        let pair = sig::EcdsaKeyPair::from_pkcs8(
+            &sig::ECDSA_P256_SHA256_ASN1_SIGNING,
+            pkcs8.as_ref(),
+            &rng,
+        )
+        .expect("test setup");
+        spki_pem_p256(sig::KeyPair::public_key(&pair).as_ref())
     }
 
     /// A P-256 public point as a PEM SubjectPublicKeyInfo.

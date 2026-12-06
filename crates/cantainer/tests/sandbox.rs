@@ -63,6 +63,29 @@ impl Fixture {
         }
     }
 
+    /// Writes the user's trust policy (`~/.config/cantainer/policy.toml`): one entry for
+    /// `pattern` with `rule` (`signature = "none"`, `key = "..."`); `None` removes it.
+    fn trust(&self, entry: Option<(&str, &str)>) {
+        let dir = self.home.join(".config/cantainer");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let file = dir.join("policy.toml");
+        match entry {
+            Some((pattern, rule)) => {
+                std::fs::write(&file, format!("[[trust]]\nmatch = \"{pattern}\"\n{rule}\n"))
+                    .expect("write policy")
+            }
+            None => {
+                let _ = std::fs::remove_file(&file);
+            }
+        }
+    }
+
+    /// Trusts unsigned cans from the registry `reference` names.
+    fn trust_unsigned_from(&self, reference: &str) {
+        let host = reference.split('/').next().expect("a registry host");
+        self.trust(Some((&format!("{host}/*"), "signature = \"none\"")));
+    }
+
     /// Writes a manifest into the working directory and returns its path.
     fn manifest(&self, name: &str, body: &str) -> PathBuf {
         let path = self.home.join(format!("{name}.toml"));
@@ -1996,6 +2019,7 @@ fn canx_runs_pulled_cans_like_cant_run() {
     assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
 
     let user = Fixture::new();
+    user.trust(Some((&format!("{registry}/*"), "signature = \"none\"")));
     let o = user.canx(&[&grep, "hello", "notes.txt"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(
@@ -2099,10 +2123,46 @@ fn a_can_goes_through_a_registry() {
         "unsigned cans run only once pulled: {}",
         stderr(&o)
     );
+    // Unsigned, from a registry no trust policy entry covers: refused, nothing downloaded.
+    let o = user.cant(&["pull", &reference]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!("no trust policy entry covers {registry}/test-")),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!user.home.join(".local/share/cantainer/cans").exists());
+    // An entry that takes unsigned cans from this registry.
+    let everything = format!("{registry}/*");
+    user.trust(Some((&everything, "signature = \"none\"")));
     let o = user.cant(&["pull", &reference]);
     assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
     assert!(stdout(&o).contains("NOT signed"), "{}", stdout(&o));
+    assert!(
+        stdout(&o).contains(&format!(
+            "signature: unsigned; accepted by entry {everything} in {}",
+            user.home.join(".config/cantainer/policy.toml").display()
+        )),
+        "{}",
+        stdout(&o)
+    );
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
+    let o = user.cant(&["inspect", &reference]);
+    assert!(
+        stdout(&o).contains("\nsignature: unsigned; accepted by entry"),
+        "{}",
+        stdout(&o)
+    );
+    // The policy is checked again on every run: without the entry, the pulled can is refused.
+    user.trust(None);
+    let o = user.cant(&["run", &reference, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("no trust policy entry covers"),
+        "{}",
+        stderr(&o)
+    );
+    user.trust(Some((&everything, "signature = \"none\"")));
     // Protected paths still apply.
     let o = user.cant(&["run", &reference, "KEY", "../.ssh/id_rsa"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
@@ -2121,6 +2181,7 @@ fn a_can_goes_through_a_registry() {
         .expect("index digest in the output")
         .to_string();
     let other = Fixture::new();
+    other.trust(Some((&everything, "signature = \"none\"")));
     let staging = other
         .home
         .join(format!(".local/share/cantainer/.pull-{index}"));
@@ -2178,6 +2239,7 @@ fn a_can_goes_through_a_registry() {
         stderr(&o)
     );
     let fresh = Fixture::new();
+    fresh.trust(Some((&everything, "signature = \"none\"")));
     let o = fresh.cant(&["pull", "-q", &merged_ref]);
     assert!(
         o.status.success(),
@@ -2186,6 +2248,134 @@ fn a_can_goes_through_a_registry() {
         stderr(&o)
     );
     fresh.works(&[&merged_ref, "hello", "notes.txt"], "hello\n");
+}
+
+/// cosign, for signing test cans: `CANT_TEST_COSIGN`, or `cosign` on the PATH.
+fn cosign() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("CANT_TEST_COSIGN") {
+        return Some(PathBuf::from(p));
+    }
+    let found = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .map(|d| d.join("cosign"))
+        .find(|c| c.is_file());
+    if found.is_none() {
+        eprintln!("SKIP: cosign not found (CANT_TEST_COSIGN or PATH)");
+    }
+    found
+}
+
+/// Runs cosign in `dir` with an empty key password.
+fn run_cosign(cosign: &Path, dir: &Path, args: &[&str]) {
+    let o = Command::new(cosign)
+        .args(args)
+        .current_dir(dir)
+        .env("COSIGN_PASSWORD", "")
+        .output()
+        .expect("cosign");
+    assert!(
+        o.status.success(),
+        "cosign {args:?}: {}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+}
+
+#[test]
+#[ignore = "needs the network (Rekor, Sigstore's TUF repository) and cosign"]
+fn signed_cans_pull_only_with_their_signers_signature() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let (Some(registry), Some(cosign)) = (test_registry(), cosign()) else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let reference = format!("{registry}/signed-{unique}/grep:1");
+    let o = publisher.cant(&["push", "--quiet", &pack(&publisher, "grep"), &reference]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    let digest = stdout(&o)
+        .split('(')
+        .nth(1)
+        .and_then(|s| s.split(')').next())
+        .expect("the index digest in push's output")
+        .to_string();
+    let keys = publisher.home.join("keys");
+    std::fs::create_dir_all(&keys).expect("mkdir");
+    run_cosign(&cosign, &keys, &["generate-key-pair"]);
+    run_cosign(
+        &cosign,
+        &keys,
+        &["generate-key-pair", "--output-key-prefix", "other"],
+    );
+
+    let user = Fixture::new();
+    let pattern = format!("{registry}/signed-{unique}/*");
+    let trust_key = |name: &str| {
+        std::fs::copy(
+            keys.join(format!("{name}.pub")),
+            user.home.join(".config/cantainer/k.pub"),
+        )
+        .expect("copy key");
+        user.trust(Some((&pattern, "key = \"k.pub\"")));
+    };
+    user.trust(None);
+    trust_key("cosign");
+
+    // Not signed yet: refused, nothing installed.
+    let o = user.cant(&["pull", "--quiet", &reference]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("isn't signed"), "{}", stderr(&o));
+    assert!(!user.home.join(".local/share/cantainer/cans").exists());
+
+    // Signed with the key (recorded in Rekor, as cosign does by default).
+    let signed = format!("{registry}/signed-{unique}/grep@{digest}");
+    run_cosign(
+        &cosign,
+        &keys,
+        &[
+            "sign",
+            "--key",
+            "cosign.key",
+            "--yes",
+            "--allow-http-registry",
+            &signed,
+        ],
+    );
+    let o = user.cant(&["pull", "--quiet", &reference]);
+    assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("signature: signed by key sha256:"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(stdout(&o).contains(", logged 20"), "{}", stdout(&o));
+    assert!(!stdout(&o).contains("NOT signed"), "{}", stdout(&o));
+    user.works(&[&reference, "hello", "notes.txt"], "hello\n");
+
+    // The policy now names another key: the pulled can no longer runs, and pulling it again
+    // finds no signature by that key.
+    trust_key("other");
+    let o = user.cant(&["run", &reference, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("was pulled as signed by key sha256:")
+            && stderr(&o).contains("pull it again"),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["pull", "--quiet", &reference]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("has no signature the trust policy accepts"),
+        "{}",
+        stderr(&o)
+    );
 }
 
 /// A TCP proxy in front of `target` that waits `delay` before forwarding each read from the
@@ -2358,6 +2548,7 @@ fn extra_tags_cost_one_request_each() {
             .to_string()
     };
     let user = Fixture::new();
+    user.trust_unsigned_from(&repo);
     let first = user.cant(&["pull", "-q", &format!("{repo}:1.0.1")]);
     assert!(first.status.success(), "{}", stderr(&first));
     for tag in ["1.0", "latest"] {
@@ -2441,6 +2632,7 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
     );
 
     let user = Fixture::new();
+    user.trust_unsigned_from(&reference);
     let t = std::time::Instant::now();
     let o = user.cant(&["pull", "-q", &reference]);
     let pull = t.elapsed();
