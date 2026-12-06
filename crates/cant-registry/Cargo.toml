@@ -27,6 +27,10 @@ oci-client = { version = "0.18.0", default-features = false, features = ["rustls
 # The same reqwest, with the same features, that oci-client uses: verified downloads (fetch.rs).
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
+# Signature checks for cans (cosign's Sigstore bundles). Default features off: they pull in
+# aws-lc-rs, a C build our static musl targets don't need; sigstore.rs plugs ring in instead.
+ring = "0.17.14"
+sigstore-verify = { version = "=0.18.0", default-features = false }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "fs", "io-util", "time"] }
 serde.workspace = true
 serde_json.workspace = true

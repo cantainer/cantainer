@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fetch;
+pub mod sigstore;
 
 use std::io::Read;
 use std::path::Path;

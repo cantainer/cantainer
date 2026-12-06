@@ -40,6 +40,12 @@ if git rev-parse --git-dir >/dev/null 2>&1 && [ -n "$(git status --porcelain -- 
     echo "check: Cargo.lock has uncommitted changes; commit it with the code that needs them" >&2
     exit 1
 fi
+# Signature checks use ring through our own provider (cant-registry/src/sigstore.rs); the
+# sigstore crates' default aws-lc-rs is a C build every musl target would have to carry.
+if cargo tree --workspace --locked -e normal -i aws-lc-sys >/dev/null 2>&1; then
+  echo "check: aws-lc-sys is a dependency again (a default feature of a sigstore crate?)" >&2
+  exit 1
+fi
 installed="$(rustup target list --installed 2>/dev/null || true)"
 skipped=()
 for t in "${targets[@]}"; do

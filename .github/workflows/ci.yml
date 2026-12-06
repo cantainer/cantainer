@@ -25,6 +25,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: No aws-lc (signature checks use ring, cant-registry/src/sigstore.rs)
+        run: "! cargo tree --workspace --locked -e normal -i aws-lc-sys"
 
   test:
     runs-on: ubuntu-latest
