@@ -789,7 +789,8 @@ rights grew; resolving short names across several registries; letting an npm/pip
 
 **Decided 2026-12-06 (maintainer):** npm `@cantainer/canx` now and a transfer request for
 `canx` to npm support (alias if granted); this phase before Phases 7 and 8; no hand-off to
-`/usr/bin/cant` (point to the `.deb`). Still open: item 4 (PyPI `cantainer`).
+`/usr/bin/cant` (point to the `.deb`); PyPI also reserves `cantainer` (an empty project pointing
+to `canx`).
 
 **Decisions as proposed (for 11.0).**
 1. npm name, since `canx` is taken: `@cantainer/canx` (`npx -y @cantainer/canx REF`; needs a
