@@ -1287,6 +1287,12 @@ impl Fixture {
         self
     }
 
+    /// `cant approve REFERENCE`, which must succeed.
+    fn approve(&self, reference: &str) {
+        let o = self.cant(&["approve", reference]);
+        assert!(o.status.success(), "approve: {}{}", stdout(&o), stderr(&o));
+    }
+
     /// Runs `cant run ARGS` and requires success with `expected` in stdout.
     fn works(&self, args: &[&str], expected: &str) {
         let mut full = vec!["run"];
@@ -2021,6 +2027,128 @@ fn test_registry() -> Option<String> {
     Some(addr)
 }
 
+/// `cant ARGS` on a terminal (`script` gives it one) whose keyboard types `typed`: the
+/// prompt's answer. Returns the exit status and everything the terminal showed.
+fn on_terminal(f: &Fixture, args: &str, typed: &str) -> (Option<i32>, String) {
+    use std::io::Write as _;
+    let line = format!("{} {args}", cant_exe().to_str().expect("utf8"));
+    let mut child = f
+        .command_of(Path::new("script"), &["-qec", &line, "/dev/null"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("script (util-linux)");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(typed.as_bytes())
+        .expect("type");
+    let o = child.wait_with_output().expect("wait");
+    (o.status.code(), format!("{}{}", stdout(&o), stderr(&o)))
+}
+
+#[test]
+fn registry_cans_run_once_approved_on_the_terminal() {
+    if !library_ready(&["grep"]) || !have("script") {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    // Version 1 reads its files; version 2 also wants the network.
+    let base = "[entrypoint]\npath = \"grep\"\n[args]\noperands = \"r\"\nvalue_operands = 1\n";
+    let tool = |tag: &str, extra: &str| {
+        let m = publisher.manifest(&format!("tool{tag}"), &format!("{base}{extra}"));
+        let r = format!("{registry}/approve-{unique}/tool:{tag}");
+        let o = publisher.cant(&[
+            "push",
+            "--quiet",
+            &pack(&publisher, m.to_str().expect("utf8")),
+            &r,
+        ]);
+        assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+        r
+    };
+    let v1 = tool("1", "");
+    let v2 = tool("2", "[capabilities]\nnetwork = true\n");
+    let user = Fixture::new();
+    user.trust_unsigned_from(&v1);
+    for r in [&v1, &v2] {
+        let o = user.cant(&["pull", "-q", r]);
+        assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    }
+
+    // Asked on the terminal; anything but yes refuses.
+    let (code, shown) = on_terminal(&user, &format!("run {v1} hello notes.txt"), "n\n");
+    assert_eq!(code, Some(125), "{shown}");
+    assert!(shown.contains(&format!("({v1})")), "{shown}");
+    assert!(shown.contains("unsigned\r\nwants:\r\n"), "{shown}");
+    assert!(shown.contains("no network"), "{shown}");
+    assert!(shown.contains("Allow? [y/N]"), "{shown}");
+    assert!(shown.contains("not approved"), "{shown}");
+    assert!(!shown.contains("hello\r\n"), "ran anyway: {shown}");
+    // Yes runs it; the program's stdin is its own, not the terminal's answer.
+    let (code, shown) = on_terminal(&user, &format!("run {v1} hello < notes.txt"), "y\n");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.ends_with("hello\r\n"), "{shown}");
+    // Approved: no question, no terminal needed.
+    user.works(&[&v1, "hello", "notes.txt"], "hello\n");
+    let o = user.cant(&["inspect", &v1]);
+    assert!(
+        stdout(&o).contains(" by prompt, 1 version(s) approved"),
+        "{}",
+        stdout(&o)
+    );
+
+    // Version 2 asks for more: refused without a terminal, and asked about the difference only.
+    let o = user.cant(&["run", &v2, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("needs your approval"), "{}", stderr(&o));
+    let (code, shown) = on_terminal(&user, &format!("run {v2} hello notes.txt"), "y\n");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(
+        shown.contains("now also wants:\r\n  ! network: any host\r\n"),
+        "{shown}"
+    );
+    assert!(!shown.contains("no network"), "{shown}");
+    // Version 1 again: approved before, so it runs.
+    user.works(&[&v1, "hello", "notes.txt"], "hello\n");
+    // --explain never asks.
+    let o = user.cant(&["revoke", &v1]);
+    assert_eq!(
+        stdout(&o),
+        format!("revoked the approval for {registry}/approve-{unique}/tool\n")
+    );
+    let o = user.cant(&["revoke", &v1]);
+    assert!(stdout(&o).ends_with("wasn't approved\n"), "{}", stdout(&o));
+    let o = user.cant(&["run", "--explain", &v1, "hello", "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("approval: not approved yet"),
+        "{}",
+        stdout(&o)
+    );
+    // `cant approve` inside a cant is refused.
+    let o = user
+        .command(&["approve", &v1])
+        .env("CANT_POLICY", "")
+        .output()
+        .expect("run cant");
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("inside a cant"), "{}", stderr(&o));
+    // A can that wasn't pulled can't be approved yet.
+    let o = user.cant(&["approve", &format!("{registry}/approve-{unique}/tool:3")]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("isn't pulled"), "{}", stderr(&o));
+}
+
 #[test]
 fn canx_runs_pulled_cans_like_cant_run() {
     if !library_ready(&["grep"]) {
@@ -2065,6 +2193,7 @@ fn canx_runs_pulled_cans_like_cant_run() {
     for r in [&grep, &net] {
         let o = user.cant(&["pull", "--quiet", r]);
         assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+        user.approve(r);
     }
     // The program's output, byte for byte, and nothing of canx's on stdout; options after REF
     // are grep's (-c counts).
@@ -2181,6 +2310,21 @@ fn a_can_goes_through_a_registry() {
         "{}",
         stdout(&o)
     );
+    // Not approved yet, and no terminal to ask on: refused, with the way to approve.
+    let o = user.cant(&["run", &reference, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!(
+            "no terminal to ask on; approve it first: cant approve {reference}"
+        )),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["approve", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains(", unsigned:\n"), "{}", stdout(&o));
+    let o = user.cant(&["approve", &reference]);
+    assert_eq!(stdout(&o), format!("{reference} is already approved\n"));
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
     let o = user.cant(&["inspect", &reference]);
     assert!(
@@ -2250,6 +2394,7 @@ fn a_can_goes_through_a_registry() {
         !staging.exists(),
         "the staging directory is removed once installed"
     );
+    other.approve(&reference);
     other.works(&[&reference, "hello", "notes.txt"], "hello\n");
 
     // A can merged from two platforms pulls and runs (installing reads every platform's
@@ -2282,6 +2427,7 @@ fn a_can_goes_through_a_registry() {
         stdout(&o),
         stderr(&o)
     );
+    fresh.approve(&merged_ref);
     fresh.works(&[&merged_ref, "hello", "notes.txt"], "hello\n");
 }
 
@@ -2391,6 +2537,7 @@ fn signed_cans_pull_only_with_their_signers_signature() {
     );
     assert!(stdout(&o).contains(", logged 20"), "{}", stdout(&o));
     assert!(!stdout(&o).contains("NOT signed"), "{}", stdout(&o));
+    user.approve(&reference);
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
 
     // The policy now names another key: the pulled can no longer runs, and pulling it again
@@ -2682,6 +2829,7 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
         pull < sequential_pull,
         "pull took {pull:?}; one blob at a time would take {sequential_pull:?}"
     );
+    user.approve(&reference);
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
 }
 

@@ -20,6 +20,14 @@ const MAX_SIGNATURES: usize = 16;
 /// A Sigstore bundle is about 10 KB; anything much larger isn't one.
 const MAX_BUNDLE: u64 = 1 << 20;
 
+/// A time (seconds since the epoch) as `2026-12-06 11:50 UTC`.
+pub fn utc(seconds: i64) -> String {
+    jiff::Timestamp::from_second(seconds).map_or_else(
+        |_| format!("{seconds} s after 1970"),
+        |t| t.strftime("%Y-%m-%d %H:%M UTC").to_string(),
+    )
+}
+
 /// How a pulled can's signature was checked, kept beside its reference
 /// (`refs/.../<tag>.signature.json`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -78,8 +86,7 @@ impl Record {
     pub fn summary(&self) -> String {
         let logged = self
             .logged
-            .and_then(|s| jiff::Timestamp::from_second(s).ok())
-            .map(|t| format!(", logged {}", t.strftime("%Y-%m-%d %H:%M UTC")))
+            .map(|s| format!(", logged {}", utc(s)))
             .unwrap_or_default();
         format!("{}{logged}; accepted by {}", self.describe(), self.entry)
     }

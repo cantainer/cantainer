@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 mod apparmor;
+#[cfg(target_os = "linux")]
+mod approve;
 mod build;
 mod canx;
 mod catalog;
@@ -141,6 +143,21 @@ enum Command {
         /// No progress output, only the result (and retries, errors)
         #[arg(short, long)]
         quiet: bool,
+    },
+    /// Approve a can from a registry: what it may do, as its manifest says, for this repository
+    /// and signer. `cant run` and `canx` ask on the terminal the first time; this approves
+    /// beforehand, e.g. for an MCP client that starts the can without a terminal
+    Approve {
+        /// HOST/NAME:TAG, HOST/NAME@sha256:..., or a short name (server-memory)
+        reference: String,
+        /// Also approve a can older than the newest one approved (a downgrade)
+        #[arg(long)]
+        allow_downgrade: bool,
+    },
+    /// Forget the approval for a can's repository: its next run asks again
+    Revoke {
+        /// HOST/NAME[:TAG], or a short name
+        reference: String,
     },
     /// Show a cant's manifest, binary, digest and capabilities
     Inspect {
@@ -405,6 +422,11 @@ fn main() -> ExitCode {
         }),
         Command::X(args) => x(args, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
+        Command::Approve {
+            reference,
+            allow_downgrade,
+        } => approve_command(&reference, allow_downgrade, &mut out),
+        Command::Revoke { reference } => revoke_command(&reference, &mut out),
         Command::Pack { cant, output } => pack(&cant, output, &mut out),
         Command::Build {
             canfile,
@@ -669,8 +691,12 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         &args.opts.grants,
         (&args.opts.allow_hosts, args.opts.allow_loopback),
     )?;
+    let from_registry = can_layout(&args.cant).is_none() && cant_registry::is_reference(&args.cant);
     if args.opts.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
+        if from_registry {
+            print_signature(out, &args.cant, &ctx.home);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     // The `cant` a supervisor started just runs the program; everything else happens in the
@@ -678,6 +704,10 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     // outermost one covers them, and they couldn't write the session directory anyway.
     let supervised = std::env::var_os(session::SUPERVISED_ENV).is_some() || netns.is_some();
     let outermost = std::env::var_os(POLICY_ENV).is_none() && !supervised;
+    if from_registry {
+        // Checked by the supervisor and again by the `cant` it starts, which never asks.
+        require_approval(&args.cant, &found.manifest, &ctx.home, outermost)?;
+    }
     if outermost {
         for line in session::reminder(&session::pending(&ctx.home, &ctx.cwd)) {
             eprintln!("cant: {line}");
@@ -1058,10 +1088,222 @@ fn print_signature(out: &mut String, name: &str, home: &Path) {
     if let Some(record) = record {
         outln!(out, "signature: {}", record.summary());
     }
+    if let Ok(r) = cant_registry::parse(name) {
+        let stored = approve::path(&cant_policy::Xdg::from_env(home).config, &r)
+            .and_then(|f| approve::load(&f));
+        match stored {
+            Ok(Some(a)) => outln!(
+                out,
+                "approval: {} by {}, {} version(s) approved",
+                utc(a.approved_at),
+                a.how,
+                a.digests.len()
+            ),
+            Ok(None) => outln!(out, "approval: not approved yet"),
+            Err(e) => outln!(out, "approval: {e}"),
+        }
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn print_signature(_out: &mut String, _name: &str, _home: &Path) {}
+
+/// A time as `2026-12-06 11:50 UTC`.
+#[cfg(target_os = "linux")]
+fn utc(seconds: i64) -> String {
+    cant_registry::signed::utc(seconds)
+}
+
+/// A registry can runs only once approved (CANS.md §5). `may_ask`: ask on the terminal if
+/// needed; otherwise (inside a cant, or the `cant` a supervisor started) only a stored approval
+/// counts.
+#[cfg(target_os = "linux")]
+fn require_approval(
+    name: &str,
+    manifest: &cant_manifest::Manifest,
+    home: &Path,
+    may_ask: bool,
+) -> Result<(), Failure> {
+    use approve::Decision;
+    let reference = cant_registry::parse(name).map_err(|e| Failure::new(e.to_string()))?;
+    let record = cant_registry::signature(&data_dir(home), &reference)
+        .map_err(|e| Failure::new(e.to_string()))?
+        .ok_or_else(|| {
+            Failure::new(format!(
+                "{name} has no signature record; pull it again: cant pull {name}"
+            ))
+        })?;
+    let rights = cant_policy::Rights::of(manifest);
+    let file = approve::path(&cant_policy::Xdg::from_env(home).config, &reference)
+        .map_err(Failure::new)?;
+    let stored = approve::load(&file).map_err(Failure::new)?;
+    let decision = approve::decide(stored.as_ref(), &record, &rights);
+    match &decision {
+        Decision::Run => return Ok(()),
+        Decision::Updated => {
+            if let Some(old) = stored {
+                let (at, how) = (old.approved_at, old.how.clone());
+                let mut new = approve::accept(Some(old), &record, &rights, &how, at);
+                new.approved_at = at;
+                // A `cant` inside another can't write the approvals (a protected path); the
+                // update needs no approval, so it just runs.
+                let _ = approve::save(&file, &new);
+            }
+            eprintln!(
+                "cant: {name} is a new version ({}) that asks for nothing new",
+                record.index
+            );
+            return Ok(());
+        }
+        Decision::Downgrade { approved, this } => {
+            return Err(Failure::new(format!(
+                "{name} is older than the newest version you approved (signed {}, approved one \
+                 signed {}); to run it anyway: cant approve --allow-downgrade {name}",
+                utc(*this),
+                utc(*approved)
+            )));
+        }
+        Decision::Ask { .. } => {}
+    }
+    let hint = format!("approve it first: cant approve {name}");
+    if !may_ask {
+        return Err(Failure::new(format!(
+            "{name} needs your approval, and a cant can't ask for it; {hint}"
+        )));
+    }
+    let title = format!("{} {} ({name})", manifest.name, manifest.version);
+    let question = approve::question(&title, &record, &rights, &decision);
+    match approve::ask_terminal(&question) {
+        None => Err(Failure::new(format!(
+            "{name} needs your approval, and there's no terminal to ask on; {hint}"
+        ))),
+        Some(false) => Err(Failure::new(format!("{name} not approved"))),
+        Some(true) => approve::save(
+            &file,
+            &approve::accept(stored, &record, &rights, "prompt", approve::now()),
+        )
+        .map_err(Failure::new),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn require_approval(
+    _name: &str,
+    _manifest: &cant_manifest::Manifest,
+    _home: &Path,
+    _may_ask: bool,
+) -> Result<(), Failure> {
+    Err(Failure::new("cans run on Linux only"))
+}
+
+/// `cant approve REF`: approve a pulled can's rights for its repository and signer.
+#[cfg(target_os = "linux")]
+fn approve_command(
+    name: &str,
+    allow_downgrade: bool,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    use approve::Decision;
+    if std::env::var_os(POLICY_ENV).is_some() {
+        return Err(Failure::new("cant approve doesn't run inside a cant"));
+    }
+    let name = canx::resolve(name).map_err(Failure::new)?;
+    let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
+    let home = canonical_home()?;
+    let policy = cant_registry::trust::Policy::load(&home).map_err(Failure::new)?;
+    let can = cant_registry::installed(&data_dir(&home), &reference, &policy)
+        .map_err(|e| Failure::new(format!("{name} can't be approved: {e}")))?
+        .ok_or_else(|| {
+            Failure::new(format!(
+                "{name} isn't pulled; pull it first: cant pull {name}"
+            ))
+        })?;
+    let record = cant_registry::signature(&data_dir(&home), &reference)
+        .map_err(|e| Failure::new(e.to_string()))?
+        .ok_or_else(|| {
+            Failure::new(format!(
+                "{name} has no signature record; pull it again: cant pull {name}"
+            ))
+        })?;
+    let rights = cant_policy::Rights::of(&can.manifest);
+    let file = approve::path(&cant_policy::Xdg::from_env(&home).config, &reference)
+        .map_err(Failure::new)?;
+    let stored = approve::load(&file).map_err(Failure::new)?;
+    let decision = approve::decide(stored.as_ref(), &record, &rights);
+    let m = &can.manifest;
+    match &decision {
+        Decision::Run => {
+            outln!(out, "{name} is already approved");
+            return Ok(ExitCode::SUCCESS);
+        }
+        Decision::Downgrade { approved, this } if !allow_downgrade => {
+            return Err(Failure::new(format!(
+                "{name} is older than the newest version you approved (signed {}, approved one \
+                 signed {}); to approve it anyway: cant approve --allow-downgrade {name}",
+                utc(*this),
+                utc(*approved)
+            )));
+        }
+        Decision::Ask {
+            previous: Some(p), ..
+        } => eprintln!(
+            "cant: warning: you approved this repository's cans as {p}; this one is {}",
+            approve::signer_text(&record.signer, &record.issuer)
+        ),
+        _ => {}
+    }
+    approve::save(
+        &file,
+        &approve::accept(stored, &record, &rights, "cant approve", approve::now()),
+    )
+    .map_err(Failure::new)?;
+    outln!(
+        out,
+        "approved {} {} ({name}), {}:",
+        m.name,
+        m.version,
+        approve::signer_text(&record.signer, &record.issuer)
+    );
+    for line in rights.lines() {
+        outln!(out, "  {line}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn approve_command(
+    _name: &str,
+    _allow_downgrade: bool,
+    _out: &mut String,
+) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans can be approved on Linux only"))
+}
+
+/// `cant revoke REF`: forget the approval for a repository.
+#[cfg(target_os = "linux")]
+fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
+    let name = canx::resolve(name).map_err(Failure::new)?;
+    let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
+    let home = canonical_home()?;
+    let file = approve::path(&cant_policy::Xdg::from_env(&home).config, &reference)
+        .map_err(Failure::new)?;
+    let repository = format!(
+        "{}/{}",
+        reference.resolve_registry(),
+        reference.repository()
+    );
+    if approve::revoke(&file).map_err(Failure::new)? {
+        outln!(out, "revoked the approval for {repository}");
+    } else {
+        outln!(out, "{repository} wasn't approved");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn revoke_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans can be approved on Linux only"))
+}
 
 /// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
 fn can_preset(home: &Path, digest: &str) -> Option<String> {
