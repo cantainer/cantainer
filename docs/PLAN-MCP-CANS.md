@@ -804,6 +804,43 @@ to `canx`).
    (a second binary in the trust path; the message points to the `.deb` instead).
 4. PyPI also reserves `cantainer` (an empty project pointing to `canx`), or not.
 
+## Phase 12: macOS (maintainer, 2026-12-06: a separate phase; research first)
+
+**Why.** Most people who put `npx`/`uvx` in an MCP client config are on macOS (Claude Desktop,
+Claude Code, Cursor), where `cant` doesn't run: today the docs say "use a Linux VM". Without a
+macOS answer, Phase 11's npm and PyPI channels mostly reach people who get an error. This phase
+lifts CLAUDE.md's "Linux only at runtime" constraint, so the maintainer decides after the spike.
+
+**Two routes** (neither verified for this project yet):
+- **A. Linux cans in a small VM.** `cant` on macOS starts a lightweight Linux VM
+  (Virtualization.framework, or Apple's `container`/Containerization on macOS 26 and Apple
+  silicon), runs the real `cant` inside it, forwards stdin/stdout, and shares only the granted
+  paths (one share per grant). Same cans, same enforcement, plus a VM boundary; costs startup
+  time and memory per run (matters little for MCP servers, which live for a session), and the
+  network has to leave through the VM with the proxy still in front. Tension with "no daemon":
+  one VM per run keeps it daemonless.
+- **B. Seatbelt** (`sandbox_init` profiles, used by Chromium, Codex CLI and Anthropic's
+  sandbox-runtime). Paths and exec rules map onto Landlock's; the network rule "localhost:PORT
+  only" fits `cant-proxy`. But every can needs a darwin build (new `cant build` presets, about
+  twice the cans CI, macOS runners), Apple silicon needs every binary signed (ad hoc, after
+  stripping; `apple-codesign` can do it from Linux), the API is deprecated though still working,
+  and nested cants may not be able to narrow a profile (to check). A second security model, with
+  its own threat model.
+
+**Recommended:** A first, since it keeps one artifact format and one security model.
+
+**Steps:**
+- [ ] 12.1 Spike (like Phase 6's netns spike): on an Apple silicon Mac, measure route A's cold and
+  warm start, memory, and stdio pass-through for an MCP handshake with server-memory; check that
+  sharing only the granted paths works and what the program can see outside them; how network
+  traffic leaves the VM and whether `cant-proxy` can stay the only way out; macOS and hardware
+  versions required. For B: whether a second profile can narrow a sandboxed process, and what
+  a darwin build of one Go and one Node can takes. Report in `docs/research/MACOS.md`.
+- [ ] 12.2 Decision with the maintainer (route, minimum macOS, what changes in CLAUDE.md's
+  constraints), then a design and step plan here, proposed before building.
+- [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (and
+  `darwin-x64` if the route supports Intel Macs).
+
 ## Backlog touched by this plan
 
 - **Test coverage of the whole workspace (deferred 2026-11-29, maintainer's call).** New code
