@@ -26,6 +26,7 @@
 
 pub mod fetch;
 pub mod sigstore;
+pub mod trust;
 
 use std::io::Read;
 use std::path::Path;
