@@ -136,7 +136,8 @@ enum Command {
         #[arg(short, long)]
         quiet: bool,
     },
-    /// Download a can from a registry and install it, so `cant run REFERENCE` can run it
+    /// Download a can from a registry, check its signature and install it (`cant run REFERENCE`
+    /// and `canx` do this on first use; pull to fetch ahead, or to update a tag)
     Pull {
         /// HOST/NAME:TAG or HOST/NAME@sha256:...
         reference: String,
@@ -287,6 +288,29 @@ struct RunOptions {
     /// otherwise. Nothing is stored: each run checks again
     #[arg(long, value_name = "POLICY")]
     approve_if_within: Option<PathBuf>,
+
+    /// For a can from a registry: never download; run only what is in the store
+    #[arg(long, conflicts_with = "refresh")]
+    offline: bool,
+
+    /// For a can from a registry named by tag: look the tag up again and pull what it names
+    /// now (otherwise the digest pulled first is used). New rights are asked about again
+    #[arg(long)]
+    refresh: bool,
+}
+
+/// Whether running a registry can may download it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fetch {
+    /// Pull it if it isn't in the store.
+    Missing,
+    /// Look the tag up again (`--refresh`).
+    Refresh,
+    /// Never (`--offline`).
+    Offline,
+    /// Never: it must have been pulled already (`cant inspect`, a `cant` started by a
+    /// supervisor or inside a cant, which can't write the store).
+    Pulled,
 }
 
 #[derive(Debug, clap::Args)]
@@ -568,20 +592,13 @@ fn can_layout(name: &str) -> Option<PathBuf> {
 /// Installs (or finds) the can in a layout directory, or the pulled can for a registry
 /// reference, and returns its manifest, root and how to start it.
 #[cfg(target_os = "linux")]
-fn open_can(name: &str, home: &Path) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
+fn open_can(
+    name: &str,
+    home: &Path,
+    fetch: Fetch,
+) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
     let can = if cant_registry::is_reference(name) {
-        let reference = cant_registry::parse(name).map_err(|e| Failure::new(e.to_string()))?;
-        let policy = cant_registry::trust::Policy::load(home).map_err(Failure::new)?;
-        // Nothing from a registry runs unless the user pulled it (pulling checks the
-        // signature); the record of that check must still satisfy the policy.
-        cant_registry::installed(&data_dir(home), &reference, &policy)
-            .map_err(|e| Failure::new(format!("{name} can't be used: {e}")))?
-            .ok_or_else(|| {
-                Failure::new(format!(
-                    "{name} isn't pulled; pull it first (that checks its signature): \
-                     cant pull {name}"
-                ))
-            })?
+        installed_or_pulled(name, home, fetch)?
     } else {
         cant_pack::install::install(Path::new(name), &data_dir(home))
             .map_err(|e| Failure::new(format!("{name} can't be used: {e}")))?
@@ -611,8 +628,105 @@ fn open_can(name: &str, home: &Path) -> Result<(Found, PathBuf, cant_launch::Can
     Ok((found, can.root, start))
 }
 
+/// The installed can for a registry reference: the one pulled before (the tag stays pinned
+/// to the digest pulled first, no network involved), or pulled now when `fetch` allows it
+/// (verified like `cant pull`, its report on stderr). A can whose recorded signature the trust
+/// policy no longer accepts is pulled again, which checks it under the policy as it is.
+#[cfg(target_os = "linux")]
+fn installed_or_pulled(
+    name: &str,
+    home: &Path,
+    fetch: Fetch,
+) -> Result<cant_pack::install::Installed, Failure> {
+    let reference = cant_registry::parse(name).map_err(|e| Failure::new(e.to_string()))?;
+    let policy = cant_registry::trust::Policy::load(home).map_err(Failure::new)?;
+    let data = data_dir(home);
+    let have = if fetch == Fetch::Refresh && reference.digest().is_none() {
+        Ok(None)
+    } else {
+        cant_registry::installed(&data, &reference, &policy)
+    };
+    let why = match have {
+        Ok(Some(can)) => return Ok(can),
+        Ok(None) => "isn't in the store".to_string(),
+        Err(e) => e.to_string(),
+    };
+    match fetch {
+        Fetch::Missing | Fetch::Refresh => {}
+        Fetch::Offline => {
+            return Err(Failure::new(format!(
+                "{name} can't be used offline: {why} (run it once without --offline)"
+            )));
+        }
+        Fetch::Pulled => {
+            return Err(Failure::new(format!(
+                "{name} can't be used: {why}; pull it first: cant pull {name}"
+            )));
+        }
+    }
+    for line in fetch_can(name, home, false)? {
+        eprintln!("cant: {line}");
+    }
+    cant_registry::installed(&data, &reference, &policy)
+        .map_err(|e| Failure::new(format!("{name} can't be used: {e}")))?
+        .ok_or_else(|| Failure::new(format!("{name} was pulled but isn't in the store")))
+}
+
+/// Pulls a can (verifying its signature) and says what happened, one line each.
+#[cfg(target_os = "linux")]
+fn fetch_can(reference: &str, home: &Path, quiet: bool) -> Result<Vec<String>, Failure> {
+    let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
+    let data = data_dir(home);
+    let policy = cant_registry::trust::Policy::load(home).map_err(Failure::new)?;
+    let meter = progress::Meter::new(
+        format!("pulling {reference}"),
+        "downloading",
+        "already here",
+        quiet,
+    );
+    let result = cant_registry::pull(&r, &data, &cant_registry::credentials(), &policy, &|e| {
+        meter.event(e)
+    });
+    let (state, took) = meter.finish();
+    let pulled = result.map_err(|e| {
+        Failure::new(format!(
+            "can't pull {reference}: {e} (running it again resumes)"
+        ))
+    })?;
+    let m = &pulled.can.manifest;
+    let mut lines = vec![
+        format!(
+            "pulled {} {} from {reference} ({}): {} blobs downloaded, {} already here, {} \
+             received in {}",
+            m.name,
+            m.version,
+            pulled.digest,
+            pulled.downloaded,
+            pulled.reused,
+            progress::size(state.moved_bytes),
+            progress::duration(took)
+        ),
+        format!(
+            "installed in {}",
+            display_path(&data.join("cans").join(pulled.can.digest.hex()), home)
+        ),
+        format!("signature: {}", pulled.signature.summary()),
+    ];
+    if pulled.signature.signer.is_none() {
+        lines.push(format!(
+            "warning: this can is NOT signed; it runs with what its manifest declares. \
+             Check it first: cant inspect {reference}"
+        ));
+    }
+    Ok(lines)
+}
+
 #[cfg(not(target_os = "linux"))]
-fn open_can(_name: &str, _home: &Path) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
+fn open_can(
+    _name: &str,
+    _home: &Path,
+    _fetch: Fetch,
+) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
     Err(Failure::new("cans run on Linux only"))
 }
 
@@ -629,12 +743,13 @@ fn prepare(
     args: &[OsString],
     grants: &[UserGrant],
     (allow_hosts, allow_loopback): NetFlags<'_>,
+    fetch: Fetch,
 ) -> Result<(Found, Context, Plan, Vec<cant_policy::Skipped>), Failure> {
     let mut ctx = context()?;
     ctx.allow_hosts = allow_hosts.to_vec();
     ctx.allow_loopback = allow_loopback;
     let (found, can_start) = if can_layout(name).is_some() || cant_registry::is_reference(name) {
-        let (found, root, start) = open_can(name, &ctx.home)?;
+        let (found, root, start) = open_can(name, &ctx.home, fetch)?;
         ctx = ctx.with_can(root);
         (found, Some(start))
     } else {
@@ -691,11 +806,26 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         ),
         _ => None,
     };
+    // Only the outermost `cant` downloads: the one a supervisor starts finds what its
+    // supervisor pulled, and one inside a cant couldn't write the store.
+    let nested = std::env::var_os(POLICY_ENV).is_some()
+        || std::env::var_os(session::SUPERVISED_ENV).is_some()
+        || netns.is_some();
+    let fetch = if nested {
+        Fetch::Pulled
+    } else if args.opts.offline {
+        Fetch::Offline
+    } else if args.opts.refresh {
+        Fetch::Refresh
+    } else {
+        Fetch::Missing
+    };
     let (found, ctx, mut plan, skipped) = prepare(
         &args.cant,
         &args.args,
         &args.opts.grants,
         (&args.opts.allow_hosts, args.opts.allow_loopback),
+        fetch,
     )?;
     let from_registry = can_layout(&args.cant).is_none() && cant_registry::is_reference(&args.cant);
     if args.opts.explain {
@@ -1047,7 +1177,7 @@ fn print_explain(
 }
 
 fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
-    let (found, ctx, plan, skipped) = prepare(name, &[], &[], (&[], false))?;
+    let (found, ctx, plan, skipped) = prepare(name, &[], &[], (&[], false), Fetch::Pulled)?;
     let text = found.text;
     let digest = cant_store::Digest::of_file(&plan.entrypoint)
         .map_err(|e| Failure::new(format!("{}: {e}", plan.entrypoint.display())))?;
@@ -1245,14 +1375,8 @@ fn approve_command(
     let name = canx::resolve(name).map_err(Failure::new)?;
     let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
-    let policy = cant_registry::trust::Policy::load(&home).map_err(Failure::new)?;
-    let can = cant_registry::installed(&data_dir(&home), &reference, &policy)
-        .map_err(|e| Failure::new(format!("{name} can't be approved: {e}")))?
-        .ok_or_else(|| {
-            Failure::new(format!(
-                "{name} isn't pulled; pull it first: cant pull {name}"
-            ))
-        })?;
+    // Pulled if it isn't yet: what is approved is what was verified.
+    let can = installed_or_pulled(&name, &home, Fetch::Missing)?;
     let record = cant_registry::signature(&data_dir(&home), &reference)
         .map_err(|e| Failure::new(e.to_string()))?
         .ok_or_else(|| {
@@ -1564,49 +1688,9 @@ fn push(
 
 #[cfg(target_os = "linux")]
 fn pull(reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Failure> {
-    let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
-    let data = data_dir(&home);
-    let policy = cant_registry::trust::Policy::load(&home).map_err(Failure::new)?;
-    let meter = progress::Meter::new(
-        format!("pulling {reference}"),
-        "downloading",
-        "already here",
-        quiet,
-    );
-    let result = cant_registry::pull(&r, &data, &cant_registry::credentials(), &policy, &|e| {
-        meter.event(e)
-    });
-    let (state, took) = meter.finish();
-    let pulled = result.map_err(|e| {
-        Failure::new(format!(
-            "can't pull {reference}: {e} (running it again resumes)"
-        ))
-    })?;
-    let m = &pulled.can.manifest;
-    outln!(
-        out,
-        "pulled {} {} from {reference} ({}): {} blobs downloaded, {} already here, {} received in {}",
-        m.name,
-        m.version,
-        pulled.digest,
-        pulled.downloaded,
-        pulled.reused,
-        progress::size(state.moved_bytes),
-        progress::duration(took)
-    );
-    outln!(
-        out,
-        "installed in {}",
-        display_path(&data.join("cans").join(pulled.can.digest.hex()), &home)
-    );
-    outln!(out, "signature: {}", pulled.signature.summary());
-    if pulled.signature.signer.is_none() {
-        outln!(
-            out,
-            "warning: this can is NOT signed; it runs with what its manifest declares. \
-             Check it first: cant inspect {reference}"
-        );
+    for line in fetch_can(reference, &home, quiet)? {
+        outln!(out, "{line}");
     }
     Ok(ExitCode::SUCCESS)
 }

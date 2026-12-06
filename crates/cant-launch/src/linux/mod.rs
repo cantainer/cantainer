@@ -123,7 +123,12 @@ pub fn plan(
     };
 
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
-        .filter(|(k, _)| k != POLICY_ENV && k.to_str().is_some_and(|k| policy.passes_env(k)))
+        .filter(|(k, _)| {
+            k != POLICY_ENV
+                && k.to_str().is_some_and(|k| {
+                    policy.passes_env(k) && !k.starts_with(crate::WITHHELD_ENV_PREFIX)
+                })
+        })
         .collect();
     for (name, value) in &built.env_set {
         env.retain(|(k, _)| k != name.as_str());

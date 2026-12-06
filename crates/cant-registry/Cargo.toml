@@ -33,6 +33,8 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 # Signature checks for cans (cosign's Sigstore bundles). Default features off: they pull in
 # aws-lc-rs, a C build our static musl targets don't need; sigstore.rs plugs ring in instead.
 ring = "0.17.14"
+# flock: concurrent pulls of one can take turns.
+rustix.workspace = true
 sigstore-verify = { version = "=0.18.0", default-features = false, features = ["tuf", "rustls-no-provider"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "fs", "io-util", "time"] }
 serde.workspace = true

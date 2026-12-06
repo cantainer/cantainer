@@ -127,9 +127,12 @@ impl Fixture {
                 .expect("run canx");
         }
         let link = self.home.join("bin/canx");
-        if !link.exists() {
+        if link.symlink_metadata().is_err() {
             std::fs::create_dir_all(self.home.join("bin")).expect("mkdir");
-            std::os::unix::fs::symlink(cant_exe(), &link).expect("symlink");
+            // Two threads may get here at once (concurrent runs); either link will do.
+            if let Err(e) = std::os::unix::fs::symlink(cant_exe(), &link) {
+                assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists, "symlink: {e}");
+            }
         }
         self.command_of(&link, args).output().expect("run canx")
     }
@@ -2172,10 +2175,142 @@ fn registry_cans_run_once_approved_on_the_terminal() {
         .expect("run cant");
     assert_eq!(o.status.code(), Some(125));
     assert!(stderr(&o).contains("inside a cant"), "{}", stderr(&o));
-    // A can that wasn't pulled can't be approved yet.
+    // Approving pulls first: what is approved is what was verified.
     let o = user.cant(&["approve", &format!("{registry}/approve-{unique}/tool:3")]);
     assert_eq!(o.status.code(), Some(125));
-    assert!(stderr(&o).contains("isn't pulled"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("can't pull "), "{}", stderr(&o));
+}
+
+#[test]
+fn registry_cans_are_pulled_on_first_use_and_pinned() {
+    if !library_ready(&["grep", "sh"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let repo = format!("{registry}/ondemand-{unique}/tool");
+    let latest = format!("{repo}:latest");
+    let base = "[entrypoint]\npath = \"grep\"\n[args]\noperands = \"r\"\nvalue_operands = 1\n";
+    let push = |name: &str, body: &str, reference: &str| {
+        let m = publisher.manifest(name, body);
+        let o = publisher.cant(&[
+            "push",
+            "--quiet",
+            &pack(&publisher, m.to_str().expect("utf8")),
+            reference,
+        ]);
+        assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    };
+    push("tool1", base, &latest);
+    let user = Fixture::new();
+    user.trust_unsigned_from(&repo);
+    let policy = user.home.join("agent-policy.toml");
+    std::fs::write(&policy, "[allow]\nnetwork = \"none\"\n").expect("write");
+    let policy = policy.to_str().expect("utf8");
+    let within = ["--approve-if-within", policy];
+
+    // Not in the store and --offline: refused, nothing downloaded.
+    let o = user.canx(&["--offline", &latest, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("can't be used offline: isn't in the store"),
+        "{}",
+        stderr(&o)
+    );
+    // The first run pulls (on stderr only) and runs.
+    let o = user.canx(&[&within[..], &[&latest, "hello", "notes.txt"]].concat());
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\n");
+    assert!(stderr(&o).contains("cant: pulled tool1 "), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("cant: signature: unsigned"),
+        "{}",
+        stderr(&o)
+    );
+    // Later runs use what was pulled: no download, offline too.
+    let o = user.canx(&[&within[..], &[&latest, "hello", "notes.txt"]].concat());
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("pulled"), "{}", stderr(&o));
+    let o = user.canx(&[&within[..], &["--offline", &latest, "hello", "notes.txt"]].concat());
+    assert!(o.status.success(), "{}", stderr(&o));
+
+    // The tag moves to a can that wants the network: the pinned one keeps running...
+    push(
+        "tool2",
+        &format!("{base}[capabilities]\nnetwork = true\n"),
+        &latest,
+    );
+    let o = user.canx(&[&within[..], &[&latest, "hello", "notes.txt"]].concat());
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("pulled"), "{}", stderr(&o));
+    // ...until --refresh, which pulls the new one and checks it again.
+    let o = user.canx(&[&within[..], &["--refresh", &latest, "hello", "notes.txt"]].concat());
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("cant: pulled tool2 "), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("wants to network: any host (not within"),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["run", "--offline", "--refresh", &latest]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+
+    // Two first runs at once: both pull, both run, one store.
+    let fresh = Fixture::new();
+    fresh.trust_unsigned_from(&repo);
+    let pinned = format!("{repo}:1");
+    push("tool3", base, &pinned);
+    let runs: Vec<Output> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                s.spawn(|| {
+                    fresh.canx(&[&within[..], &[pinned.as_str(), "hello", "notes.txt"]].concat())
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("thread"))
+            .collect()
+    });
+    for o in &runs {
+        assert!(o.status.success(), "{}", stderr(o));
+        assert_eq!(stdout(o), "hello\n");
+    }
+
+    // Registry credentials never reach the program, even when its manifest passes them.
+    let env = format!("{repo}-env:1");
+    push(
+        "envtool",
+        "[entrypoint]\npath = \"sh\"\nargs = [\"-c\", \"echo \\\"$VISIBLE:$CANT_REGISTRY_TOKEN\\\"\"]\n\
+         [env]\npass = [\"CANT_REGISTRY_TOKEN\", \"VISIBLE\"]\n",
+        &env,
+    );
+    let lenient = user.home.join("env-policy.toml");
+    std::fs::write(
+        &lenient,
+        "[allow]\nenv = [\"CANT_REGISTRY_TOKEN\", \"VISIBLE\"]\n",
+    )
+    .expect("write");
+    let o = user
+        .command(&[
+            "run",
+            "--approve-if-within",
+            lenient.to_str().expect("utf8"),
+            &env,
+        ])
+        .env("CANT_REGISTRY_TOKEN", "s3cret")
+        .env("VISIBLE", "yes")
+        .output()
+        .expect("run cant");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "yes:\n");
 }
 
 #[test]
@@ -2212,13 +2347,20 @@ fn canx_runs_pulled_cans_like_cant_run() {
 
     let user = Fixture::new();
     user.trust(Some((&format!("{registry}/*"), "signature = \"none\"")));
+    // Pulled on first use, then it needs an approval, and there's no terminal to ask on.
     let o = user.canx(&[&grep, "hello", "notes.txt"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(
-        stderr(&o).starts_with("canx: ") && stderr(&o).contains("cant pull"),
+        stderr(&o).contains("\ncant: pulled grep "),
         "{}",
         stderr(&o)
     );
+    assert!(
+        stderr(&o).contains(&format!("canx: {grep} needs your approval")),
+        "{}",
+        stderr(&o)
+    );
+    assert_eq!(stdout(&o), "");
     for r in [&grep, &net] {
         let o = user.cant(&["pull", "--quiet", r]);
         assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
@@ -2309,11 +2451,13 @@ fn a_can_goes_through_a_registry() {
 
     // Someone else, with an empty store.
     let user = Fixture::new();
+    // Running it pulls it first, which checks its signature: unsigned, from a registry no trust
+    // policy entry covers, it's refused.
     let o = user.cant(&["run", &reference, "hello", "notes.txt"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(
-        stderr(&o).contains("cant pull"),
-        "unsigned cans run only once pulled: {}",
+        stderr(&o).contains("no trust policy entry covers"),
+        "{}",
         stderr(&o)
     );
     // Unsigned, from a registry no trust policy entry covers: refused, nothing downloaded.

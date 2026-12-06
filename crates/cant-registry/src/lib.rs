@@ -530,7 +530,7 @@ pub fn pull(
 ) -> Result<Pulled, Error> {
     let store =
         FsStore::open(&data.join("store")).map_err(|e| msg(format!("{}: {e}", data.display())))?;
-    let (staging, digest, downloaded, reused, signature) =
+    let (staging, digest, downloaded, reused, signature, _lock) =
         pull_into(reference, &store, data, auth, policy, report)?;
     let can = cant_pack::install::install(&staging, data)?;
     let _ = std::fs::remove_dir_all(&staging);
@@ -546,8 +546,36 @@ pub fn pull(
 }
 
 #[cfg(target_os = "linux")]
-fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    std::fs::write(path, bytes).map_err(|e| msg(format!("{}: {e}", path.display())))
+/// Writes a file whole: readers (another `cant` running the can) see the old content or the
+/// new, never part of it.
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let fail = |e: std::io::Error| msg(format!("{}: {e}", path.display()));
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(fail)?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        fail(e)
+    })
+}
+
+#[cfg(target_os = "linux")]
+/// Waits for, then holds, the lock on pulling one can (`data/locks/<index hex>`): two `cant`s
+/// pulling the same can at once (two first runs) take turns instead of writing the same
+/// staging files. Released when the returned file is dropped.
+fn lock(data: &Path, index_hex: &str) -> Result<std::fs::File, Error> {
+    let dir = data.join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| msg(format!("{}: {e}", dir.display())))?;
+    let path = dir.join(index_hex);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|e| msg(format!("{}: {e}", path.display())))?;
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive)
+        .map_err(|e| msg(format!("locking {}: {e}", path.display())))?;
+    Ok(file)
 }
 
 #[cfg(target_os = "linux")]
@@ -562,7 +590,17 @@ fn pull_into(
     auth: &RegistryAuth,
     policy: &trust::Policy,
     report: Report<'_>,
-) -> Result<(std::path::PathBuf, String, usize, usize, signed::Record), Error> {
+) -> Result<
+    (
+        std::path::PathBuf,
+        String,
+        usize,
+        usize,
+        signed::Record,
+        std::fs::File,
+    ),
+    Error,
+> {
     let client = client(reference);
     let rt = runtime()?;
     rt.block_on(async {
@@ -621,6 +659,8 @@ fn pull_into(
         let manifest: ImageManifest = json(&manifest_bytes, "manifest")?;
         let hex = |d: &str| d.trim_start_matches("sha256:").to_string();
         let staging = data.join(format!(".pull-{}", hex(&top_digest)));
+        // Held until the can is installed and its reference recorded (by `pull`).
+        let lock = lock(data, &hex(&top_digest))?;
         let blobs = staging.join("blobs/sha256");
         std::fs::create_dir_all(&blobs).map_err(|e| msg(format!("{}: {e}", blobs.display())))?;
         write(
@@ -790,7 +830,7 @@ fn pull_into(
             &staging.join("index.json"),
             &serde_json::to_vec(&layout_index).map_err(|e| msg(e.to_string()))?,
         )?;
-        Ok((staging, top_digest, downloaded, reused, signature))
+        Ok((staging, top_digest, downloaded, reused, signature, lock))
     })
 }
 

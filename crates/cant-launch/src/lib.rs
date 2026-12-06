@@ -46,6 +46,10 @@ pub use linux::landlock::MIN_ABI;
 /// enforces the real restrictions, and a forged value cannot widen them.
 pub const POLICY_ENV: &str = "CANT_POLICY";
 
+/// Variables no cant receives, whatever its manifest passes: the registry credentials `cant`
+/// pulls with (`CANT_REGISTRY_USER`, `CANT_REGISTRY_TOKEN`).
+pub const WITHHELD_ENV_PREFIX: &str = "CANT_REGISTRY_";
+
 /// Files every program may need to read: the loader cache, locale, time zone, terminfo, the CA
 /// trust store and a few devices.
 pub const RUNTIME_READ: &[&str] = &[

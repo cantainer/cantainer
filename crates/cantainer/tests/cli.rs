@@ -178,7 +178,7 @@ fn canx_is_cant_under_another_name() {
 }
 
 #[test]
-fn canx_runs_only_published_cans_that_were_pulled() {
+fn canx_runs_only_published_cans() {
     let dir = tempfile::tempdir().expect("tempdir");
     // Local cans and paths are cant run's.
     for r in ["./x.can", "a/b", "Server"] {
@@ -192,21 +192,29 @@ fn canx_runs_only_published_cans_that_were_pulled() {
         );
     }
     // A name is always a short name in canx, never a local cant: `cat` is the published one.
-    let o = run(&mut canx(dir.path(), &["cat", "/etc/hostname"]));
+    // (--offline: these tests don't download.)
+    let o = run(&mut canx(
+        dir.path(),
+        &["--offline", "cat", "/etc/hostname"],
+    ));
     assert_eq!(o.status.code(), Some(125));
     assert!(
-        text(&o.stderr).contains("ghcr.io/cantainer/cat:latest isn't pulled"),
+        text(&o.stderr).contains("ghcr.io/cantainer/cat:latest can't be used offline"),
         "{}",
         text(&o.stderr)
     );
-    // A short name, not pulled: refused with the full reference and how to pull it. The
-    // program's arguments after it aren't canx's options.
-    let o = run(&mut canx(dir.path(), &["server-memory", "--explain", "-y"]));
+    // A short name names the full reference. The program's arguments after it aren't
+    // canx's options.
+    let o = run(&mut canx(
+        dir.path(),
+        &["--offline", "server-memory", "--explain", "-y"],
+    ));
     assert_eq!(o.status.code(), Some(125));
     let err = text(&o.stderr);
     assert!(
-        err.contains("ghcr.io/cantainer/server-memory:latest isn't pulled")
-            && err.contains("cant pull ghcr.io/cantainer/server-memory:latest"),
+        err.starts_with(
+            "canx: ghcr.io/cantainer/server-memory:latest can't be used offline: isn't in the store"
+        ),
         "{err}"
     );
     assert!(
@@ -215,10 +223,14 @@ fn canx_runs_only_published_cans_that_were_pulled() {
         text(&o.stdout)
     );
     // `cant x` is the same command.
-    let o = run(&mut cant(dir.path(), &["x", "server-memory:2.2.1"]));
+    let o = run(&mut cant(
+        dir.path(),
+        &["x", "--offline", "server-memory:2.2.1"],
+    ));
     assert_eq!(o.status.code(), Some(125));
     assert!(
-        text(&o.stderr).starts_with("cant: ghcr.io/cantainer/server-memory:2.2.1 isn't pulled"),
+        text(&o.stderr)
+            .starts_with("cant: ghcr.io/cantainer/server-memory:2.2.1 can't be used offline"),
         "{}",
         text(&o.stderr)
     );

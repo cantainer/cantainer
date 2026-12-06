@@ -110,7 +110,7 @@ impl Record {
     pub(crate) fn write(&self, reference_file: &Path) -> Result<(), Error> {
         let path = Record::path(reference_file);
         let json = serde_json::to_vec_pretty(self).map_err(|e| msg(e.to_string()))?;
-        std::fs::write(&path, json).map_err(|e| msg(format!("{}: {e}", path.display())))
+        crate::write(&path, &json)
     }
 }
 
