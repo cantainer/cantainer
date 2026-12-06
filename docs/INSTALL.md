@@ -1,7 +1,8 @@
 # Installing Cantainer
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The
-package is called **`cantainer`**; the command it installs is **`cant`**.
+package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
+binary under another name for running published cans ([USING-CANS.md](USING-CANS.md#canx)).
 
 | You use | Install with |
 |---|---|
@@ -69,7 +70,8 @@ setup).
 Download `cant-vX.Y.Z-<arch>-unknown-linux-musl.tar.gz` from the
 [releases](https://github.com/cantainer/cantainer/releases), check it against `SHA256SUMS`
 (signed as `SHA256SUMS.asc` with the [package key](../packaging/signing-key.asc)), and put `cant`
-on your `PATH`. It has no dependencies.
+on your `PATH` (and `canx`, a symlink to it, if you want that command). It has no
+dependencies.
 
 ## Container image
 
@@ -78,7 +80,8 @@ arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless
 
 ```dockerfile
 FROM debian:trixie
-COPY --from=ghcr.io/cantainer/cant:0.0.21 /usr/bin/cant /usr/bin/cant
+COPY --from=ghcr.io/cantainer/cant:0.0.23 /usr/bin/cant /usr/bin/cant
+RUN ln -s cant /usr/bin/canx    # optional: COPY --from of /usr/bin/canx would copy the binary again
 ```
 
 The image also has `/usr/share/cantainer/cant-seccomp.json`; run the container with it to

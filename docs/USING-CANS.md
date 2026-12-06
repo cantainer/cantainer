@@ -49,11 +49,34 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant push DIR HOST/NAME:TAG [--tag TAG]...` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each `--tag` points another tag of the same repository at the same can, one request each (`ghcr.io/you/grep:3.11 --tag 3 --tag latest`). |
 | `cant pull HOST/NAME:TAG` | Downloads a can and installs it. Only the files missing from your store are downloaded. `HOST/NAME@sha256:…` pins a digest. |
 | `cant run HOST/NAME:TAG ARGS...` | Runs a can you pulled. |
+| `canx REF ARGS...` | Runs a can you pulled, by its reference or a short name (below). |
 | `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows the manifest, the program and its digest, the bundled loader, and the capabilities. |
 
 A registry reference must start with a registry host (`ghcr.io/…`, `localhost:5000/…`), so it
 can't be mistaken for a cant name or a file. Registries on `localhost` use plain HTTP; all others
 need HTTPS.
+
+### `canx`
+
+`canx` is `cant` installed under a second name (a symlink; `cant x` is the same command). It
+runs published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--explain`,
+`--grant`, `--allow-host`, `--allow-loopback`).
+
+- **Short names** are cans in `ghcr.io/cantainer`: `canx server-memory` is
+  `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.1` and
+  `canx server-memory@sha256:…` pin a version or a digest. That one namespace is built in; no
+  setting points short names elsewhere. Any other registry takes a full reference. A plain name
+  is always a short name: `canx cat` means `ghcr.io/cantainer/cat`, never the built-in `cat`
+  cant (that's `cant run cat`), and local `./x.can` cans are `cant run`'s too.
+- **Pull first, for now.** Until cans are signed, `canx` runs only what `cant pull` put in your
+  store, like `cant run`. Pulling on demand comes with signatures and approval
+  ([plan](PLAN-MCP-CANS.md), Phase 11).
+- **It fails closed.** Where a can's allow list can't be enforced (no user namespaces: see
+  [the network](#the-network)), `cant run` warns and limits the can to the list's ports; `canx`
+  refuses, and says why. `--allow-ports-only` runs it with ports only anyway.
+- **Everything `canx` says goes to stderr**, so an MCP server's stdin and stdout carry only the
+  protocol. Options go before `REF`; everything after it is the program's. The exit status is
+  the program's, or 125 when `canx` refuses.
 
 **Credentials** come from `CANT_REGISTRY_USER` and `CANT_REGISTRY_TOKEN`. Without them, `cant`
 connects anonymously. For GitHub's registry, use your user name and a token with `read:packages`

@@ -41,6 +41,8 @@ $ cant run vim notes.txt       # vim works normally, but can write only notes.tx
 - **Cantainer** is the project: the runtime, its packages and its docs.
 - **`cant`** is the command-line tool you install. `cant run`, `cant list`, `cant pull` and the
   rest are its subcommands.
+- **`canx`** runs a published can: `canx server-memory`. It is `cant` under another name,
+  installed with it.
 - **A cant** is one program running in the sandbox: an ordinary executable plus a
   **manifest**, a short TOML file that declares what the program may read, write, run and
   reach. `cant` ships manifests for common tools; you can write your own.
@@ -133,6 +135,7 @@ permissions:
 $ cant pull ghcr.io/cantainer/server-memory:2.2.1
 $ cant inspect ghcr.io/cantainer/server-memory:2.2.1     # read its label first
 $ claude mcp add memory -- cant run ghcr.io/cantainer/server-memory:2.2.1
+$ claude mcp add memory -- canx server-memory:2.2.1      # the same, shorter
 ```
 
 ### MCP servers with the network

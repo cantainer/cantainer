@@ -8,6 +8,21 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `canx REF [ARGS...]`: runs a published can, by full reference or short name
+  (`canx server-memory` is `ghcr.io/cantainer/server-memory:latest`). The same binary as `cant`
+  under a second name, installed by every package as a symlink, with completions and a man page;
+  `cant x` is the same command. It takes `cant run`'s options, runs only cans you pulled (until
+  signing), sends all its own output to stderr, and refuses an allow list it can't enforce
+  unless `--allow-ports-only`.
+
+### Fixed
+
+- Options after the cant name were taken by `cant` (`cant run grep --explain x` lost
+  `--explain`, likewise `--grant`, `--allow-host`, `--allow-loopback`): everything after the
+  name now goes to the program.
+
 ## [0.0.22] - 2026-12-06
 
 ### Fixed

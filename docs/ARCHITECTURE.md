@@ -331,6 +331,29 @@ Rejected:
 Not covered: hard links elsewhere (`git clone --local` objects, links the user made) and trees
 deeper than one level below a writable directory.
 
+### `canx`: one binary, two names (2026-12-06, `cant` 0.0.23, Phase 11.1)
+
+`canx REF` runs a published can. It is the `cant` binary started under the name `canx`
+(packages install a relative symlink; `cant x` is the same command): `main` looks at the base
+name of `argv[0]` and parses `canx [OPTIONS] REF [ARGS...]`, sharing `cant run`'s option
+definitions and its whole run path. Processes `cant` starts again keep that choice: the
+supervisor restarts with its own `argv[0]`, and the probe children always start as `cant`
+(PyPI's wheel will install the binary itself as `canx`). Short names resolve in one namespace
+fixed in the code (`ghcr.io/cantainer`), never searched across registries and not configurable,
+so nothing can redirect `canx server-memory`. Where `cant run` warns and limits an allow list to
+its ports (no user namespaces), `canx` refuses unless `--allow-ports-only`: it's the command for
+running other people's software, so it doesn't trade guarantees away silently. Until signing
+(Phase 11.2-11.4), `canx` runs only cans already pulled.
+
+Also fixed with it: options after the cant name belonged to `cant` (`cant run grep --explain
+x` lost `--explain`); now everything after the name or `REF` is the program's.
+
+Rejected: a second binary (twice the size in every package, and two things to keep in step); a
+shell or JS wrapper around `cant run` (a process between an MCP client and the server, and
+another language in the trusted path); short names that fall back to a local cant (ambiguous);
+an environment variable to change the short-name namespace (dependency confusion by
+environment).
+
 ### Manifest lookup
 
 Order: `~/.config/cantainer/cants/` (the user), `/etc/cantainer/cants/` (the administrator),

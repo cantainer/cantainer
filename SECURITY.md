@@ -76,6 +76,10 @@ design does about each, are in its section 10. In short:
   entries never reach private addresses. A loopback host the user allows is reachable by its
   port from inside the cant's namespace (forwarded by `cant`), so any program in that cant can
   connect to it, not only proxy-aware clients.
+- **`canx` fails closed** where `cant run` degrades: a can whose allow list can't be enforced
+  (no user namespaces) is refused unless the user passes `--allow-ports-only`. Short names
+  resolve only in `ghcr.io/cantainer`, fixed in the binary. Until cans are signed, `canx` runs
+  only cans the user pulled.
 - **The user's proxy** (`HTTPS_PROXY`, `ALL_PROXY`) is used for allowed hosts only; `NO_PROXY`
   makes `cant` dial a host directly but never allows one. A login in the proxy URL stays with
   `cant`: the program gets `cant`'s own proxy URL, and messages show the URL without the

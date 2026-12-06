@@ -749,7 +749,7 @@ without their run-anything model. "By default, you can't" holds for `canx` too.
 of each before building it):
 - [ ] 11.0 Decisions (below), and the maintainer's one-time setup: npm org/name, PyPI pending
   publishers, the `npm` and `pypi` GitHub environments.
-- [ ] 11.1 `cant x` / `canx` dispatch on `argv[0]`, the options above, store-only (no pulling
+- [x] 11.1 (done 2026-12-06: 587d5ed, c512c87, 1ba3318 and the docs) `cant x` / `canx` dispatch on `argv[0]`, the options above, store-only (no pulling
   yet), stderr-only output; symlinks in `.deb`, `.rpm`, tarball, image, Homebrew, AUR;
   completions and man page for `canx`. Shippable alone.
 - [ ] 11.2 Signing (= Phase 10.1, part 1): cosign keyless in `cantainer/cans` (bundle as an
