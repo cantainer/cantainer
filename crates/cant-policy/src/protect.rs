@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Access;
+use crate::dirs::Xdg;
 
 /// Home-relative paths that may not be read or written.
 pub const SECRET_HOME_PATHS: &[&str] = &[
@@ -96,25 +97,35 @@ pub enum Collision {
 }
 
 impl Protected {
-    /// The built-in list for a home directory.
+    /// The built-in list for a home directory, at the default XDG locations.
     pub fn defaults(home: &Path) -> Self {
+        Protected::new(&Xdg::defaults(home))
+    }
+
+    /// The built-in list for a user. A path under `~/.config`, `~/.local/share` or
+    /// `~/.local/state` is protected there and also where `XDG_CONFIG_HOME`, `XDG_DATA_HOME`
+    /// or `XDG_STATE_HOME` moves it (`$XDG_CONFIG_HOME/cantainer` holds the trust policy):
+    /// tools differ in whether they honor the variables, so both places count.
+    pub fn new(xdg: &Xdg) -> Self {
         let mut paths = Vec::new();
         for (list, max) in [
             (SECRET_HOME_PATHS, Access::NONE),
             (READ_ONLY_HOME_PATHS, Access::RX),
         ] {
             for rel in list {
-                let literal = home.join(rel);
-                // Protect both the literal location and, if it is a symlink, its target.
-                if let Ok(canonical) = std::fs::canonicalize(&literal)
-                    && canonical != literal
-                {
-                    paths.push(ProtectedPath {
-                        path: canonical,
-                        max,
-                    });
+                let places = std::iter::once(xdg.home.join(rel)).chain(xdg.relocated(rel));
+                for literal in places {
+                    // Protect both the literal location and, if it is a symlink, its target.
+                    if let Ok(canonical) = std::fs::canonicalize(&literal)
+                        && canonical != literal
+                    {
+                        paths.push(ProtectedPath {
+                            path: canonical,
+                            max,
+                        });
+                    }
+                    paths.push(ProtectedPath { path: literal, max });
                 }
-                paths.push(ProtectedPath { path: literal, max });
             }
         }
         Protected { paths }
@@ -209,6 +220,50 @@ mod tests {
         let p = protected();
         let path = Path::new("/nonexistent-home/.config/git/credentials");
         assert!(p.check(path, Access::R).is_some());
+    }
+
+    #[test]
+    fn xdg_directories_are_protected_where_they_point() {
+        let xdg = Xdg::with(
+            Path::new("/nonexistent-home"),
+            Some("/elsewhere/cfg".into()),
+            Some("/elsewhere/data".into()),
+            Some("/elsewhere/state".into()),
+        );
+        let p = Protected::new(&xdg);
+        for (path, readable) in [
+            ("/elsewhere/cfg/cantainer/policy.toml", true),
+            ("/elsewhere/cfg/git/config", true),
+            ("/elsewhere/cfg/gh/hosts.yml", false),
+            ("/elsewhere/data/cantainer/refs/x", true),
+            ("/elsewhere/data/keyrings/login.keyring", false),
+            ("/elsewhere/state/cantainer/sessions/1", true),
+        ] {
+            let path = Path::new(path);
+            assert!(p.check(path, Access::RW).is_some(), "{path:?} writable");
+            assert_eq!(p.check(path, Access::R).is_none(), readable, "{path:?}");
+        }
+        // A grant on the directory holding them is refused too.
+        assert_eq!(
+            p.check(Path::new("/elsewhere"), Access::RW).map(|x| x.1),
+            Some(Collision::Contains)
+        );
+        // The home locations stay protected.
+        assert!(
+            p.check(
+                Path::new("/nonexistent-home/.config/cantainer/policy.toml"),
+                Access::RW
+            )
+            .is_some()
+        );
+        assert!(p.check(Path::new("/elsewhere-not"), Access::RW).is_none());
+    }
+
+    #[test]
+    fn relative_xdg_values_change_nothing() {
+        let home = Path::new("/nonexistent-home");
+        let xdg = Xdg::with(home, Some("cfg".into()), None, None);
+        assert_eq!(Protected::new(&xdg), Protected::defaults(home));
     }
 
     #[test]

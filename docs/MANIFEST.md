@@ -276,6 +276,11 @@ can only add access and a grant on `~` would expose everything inside it:
   records of what watched cants changed) and `~/.local/share/cantainer` (installed cans). Writing any of them would run code outside the sandbox later or
   hide that it happened.
 
+Paths under `~/.config`, `~/.local/share` and `~/.local/state` are protected there and also
+where `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_STATE_HOME` (absolute paths) move them:
+with `XDG_CONFIG_HOME=/data/cfg`, `/data/cfg/cantainer` and `/data/cfg/gh` are protected as
+well.
+
 A grant that *contains* one of these is refused too. For example, the `git` example grants
 `$CWD`, so running it from your home directory is refused. To reach a protected path deliberately,
 name it with `cant run --grant PATH[:ACCESS] ...`. The list is built into `cant`; manifests can't

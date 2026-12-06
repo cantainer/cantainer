@@ -265,6 +265,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cant-pack",
+ "cant-policy",
  "cant-store",
  "futures-util",
  "http",

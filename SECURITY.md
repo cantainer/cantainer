@@ -31,7 +31,7 @@ download you don't fully trust) from:
   kernel exploit escapes the sandbox.
 - **The manifest.** A manifest that grants `network = true` and `fs.rw = ["~/src"]` is honoured.
   Read manifests before you install them. Protected paths are the exception: no manifest can
-  reach them.
+  reach them, wherever the XDG variables put them.
 - **You, at launch.** Files you name on the command line are granted. That is the design.
 - **`cant` itself and the files it reads before restricting itself.**
 

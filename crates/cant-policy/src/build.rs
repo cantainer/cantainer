@@ -44,9 +44,10 @@ pub struct Context {
 }
 
 impl Context {
-    /// Context with the built-in protected paths.
+    /// Context with the built-in protected paths, at the XDG locations this process's
+    /// environment names.
     pub fn new(home: PathBuf, cwd: PathBuf) -> Self {
-        let protected = Protected::defaults(&home);
+        let protected = Protected::new(&crate::dirs::Xdg::from_env(&home));
         Context {
             home,
             cwd,

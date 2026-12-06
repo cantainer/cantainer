@@ -88,10 +88,7 @@ impl Policy {
     /// unreadable or invalid one is an error (a policy that says less than its author meant
     /// would be worse than none).
     pub fn load(home: &Path) -> Result<Policy, String> {
-        let config = match std::env::var_os("XDG_CONFIG_HOME") {
-            Some(c) if Path::new(&c).is_absolute() => PathBuf::from(c),
-            _ => home.join(".config"),
-        };
+        let config = cant_policy::Xdg::from_env(home).config;
         Policy::from_files(&[
             config.join("cantainer").join("policy.toml"),
             PathBuf::from(SYSTEM_FILE),

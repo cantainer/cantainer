@@ -846,6 +846,41 @@ fn explicit_grant_unlocks_a_protected_file() {
 }
 
 #[test]
+fn relocated_xdg_directories_stay_protected() {
+    if !supported() || !have("sh") {
+        return;
+    }
+    let f = Fixture::new();
+    // The user keeps cant's configuration (its trust policy) inside the project directory.
+    let cfg = f.work.join(".cfg");
+    std::fs::create_dir_all(cfg.join("cantainer")).expect("mkdir");
+    let m = f.manifest(
+        "writer",
+        "[entrypoint]\npath = \"sh\"\nargs = [\"-c\"]\n[capabilities]\nfs.rw = [\"$CWD\"]\n",
+    );
+    let o = f
+        .command(&[
+            "run",
+            m.to_str().expect("utf8"),
+            "echo x > .cfg/cantainer/policy.toml",
+        ])
+        .env("XDG_CONFIG_HOME", &cfg)
+        .output()
+        .expect("run cant");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    // The first protected directory found there is named (`~/proj/.cfg/gcloud`, ...).
+    assert!(
+        stderr(&o).contains("contains ~/proj/.cfg/"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!cfg.join("cantainer/policy.toml").exists());
+    // Without the variable, the same grant is fine.
+    let o = f.cant(&["run", m.to_str().expect("utf8"), "echo x > ok.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+}
+
+#[test]
 fn explain_does_not_run() {
     if !have("cat") {
         return;

@@ -96,10 +96,7 @@ impl Catalog {
     /// The standard search path: `$XDG_CONFIG_HOME/cantainer/cants` (or
     /// `~/.config/cantainer/cants`), then [`SYSTEM_DIR`].
     pub fn standard(home: &Path) -> Self {
-        let config = match std::env::var_os("XDG_CONFIG_HOME") {
-            Some(c) if Path::new(&c).is_absolute() => PathBuf::from(c),
-            _ => home.join(".config"),
-        };
+        let config = cant_policy::Xdg::from_env(home).config;
         Catalog {
             dirs: vec![
                 config.join("cantainer").join("cants"),

@@ -112,11 +112,9 @@ impl Session {
 
 /// `$XDG_STATE_HOME/cantainer/sessions`, or `~/.local/state/cantainer/sessions`.
 pub fn root(home: &Path) -> PathBuf {
-    let base = match std::env::var_os("XDG_STATE_HOME") {
-        Some(p) if Path::new(&p).is_absolute() => PathBuf::from(p),
-        _ => home.join(".local/state"),
-    };
-    base.join("cantainer/sessions")
+    cant_policy::Xdg::from_env(home)
+        .state
+        .join("cantainer/sessions")
 }
 
 fn now() -> u64 {

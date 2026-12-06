@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 cant-pack.workspace = true
+cant-policy.workspace = true
 cant-store.workspace = true
 base64 = "0.22.1"
 # Retries with exponential backoff and jitter (push and pull).

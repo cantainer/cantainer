@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- Protected paths follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`. Until now
+  only the defaults under `~` were protected, so with `XDG_CONFIG_HOME` pointing elsewhere a
+  cant allowed to write there could have changed the trust policy (and with the other two,
+  the installed cans and the records of watched cants), as well as other tools' files such as
+  `gh`'s token. Both locations are protected now.
+
 ## [0.0.24] - 2026-12-06
 
 ### Security
