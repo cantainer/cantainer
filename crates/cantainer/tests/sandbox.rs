@@ -72,7 +72,11 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(cant_exe());
+        self.command_of(Path::new(&cant_exe()), args)
+    }
+
+    fn command_of(&self, program: &Path, args: &[&str]) -> Command {
+        let mut c = Command::new(program);
         c.args(args)
             .current_dir(&self.work)
             .env_clear()
@@ -88,6 +92,16 @@ impl Fixture {
 
     fn cant(&self, args: &[&str]) -> Output {
         self.command(args).output().expect("run cant")
+    }
+
+    /// `canx ARGS`: the same binary through a `canx` symlink, as the packages install it.
+    fn canx(&self, args: &[&str]) -> Output {
+        let link = self.home.join("bin/canx");
+        if !link.exists() {
+            std::fs::create_dir_all(self.home.join("bin")).expect("mkdir");
+            std::os::unix::fs::symlink(cant_exe(), &link).expect("symlink");
+        }
+        self.command_of(&link, args).output().expect("run canx")
     }
 }
 
@@ -1940,6 +1954,97 @@ fn test_registry() -> Option<String> {
     std::net::TcpStream::connect(&addr)
         .unwrap_or_else(|e| panic!("CANT_TEST_REGISTRY={addr} is set but unreachable: {e}"));
     Some(addr)
+}
+
+#[test]
+fn canx_runs_pulled_cans_like_cant_run() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let grep = format!("{registry}/canx-{unique}/grep:1");
+    let o = publisher.cant(&["push", "--quiet", &pack(&publisher, "grep"), &grep]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    // A grep with an allow list: behind the proxy where namespaces work (the supervisor starts
+    // `canx` again), refused by canx elsewhere.
+    let m = publisher.manifest(
+        "grep-net",
+        "[entrypoint]\npath = \"grep\"\n[args]\noperands = \"r\"\nvalue_operands = 1\n\
+         [capabilities]\nnetwork = { allow = [\"example.com\"] }\n",
+    );
+    let net = format!("{registry}/canx-{unique}/grep-net:1");
+    let o = publisher.cant(&[
+        "push",
+        "--quiet",
+        &pack(&publisher, m.to_str().expect("utf8")),
+        &net,
+    ]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+
+    let user = Fixture::new();
+    let o = user.canx(&[&grep, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).starts_with("canx: ") && stderr(&o).contains("cant pull"),
+        "{}",
+        stderr(&o)
+    );
+    for r in [&grep, &net] {
+        let o = user.cant(&["pull", "--quiet", r]);
+        assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    }
+    // The program's output, byte for byte, and nothing of canx's on stdout; options after REF
+    // are grep's (-c counts).
+    let o = user.canx(&[&grep, "-c", "hello", "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "1\n");
+    assert_eq!(
+        o.stdout,
+        user.cant(&["run", &grep, "-c", "hello", "notes.txt"])
+            .stdout
+    );
+    // The program's exit status: grep finds nothing (1), grep can't read a file (2).
+    assert_eq!(
+        user.canx(&[&grep, "absent", "notes.txt"]).status.code(),
+        Some(1)
+    );
+    // Protected paths stay protected.
+    let o = user.canx(&[&grep, "KEY", "../.ssh/id_rsa"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+
+    if hosts_enforced() {
+        let o = user.canx(&[&net, "hello", "notes.txt"]);
+        assert!(o.status.success(), "{}", stderr(&o));
+        assert_eq!(stdout(&o), "hello\n");
+    } else {
+        let o = user.canx(&[&net, "hello", "notes.txt"]);
+        assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("hosts aren't enforced here")
+                && stderr(&o).contains("canx won't run it like that"),
+            "{}",
+            stderr(&o)
+        );
+        assert!(o.stdout.is_empty());
+        let o = user.canx(&["--allow-ports-only", &net, "hello", "notes.txt"]);
+        assert!(o.status.success(), "{}", stderr(&o));
+        assert_eq!(stdout(&o), "hello\n");
+        assert!(
+            stderr(&o).contains("hosts aren't enforced here"),
+            "{}",
+            stderr(&o)
+        );
+        // cant run keeps its warning and runs.
+        let o = user.cant(&["run", &net, "hello", "notes.txt"]);
+        assert!(o.status.success(), "{}", stderr(&o));
+    }
 }
 
 #[test]
