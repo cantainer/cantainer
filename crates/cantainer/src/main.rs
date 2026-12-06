@@ -281,6 +281,12 @@ struct RunOptions {
     /// GRAFANA_URL) be loopback or this machine's own addresses: services on this machine
     #[arg(long)]
     allow_loopback: bool,
+
+    /// For a can from a registry that isn't approved yet: run it without asking if everything
+    /// it asks for is within POLICY (for agents and CI; see docs/USING-CANS.md), refuse
+    /// otherwise. Nothing is stored: each run checks again
+    #[arg(long, value_name = "POLICY")]
+    approve_if_within: Option<PathBuf>,
 }
 
 #[derive(Debug, clap::Args)]
@@ -706,7 +712,8 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     let outermost = std::env::var_os(POLICY_ENV).is_none() && !supervised;
     if from_registry {
         // Checked by the supervisor and again by the `cant` it starts, which never asks.
-        require_approval(&args.cant, &found.manifest, &ctx.home, outermost)?;
+        let within = args.opts.approve_if_within.as_deref();
+        require_approval(&args.cant, &found.manifest, &ctx, outermost, within)?;
     }
     if outermost {
         for line in session::reminder(&session::pending(&ctx.home, &ctx.cwd)) {
@@ -1121,10 +1128,12 @@ fn utc(seconds: i64) -> String {
 fn require_approval(
     name: &str,
     manifest: &cant_manifest::Manifest,
-    home: &Path,
+    ctx: &Context,
     may_ask: bool,
+    within: Option<&Path>,
 ) -> Result<(), Failure> {
     use approve::Decision;
+    let home = &ctx.home;
     let reference = cant_registry::parse(name).map_err(|e| Failure::new(e.to_string()))?;
     let record = cant_registry::signature(&data_dir(home), &reference)
         .map_err(|e| Failure::new(e.to_string()))?
@@ -1165,6 +1174,17 @@ fn require_approval(
         }
         Decision::Ask { .. } => {}
     }
+    if let Some(file) = within {
+        let policy = approve::Within::load(file).map_err(Failure::new)?;
+        let resolve = |p: &str| {
+            cant_manifest::PathSpec::parse(p, true)
+                .and_then(|spec| spec.resolve(home, &ctx.cwd, None))
+                .map_or_else(|_| p.to_string(), |r| r.to_string_lossy().into_owned())
+        };
+        return policy
+            .check(&record, &rights, &resolve, hosts_enforced(&rights))
+            .map_err(|why| Failure::new(format!("{name} {why} (not within {})", file.display())));
+    }
     let hint = format!("approve it first: cant approve {name}");
     if !may_ask {
         return Err(Failure::new(format!(
@@ -1186,12 +1206,27 @@ fn require_approval(
     }
 }
 
+/// Whether a can with these rights would have its allow list enforced (hosts, not just ports):
+/// the network namespaces work here. Only asked when it has an allow list.
+#[cfg(target_os = "linux")]
+fn hosts_enforced(rights: &cant_policy::Rights) -> bool {
+    if !matches!(rights.network, cant_policy::Net::Hosts { .. }) {
+        return true;
+    }
+    // The `cant` a supervisor started knows; otherwise ask a probe child.
+    match std::env::var_os(netjoin::NETNS_ENV) {
+        Some(v) => v != netjoin::UNAVAILABLE,
+        None => matches!(netinfo::probe(), Some(Ok(()))),
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 fn require_approval(
     _name: &str,
     _manifest: &cant_manifest::Manifest,
-    _home: &Path,
+    _ctx: &Context,
     _may_ask: bool,
+    _within: Option<&Path>,
 ) -> Result<(), Failure> {
     Err(Failure::new("cans run on Linux only"))
 }

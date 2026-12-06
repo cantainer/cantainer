@@ -240,6 +240,155 @@ pub fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// `--approve-if-within POLICY.toml`: the envelope an operator allows (CANS.md §5). A can whose
+/// rights fall within it runs without asking; nothing is stored, so each run checks again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Within {
+    allow: Allow,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Allow {
+    #[serde(default)]
+    fs_ro: Vec<String>,
+    #[serde(default)]
+    fs_rw: Vec<String>,
+    #[serde(default)]
+    exec: Vec<String>,
+    #[serde(default)]
+    cants: Vec<String>,
+    /// `"none"`, `"any"`, or a list of `host[:port]` entries.
+    #[serde(default)]
+    network: NetworkAllow,
+    #[serde(default)]
+    env: Vec<String>,
+    #[serde(default)]
+    unix_sockets: bool,
+    #[serde(default)]
+    chmod_by_path: bool,
+    /// Signers whose cans may run this way; absent: any the trust policy accepts.
+    #[serde(default)]
+    signers: Option<Vec<SignerAllow>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+enum NetworkAllow {
+    #[default]
+    None,
+    Word(String),
+    Hosts(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignerAllow {
+    /// An identity, or a prefix ending in `*`.
+    identity: String,
+    issuer: Option<String>,
+}
+
+impl Within {
+    /// Reads and checks a policy file.
+    pub fn load(file: &Path) -> Result<Within, String> {
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| format!("can't read {}: {e}", file.display()))?;
+        Within::parse(&text).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    fn parse(text: &str) -> Result<Within, String> {
+        let w: Within = toml::from_str(text).map_err(|e| e.to_string())?;
+        if let NetworkAllow::Word(word) = &w.allow.network
+            && word != "none"
+            && word != "any"
+        {
+            return Err(format!(
+                "network = \"{word}\": write \"none\", \"any\" or a list of hosts"
+            ));
+        }
+        if let NetworkAllow::Hosts(hosts) = &w.allow.network {
+            for h in hosts {
+                cant_manifest::net::HostPort::parse(h)
+                    .map_err(|e| format!("network: `{h}` {e}"))?;
+            }
+        }
+        for p in w.allow.fs_ro.iter().chain(&w.allow.fs_rw) {
+            cant_manifest::PathSpec::parse(p, false).map_err(|e| format!("fs: {e}"))?;
+        }
+        Ok(w)
+    }
+
+    /// The envelope as rights, with paths resolved like `resolve` resolves the can's.
+    fn rights(&self, resolve: &dyn Fn(&str) -> String) -> Rights {
+        let a = &self.allow;
+        let set = |v: &[String]| v.iter().map(|p| resolve(p)).collect();
+        Rights {
+            read: set(&a.fs_ro),
+            write: set(&a.fs_rw),
+            network: match &a.network {
+                NetworkAllow::Word(w) if w == "any" => cant_policy::Net::Any,
+                NetworkAllow::Hosts(hosts) => cant_policy::Net::Hosts {
+                    hosts: hosts
+                        .iter()
+                        .filter_map(|h| cant_manifest::net::HostPort::parse(h).ok())
+                        .map(|h| h.to_string())
+                        .collect(),
+                    from_env: BTreeSet::new(),
+                },
+                _ => cant_policy::Net::None,
+            },
+            unix_sockets: a.unix_sockets,
+            chmod_by_path: a.chmod_by_path,
+            exec: set(&a.exec),
+            cants: a.cants.iter().cloned().collect(),
+            env: a.env.iter().cloned().collect(),
+        }
+    }
+
+    /// Whether the can `record` describes, asking for `rights`, falls within the envelope.
+    /// `resolve` turns a path as written (`$CWD`, `~/x`) into the path this run would use;
+    /// `hosts_enforced`: an allow list is enforced here (otherwise it counts as any host).
+    /// `Err` names the first thing outside it.
+    pub fn check(
+        &self,
+        record: &Record,
+        rights: &Rights,
+        resolve: &dyn Fn(&str) -> String,
+        hosts_enforced: bool,
+    ) -> Result<(), String> {
+        if let Some(signers) = &self.allow.signers {
+            let ok = record.signer.as_ref().is_some_and(|s| {
+                signers.iter().any(|a| {
+                    let identity = match a.identity.strip_suffix('*') {
+                        Some(prefix) => s.starts_with(prefix),
+                        None => *s == a.identity,
+                    };
+                    identity && (a.issuer.is_none() || a.issuer == record.issuer)
+                })
+            });
+            if !ok {
+                return Err(format!(
+                    "is {}, not by a signer it allows",
+                    signer_text(&record.signer, &record.issuer)
+                ));
+            }
+        }
+        let mut wants = rights.clone();
+        for set in [&mut wants.read, &mut wants.write, &mut wants.exec] {
+            *set = set.iter().map(|p| resolve(p)).collect();
+        }
+        if !hosts_enforced && matches!(wants.network, cant_policy::Net::Hosts { .. }) {
+            wants.network = cant_policy::Net::Any;
+        }
+        match wants.added_to(&self.rights(resolve)).added_lines().first() {
+            None => Ok(()),
+            Some(line) => Err(format!("wants to {}", line.text)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,5 +606,132 @@ mod tests {
         let mut input = std::io::BufReader::new(Unreadable);
         assert!(!ask(&mut input, &mut Vec::new(), "q"));
         assert!(now() > 1_700_000_000);
+    }
+
+    fn resolve(p: &str) -> String {
+        p.replace("$CWD", "/w").replace('~', "/h")
+    }
+
+    #[test]
+    fn within_a_policy_or_naming_what_is_not() {
+        let w = Within::parse(
+            "[allow]\nfs_rw = [\"$CWD\"]\nfs_ro = [\"/etc/ssl\"]\nexec = [\"git\"]\n\
+             network = [\"api.github.com\"]\nenv = [\"TOKEN\"]\n\
+             signers = [{ identity = \"https://github.com/acme/*\", issuer = \"https://issuer\" }]\n",
+        )
+        .expect("policy");
+        let acme = Record {
+            signer: Some("https://github.com/acme/x".into()),
+            ..record("sha256:1", Some("x"), None)
+        };
+        let ok = Rights {
+            read: BTreeSet::from(["/etc/ssl/certs".to_string(), "/w/src".into()]),
+            write: BTreeSet::from(["/w/x".to_string()]),
+            network: Net::Hosts {
+                hosts: BTreeSet::from(["api.github.com:443".to_string()]),
+                from_env: BTreeSet::new(),
+            },
+            exec: BTreeSet::from(["git".to_string()]),
+            env: BTreeSet::from(["TOKEN".to_string()]),
+            ..Rights::default()
+        };
+        assert_eq!(w.check(&acme, &ok, &resolve, true), Ok(()));
+        // Written differently, resolved the same: `$CWD/x` is the policy's `/w/x`.
+        let same = Rights {
+            write: BTreeSet::from(["$CWD/x".to_string()]),
+            ..Rights::default()
+        };
+        assert_eq!(w.check(&acme, &same, &resolve, true), Ok(()));
+        // An allow list that can't be enforced here counts as any host.
+        assert_eq!(
+            w.check(&acme, &ok, &resolve, false),
+            Err("wants to network: any host".into())
+        );
+        let more = Rights {
+            write: BTreeSet::from(["~/.cache".to_string()]),
+            ..ok.clone()
+        };
+        assert_eq!(
+            w.check(&acme, &more, &resolve, true),
+            Err("wants to read and write /h/.cache".into())
+        );
+        // Signers: the prefix and the issuer both count; unsigned never matches.
+        let other = record("sha256:1", Some("https://github.com/evil/x"), None);
+        assert!(
+            w.check(&other, &ok, &resolve, true)
+                .expect_err("signer")
+                .contains("not by a signer it allows")
+        );
+        let wrong_issuer = Record {
+            issuer: Some("https://other".into()),
+            ..acme.clone()
+        };
+        assert!(w.check(&wrong_issuer, &ok, &resolve, true).is_err());
+        assert!(
+            w.check(&record("sha256:1", None, None), &ok, &resolve, true)
+                .is_err()
+        );
+        let exact = Within::parse("[allow]\nsigners = [{ identity = \"me\" }]\n").expect("policy");
+        assert_eq!(
+            exact.check(
+                &record("d", Some("me"), None),
+                &Rights::default(),
+                &resolve,
+                true
+            ),
+            Ok(())
+        );
+        assert!(
+            exact
+                .check(
+                    &record("d", Some("me2"), None),
+                    &Rights::default(),
+                    &resolve,
+                    true
+                )
+                .is_err()
+        );
+        // Without signers, any signer the trust policy accepted; "any" covers every network.
+        let any = Within::parse("[allow]\nnetwork = \"any\"\nunix_sockets = true\nchmod_by_path = true\ncants = [\"cat\"]\n")
+            .expect("policy");
+        let net = Rights {
+            network: Net::Any,
+            unix_sockets: true,
+            chmod_by_path: true,
+            cants: BTreeSet::from(["cat".to_string()]),
+            ..Rights::default()
+        };
+        assert_eq!(any.check(&other, &net, &resolve, false), Ok(()));
+        let none = Within::parse("[allow]\nnetwork = \"none\"\n").expect("policy");
+        assert_eq!(
+            none.check(&other, &net, &resolve, true),
+            Err("wants to network: any host".into())
+        );
+        assert!(Within::parse("").expect_err("no [allow]").contains("allow"));
+    }
+
+    #[test]
+    fn policy_files_are_strict() {
+        for (text, says) in [
+            ("[allow]\nnetwork = \"some\"\n", "write \"none\""),
+            ("[allow]\nnetwork = [\"10.0.0.1:1:2\"]\n", "network:"),
+            ("[allow]\nfs_rw = [\"relative\"]\n", "fs:"),
+            ("[allow]\nmax_closure_age_days = 3\n", "unknown field"),
+            ("[allow]\nnetwork = 3\n", "did not match"),
+        ] {
+            let e = Within::parse(text).expect_err(text);
+            assert!(e.contains(says), "{text}: {e}");
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("p.toml");
+        assert!(
+            Within::load(&file)
+                .expect_err("missing")
+                .contains("can't read")
+        );
+        std::fs::write(&file, "[allow]\nbad = 1\n").expect("write");
+        assert!(Within::load(&file).expect_err("bad").contains("p.toml: "));
+        std::fs::write(&file, "[allow]\n").expect("write");
+        assert_eq!(Within::load(&file), Ok(Within::default()));
     }
 }

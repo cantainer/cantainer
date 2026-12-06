@@ -2135,6 +2135,35 @@ fn registry_cans_run_once_approved_on_the_terminal() {
         "{}",
         stdout(&o)
     );
+    // --approve-if-within: runs what stays within the policy, refuses the rest, stores nothing.
+    let policy = user.home.join("agent-policy.toml");
+    std::fs::write(&policy, "[allow]\nfs_ro = [\"$CWD\"]\nnetwork = \"none\"\n").expect("write");
+    let policy = policy.to_str().expect("utf8");
+    let o = user.cant(&[
+        "run",
+        "--approve-if-within",
+        policy,
+        &v1,
+        "hello",
+        "notes.txt",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\n");
+    let o = user.canx(&["--approve-if-within", policy, &v2, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!(
+            "{v2} wants to network: any host (not within {policy})"
+        )),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["inspect", &v1]);
+    assert!(
+        stdout(&o).contains("approval: not approved yet"),
+        "{}",
+        stdout(&o)
+    );
     // `cant approve` inside a cant is refused.
     let o = user
         .command(&["approve", &v1])
