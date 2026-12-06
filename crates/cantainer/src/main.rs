@@ -1251,6 +1251,23 @@ fn utc(seconds: i64) -> String {
     cant_registry::signed::utc(seconds)
 }
 
+/// The signature record of an installed registry can. Opening the can checked it already, so
+/// a missing one means the store changed under us.
+#[cfg(target_os = "linux")]
+fn signature_record(
+    name: &str,
+    reference: &cant_registry::Reference,
+    home: &Path,
+) -> Result<cant_registry::signed::Record, Failure> {
+    cant_registry::signature(&data_dir(home), reference)
+        .map_err(|e| Failure::new(e.to_string()))?
+        .ok_or_else(|| {
+            Failure::new(format!(
+                "{name} has no signature record; pull it again: cant pull {name}"
+            ))
+        })
+}
+
 /// A registry can runs only once approved (CANS.md §5). `may_ask`: ask on the terminal if
 /// needed; otherwise (inside a cant, or the `cant` a supervisor started) only a stored approval
 /// counts.
@@ -1265,13 +1282,7 @@ fn require_approval(
     use approve::Decision;
     let home = &ctx.home;
     let reference = cant_registry::parse(name).map_err(|e| Failure::new(e.to_string()))?;
-    let record = cant_registry::signature(&data_dir(home), &reference)
-        .map_err(|e| Failure::new(e.to_string()))?
-        .ok_or_else(|| {
-            Failure::new(format!(
-                "{name} has no signature record; pull it again: cant pull {name}"
-            ))
-        })?;
+    let record = signature_record(name, &reference, home)?;
     let rights = cant_policy::Rights::of(manifest);
     let file = approve::path(&cant_policy::Xdg::from_env(home).config, &reference)
         .map_err(Failure::new)?;
@@ -1377,13 +1388,7 @@ fn approve_command(
     let home = canonical_home()?;
     // Pulled if it isn't yet: what is approved is what was verified.
     let can = installed_or_pulled(&name, &home, Fetch::Missing)?;
-    let record = cant_registry::signature(&data_dir(&home), &reference)
-        .map_err(|e| Failure::new(e.to_string()))?
-        .ok_or_else(|| {
-            Failure::new(format!(
-                "{name} has no signature record; pull it again: cant pull {name}"
-            ))
-        })?;
+    let record = signature_record(&name, &reference, &home)?;
     let rights = cant_policy::Rights::of(&can.manifest);
     let file = approve::path(&cant_policy::Xdg::from_env(&home).config, &reference)
         .map_err(Failure::new)?;

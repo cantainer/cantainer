@@ -522,6 +522,15 @@ mod tests {
             )
             .is_err()
         );
+        // A directory where the file should be: refused, and nothing is left behind.
+        let taken = dir.path().join("taken.toml");
+        std::fs::create_dir_all(taken.join("x")).expect("mkdir");
+        assert!(save(&taken, &accept(None, &rec, &Rights::default(), "p", 1)).is_err());
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .expect("ls")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
     }
 
     #[test]

@@ -2167,6 +2167,66 @@ fn registry_cans_run_once_approved_on_the_terminal() {
         "{}",
         stdout(&o)
     );
+    // The approval file, as a test can edit it (no cant can: it's a protected path).
+    let approval = user.home.join(format!(
+        ".config/cantainer/approvals/{registry}/approve-{unique}/tool.toml"
+    ));
+    let o = user.cant(&["approve", &v1]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let text = std::fs::read_to_string(&approval).expect("approval file");
+    // Another tag of the same can's rights: a new version that asks for nothing new runs.
+    let v1b = tool("1b", "");
+    let o = user.cant(&["run", &v1b, "hello", "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!("cant: {v1b} is a new version (sha256:")),
+        "{}",
+        stderr(&o)
+    );
+    // Inside a cant (one that may run anything) nothing is asked.
+    let parent = "[[grants]]\npath = \"/\"\naccess = \"rwx\"\norigin = \"user\"\n";
+    let o = user
+        .command(&["run", &v2, "hello"])
+        .env("CANT_POLICY", parent)
+        .output()
+        .expect("run cant");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("needs your approval, and a cant can't ask for it"),
+        "{}",
+        stderr(&o)
+    );
+    // Approved for another signer: asked again in full, with a warning naming it.
+    std::fs::write(&approval, format!("signer = \"someone\"\n{text}")).expect("write");
+    let (code, shown) = on_terminal(&user, &format!("run {v1} hello notes.txt"), "n\n");
+    assert_eq!(code, Some(125), "{shown}");
+    assert!(
+        shown.contains("warning: you approved this repository's cans as signed by someone; this one is unsigned"),
+        "{shown}"
+    );
+    let o = user.cant(&["approve", &v1]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("as signed by someone"),
+        "{}",
+        stderr(&o)
+    );
+    // A damaged approval file is an error, not "not approved".
+    std::fs::write(&approval, "rights = 3\n").expect("write");
+    let o = user.cant(&["inspect", &v1]);
+    assert!(stdout(&o).contains("approval: "), "{}", stdout(&o));
+    assert!(stdout(&o).contains("tool.toml"), "{}", stdout(&o));
+    let o = user.cant(&["run", &v1, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    std::fs::remove_file(&approval).expect("rm");
+    // inspect doesn't download.
+    let o = user.cant(&["inspect", &format!("{registry}/approve-{unique}/tool:9")]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("pull it first: cant pull"),
+        "{}",
+        stderr(&o)
+    );
     // `cant approve` inside a cant is refused.
     let o = user
         .command(&["approve", &v1])
@@ -2366,6 +2426,29 @@ fn canx_runs_pulled_cans_like_cant_run() {
         assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
         user.approve(r);
     }
+    // --approve-if-within and an allow list: within the policy where hosts are enforced, any
+    // host (so not within) where they can't be.
+    let policy = user.home.join("net-policy.toml");
+    std::fs::write(&policy, "[allow]\nnetwork = [\"example.com\"]\n").expect("write");
+    let o = user.cant(&["revoke", &net]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let o = user.cant(&[
+        "run",
+        "--approve-if-within",
+        policy.to_str().expect("utf8"),
+        &net,
+        "hello",
+        "notes.txt",
+    ]);
+    match o.status.code() {
+        Some(0) => assert_eq!(stdout(&o), "hello\n"),
+        _ => assert!(
+            stderr(&o).contains("wants to network: any host"),
+            "{}",
+            stderr(&o)
+        ),
+    }
+    user.approve(&net);
     // The program's output, byte for byte, and nothing of canx's on stdout; options after REF
     // are grep's (-c counts).
     let o = user.canx(&[&grep, "-c", "hello", "notes.txt"]);
@@ -2713,14 +2796,73 @@ fn signed_cans_pull_only_with_their_signers_signature() {
     user.approve(&reference);
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
 
-    // The policy now names another key: the pulled can no longer runs, and pulling it again
-    // finds no signature by that key.
-    trust_key("other");
+    // An approval of a can signed later than this one: running this one is a downgrade.
+    let approval = user.home.join(format!(
+        ".config/cantainer/approvals/{registry}/signed-{unique}/grep.toml"
+    ));
+    let text = std::fs::read_to_string(&approval).expect("approval file");
+    let digests = text
+        .lines()
+        .find(|l| l.starts_with("digests"))
+        .expect("digests")
+        .to_string();
+    let later: String = text
+        .lines()
+        .map(|l| {
+            if l.starts_with("logged") {
+                "logged = 4102444800".to_string() // 2100-01-01
+            } else if l.starts_with("digests") {
+                "digests = []".to_string()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&approval, &later).expect("write");
     let o = user.cant(&["run", &reference, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("is older than the newest version you approved")
+            && stderr(&o).contains("cant approve --allow-downgrade"),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["approve", &reference]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("to approve it anyway"),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["approve", "--allow-downgrade", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        std::fs::read_to_string(&approval)
+            .expect("approval")
+            .contains(
+                digests
+                    .trim_start_matches("digests = [")
+                    .trim_end_matches(']')
+            ),
+    );
+    user.works(&[&reference, "hello", "notes.txt"], "hello\n");
+
+    // The policy now names another key: the pulled can no longer runs as it was (offline, the
+    // record says why), and running it pulls it again, which finds no signature by that key.
+    trust_key("other");
+    let o = user.cant(&["run", "--offline", &reference, "hello", "notes.txt"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(
         stderr(&o).contains("was pulled as signed by key sha256:")
             && stderr(&o).contains("pull it again"),
+        "{}",
+        stderr(&o)
+    );
+    let o = user.cant(&["run", &reference, "hello", "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("has no signature the trust policy accepts"),
         "{}",
         stderr(&o)
     );
