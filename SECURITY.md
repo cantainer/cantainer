@@ -37,7 +37,8 @@ download you don't fully trust) from:
 
 ## Cans (in progress)
 
-`cant pack`, `cant run ./x.can`, `cant push` and `cant pull` work. **`cant pull` checks
+`cant pack`, `cant run ./x.can`, `cant push` and `cant pull` work, and `cant run REF` / `canx`
+pull a can on first use. **`cant pull` checks
 signatures** (cosign 3's Sigstore bundles) against a trust policy: the first entry of
 `~/.config/cantainer/policy.toml`, `/etc/cantainer/policy.toml` or the built-in one
 (`ghcr.io/cantainer/*`, signed by cantainer/cans's build workflow on `main`) that covers the
@@ -45,12 +46,18 @@ repository names the signer it needs (a keyless identity and issuer, or a key), 
 unsigned cans. Nothing covers a repository by default; there is no flag to skip the check, and
 cants can't write the policy files. Every accepted signature has a transparency log entry
 (Rekor), checked with Sigstore's TUF-distributed keys. The result is recorded, and every
-`cant run REF` checks it against the policy as it is then.
+`cant run REF` checks it against the policy as it is then. Registry credentials
+(`CANT_REGISTRY_*`) are never passed to a cant.
 
 What a signature proves: that the can (its index digest, so every platform's files) is the one
-the named signer published, in the named workflow. Not that it's safe: **the approval prompt
-is not implemented yet**, so a pulled can runs with whatever its manifest says. Check it with
-`cant inspect REF` first. Local `./x.can` cans aren't signed at all: only run those you made or
+the named signer published, in the named workflow. Not that it's safe: that is what the
+**approval** is for. A registry can runs only once you approved the rights its manifest asks
+for (asked on `/dev/tty`, never stdin; refused without a terminal or inside a cant), per
+repository and signer; an update with new rights, another signer or an older signature is
+asked about or refused again. `--approve-if-within POLICY` approves a run only if every right
+is within the policy, and stores nothing. What approval doesn't do: judge whether a right is
+used well. A server you allow to reach `api.github.com` with your token can do anything that
+token allows there. Local `./x.can` cans aren't signed at all: only run those you made or
 trust. Registries other than `localhost` are reached over HTTPS only. Installed cans live in
 `~/.local/share/cantainer` (read-only for cants); a changed program or loader is refused when
 the can is opened, and blobs are checked against their digests when installed.

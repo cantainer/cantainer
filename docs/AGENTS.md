@@ -182,21 +182,23 @@ and run it there under its manifest. **Node MCP servers build as cans** from a C
 (`cant build`, [CANFILE.md](CANFILE.md)): `@modelcontextprotocol/server-memory` runs as a can
 with no network and one data directory, and answers MCP requests; its recipe is in
 [cantainer/cans](https://github.com/cantainer/cans). Configure it in a client as
-`"command": "cant", "args": ["run", "/path/to/server-memory.can"]`. A can from a registry runs
-only after *you* `cant pull` it, which checks its signature against your trust policy
-([USING-CANS.md](USING-CANS.md#trust-policy)); an agent can't change that policy (a protected
-path), and can't install a can by itself. Running a can inside agent-sh isn't supported yet.
+`"command": "cant", "args": ["run", "/path/to/server-memory.can"]`. A can from a registry is
+pulled on first use, only if its signature is the one your trust policy asks for
+([USING-CANS.md](USING-CANS.md#trust-policy)), and runs only once *you* approved what it asks
+for ([approval](USING-CANS.md#approval)): the question goes to your terminal, never to the
+program's stdin, so a tool's input stream can't answer it, and without a terminal the run is
+refused. An agent can't change the trust policy or the approvals (both protected paths).
+Running a can inside agent-sh isn't supported yet.
 
-**Planned** ([CANS.md](CANS.md) §5 and §7):
+**For agents: `--approve-if-within POLICY.toml`.** A can that isn't approved runs only if
+everything it asks for fits a policy you wrote (paths, network, environment variables, trusted
+signers), and is refused otherwise; nothing outside the policy runs without you. Protected paths
+stay unreachable, whatever a can or a policy says. An MCP client config can use it:
+`"command": "canx", "args": ["--approve-if-within", "/home/you/agent-policy.toml",
+"server-memory:2.2.1"]`.
 
-- **An approval prompt** (signatures are done). The first run shows the label in plain language ("git
-  2.47, signed by github.com/acme, wants: read and write the current directory; no network").
-  An update that asks for more shows only the difference. The prompt reads the terminal, never
-  stdin, so a tool's input stream can't answer it.
-- **`--approve-if-within POLICY.toml`**, the feature for agents. A can is approved automatically
-  only if everything it asks for fits a policy you wrote (paths, network, environment variables,
-  trusted signers). Nothing outside the policy runs without you. Protected paths stay
-  unreachable, whatever a can or a policy says.
+**Planned** ([CANS.md](CANS.md) §7):
+
 - **MCP servers as cans**, starting with static Go servers, with configuration snippets for
   Claude Code and other clients:
 

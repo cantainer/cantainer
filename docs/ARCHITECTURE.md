@@ -391,6 +391,38 @@ run (~ms and a cached trust root on the hot path, for nothing the record doesn't
 inside a path (an entry should cover only what its author can see); signing in `cant push`
 (cosign does it well, and keyless signing needs an OIDC flow `cant` would have to carry).
 
+### Approval, and pulls on first use (2026-12-06, `cant` 0.0.25, Phases 11.3-11.4)
+
+**What is approved is the manifest's rights** (`cant_policy::Rights`): paths as written
+(`$CWD/src`, `~/.cache/x`), network, sockets, exec targets, cants, environment names. Not the
+effective policy of one run: that depends on the directory and on the files named on the
+command line, which are the user's choice each time. Kept per repository and signer
+(`approvals/<registry>/<repository>.toml` in the config directory, a protected path) with the
+digests accepted; an update is covered when each of its rights is (a path by itself or a
+directory above it, a host by itself or a `*.` pattern, a variable by itself or a `PREFIX*`).
+
+**The terminal, or nothing.** The question goes to `/dev/tty`; stdin is the program's. A `cant`
+inside a cant, or started by a supervisor, never asks: a sandboxed program mustn't be able to
+put a prompt in front of the user. They (and runs without a terminal) need a stored approval or
+`--approve-if-within`, which is checked again by the supervised child (same argv), so no
+environment variable skips it.
+
+**Pull on first use, then pinned.** The ref file a pull writes is the tag's pin: later runs use
+it with no network until `--refresh`. Only the outermost `cant` pulls. Two pulls of one can
+take turns (an `flock` per index digest); before, they wrote the same staging files.
+
+**Protected paths follow XDG.** `cant_policy::Xdg` resolves the configuration, data and state
+directories once, for what `cant` reads and for what it protects: a home-relative protected
+path under `~/.config`, `~/.local/share` or `~/.local/state` is protected at both places. A
+parent cant can set `XDG_*` for a nested `cant`, which then reads another policy, but the
+nested run stays inside the parent's Landlock domain, so it gains nothing.
+
+*Rejected:* approving per digest only (every update would ask again, which trains people to say
+yes); an "always allow" answer; asking on stdin (an MCP client's stream would answer); storing
+`--approve-if-within` approvals (a later run without the policy would inherit them); the union
+of all approved rights (an approval should describe one can someone looked at); pulling inside
+a cant (the store is read-only there, by design).
+
 ### Manifest lookup
 
 Order: `~/.config/cantainer/cants/` (the user), `/etc/cantainer/cants/` (the administrator),

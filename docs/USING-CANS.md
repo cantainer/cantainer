@@ -9,10 +9,10 @@ the machine where it was packed.
 What's new is that the permissions travel with the program. A person, an agent or a company
 policy can read what a can may do before it runs, and the kernel holds it to that.
 
-> **Status: experimental.** `cant pull` checks a can's signature against your
-> [trust policy](#trust-policy), and a can from a registry runs only after you pulled it. There
-> is no approval prompt yet: a signature says who published a can, not that it's safe, so check
-> what it may do (`cant inspect`) before you run it. [SECURITY.md](../SECURITY.md) has the
+> **Status: experimental.** A can from a registry is pulled on first use, and only if its
+> signature is the one your [trust policy](#trust-policy) asks for; then it runs only once you
+> [approved](#approval) what its manifest asks for. A signature says who published a can, not
+> that it's safe: the approval is where you decide. [SECURITY.md](../SECURITY.md) has the
 > details.
 
 The design is in [CANS.md](CANS.md). The file format is an open specification, versioned on its
@@ -35,10 +35,15 @@ note: cant push doesn't sign; to sign it: cosign sign ghcr.io/you/grep@sha256:71
 $ cosign sign --key cosign.key ghcr.io/you/grep@sha256:71e5b8…
 
 # on another machine, even another distribution, with a trust policy entry for ghcr.io/you:
-$ cant pull ghcr.io/you/grep:3.11
-pulled grep 0.1.0 from ghcr.io/you/grep:3.11 (sha256:71e5b8…): 7 blobs downloaded, 0 already here
-signature: signed by key sha256:3dccdb…, logged 2026-12-06 14:22 UTC; accepted by entry ghcr.io/you/* in ~/.config/cantainer/policy.toml
 $ cant run ghcr.io/you/grep:3.11 TODO notes.txt
+cant: pulled grep 0.1.0 from ghcr.io/you/grep:3.11 (sha256:71e5b8…): 7 blobs downloaded, 0 already here
+cant: signature: signed by key sha256:3dccdb…, logged 2026-12-06 14:22 UTC; accepted by entry ghcr.io/you/* in ~/.config/cantainer/policy.toml
+grep 0.1.0 (ghcr.io/you/grep:3.11)
+signed by key sha256:3dccdb…
+wants:
+    no network
+Allow? [y/N] y
+TODO: buy milk
 ```
 
 Everything that applies to a cant applies to a can. The files named on the command line are its
@@ -52,9 +57,10 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant run ./NAME.can ARGS...` | Installs the can into the store, if it isn't there yet, and runs it. |
 | `cant merge A.can B.can … -o DIR` | Combines builds of one can for different architectures (each made by `cant pack` on that architecture) into one can. Refused unless every build has the same name, version and manifest, so the can declares the same rights everywhere. |
 | `cant push DIR HOST/NAME:TAG [--tag TAG]...` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each `--tag` points another tag of the same repository at the same can, one request each (`ghcr.io/you/grep:3.11 --tag 3 --tag latest`). |
-| `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it. Only the files missing from your store are downloaded. `HOST/NAME@sha256:…` pins a digest. |
-| `cant run HOST/NAME:TAG ARGS...` | Runs a can you pulled, if your trust policy still accepts its signature. |
+| `cant run HOST/NAME:TAG ARGS...` | Runs a can from a registry: pulls it the first time (below), checks that your trust policy still accepts its signature and that you [approved](#approval) it, then runs it. `HOST/NAME@sha256:…` pins a digest. |
 | `canx REF ARGS...` | The same, by its reference or a short name (below). |
+| `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it, without running it: to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. |
+| `cant approve REF` / `cant revoke REF` | Approves what a can asks for (pulling it first if needed), or forgets the approval for its repository. |
 | `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows the manifest, who signed it, the program and its digest, the bundled loader, and the capabilities. |
 
 A registry reference must start with a registry host (`ghcr.io/…`, `localhost:5000/…`), so it
@@ -65,7 +71,7 @@ need HTTPS.
 
 `canx` is `cant` installed under a second name (a symlink; `cant x` is the same command). It
 runs published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--explain`,
-`--grant`, `--allow-host`, `--allow-loopback`).
+`--grant`, `--allow-host`, `--allow-loopback`, `--approve-if-within`, `--offline`, `--refresh`).
 
 - **Short names** are cans in `ghcr.io/cantainer`: `canx server-memory` is
   `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.1` and
@@ -73,9 +79,11 @@ runs published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (
   setting points short names elsewhere. Any other registry takes a full reference. A plain name
   is always a short name: `canx cat` means `ghcr.io/cantainer/cat`, never the built-in `cat`
   cant (that's `cant run cat`), and local `./x.can` cans are `cant run`'s too.
-- **Pull first, for now.** `canx` runs only what `cant pull` put in your store, like
-  `cant run`. Pulling on demand comes with the approval prompt ([plan](PLAN-MCP-CANS.md),
-  Phase 11).
+- **Pulled on first use, then pinned.** The first run of a reference pulls it (verified, as
+  `cant pull` does; the report goes to stderr). Later runs use what was pulled, with no network
+  at all, even when the tag has moved since: `--refresh` looks the tag up again (and a can that
+  asks for more is asked about again), `--offline` never downloads. `cant run REF` does the
+  same.
 - **It fails closed.** Where a can's allow list can't be enforced (no user namespaces: see
   [the network](#the-network)), `cant run` warns and limits the can to the list's ports; `canx`
   refuses, and says why. `--allow-ports-only` runs it with ports only anyway.
@@ -124,13 +132,71 @@ signature = "none"
   `cosign sign` does that by default. A signature without a log entry (or a timestamp
   authority's timestamp) can't be verified. `cant` gets Sigstore's keys through its TUF
   repository and caches them in `~/.local/share/cantainer/sigstore`.
-- **The policy is checked again on every run**, against what `cant pull` recorded (no network):
-  remove an entry or change its signer, and the cans it accepted stop running until you pull them
-  again. Cans pulled by `cant` 0.0.23 or earlier have no record: pull them again.
+- **The policy is checked again on every run**, against what the pull recorded (no network):
+  remove an entry or change its signer, and the cans it accepted are pulled again on their next
+  run, which checks them under the policy as it is (`--offline`: refused). Cans pulled by `cant`
+  0.0.23 or earlier have no record, and are pulled again the same way.
 - **Sign by digest**, not by tag: a tag can point at another can by the time someone pulls it.
   `cant push` prints the command.
 
-**Credentials** come from `CANT_REGISTRY_USER` and `CANT_REGISTRY_TOKEN`. Without them, `cant`
+## Approval
+
+A can from a registry runs only once you approved what its manifest asks for. The first run
+asks, on the terminal:
+
+```console
+$ canx server-memory
+server-memory 2.2.1 (ghcr.io/cantainer/server-memory:latest)
+signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main (https://token.actions.githubusercontent.com)
+wants:
+    read and write ~/.local/share/server-memory
+    no network
+Allow? [y/N]
+```
+
+- **The label comes from the manifest alone**, one line per right; `!` marks what deserves a
+  second look: any network, writes outside the current directory, shells, Unix sockets,
+  permission changes, environment variables passed in (`GITHUB_PERSONAL_ACCESS_TOKEN` is a
+  right). Files you name on the command line and `--grant` aren't part of it: they're your
+  choice, each run.
+- **It's kept per repository and signer** in `~/.config/cantainer/approvals/` (a protected
+  path). An update that asks for nothing new runs, with one line on stderr. One that asks for
+  more shows only what's new and asks again. Another signer asks again in full, with a warning.
+  A can signed earlier than the newest one you approved is refused (a downgrade) unless
+  `cant approve --allow-downgrade REF`.
+- **The question goes to the terminal (`/dev/tty`), never stdin**, which belongs to the program
+  (an MCP server's protocol stream). With no terminal, or inside a cant, nothing is asked: the
+  run exits 125 and says to run `cant approve REF`. For an MCP client, approve once in a
+  terminal; the client config then just runs `canx REF`.
+- **`cant approve REF`** approves ahead of time and prints what it approved; `cant revoke REF`
+  forgets it. `cant inspect REF` shows the approval.
+- **`--approve-if-within POLICY.toml`**, for agents and CI: a can that isn't approved runs
+  without a question if everything it asks for is within the policy, and is refused otherwise,
+  naming the first right outside it. Nothing is stored; each run checks again. Paths are
+  compared as the run resolves them; an allow list this machine can't enforce counts as any
+  host.
+
+  ```toml
+  [allow]
+  fs_rw         = ["$CWD"]
+  fs_ro         = ["/etc/ssl/certs"]
+  exec          = []
+  cants         = []
+  network       = ["api.github.com"]   # or "none" (the default), or "any"
+  env           = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+  unix_sockets  = false
+  chmod_by_path = false
+  # Optional: only cans by these signers (a trailing * is a prefix).
+  signers = [{ identity = "https://github.com/cantainer/cans/*", issuer = "https://token.actions.githubusercontent.com" }]
+  ```
+
+  ```console
+  $ canx --approve-if-within agent-policy.toml mcp-server-fetch
+  canx: ghcr.io/cantainer/mcp-server-fetch:latest wants to network: any host (not within agent-policy.toml)
+  ```
+
+**Credentials** come from `CANT_REGISTRY_USER` and `CANT_REGISTRY_TOKEN`; no cant ever receives
+them, whatever its manifest passes. Without them, `cant`
 connects anonymously. For GitHub's registry, use your user name and a token with `read:packages`
 to pull, or `write:packages` to push. In GitHub Actions, use `github.actor` and `GITHUB_TOKEN`.
 

@@ -761,11 +761,16 @@ of each before building it):
   cbf3abf and the docs): ring crypto provider instead of aws-lc-rs; verified at pull, the
   record checked at run; key signatures need Rekor (library limit, no offline key tests:
   the key test is a network test). The cans CI signing follows with 0.0.24.
-- [ ] 11.3 Approval (= Phase 10.1, part 2): approval store, `/dev/tty` prompt, `cant approve` /
-  `revoke`, the difference on update, `--approve-if-within`, exit 125 without a terminal.
-- [ ] 11.4 `canx` pulls on demand (only now): tag pinning, `--refresh`, `--offline`, short
+- [x] 11.3 Approval (= Phase 10.1, part 2): approval store, `/dev/tty` prompt, `cant approve` /
+  `revoke`, the difference on update, `--approve-if-within`, exit 125 without a terminal. Done
+  2026-12-06 for 0.0.25 (76cf9d6, a4be012, 5879a0d; the XDG protected-path fix it needs in
+  65d1864). Approvals keep the newest approved can's rights;
+  no `max_closure_age_days` until Phase 7.
+- [x] 11.4 `canx` pulls on demand (only now): tag pinning, `--refresh`, `--offline`, short
   names, fail-closed allow lists with `--allow-ports-only`; `cant run REF` gets the same
-  verified pull, and the "pull it yourself" rule goes.
+  verified pull, and the "pull it yourself" rule goes. Done 2026-12-06 for 0.0.25 (5bed1a9); concurrent
+  pulls of one can were broken (shared staging files) and now take turns (flock);
+  `CANT_REGISTRY_*` is never passed to a cant.
 - [ ] 11.5 npm packages, launcher and publishing (dry run in CI until the maintainer enables it).
 - [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
 - [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),

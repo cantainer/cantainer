@@ -132,10 +132,9 @@ permissions:
 | **Who enforces it** | nobody | the kernel, with no daemon and no root |
 
 ```console
-$ cant pull ghcr.io/cantainer/server-memory:2.2.1
-$ cant inspect ghcr.io/cantainer/server-memory:2.2.1     # read its label first
-$ claude mcp add memory -- cant run ghcr.io/cantainer/server-memory:2.2.1
-$ claude mcp add memory -- canx server-memory:2.2.1      # the same, shorter
+$ cant approve server-memory:2.2.1      # pulls it, checks its signature, approves its label
+$ claude mcp add memory -- canx server-memory:2.2.1
+$ claude mcp add memory -- cant run ghcr.io/cantainer/server-memory:2.2.1   # the same, longer
 ```
 
 ### MCP servers with the network
@@ -178,9 +177,9 @@ Sixteen servers are built and tested this way, on amd64 and arm64, from recipes 
 sequential-thinking, fetch and time servers, GitHub, Grafana, Terraform, Kubernetes, Context7,
 Brave Search, Exa, Firecrawl, Notion, Supabase and `mcp-remote`.
 
-> **For now:** `cant run` uses a registry can only after you `cant pull` it, which checks its
-> signature against your [trust policy](docs/USING-CANS.md#trust-policy); there is no approval
-> prompt yet. The official cans at `ghcr.io/cantainer` stay private until their sources are
+> **How it goes:** the first `canx REF` (or `cant run REF`) pulls the can, checks its
+> signature against your [trust policy](docs/USING-CANS.md#trust-policy), shows what it asks
+> for and asks you once, on the terminal ([approval](docs/USING-CANS.md#approval)). The official cans at `ghcr.io/cantainer` stay private until their sources are
 > published with them. Build the same can, with the identical digest, from its recipe:
 > `cant build recipes/server-memory/Canfile` in a clone of
 > [cantainer/cans](https://github.com/cantainer/cans).

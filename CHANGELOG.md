@@ -8,7 +8,35 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- **Approval** (CANS.md §5). A can from a registry runs only once you approved what its
+  manifest asks for. The first run asks on the terminal (never stdin), in plain words, with the
+  notable rights marked; an update with nothing new runs, one that asks for more shows only the
+  difference, another signer asks again with a warning, an older signature is refused (`cant
+  approve --allow-downgrade`). No terminal, or inside a cant: exit 125 and `cant approve REF`.
+- `cant approve REF`, `cant revoke REF`; `cant inspect REF` and `--explain` show the approval.
+- `--approve-if-within POLICY.toml` on `cant run` and `canx`, for agents and CI: runs a can that
+  stays within the policy without asking, refuses the rest naming the first right outside it,
+  stores nothing.
+- **Pulls on first use.** `cant run REF`, `canx REF` and `cant approve REF` pull a can that
+  isn't in the store (verified, report on stderr). Tags stay pinned to what was pulled first:
+  `--refresh` looks them up again, `--offline` never downloads.
+
+### Changed
+
+- A registry can no longer needs a `cant pull` first; one whose recorded signature the trust
+  policy no longer accepts (or pulled by 0.0.23 or earlier) is pulled again on its next run.
+
+### Fixed
+
+- Two pulls of the same can at once (two first runs) failed with "doesn't match its digest":
+  they wrote the same staging files. They take turns now, and reference files are written whole.
+
 ### Security
+
+- Registry credentials (`CANT_REGISTRY_USER`, `CANT_REGISTRY_TOKEN`) are never passed to a cant,
+  even when its manifest passes them.
 
 - Protected paths follow `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME`. Until now
   only the defaults under `~` were protected, so with `XDG_CONFIG_HOME` pointing elsewhere a
