@@ -9,9 +9,11 @@ the machine where it was packed.
 What's new is that the permissions travel with the program. A person, an agent or a company
 policy can read what a can may do before it runs, and the kernel holds it to that.
 
-> **Status: experimental (0.0.4).** Cans are **not signed yet**, and there is no approval
-> prompt. Until signing lands, a can from a registry runs only after you `cant pull` it
-> yourself. Run only cans you made or trust. [SECURITY.md](../SECURITY.md) has the details.
+> **Status: experimental.** `cant pull` checks a can's signature against your
+> [trust policy](#trust-policy), and a can from a registry runs only after you pulled it. There
+> is no approval prompt yet: a signature says who published a can, not that it's safe, so check
+> what it may do (`cant inspect`) before you run it. [SECURITY.md](../SECURITY.md) has the
+> details.
 
 The design is in [CANS.md](CANS.md). The file format is an open specification, versioned on its
 own so that other runtimes can adopt it: [spec/can-format.md](../spec/can-format.md).
@@ -28,11 +30,14 @@ TODO: buy milk
 
 $ cant push grep.can ghcr.io/you/grep:3.11         # any OCI registry
 pushed grep.can to ghcr.io/you/grep:3.11 (sha256:71e5b8…): 7 blobs uploaded, 0 already there
+note: cant push doesn't sign; to sign it: cosign sign ghcr.io/you/grep@sha256:71e5b8…
 
-# on another machine, even another distribution:
+$ cosign sign --key cosign.key ghcr.io/you/grep@sha256:71e5b8…
+
+# on another machine, even another distribution, with a trust policy entry for ghcr.io/you:
 $ cant pull ghcr.io/you/grep:3.11
 pulled grep 0.1.0 from ghcr.io/you/grep:3.11 (sha256:71e5b8…): 7 blobs downloaded, 0 already here
-warning: this can is NOT signed; it runs with what its manifest declares. Check it first: cant inspect ghcr.io/you/grep:3.11
+signature: signed by key sha256:3dccdb…, logged 2026-12-06 14:22 UTC; accepted by entry ghcr.io/you/* in ~/.config/cantainer/policy.toml
 $ cant run ghcr.io/you/grep:3.11 TODO notes.txt
 ```
 
@@ -47,10 +52,10 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant run ./NAME.can ARGS...` | Installs the can into the store, if it isn't there yet, and runs it. |
 | `cant merge A.can B.can … -o DIR` | Combines builds of one can for different architectures (each made by `cant pack` on that architecture) into one can. Refused unless every build has the same name, version and manifest, so the can declares the same rights everywhere. |
 | `cant push DIR HOST/NAME:TAG [--tag TAG]...` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each `--tag` points another tag of the same repository at the same can, one request each (`ghcr.io/you/grep:3.11 --tag 3 --tag latest`). |
-| `cant pull HOST/NAME:TAG` | Downloads a can and installs it. Only the files missing from your store are downloaded. `HOST/NAME@sha256:…` pins a digest. |
-| `cant run HOST/NAME:TAG ARGS...` | Runs a can you pulled. |
-| `canx REF ARGS...` | Runs a can you pulled, by its reference or a short name (below). |
-| `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows the manifest, the program and its digest, the bundled loader, and the capabilities. |
+| `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it. Only the files missing from your store are downloaded. `HOST/NAME@sha256:…` pins a digest. |
+| `cant run HOST/NAME:TAG ARGS...` | Runs a can you pulled, if your trust policy still accepts its signature. |
+| `canx REF ARGS...` | The same, by its reference or a short name (below). |
+| `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows the manifest, who signed it, the program and its digest, the bundled loader, and the capabilities. |
 
 A registry reference must start with a registry host (`ghcr.io/…`, `localhost:5000/…`), so it
 can't be mistaken for a cant name or a file. Registries on `localhost` use plain HTTP; all others
@@ -68,15 +73,62 @@ runs published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (
   setting points short names elsewhere. Any other registry takes a full reference. A plain name
   is always a short name: `canx cat` means `ghcr.io/cantainer/cat`, never the built-in `cat`
   cant (that's `cant run cat`), and local `./x.can` cans are `cant run`'s too.
-- **Pull first, for now.** Until cans are signed, `canx` runs only what `cant pull` put in your
-  store, like `cant run`. Pulling on demand comes with signatures and approval
-  ([plan](PLAN-MCP-CANS.md), Phase 11).
+- **Pull first, for now.** `canx` runs only what `cant pull` put in your store, like
+  `cant run`. Pulling on demand comes with the approval prompt ([plan](PLAN-MCP-CANS.md),
+  Phase 11).
 - **It fails closed.** Where a can's allow list can't be enforced (no user namespaces: see
   [the network](#the-network)), `cant run` warns and limits the can to the list's ports; `canx`
   refuses, and says why. `--allow-ports-only` runs it with ports only anyway.
 - **Everything `canx` says goes to stderr**, so an MCP server's stdin and stdout carry only the
   protocol. Options go before `REF`; everything after it is the program's. The exit status is
   the program's, or 125 when `canx` refuses.
+
+## Trust policy
+
+`cant pull` accepts a can only if an entry of your trust policy covers its repository and its
+signature is the one that entry asks for. Nothing covers a repository by default except
+`ghcr.io/cantainer/*`, the [official cans](#official-cans), which must be signed by
+cantainer/cans's build workflow on `main`. Anything else is refused until you add an entry:
+
+```console
+$ cant pull localhost:5000/tools/grep:1
+cant: can't pull localhost:5000/tools/grep:1: no trust policy entry covers localhost:5000/tools/grep, so its cans aren't accepted (…)
+```
+
+Entries live in `~/.config/cantainer/policy.toml` (or `$XDG_CONFIG_HOME/cantainer/`), then in
+`/etc/cantainer/policy.toml`, then the built-in one; the first entry whose `match` covers the
+repository decides, so yours can override the built-in one. There are three kinds:
+
+```toml
+# Signed in CI without keys (cosign keyless, GitHub Actions): the workflow and its issuer,
+# matched exactly.
+[[trust]]
+match    = "ghcr.io/acme/*"              # every repository under ghcr.io/acme
+identity = "https://github.com/acme/cans/.github/workflows/release.yml@refs/heads/main"
+issuer   = "https://token.actions.githubusercontent.com"
+
+# Signed with a key: cosign sign --key cosign.key …; the public key is the policy.
+[[trust]]
+match = "registry.internal/tools/grep"   # exactly this repository
+key   = "keys/internal.pub"              # next to this file; ~/ works too
+
+# Unsigned cans, from a registry you run yourself.
+[[trust]]
+match     = "localhost:5000/*"
+signature = "none"
+```
+
+- **There is no flag** to skip the check. An agent can pass flags, but it can't write the policy
+  files: `~/.config/cantainer` is a protected path, and `/etc` needs root.
+- **Every signature is in Sigstore's public transparency log (Rekor)**, keyless or with a key;
+  `cosign sign` does that by default. A signature without a log entry (or a timestamp
+  authority's timestamp) can't be verified. `cant` gets Sigstore's keys through its TUF
+  repository and caches them in `~/.local/share/cantainer/sigstore`.
+- **The policy is checked again on every run**, against what `cant pull` recorded (no network):
+  remove an entry or change its signer, and the cans it accepted stop running until you pull them
+  again. Cans pulled by `cant` 0.0.23 or earlier have no record: pull them again.
+- **Sign by digest**, not by tag: a tag can point at another can by the time someone pulls it.
+  `cant push` prints the command.
 
 **Credentials** come from `CANT_REGISTRY_USER` and `CANT_REGISTRY_TOKEN`. Without them, `cant`
 connects anonymously. For GitHub's registry, use your user name and a token with `read:packages`
@@ -139,7 +191,9 @@ hash (an npm package on the official Node build, or a release archive) and the l
 |---|---|
 | `~/.local/share/cantainer/store/` | Every file of every can, once, named by its SHA-256 and checked when stored |
 | `~/.local/share/cantainer/cans/<digest>/` | An installed can: its manifest, tree, SBOM, and `root/` (hard links into the store) |
-| `~/.local/share/cantainer/refs/` | Which installed can each pulled reference points at |
+| `~/.local/share/cantainer/refs/` | Which installed can each pulled reference points at, and who signed it (`*.signature.json`) |
+| `~/.local/share/cantainer/sigstore/` | Sigstore's trust root, from its TUF repository |
+| `~/.config/cantainer/policy.toml` | Your [trust policy](#trust-policy) |
 
 `$XDG_DATA_HOME` moves all of it. No cant can write there (it's a protected path). An installed
 can whose program or loader changed is refused when it's opened.
@@ -195,10 +249,10 @@ every host and where it came from, and a refusal says how to allow the host.
 
 ## Limitations today
 
-- **Not signed, no approval prompt.** Planned next: Sigstore signatures with the publisher's
-  identity, a plain-language approval prompt on first run, a prompt showing only what's new when
-  an update asks for more, and `--approve-if-within POLICY` for agents. See
-  [CANS.md](CANS.md) §4–§5.
+- **No approval prompt yet.** A signature says who published a can. Planned next: a
+  plain-language approval prompt on first run, one showing only what's new when an update asks
+  for more, and `--approve-if-within POLICY` for agents. See [CANS.md](CANS.md) §5.
+- **`cant push` doesn't sign**; cosign does (`cosign sign`, version 3).
 - **`/proc/self/exe` is the loader.** Programs that check it refuse to run, for example Ubuntu
   26.04's coreutils (uutils `cat`, `head`, …). GNU coreutils (Ubuntu 24.04, Fedora) and static
   programs are fine.
@@ -216,5 +270,5 @@ every host and where it came from, and a refusal says how to allow the host.
 ## Official cans
 
 [cantainer/cans](https://github.com/cantainer/cans) packs and publishes cans built from the
-built-in cants to `ghcr.io/cantainer/<name>`. They're **private** until they are signed and their
-sources are published alongside them.
+built-in cants to `ghcr.io/cantainer/<name>`, signed by its build workflow. They're **private**
+until their sources are published alongside them.

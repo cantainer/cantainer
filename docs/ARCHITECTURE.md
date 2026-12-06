@@ -354,6 +354,43 @@ another language in the trusted path); short names that fall back to a local can
 an environment variable to change the short-name namespace (dependency confusion by
 environment).
 
+### Signed cans: cosign in CI, sigstore-verify in `cant` (2026-12-06, `cant` 0.0.24, Phase 11.2)
+
+Publishers sign with **cosign 3** (`cosign sign REF@DIGEST`, keyless in CI or with a key); `cant`
+only verifies. cosign 3 stores a Sigstore bundle (DSSE envelope, in-toto statement whose subject
+is the can's index digest, predicate `https://sigstore.dev/cosign/sign/v1`) as an OCI referrer of
+the index, through the referrers tag `sha256-<hex>` where the registry has no referrers API
+(GHCR and CNCF distribution don't). `cant pull` reads it with `oci-client`'s `pull_referrers`
+(which falls back to the tag) and verifies it with **`sigstore-verify` 0.18.0** (pinned exactly:
+pre-1.0, its API moves between minors) against Sigstore's trust root, fetched through its TUF
+client and cached in the data directory, a protected path. Then it checks the **signer** against
+the trust policy's entry for the repository, not merely that someone signed it.
+
+**Crypto on ring.** `sigstore-verify`'s crypto defaults to `aws-lc-rs`, the C build we declined
+for TLS (below). Its crypto crate takes a provider at run time, so ours is a ~100-line
+verification-only provider on `ring` (`cant-registry/src/sigstore.rs`); `ring` has no P-521,
+ML-DSA, Ed25519ph or prehashed ECDSA, which Sigstore's public instance and cosign's DSSE
+signatures don't use, and those are refused. CI fails if `aws-lc-sys` enters the tree.
+
+**Verify at pull, check a record at run.** `cant pull` verifies before downloading any blob and
+records the signer beside the reference; `cant run` / `canx` compare that record with the policy
+as it is (string comparison, no network, no crypto), so starting a can costs nothing more, and a
+policy change takes effect at once ("pull it again").
+
+**Policy: require, opt out by file** (maintainer). An entry covers a repository or a prefix
+(`/*`), first match wins (user file, system file, built-in `ghcr.io/cantainer/*`), and names a
+keyless identity + issuer (exact), a key, or `signature = "none"`. No entry, no pull.
+
+**No offline key signatures** (a library limit, maintainer's decision): `sigstore-verify` accepts
+no bundle without a transparency log entry or an RFC 3161 timestamp, even with log checks
+skipped, so key entries require the log like keyless ones; `cosign sign --key` logs by default.
+
+*Rejected:* a `--allow-unsigned` flag (an agent could pass it); verifying the bundle on every
+run (~ms and a cached trust root on the hot path, for nothing the record doesn't give); the
+`sigstore` 0.15 crate (older cosign layout, no bundles); `aws-lc-rs`; patterns with wildcards
+inside a path (an entry should cover only what its author can see); signing in `cant push`
+(cosign does it well, and keyless signing needs an OIDC flow `cant` would have to carry).
+
 ### Manifest lookup
 
 Order: `~/.config/cantainer/cants/` (the user), `/etc/cantainer/cants/` (the administrator),

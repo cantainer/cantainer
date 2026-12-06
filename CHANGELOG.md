@@ -8,6 +8,22 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- `cant pull` checks signatures. A can's Sigstore bundle (as `cosign sign` 3 writes it) must
+  be signed by the signer your trust policy names for its repository: a keyless identity and
+  issuer, or a key; `signature = "none"` accepts unsigned cans from a registry you choose.
+  Policy entries live in `~/.config/cantainer/policy.toml` and `/etc/cantainer/policy.toml`;
+  built in: `ghcr.io/cantainer/*` signed by cantainer/cans's build workflow. A repository no
+  entry covers is refused. Sigstore's trust root comes through TUF.
+- `cant run REF` and `canx REF` check what `cant pull` recorded against the policy as it is
+  now. **Cans pulled with 0.0.23 or earlier must be pulled again.**
+
+### Added
+
+- `cant pull` and `cant inspect REF` show who signed a can, when it was logged, and which policy
+  entry accepted it; `cant push` prints the `cosign sign` command for what it pushed.
+
 ## [0.0.23] - 2026-12-06
 
 ### Added

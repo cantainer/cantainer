@@ -621,6 +621,15 @@ container and CI). Costs: the `cant` binary grows from 3.1 to 8.9 MB (release, x
 of `cant run` is unchanged. Not yet: blob mounting across repositories, credentials from
 `~/.docker/config.json`. Next: GHCR through `cantainer/cans`.
 
+**Signatures (done, 2026-12-06, `cant` 0.0.24, plan Phase 11.2):** §4 as built, with these
+differences: the policy is a list of `[[trust]]` entries (`match`, then `identity` + `issuer`,
+`key`, or `signature = "none"`), no `[signature] default`: a repository no entry covers is
+refused, and `signature = "none"` replaces `warn`. Key signatures need a transparency log entry
+too (sigstore-verify accepts none without one, or a timestamp). The trust root is cached in
+`~/.local/share/cantainer/sigstore`. Verified at `cant pull`; `cant run` checks the recorded
+signer against the policy. cosign 3's layout is confirmed (spec §7). Details:
+[USING-CANS.md](USING-CANS.md#trust-policy), ARCHITECTURE.md.
+
 **Step 3, GHCR (done, 2026-11-16):** [cantainer/cans](https://github.com/cantainer/cans)'s `pack`
 workflow builds `cant`, packs `grep` and `git` on an Ubuntu 24.04 runner, pushes them to
 `ghcr.io/cantainer/grep:3.11` and `ghcr.io/cantainer/git:2.56.1` with the workflow's

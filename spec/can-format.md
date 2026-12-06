@@ -260,10 +260,13 @@ otherwise in local policy (never in a per-run flag that a caller such as an agen
 - It is a [Sigstore bundle](https://docs.sigstore.dev/about/bundle/) (version 0.3 or later),
   stored as an OCI 1.1 **referrer** of the signed manifest: an image manifest with `subject`
   set to the signed descriptor, `artifactType`
-  `application/vnd.dev.sigstore.bundle.v0.3+json` and the bundle as its single layer
-  (provisional: to be confirmed against what cosign 3 writes). A client
-  finds it through the referrers API, falling back to the referrers tag schema of
-  distribution-spec 1.1 where the registry has no such API (ghcr.io is one).
+  `application/vnd.dev.sigstore.bundle.v0.3+json` and the bundle as its single layer. This is
+  what `cosign sign` (version 3) writes. A client finds it through the referrers API, falling
+  back to the referrers tag schema of distribution-spec 1.1 (tag `sha256-<hex>`) where the
+  registry has no such API (ghcr.io and CNCF distribution are two).
+- The bundle's content is a DSSE envelope with an in-toto statement (v1) whose subject is the
+  signed digest and whose `predicateType` is `https://sigstore.dev/cosign/sign/v1`. Other
+  statements about the same digest (attestations: an SBOM, a scan report) are not signatures.
 - **Keyless:** the bundle's certificate binds the signer to an OIDC identity (for example a
   GitHub Actions workflow, `https://github.com/acme/git-can/.github/workflows/pack.yml@refs/tags/v2.47.1`,
   issuer `https://token.actions.githubusercontent.com`), and the transparency-log inclusion

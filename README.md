@@ -178,9 +178,10 @@ Sixteen servers are built and tested this way, on amd64 and arm64, from recipes 
 sequential-thinking, fetch and time servers, GitHub, Grafana, Terraform, Kubernetes, Context7,
 Brave Search, Exa, Firecrawl, Notion, Supabase and `mcp-remote`.
 
-> **For now:** cans aren't signed yet, so `cant run` uses a registry can only after you
-> `cant pull` it, and the official cans at `ghcr.io/cantainer` stay private until signing is in
-> place. Build the same can, with the identical digest, from its recipe:
+> **For now:** `cant run` uses a registry can only after you `cant pull` it, which checks its
+> signature against your [trust policy](docs/USING-CANS.md#trust-policy); there is no approval
+> prompt yet. The official cans at `ghcr.io/cantainer` stay private until their sources are
+> published with them. Build the same can, with the identical digest, from its recipe:
 > `cant build recipes/server-memory/Canfile` in a clone of
 > [cantainer/cans](https://github.com/cantainer/cans).
 

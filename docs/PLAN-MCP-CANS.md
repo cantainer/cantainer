@@ -39,6 +39,8 @@ Users run it with `cant run ghcr.io/cantainer/<name>:<version>` and see a label 
 | 2026-11-29 | Canfile spec approved; CA trust store in the runtime base; Docker tag conventions; preset additions shown | CANFILE.md §3.5, §8 |
 | 2026-11-29 | Push/pull fixes released alone as 0.0.8; the rest of 5.0 becomes 0.0.9 | Phase 5, 5.0 |
 | 2026-11-29 | Builds must be reproducible on any host: closure libraries pinned in the lock (option 1 of 3), not taken from the build machine | Phase 5, 5.1 |
+| 2026-12-06 | Trust policy: `require` from the start; unsigned cans only through a `signature = "none"` entry in a policy file, never a flag | Phase 11.2, ARCHITECTURE.md "Signed cans" |
+| 2026-12-06 | Key signatures need a transparency log entry (sigstore-verify accepts none without, or a timestamp); no offline key signing | Phase 11.2 |
 
 ## Open decisions (ask the maintainer; don't assume)
 
@@ -752,10 +754,13 @@ of each before building it):
 - [x] 11.1 (done 2026-12-06: 587d5ed, c512c87, 1ba3318 and the docs) `cant x` / `canx` dispatch on `argv[0]`, the options above, store-only (no pulling
   yet), stderr-only output; symlinks in `.deb`, `.rpm`, tarball, image, Homebrew, AUR;
   completions and man page for `canx`. Shippable alone.
-- [ ] 11.2 Signing (= Phase 10.1, part 1): cosign keyless in `cantainer/cans` (bundle as an
+- [x] 11.2 Signing (= Phase 10.1, part 1): cosign keyless in `cantainer/cans` (bundle as an
   OCI referrer of the index, the tag fallback GHCR needs); verification in `cant` with
-  `sigstore-verify` (interop-tested against cosign's bundles; key-based trust for offline
-  tests), `policy.toml`, `cant pull` verifies, `cant inspect REF` shows the signer.
+  `sigstore-verify` (interop-tested against cosign's bundles), `policy.toml`, `cant pull`
+  verifies, `cant inspect REF` shows the signer. Done 2026-12-06 in `cant` (cb5d1f2, cdf7c1e,
+  cbf3abf and the docs): ring crypto provider instead of aws-lc-rs; verified at pull, the
+  record checked at run; key signatures need Rekor (library limit, no offline key tests:
+  the key test is a network test). The cans CI signing follows with 0.0.24.
 - [ ] 11.3 Approval (= Phase 10.1, part 2): approval store, `/dev/tty` prompt, `cant approve` /
   `revoke`, the difference on update, `--approve-if-within`, exit 125 without a terminal.
 - [ ] 11.4 `canx` pulls on demand (only now): tag pinning, `--refresh`, `--offline`, short

@@ -37,11 +37,21 @@ download you don't fully trust) from:
 
 ## Cans (in progress)
 
-`cant pack`, `cant run ./x.can`, `cant push` and `cant pull` work. **Signatures and the approval
-prompt are not implemented yet**, so a can runs with whatever its manifest says, like a manifest
-file you pass to `cant run`. A can from a registry runs only after you `cant pull` it yourself
-(`cant pull` says it is unsigned; check it with `cant inspect REF` first). Only run cans you
-made or trust. Registries other than `localhost` are reached over HTTPS only. Installed cans live in
+`cant pack`, `cant run ./x.can`, `cant push` and `cant pull` work. **`cant pull` checks
+signatures** (cosign 3's Sigstore bundles) against a trust policy: the first entry of
+`~/.config/cantainer/policy.toml`, `/etc/cantainer/policy.toml` or the built-in one
+(`ghcr.io/cantainer/*`, signed by cantainer/cans's build workflow on `main`) that covers the
+repository names the signer it needs (a keyless identity and issuer, or a key), or accepts
+unsigned cans. Nothing covers a repository by default; there is no flag to skip the check, and
+cants can't write the policy files. Every accepted signature has a transparency log entry
+(Rekor), checked with Sigstore's TUF-distributed keys. The result is recorded, and every
+`cant run REF` checks it against the policy as it is then.
+
+What a signature proves: that the can (its index digest, so every platform's files) is the one
+the named signer published, in the named workflow. Not that it's safe: **the approval prompt
+is not implemented yet**, so a pulled can runs with whatever its manifest says. Check it with
+`cant inspect REF` first. Local `./x.can` cans aren't signed at all: only run those you made or
+trust. Registries other than `localhost` are reached over HTTPS only. Installed cans live in
 `~/.local/share/cantainer` (read-only for cants); a changed program or loader is refused when
 the can is opened, and blobs are checked against their digests when installed.
 
@@ -78,8 +88,8 @@ design does about each, are in its section 10. In short:
   connect to it, not only proxy-aware clients.
 - **`canx` fails closed** where `cant run` degrades: a can whose allow list can't be enforced
   (no user namespaces) is refused unless the user passes `--allow-ports-only`. Short names
-  resolve only in `ghcr.io/cantainer`, fixed in the binary. Until cans are signed, `canx` runs
-  only cans the user pulled.
+  resolve only in `ghcr.io/cantainer`, fixed in the binary. `canx` runs only cans the user
+  pulled (with their signature checked) until on-demand pulls come with the approval prompt.
 - **The user's proxy** (`HTTPS_PROXY`, `ALL_PROXY`) is used for allowed hosts only; `NO_PROXY`
   makes `cant` dial a host directly but never allows one. A login in the proxy URL stays with
   `cant`: the program gets `cant`'s own proxy URL, and messages show the URL without the
