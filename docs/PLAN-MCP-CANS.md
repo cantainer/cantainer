@@ -771,6 +771,17 @@ of each before building it):
   verified pull, and the "pull it yourself" rule goes. Done 2026-12-06 for 0.0.25 (5bed1a9); concurrent
   pulls of one can were broken (shared staging files) and now take turns (flock);
   `CANT_REGISTRY_*` is never passed to a cant.
+- [ ] 11.4b **Next (maintainer, 2026-12-06): `--approve-if-within` takes only protected
+  policies.** In 0.0.25 it takes any path, so an agent (even one inside a cant that may write
+  the project) can write a lenient policy (`network = "any"`) and pass it, skipping the
+  approval for everything but protected paths: the injected prompt that wants the install
+  argues for the wider envelope too. Fix: `--approve-if-within NAME` reads only
+  `~/.config/cantainer/approve/NAME.toml` or `/etc/cantainer/approve/NAME.toml` (both
+  protected); a path is refused. Tests: a policy in the project directory is refused, a named
+  one works, inside a cant too. Docs: USING-CANS.md, AGENTS.md (the MCP config example),
+  SECURITY.md, stating plainly that approval separates the user from a *sandboxed* agent only:
+  an agent running as the user (outside any cant) can run `cant approve` or edit the approvals.
+  Ships as the next minor release (0.0.26).
 - [ ] 11.5 npm packages, launcher and publishing (dry run in CI until the maintainer enables it).
 - [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
 - [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),
@@ -853,6 +864,8 @@ lifts CLAUDE.md's "Linux only at runtime" constraint, so the maintainer decides 
 
 ## Backlog touched by this plan
 
+- **`--approve-if-within` from protected locations only**: next minor item, Phase 11 step
+  11.4b above.
 - **Test coverage of the whole workspace (deferred 2026-11-29, maintainer's call).** New code
   follows the guideline in CLAUDE.md (Quality bar). Baseline measured 2026-11-29 in
   `cant-ubuntu`: 80.9% of lines (77.8% of regions) before Phase 3's tests, 84.5% (81.5%) after.
