@@ -641,6 +641,163 @@ out of experimental.
    README, 0.1.0 (step 7). Then the community pieces: a can directory with label cards, the
    "add a can" contributor guide, the "break the can" challenge.
 
+## Phase 11: `canx`, and `cant` through npm and PyPI (maintainer, 2026-12-06; plan awaiting OK)
+
+**Goal.** `canx REF`, `npx -y … canx REF` and `uvx canx REF` all run the same static `cant`
+binary with the same guarantees: run a signed can on demand, as conveniently as `npx`/`uvx`,
+without their run-anything model. "By default, you can't" holds for `canx` too.
+
+**Facts checked 2026-12-06.**
+- Names: npm `canx` is **taken** (an abandoned 2019 package, "permission management", 2 versions,
+  no `bin`, ~30 downloads a month). npm `cantainer`, the `@cantainer` scope, and PyPI `canx`
+  and `cantainer` are free. No distribution ships a `canx` command (Debian sources, repology,
+  Homebrew), so `/usr/bin/canx` collides with nothing.
+- npm Trusted Publishing: GitHub Actions OIDC (`id-token: write`), npm CLI ≥ 11.5.1, Node ≥
+  22.14; the package must exist before a trusted publisher can be set (or be created by staged
+  publishing and approved by a maintainer); `repository.url` must match; a new configuration
+  expires unless used within 48 hours; provenance is automatic with trusted publishing.
+- PyPI Trusted Publishing: a *pending publisher* creates the project on first publish (it does
+  not reserve the name until then); `pypa/gh-action-pypi-publish` ≥ 1.11 uploads PEP 740
+  attestations by default.
+- How others ship native tools: esbuild, Biome and Turbo use per-platform npm packages selected
+  by `optionalDependencies` with `os`/`cpu` and a small JS launcher (esbuild also has a
+  `postinstall`, which we won't); Ruff and uv put the native binary straight into the wheel's
+  `.data/scripts/`, so pip/uv install it as the command itself, with no Python launcher.
+- Signing and approval (CANS.md §4-5, Phase 10.1) are **designed, not built**: `cant run REF`
+  refuses a registry reference that the user didn't `cant pull` ("cans from registries aren't
+  signed yet"). `sigstore-verify` is now 0.18.0 (MSRV 1.86 ≤ ours, 1.88). The GHCR cans are
+  **private** until licensing (Phase 10.3).
+
+**Consequences.**
+1. `canx`'s pull-on-demand needs signing, trust policy and approval first. So this phase does
+   Phase 10.1 (and `cant inspect REF` from 10.2) as its own first steps. Until they're done,
+   `canx` runs only what `cant pull` already put in the store, exactly as `cant run` does today.
+2. Public use (`canx server-memory` for anyone) also needs the GHCR cans public, i.e. Phase 10.3
+   licensing. Docs won't promise public cans before that.
+3. On Ubuntu ≥ 24.04, a `cant` from npm or pip is user-writable, so it can't get the AppArmor
+   `userns` profile (`cant setup apparmor` already refuses such paths): no network namespace,
+   so no host allow lists and no read-only package trees there. `canx` refuses such cans with a
+   message naming the fix (the `.deb`), instead of quietly running them with ports only.
+
+**Design.**
+- *One binary, dispatched on `argv[0]`.* `canx` is `cant` under another name: the native
+  channels install a symlink (`/usr/bin/canx -> cant`; AppArmor matches the resolved path, so the
+  profile covers both), the tarball and image carry the symlink, Homebrew `bin.install_symlink`,
+  the AUR the same. `canx ARGS` is exactly `cant x ARGS` (a new `cant x` subcommand, also usable
+  directly), so there is one code path and `cant` keeps every existing behavior.
+- *`canx [OPTIONS] REF [ARGS...]`*, options shared with `cant run` where they apply: `--explain`,
+  `--grant`, `--allow-host`, `--allow-loopback`, `--version`, `--help`, plus `--offline`,
+  `--refresh`, `--allow-ports-only` (below). Everything `canx` prints goes to stderr; stdout and
+  stdin belong to the program (MCP stdio).
+- *Lifecycle:* resolve REF → look in the store (no separate cache) → pull what's missing with
+  the existing registry code (auth, resumable concurrent pulls, dedup) → verify the signature and
+  the signer against the trust policy → build the effective policy → check the approval → launch
+  with the existing runtime (`exec`, or the supervisor for watched/allow-list cans), passing the
+  exit status and signals through as `cant run` does.
+- *References and tags.* Digests (`@sha256:…`) never touch the network once stored. A tag is
+  resolved on first use and **pinned locally** (recorded beside the approval); later runs use
+  the pinned digest, offline included, until `--refresh` (or `cant pull`) re-resolves it. A
+  refreshed digest that asks for more rights (files, network, env, exec, unix sockets) doesn't
+  run until approved again: never a silent upgrade to more permissions.
+- *Short names.* `canx NAME` (no `/`, no `.`) means `ghcr.io/cantainer/NAME:latest`, one
+  namespace defined in `cant` and in the trust policy, never searched across registries (no
+  dependency confusion). Fully qualified references always work. A short name goes through the
+  same signature check and approval as any other reference.
+- *Trust policy* (CANS.md §4): `policy.toml` with `require` as the default; the built-in entry
+  trusts `ghcr.io/cantainer/*` signed by `cantainer/cans`'s workflow identity (keyless, GitHub
+  OIDC issuer). The signer is checked, not just the presence of a signature. Unsigned or
+  untrusted → refused (125), naming the reference, the signer found and the policy entry.
+- *Approval* (CANS.md §5): stored under `~/.config/cantainer/approvals/` (protected), bound to
+  repository, signer identity, digest and the canonical effective capabilities; prompt on
+  `/dev/tty` only, never stdin; no terminal → exit 125 with "approve once: `cant approve REF`";
+  `--approve-if-within POLICY` for agents and CI; protected paths can't be approved. For MCP,
+  the user approves once in a terminal and the client config then just runs `canx REF`.
+- *Fail closed.* For `canx`, a requested restriction that can't be enforced refuses to run: an
+  allow list without namespaces exits 125 unless the user passes `--allow-ports-only` (named for
+  what it gives up). `cant run`'s warn-and-limit-ports behavior stays as it is.
+- *Credentials.* Registry credentials stay in `cant`: the program's environment is built from
+  the manifest's `[env]`, which never includes `CANT_REGISTRY_*`, and the Docker config is a
+  protected path; tested.
+- *npm* (name decision below): a main package with `bin: { canx, cant }` pointing to a small JS
+  launcher, and two platform packages (`linux-x64`, `linux-arm64`) with `os`/`cpu`, each holding
+  the release's static binary, unpacked byte for byte from the release tarball (checked against
+  the signed `SHA256SUMS`). Exact-version `optionalDependencies`, no dependencies, no lifecycle
+  scripts, no downloads. The launcher (~40 lines, Node built-ins only) resolves the platform
+  package, `spawn`s the binary with `argv0` set to `canx` or `cant`, `stdio: "inherit"` (fds go
+  straight through, so MCP stdio is untouched) and no shell; it forwards SIGINT/SIGTERM/SIGHUP
+  and exits with the child's status or re-raises its signal. Other platforms: a clear "cant runs
+  on Linux only" error. Published with `npm publish --provenance` by trusted publishing,
+  platform packages first, each step skipped if that version already exists (retries are safe).
+  Prereleases go to the `next` dist-tag.
+- *PyPI:* wheels written by a script from the same tarballs (no maturin, no compiling): the
+  binary as `canx-VERSION.data/scripts/canx`, installed as the command itself, as Ruff does (no
+  Python launcher, nothing between the MCP client and the program). `cant` is a 10-line console
+  script that `os.execv`s that binary with `argv[0] = "cant"`, so the 11 MB binary isn't stored
+  twice. Tags `py3-none-manylinux_2_17_{x86_64,aarch64}.manylinux2014_….musllinux_1_1_…` (the
+  binary is static); PEP 440 versions (`0.1.0-rc.1` → `0.1.0rc1`); reproducible (fixed
+  timestamps, sorted entries). Published with `pypa/gh-action-pypi-publish` (pinned by SHA)
+  through a pending publisher; attestations on by default; `skip-existing` for retries.
+- *Release integration:* one tag, one version, built once. New steps in `release.yml`'s gated
+  `publish` job, after the GitHub release: `packaging/npm.sh` and `packaging/wheels.sh` build
+  from `dist/`, a check compares each packaged binary with the tarball's byte for byte and
+  installs the npm package and the wheels in Ubuntu and Fedora containers (`npx`, `pipx`, `uvx`,
+  `--version`, an MCP handshake against a local registry) before anything is published.
+  `channels.yml` gains the two channels; `dev/release.sh` and RELEASING.md cover them.
+
+**Steps** (each with tests, `dev/check.sh`, CI green, and docs as it lands; propose the details
+of each before building it):
+- [ ] 11.0 Decisions (below), and the maintainer's one-time setup: npm org/name, PyPI pending
+  publishers, the `npm` and `pypi` GitHub environments.
+- [ ] 11.1 `cant x` / `canx` dispatch on `argv[0]`, the options above, store-only (no pulling
+  yet), stderr-only output; symlinks in `.deb`, `.rpm`, tarball, image, Homebrew, AUR;
+  completions and man page for `canx`. Shippable alone.
+- [ ] 11.2 Signing (= Phase 10.1, part 1): cosign keyless in `cantainer/cans` (bundle as an
+  OCI referrer of the index, the tag fallback GHCR needs); verification in `cant` with
+  `sigstore-verify` (interop-tested against cosign's bundles; key-based trust for offline
+  tests), `policy.toml`, `cant pull` verifies, `cant inspect REF` shows the signer.
+- [ ] 11.3 Approval (= Phase 10.1, part 2): approval store, `/dev/tty` prompt, `cant approve` /
+  `revoke`, the difference on update, `--approve-if-within`, exit 125 without a terminal.
+- [ ] 11.4 `canx` pulls on demand (only now): tag pinning, `--refresh`, `--offline`, short
+  names, fail-closed allow lists with `--allow-ports-only`; `cant run REF` gets the same
+  verified pull, and the "pull it yourself" rule goes.
+- [ ] 11.5 npm packages, launcher and publishing (dry run in CI until the maintainer enables it).
+- [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
+- [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),
+  INSTALL.md (what npm/pip installs give up on Ubuntu, WSL 2 notes, macOS needs a Linux VM),
+  USING-CANS.md, SECURITY.md (trust policy, approvals, fail closed), RELEASING.md (first-time
+  registry steps), ARCHITECTURE.md (decisions below, with rejected alternatives), CHANGELOG; the
+  glossary: Cantainer (project), `cant` (management CLI), `canx` (verified on-demand runs), a
+  cant (a sandboxed executable), a can (the artifact), a Canfile (its recipe).
+
+**Tests.** `cant` unchanged (the existing suites); `canx` parsing, forwarding, help, version,
+exit codes and signals; store hits, offline runs, a missing can, two concurrent first runs;
+unsigned, wrong signer, tampered blob, bad signature, more rights after `--refresh`, a moved
+tag, attenuation for nested cants, protected paths, allow lists with and without namespaces,
+no terminal for approval, registry credentials not visible to the program; packaged binaries
+equal the release's, npm/npx/pipx/uvx installs on x86_64 and arm64, an unsupported platform,
+the same version everywhere; MCP `initialize` + `tools/list` through `canx` for server-memory
+(state, no network), server-time (nothing), server-filesystem (argument grants) and
+github-mcp-server or context7 (allow list), with progress shown only on stderr. The registry
+tests use the local registry and key-based signatures; keyless signing is tested in the cans CI.
+
+**Rejected.** Pull-and-run before signatures exist (an unsigned remote run with a convenient
+face); a JS or Python reimplementation of anything beyond starting the binary; a `postinstall`
+that downloads or links the binary (scripts are often disabled, and it's a download from a URL
+at install time); two copies of the binary in the wheel; auto-approving a refreshed digest whose
+rights grew; resolving short names across several registries; letting an npm/pip-installed
+`cant` ask for the AppArmor exemption.
+
+**Open decisions (for 11.0).**
+1. npm name, since `canx` is taken: `@cantainer/canx` (`npx -y @cantainer/canx REF`; needs a
+   free npm org "cantainer") now, and ask npm support to transfer the abandoned `canx`, then
+   publish `canx` as a thin alias if granted. Alternative: unscoped `cantainer`
+   (`npx -y -p cantainer canx REF`).
+2. Order: this phase before Phases 7-8 (it pulls Phase 10.1 forward), or after them.
+3. Whether a user-writable `canx` (npm/pip) may hand off to a root-owned `/usr/bin/cant` of the
+   same version when one exists, to get the AppArmor profile on Ubuntu. Recommended: no for now
+   (a second binary in the trust path; the message points to the `.deb` instead).
+4. PyPI also reserves `cantainer` (an empty project pointing to `canx`), or not.
+
 ## Backlog touched by this plan
 
 - **Test coverage of the whole workspace (deferred 2026-11-29, maintainer's call).** New code
