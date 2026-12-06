@@ -84,11 +84,12 @@ COPY --from=ghcr.io/cantainer/cant:0.0.21 /usr/bin/cant /usr/bin/cant
 The image also has `/usr/share/cantainer/cant-seccomp.json`; run the container with it to
 enforce network allow lists ([below](#network-allow-lists-apparmor-and-docker)). Each image is
 signed by the release workflow with Sigstore (keyless). To check one with
-[cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/) 3 or later (cosign 2
+doesn't read the newer signature format and says "no signatures found"):
 
 ```sh
-cosign verify ghcr.io/cantainer/cant:0.0.21 \
-  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.21 \
+cosign verify ghcr.io/cantainer/cant:0.0.22 \
+  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.22 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

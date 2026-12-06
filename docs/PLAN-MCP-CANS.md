@@ -495,8 +495,9 @@ checks hosts are enforced with `cant-seccomp.json`. Docs: README (one table row)
 first push.
 - [x] Built and checked locally 2026-12-03: Ubuntu, Fedora and Alpine images with the layer
   enforce hosts; two multi-arch builds give the same digest.
-- [ ] First push and signature with 0.0.21; package made public. Pushed and signed (cosign
-  verify passed in the workflow) 2026-12-06; still private, waiting for the maintainer.
+- [x] First push and signature with 0.0.21; package made public by the maintainer 2026-12-06
+  (the org had to allow public packages first). Checked without logging in: pull, `COPY --from`
+  into ubuntu:24.04, `cosign verify` (needs cosign 3; cosign 2 finds no signature).
 
 **6.6b SOCKS5 upstream for `cant-proxy`** (maintainer, 2026-12-03). Some networks give only a
 SOCKS proxy. Add a SOCKS5 upstream next to the HTTP one: the same allow-list check first, then a
