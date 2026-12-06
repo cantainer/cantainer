@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- RPMs carry a legacy (rpm 4) signature as well as rpm 6's: `dnf install cantainer` from the
+  repository failed on Fedora 42 with "The package is not signed" for 0.0.20 and 0.0.21, whose
+  release runner's rpm 6 signed only in its new header tag.
+
 ## [0.0.21] - 2026-12-05
 
 ### Security

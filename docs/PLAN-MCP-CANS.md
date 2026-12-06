@@ -641,7 +641,7 @@ out of experimental.
    README, 0.1.0 (step 7). Then the community pieces: a can directory with label cards, the
    "add a can" contributor guide, the "break the can" challenge.
 
-## Phase 11: `canx`, and `cant` through npm and PyPI (maintainer, 2026-12-06; plan awaiting OK)
+## Phase 11: `canx`, and `cant` through npm and PyPI (maintainer, 2026-12-06; runs before Phases 7-8)
 
 **Goal.** `canx REF`, `npx -y … canx REF` and `uvx canx REF` all run the same static `cant`
 binary with the same guarantees: run a signed can on demand, as conveniently as `npx`/`uvx`,
@@ -787,7 +787,11 @@ at install time); two copies of the binary in the wheel; auto-approving a refres
 rights grew; resolving short names across several registries; letting an npm/pip-installed
 `cant` ask for the AppArmor exemption.
 
-**Open decisions (for 11.0).**
+**Decided 2026-12-06 (maintainer):** npm `@cantainer/canx` now and a transfer request for
+`canx` to npm support (alias if granted); this phase before Phases 7 and 8; no hand-off to
+`/usr/bin/cant` (point to the `.deb`). Still open: item 4 (PyPI `cantainer`).
+
+**Decisions as proposed (for 11.0).**
 1. npm name, since `canx` is taken: `@cantainer/canx` (`npx -y @cantainer/canx REF`; needs a
    free npm org "cantainer") now, and ask npm support to transfer the abandoned `canx`, then
    publish `canx` as a thin alias if granted. Alternative: unscoped `cantainer`
