@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-06
+
 ### Fixed
 
 - RPMs carry a legacy (rpm 4) signature as well as rpm 6's: `dnf install cantainer` from the
@@ -481,7 +483,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.21...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.22...HEAD
+[0.0.22]: https://github.com/cantainer/cantainer/compare/v0.0.21...v0.0.22
 [0.0.21]: https://github.com/cantainer/cantainer/compare/v0.0.20...v0.0.21
 [0.0.20]: https://github.com/cantainer/cantainer/compare/v0.0.19...v0.0.20
 [0.0.19]: https://github.com/cantainer/cantainer/compare/v0.0.18...v0.0.19
