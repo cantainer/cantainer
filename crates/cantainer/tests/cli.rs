@@ -9,7 +9,20 @@ const CANT: &str = env!("CARGO_BIN_EXE_cant");
 
 /// `cant ARGS` in `dir`, with a home of its own (and the coverage profile path, if any).
 fn cant(dir: &Path, args: &[&str]) -> Command {
-    let mut c = Command::new(CANT);
+    command(Path::new(CANT), dir, args)
+}
+
+/// `canx ARGS`: the same binary under another name (a symlink, as every package installs it).
+fn canx(dir: &Path, args: &[&str]) -> Command {
+    let link = dir.join("canx");
+    if !link.exists() {
+        std::os::unix::fs::symlink(CANT, &link).expect("symlink");
+    }
+    command(&link, dir, args)
+}
+
+fn command(program: &Path, dir: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(program);
     c.args(args)
         .current_dir(dir)
         .env_clear()
@@ -125,5 +138,80 @@ fn explain_shows_set_variables_and_paths_not_found() {
     assert!(
         out.contains("not found, not granted: /no/such/path"),
         "{out}"
+    );
+}
+
+#[test]
+fn canx_is_cant_under_another_name() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let o = run(&mut canx(dir.path(), &["--version"]));
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert_eq!(
+        text(&o.stdout),
+        format!("canx {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    let o = run(&mut canx(dir.path(), &["--help"]));
+    let help = text(&o.stdout);
+    assert!(
+        help.contains("Run a published can") && help.contains("--allow-ports-only"),
+        "{help}"
+    );
+    assert!(
+        !help.contains("Commands:"),
+        "canx has no subcommands: {help}"
+    );
+    // `cant` itself is unchanged, and has `x`.
+    let o = run(&mut cant(dir.path(), &["--help"]));
+    assert!(
+        text(&o.stdout).contains("Run a published can: `cant x"),
+        "{}",
+        text(&o.stdout)
+    );
+}
+
+#[test]
+fn canx_runs_only_published_cans_that_were_pulled() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    // Local cans and paths are cant run's.
+    for r in ["./x.can", "a/b", "Server"] {
+        let o = run(&mut canx(dir.path(), &[r]));
+        assert_eq!(o.status.code(), Some(125), "{r}");
+        let err = text(&o.stderr);
+        assert!(
+            err.starts_with(&format!("canx: `{r}` isn't a published can"))
+                && err.contains("cant run"),
+            "{err}"
+        );
+    }
+    // A name is always a short name in canx, never a local cant: `cat` is the published one.
+    let o = run(&mut canx(dir.path(), &["cat", "/etc/hostname"]));
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("ghcr.io/cantainer/cat:latest isn't pulled"),
+        "{}",
+        text(&o.stderr)
+    );
+    // A short name, not pulled: refused with the full reference and how to pull it. The
+    // program's arguments after it aren't canx's options.
+    let o = run(&mut canx(dir.path(), &["server-memory", "--explain", "-y"]));
+    assert_eq!(o.status.code(), Some(125));
+    let err = text(&o.stderr);
+    assert!(
+        err.contains("ghcr.io/cantainer/server-memory:latest isn't pulled")
+            && err.contains("cant pull ghcr.io/cantainer/server-memory:latest"),
+        "{err}"
+    );
+    assert!(
+        o.stdout.is_empty(),
+        "nothing on stdout: {}",
+        text(&o.stdout)
+    );
+    // `cant x` is the same command.
+    let o = run(&mut cant(dir.path(), &["x", "server-memory:2.2.1"]));
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).starts_with("cant: ghcr.io/cantainer/server-memory:2.2.1 isn't pulled"),
+        "{}",
+        text(&o.stderr)
     );
 }

@@ -177,7 +177,11 @@ mod linux {
 
         let exe = std::env::current_exe()?;
         let mut cmd = Command::new(exe);
-        cmd.args(std::env::args_os().skip(1)).envs(env);
+        // The same argv[0] as this process: under `canx` the arguments are canx's, and the
+        // child must read them the same way.
+        use std::os::unix::process::CommandExt as _;
+        let argv0 = std::env::args_os().next().unwrap_or_else(|| "cant".into());
+        cmd.arg0(argv0).args(std::env::args_os().skip(1)).envs(env);
         if let Some(session) = session {
             cmd.env(SUPERVISED_ENV, session);
         }

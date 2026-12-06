@@ -6,6 +6,7 @@
 
 mod apparmor;
 mod build;
+mod canx;
 mod catalog;
 mod compose;
 mod netinfo;
@@ -74,7 +75,13 @@ enum Setup {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Run a cant: `cant run cat notes.txt`
-    Run(RunArgs),
+    #[command(override_usage = "cant run [OPTIONS] <CANT> [ARGS]...")]
+    Run(RunCommand),
+    /// Run a published can: `cant x server-memory` (also installed as `canx`). Like `cant run`,
+    /// but only for registry references and short names, and an allow list it can't enforce is
+    /// refused
+    #[command(override_usage = "cant x [OPTIONS] <REF> [ARGS]...")]
+    X(XArgs),
     /// Make a can from a cant: its program, the program's libraries (libc and the loader
     /// included), the manifest's `[pack]` files and an SBOM, as an OCI layout directory
     Pack {
@@ -233,8 +240,9 @@ enum Command {
     },
 }
 
+/// The options `cant run` and `canx` share.
 #[derive(Debug, clap::Args)]
-struct RunArgs {
+struct RunOptions {
     /// Print the effective policy and exit without running anything
     #[arg(long)]
     explain: bool,
@@ -253,14 +261,86 @@ struct RunArgs {
     /// GRAFANA_URL) be loopback or this machine's own addresses: services on this machine
     #[arg(long)]
     allow_loopback: bool,
+}
+
+#[derive(Debug, clap::Args)]
+struct RunCommand {
+    #[command(flatten)]
+    opts: RunOptions,
 
     /// Cant name (looked up in ~/.config/cantainer/cants, /etc/cantainer/cants, then the
-    /// built-in cants) or path to a manifest
-    cant: String,
+    /// built-in cants) or path to a manifest, then the program's arguments: files named there
+    /// are granted as the manifest declares. Options after the name are the program's
+    #[arg(
+        value_name = "CANT",
+        required = true,
+        num_args = 1..,
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    command: Vec<OsString>,
+}
 
-    /// Arguments for the program. Files named here are granted as the manifest declares.
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+/// What to run: `cant run`'s and `canx`'s arguments once read.
+struct RunArgs {
+    opts: RunOptions,
+    cant: String,
     args: Vec<OsString>,
+}
+
+/// The first of `command` (the cant or can, which must be text and isn't an option) and the
+/// rest (the program's arguments, as given).
+fn split_command(command: Vec<OsString>) -> Result<(String, Vec<OsString>), Failure> {
+    let mut it = command.into_iter();
+    let first = it.next().unwrap_or_default();
+    let first = first
+        .into_string()
+        .map_err(|f| Failure::new(format!("{} is not valid UTF-8", f.to_string_lossy())))?;
+    if first.starts_with('-') {
+        return Err(Failure::new(format!(
+            "unknown option {first} (options go before the name; --help lists them)"
+        )));
+    }
+    Ok((first, it.collect()))
+}
+
+/// `canx`'s arguments, also `cant x`'s.
+#[derive(Debug, clap::Args)]
+struct XArgs {
+    #[command(flatten)]
+    opts: RunOptions,
+
+    /// Where the can's network allow list can't be enforced (no user namespaces), run it
+    /// limited to the list's ports, to any host, instead of refusing
+    #[arg(long)]
+    allow_ports_only: bool,
+
+    /// The can: HOST/NAME:TAG, HOST/NAME@sha256:..., or a short name such as server-memory
+    /// (ghcr.io/cantainer/server-memory:latest), which must have been pulled (cant pull); then
+    /// the program's arguments. Options after REF are the program's
+    #[arg(
+        value_name = "REF",
+        required = true,
+        num_args = 1..,
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    command: Vec<OsString>,
+}
+
+/// `canx`: the same binary started under that name.
+#[derive(Debug, Parser)]
+#[command(
+    name = "canx",
+    version,
+    override_usage = "canx [OPTIONS] <REF> [ARGS]...",
+    about = "Run a published can. By default, you can't.",
+    after_help = "canx REF is cant x REF. Everything canx says goes to stderr; stdin and \
+                  stdout belong to the program."
+)]
+struct CanxCli {
+    #[command(flatten)]
+    x: XArgs,
 }
 
 /// A failure, already phrased for the user, with the exit status to use.
@@ -302,10 +382,25 @@ impl From<LaunchError> for Failure {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let canx = std::env::args_os()
+        .next()
+        .is_some_and(|a| canx::invoked_as_canx(&a));
+    let command = if canx {
+        Command::X(CanxCli::parse().x)
+    } else {
+        Cli::parse().command
+    };
     let mut out = String::new();
-    let result = match cli.command {
-        Command::Run(args) => run(args, &mut out),
+    let result = match command {
+        Command::Run(c) => split_command(c.command).and_then(|(cant, args)| {
+            let run_args = RunArgs {
+                opts: c.opts,
+                cant,
+                args,
+            };
+            run(run_args, false, &mut out)
+        }),
+        Command::X(args) => x(args, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
         Command::Pack { cant, output } => pack(&cant, output, &mut out),
         Command::Build {
@@ -375,7 +470,7 @@ fn main() -> ExitCode {
     match result {
         Ok(code) => code,
         Err(f) => {
-            eprintln!("cant: {}", f.message);
+            eprintln!("{}: {}", if canx { "canx" } else { "cant" }, f.message);
             ExitCode::from(f.code)
         }
     }
@@ -535,7 +630,22 @@ fn prepare(
 /// read-only here (its probe passed), `no` otherwise.
 const READONLY_ENV: &str = "CANT_READONLY";
 
-fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
+/// `canx REF` / `cant x REF`: the reference resolved, then `cant run`, refusing an allow list
+/// it can't enforce unless `--allow-ports-only`.
+fn x(args: XArgs, out: &mut String) -> Result<ExitCode, Failure> {
+    let (reference, rest) = split_command(args.command)?;
+    let reference = canx::resolve(&reference).map_err(Failure::new)?;
+    let run_args = RunArgs {
+        opts: args.opts,
+        cant: reference,
+        args: rest,
+    };
+    run(run_args, !args.allow_ports_only, out)
+}
+
+/// `strict`: refuse an allow list whose hosts can't be enforced here, instead of running with
+/// its ports only (`canx`).
+fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failure> {
     // Started by a supervisor for an allowlisted cant: enter the network namespace first,
     // while this process has a single thread.
     let netns = std::env::var_os(netjoin::NETNS_ENV);
@@ -549,10 +659,10 @@ fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
     let (found, ctx, mut plan, skipped) = prepare(
         &args.cant,
         &args.args,
-        &args.grants,
-        (&args.allow_hosts, args.allow_loopback),
+        &args.opts.grants,
+        (&args.opts.allow_hosts, args.opts.allow_loopback),
     )?;
-    if args.explain {
+    if args.opts.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
         return Ok(ExitCode::SUCCESS);
     }
@@ -572,7 +682,7 @@ fn run(args: RunArgs, out: &mut String) -> Result<ExitCode, Failure> {
             .then(|| plan.effective.net_allow.clone())
             .flatten();
         if watched || allow.is_some() {
-            return run_supervised(&ctx, &plan, watched, allow);
+            return run_supervised(&ctx, &plan, watched, allow, strict);
         }
     }
     if !plan.readonly.is_empty() {
@@ -608,6 +718,7 @@ fn run_supervised(
     plan: &Plan,
     watched: bool,
     allow: Option<Vec<cant_manifest::net::HostPort>>,
+    strict: bool,
 ) -> Result<ExitCode, Failure> {
     let cant = &plan.cant;
     let session = if watched {
@@ -621,7 +732,7 @@ fn run_supervised(
         None
     };
     let (mut env, after) = match allow {
-        Some(list) => network_setup(plan, list)?,
+        Some(list) => network_setup(plan, list, strict)?,
         None => (Vec::new(), None),
     };
     if !plan.readonly.is_empty() {
@@ -654,10 +765,11 @@ type NetSetup = (
 
 /// For an allowlisted cant: where namespaces work, a socket for the `cant` started again to
 /// join and a proxy to start once it runs; elsewhere the warning, and that `cant` runs with the
-/// list's ports only.
+/// list's ports only, or (`strict`, for `canx`) a refusal.
 fn network_setup(
     plan: &Plan,
     allow: Vec<cant_manifest::net::HostPort>,
+    strict: bool,
 ) -> Result<NetSetup, Failure> {
     let probe = netinfo::probe();
     #[cfg(target_os = "linux")]
@@ -681,15 +793,16 @@ fn network_setup(
         return Ok((env, Some(after)));
     }
     drop(allow);
-    eprintln!(
-        "cant: {}",
-        netinfo::not_enforced(
-            &plan.cant,
-            &plan.effective,
-            probe.as_ref(),
-            &cant_launch::netns::facts()
-        )
+    let why = netinfo::not_enforced(
+        &plan.cant,
+        &plan.effective,
+        probe.as_ref(),
+        &cant_launch::netns::facts(),
     );
+    if strict {
+        return Err(Failure::new(netinfo::refused_ports_only(&why)));
+    }
+    eprintln!("cant: {why}");
     Ok((
         vec![(netjoin::NETNS_ENV, netjoin::UNAVAILABLE.into())],
         None,
@@ -1433,5 +1546,59 @@ fn check(out: &mut String) -> ExitCode {
     } else {
         outln!(out, "cants cannot run here");
         ExitCode::from(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canx_options_stop_at_the_reference() {
+        let c = CanxCli::try_parse_from([
+            "canx",
+            "--grant",
+            "/tmp/x:rw",
+            "--allow-ports-only",
+            "ghcr.io/a/b:1",
+            "--explain",
+            "-y",
+        ])
+        .expect("parse");
+        assert_eq!(c.x.command, ["ghcr.io/a/b:1", "--explain", "-y"]);
+        assert!(c.x.allow_ports_only && !c.x.opts.explain);
+        assert_eq!(c.x.opts.grants.len(), 1);
+        // A reference is required; `cant`'s subcommands mean nothing to canx.
+        assert!(CanxCli::try_parse_from(["canx"]).is_err());
+        let c = CanxCli::try_parse_from(["canx", "run", "x"]).expect("parse");
+        assert_eq!(c.x.command, ["run", "x"]);
+        // `cant run` the same: options after the name are the program's.
+        let Command::Run(r) =
+            Cli::try_parse_from(["cant", "run", "--explain", "grep", "--explain", "-y"])
+                .expect("parse")
+                .command
+        else {
+            panic!("not run");
+        };
+        assert!(r.opts.explain);
+        assert_eq!(r.command, ["grep", "--explain", "-y"]);
+        assert!(Cli::try_parse_from(["cant", "x", "server-memory", "-v"]).is_ok());
+        Cli::command().debug_assert();
+        CanxCli::command().debug_assert();
+    }
+
+    #[test]
+    fn the_name_is_text_and_not_an_option() {
+        let (name, rest) = split_command(vec!["grep".into(), "-v".into()]).expect("split");
+        assert_eq!((name.as_str(), rest), ("grep", vec![OsString::from("-v")]));
+        let e = split_command(vec!["--typo".into()]).expect_err("option");
+        assert!(
+            e.message.starts_with("unknown option --typo"),
+            "{}",
+            e.message
+        );
+        use std::os::unix::ffi::OsStringExt as _;
+        let e = split_command(vec![OsString::from_vec(vec![0xff])]).expect_err("utf8");
+        assert!(e.message.ends_with("is not valid UTF-8"), "{}", e.message);
     }
 }

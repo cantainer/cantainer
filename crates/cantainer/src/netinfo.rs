@@ -18,7 +18,11 @@ pub fn probe_readonly() -> Option<Result<(), Failure>> {
 
 fn run_probe(command: &str) -> Option<Result<(), Failure>> {
     let exe = std::env::current_exe().ok()?;
+    use std::os::unix::process::CommandExt as _;
+    // argv[0] `cant`, whatever this binary's file is called (the PyPI wheel installs it as
+    // `canx`): the internal commands are `cant`'s.
     let out = std::process::Command::new(exe)
+        .arg0("cant")
         .arg(command)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -77,6 +81,15 @@ pub fn not_enforced(
         } else {
             ports.join(", ")
         }
+    )
+}
+
+/// `canx`'s refusal where [`not_enforced`] would only warn: it doesn't quietly trade the
+/// host limits for port limits.
+pub fn refused_ports_only(why: &str) -> String {
+    format!(
+        "{why}; canx won't run it like that (to run it limited to those ports anyway: canx \
+         --allow-ports-only ...)"
     )
 }
 
@@ -302,6 +315,18 @@ mod tests {
         assert!(
             w.contains("probe couldn't run") && w.ends_with("TCP port none"),
             "{w}"
+        );
+    }
+
+    #[test]
+    fn canx_refuses_instead_of_warning() {
+        assert_eq!(
+            refused_ports_only(
+                "hosts aren't enforced here (x); gh may reach any host on TCP port 443"
+            ),
+            "hosts aren't enforced here (x); gh may reach any host on TCP port 443; canx won't \
+             run it like that (to run it limited to those ports anyway: canx --allow-ports-only \
+             ...)"
         );
     }
 
