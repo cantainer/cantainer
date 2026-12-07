@@ -41,6 +41,7 @@ Users run it with `cant run ghcr.io/cantainer/<name>:<version>` and see a label 
 | 2026-11-29 | Builds must be reproducible on any host: closure libraries pinned in the lock (option 1 of 3), not taken from the build machine | Phase 5, 5.1 |
 | 2026-12-06 | Trust policy: `require` from the start; unsigned cans only through a `signature = "none"` entry in a policy file, never a flag | Phase 11.2, ARCHITECTURE.md "Signed cans" |
 | 2026-12-06 | Key signatures need a transparency log entry (sigstore-verify accepts none without, or a timestamp); no offline key signing | Phase 11.2 |
+| 2026-12-07 | npm and PyPI are install channels first: `cant install [--system]` (in the Rust binary) puts the native `cant` and the `canx` symlink on PATH; `npx … REF` through the launcher stays as a documented try-it fallback; `--system` (root-owned binary + AppArmor profile) in the same step; no self-update | Phase 11.5b |
 
 ## Open decisions (ask the maintainer; don't assume)
 
@@ -791,6 +792,38 @@ of each before building it):
   launcher puts the binary's directory first on `PATH` (nested cants work); the first versions
   are 0.0.0 placeholders the maintainer publishes by hand (RELEASING.md "npm"), then trusted
   publishers and `NPM_PUBLISH=true` within two days before the release.
+- [ ] 11.5b **Next (maintainer, 2026-12-07): npm and PyPI as install channels.** Running every
+  command through the Node launcher puts a Node process between an MCP client and the server
+  (what the `canx` section of ARCHITECTURE.md rejected for a wrapper), costs a Node start per
+  run, and can never get the AppArmor profile: on Ubuntu ≥ 24.04 a binary in `node_modules` (or
+  any user-writable directory) can't have host allow lists enforced. So the primary path
+  becomes an explicit install, as Claude Code's `claude install`:
+  - **`cant install [--dir DIR] [--system]`**, a subcommand of the Rust binary, so npm, PyPI
+    and the tarball share it and its tests. It copies the running binary (`current_exe`; for
+    npm, the platform package's file that npm already checked against its integrity hash) to
+    `~/.local/bin/cant` (default; `--dir` to choose) and makes `canx -> cant` next to it,
+    atomically (write beside, `rename`), replacing an older copy; it says where it went and
+    whether that directory is on PATH. Never a `postinstall` script, never a download.
+  - **`--system`**: installs to root-owned `/usr/local/bin` and loads the AppArmor profile
+    (the `.deb`'s `packaging/apparmor/cant`, through the existing `cant setup apparmor` path),
+    so host allow lists are enforced on Ubuntu. Needs root: run as `sudo cant install
+    --system` (or `sudo "$(command -v cant)" …` from npm); `cant` never calls sudo itself.
+    Refuses a target directory a non-root user can write.
+  - **The launcher stays**, documented as "try it without installing" (`npx -y
+    @cantainer/canx REF`), with its limits; `npx @cantainer/canx install` and `pipx install
+    canx && cant install` lead the docs. MCP configs use `"command": "canx"`.
+  - **Updates**: `cant install` replaces an older copy (and refuses a downgrade without
+    `--force`); the launcher warns on stderr when its package is newer than the installed
+    `cant` on PATH. No self-update (a separate decision).
+  - **PyPI (11.6)** follows the same model: the wheel already installs the binary itself as the
+    command, so `cant install` matters there only for `--system` and a stable location outside
+    the tool's virtual environment.
+  - Tests: install to a temp dir (copy, symlink, replace, downgrade refused, not on PATH note),
+    `--system` refusals without root and for a user-writable directory; the AppArmor load is
+    tested in CI's `apparmor` job; npm-test.sh runs `npx … install --dir` and then the
+    installed binary. Docs: INSTALL.md (npm and PyPI sections lead with install), AGENTS.md
+    and USING-CANS.md MCP configs (`canx`), ARCHITECTURE.md (the launcher becomes the
+    fallback), CHANGELOG. Ships in 0.0.26, before 11.6. Propose the details before building.
 - [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
 - [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),
   INSTALL.md (what npm/pip installs give up on Ubuntu, WSL 2 notes, macOS needs a Linux VM),
