@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- **npm packages**: `npx -y @cantainer/canx REF` runs a can, and `npm install -g
+  @cantainer/canx` installs `canx` and `cant` (Linux, x86_64 and arm64). A small launcher starts
+  the release's static binary from `@cantainer/canx-linux-x64` or `-arm64`, byte for byte; no
+  install scripts, no downloads. On Ubuntu 24.04 and later, an npm install can't enforce network
+  allow lists (no AppArmor profile): use the `.deb` for those. See docs/INSTALL.md.
+
 ### Changed
 
 - **`--approve-if-within` takes a policy name, not a file** (breaking). `--approve-if-within

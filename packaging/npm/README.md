@@ -20,7 +20,8 @@ This package holds a small launcher (Node built-ins only, no install scripts, no
 and, through an optional dependency for your platform, the static `cant` binary of the
 [GitHub release](https://github.com/cantainer/cantainer/releases), byte for byte.
 
-- **Linux only** (x86_64, arm64), kernel 6.2 or newer (6.7 for network rules). On macOS, use a Linux VM.
+- **Linux only** (x86_64, arm64), kernel 6.2 or newer (6.7 for network rules). On macOS, use
+  a Linux VM.
 - **Ubuntu 24.04 and newer:** a `cant` installed by npm can't use the AppArmor profile the
   `.deb` installs, so host allow lists (a can that may reach only `api.github.com`) aren't
   enforced and `canx` refuses such cans unless you pass `--allow-ports-only`. Install the `.deb`

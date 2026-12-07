@@ -354,6 +354,38 @@ another language in the trusted path); short names that fall back to a local can
 an environment variable to change the short-name namespace (dependency confusion by
 environment).
 
+### npm packages: a launcher and the binary per platform (2026-12-07, Phase 11.5)
+
+`npx -y @cantainer/canx REF` is how MCP clients start most servers, so `canx` is on npm. The
+main package `@cantainer/canx` holds a launcher of about 60 lines (Node built-ins only); its
+exact-version `optionalDependencies` are `@cantainer/canx-linux-x64` and `-arm64` (with
+`os`/`cpu`, so npm installs only this machine's), each holding the release's static binary, byte
+for byte. This is how esbuild, Biome and Turbo ship native tools. No package has lifecycle
+scripts or dependencies; `packaging/npm-verify.sh` checks that, the file lists, and each binary
+against its release tarball before anything is published.
+
+The launcher `spawn`s the binary with `argv0` set to `canx` or `cant` (`main` dispatches on it),
+`stdio: "inherit"` (the file descriptors go straight to the binary, so MCP stdio passes through
+untouched) and no shell. That does put a Node process between the client and the server, which
+the `canx` section rejected as a *wrapper*: here it decides nothing (no parsing, no policy), and
+npm can't install a native executable as a command any other way. Signals follow the `system()`
+convention: SIGTERM and SIGHUP are forwarded; SIGINT and SIGQUIT only when stdin isn't a
+terminal, since on a terminal the foreground process group delivers them to the binary already
+(forwarding too would turn one Ctrl-C into two). The binary's exit status becomes the
+launcher's; a signal is re-raised (except SIGUSR1, which would start Node's inspector), with
+`128 + n` as the status where Node ignores the signal (SIGPIPE). The launcher puts the binary's
+directory first on the program's `PATH`: a cant that runs `cant run ...` (agent-sh) then finds
+the binary, which composition already grants (`current_exe`), not the launcher, which would need
+Node inside the sandbox.
+
+Rejected: a `postinstall` that downloads or links the binary (scripts are often disabled, and
+it's a download at install time); a symlink `canx -> cant` in the platform package (npm drops
+symlinks); an environment variable naming the binary to start (a second way to choose what runs,
+for whoever sets the environment); always forwarding SIGINT. Publishing: trusted publishing from
+`release.yml` and `channels.yml` (environment `release`), behind the repository variable
+`NPM_PUBLISH`; the first versions were 0.0.0 placeholders published by hand, because a trusted
+publisher can only be added to a package that exists.
+
 ### Signed cans: cosign in CI, sigstore-verify in `cant` (2026-12-06, `cant` 0.0.24, Phase 11.2)
 
 Publishers sign with **cosign 3** (`cosign sign REF@DIGEST`, keyless in CI or with a key); `cant`

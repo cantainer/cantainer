@@ -46,19 +46,26 @@ builds and publishes everything after a maintainer approves.
    job (see "A new crate").
 3. **GitHub release** with the tarballs, packages and checksums; notes from the changelog.
    A version with a `-` (e.g. `0.1.0-rc.1`) is marked as a pre-release.
-4. **Container image**: `packaging/image.sh push` packs the two static binaries from the
+4. **npm**: `packaging/npm-release.sh` builds `@cantainer/canx` and
+   `@cantainer/canx-linux-{x64,arm64}` from the tarballs (`packaging/npm.sh`, checked by
+   `npm-verify.sh`: each binary equals the tarball's, no scripts, exact versions), installs and
+   uses them on the runner (`npm-test.sh`), then publishes through trusted publishing with
+   provenance, platform packages first, `next` dist-tag for pre-releases. Versions already on
+   npm are skipped. **Only a dry run unless the repository variable `NPM_PUBLISH` is `true`**
+   (see "npm" below).
+5. **Container image**: `packaging/image.sh push` packs the two static binaries from the
    tarballs into `ghcr.io/cantainer/cant:VERSION` (and `:latest` for a non-pre-release), one
    index for amd64 and arm64, reproducible from the tag's commit time. `cosign sign` then signs
    it by digest, keyless: the certificate names `release.yml` at this tag.
-5. **APT and RPM repositories**: `packaging/update-repos.sh` adds the packages to
+6. **APT and RPM repositories**: `packaging/update-repos.sh` adds the packages to
    [cantainer/packages](https://github.com/cantainer/packages), regenerates and signs the
    metadata, and pushes; GitHub Pages serves it at <https://cantainer.github.io/packages/>.
-6. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
+7. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
    [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap).
-7. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
+8. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
    `AUR_SSH_KEY` is unset.
 
-Steps 5–7 are skipped for pre-releases. Every step skips or replaces what already exists, so
+Steps 6–8 are skipped for pre-releases. Every step skips or replaces what already exists, so
 after a failure fix the cause and click **Re-run failed jobs**.
 
 ## A new crate
@@ -86,6 +93,40 @@ continues with the rest.
 New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4), `cant-proxy`
 (0.0.18, through publish-new-crates; Trusted Publishing added and `CRATES_TOKEN` deleted
 2026-12-03).
+
+## npm
+
+Three packages, published together at the release's version: `@cantainer/canx` (the launcher,
+commands `canx` and `cant`) and `@cantainer/canx-linux-x64`, `@cantainer/canx-linux-arm64`
+(the static binary). The `npm` CI job builds, installs and dry-runs them on every push.
+
+npm's trusted publishing can be configured only for a package that exists, and a new
+configuration expires unless it publishes within two days. So, once (decided 2026-12-07):
+
+1. Create the npm organization `cantainer` (npmjs.com → Add organization, free plan) if it
+   doesn't exist, and log in: `npm login`.
+2. Publish the placeholders (0.0.0: a README and package.json, no binary, no commands):
+
+   ```sh
+   packaging/npm.sh 0.0.0 - /tmp/npm-placeholders --placeholder
+   for f in /tmp/npm-placeholders/*.tgz; do npm publish "$f" --access public; done
+   ```
+
+3. Within two days before tagging the release that should publish: on npmjs.com, for each of
+   the three packages → Settings → Trusted publishing → GitHub Actions: organization
+   `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release`; and a
+   second entry with workflow `channels.yml`. Then set the repository variable
+   `NPM_PUBLISH` to `true` (Settings → Secrets and variables → Actions → Variables).
+4. Optionally, under each package's Settings, require two-factor authentication and disallow
+   tokens, so only the workflows can publish.
+
+If the npm step fails, fix the cause and re-run the job, or run **channels** for the version:
+both skip what is already on npm. Not yet verified: whether trusted publishing accepts a
+`.tgz` argument to `npm publish` (the docs don't say); if it doesn't, publish from the unpacked
+directory instead.
+
+The unscoped name `canx` belongs to an abandoned 2019 package; a transfer request to npm support
+is planned (decided 2026-12-06), and `canx` would then be a thin alias.
 
 ## One-time setup (done 2026-11-12)
 

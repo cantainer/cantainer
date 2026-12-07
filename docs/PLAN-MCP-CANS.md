@@ -784,7 +784,13 @@ of each before building it):
   Ships as the next minor release (0.0.26). Done 2026-12-07 (0d87e89): names only, a path is
   refused with a hint, the file is found before any pull; the lookup follows `XDG_CONFIG_HOME`
   like approvals and trust (a nested run gains nothing, ARCHITECTURE.md). Coverage 94.89% -> 94.91%.
-- [ ] 11.5 npm packages, launcher and publishing (dry run in CI until the maintainer enables it).
+- [x] 11.5 npm packages, launcher and publishing (dry run in CI until the maintainer enables it).
+  Done 2026-12-07 (910b46f, 3bdfe92, CI and release steps, docs): `@cantainer/canx` +
+  `-linux-x64`/`-arm64`; launcher tests cover every line; CI installs and uses the packages on
+  both architectures and in Fedora 42 and Debian, dry-run publish. Decided 2026-12-07: the
+  launcher puts the binary's directory first on `PATH` (nested cants work); the first versions
+  are 0.0.0 placeholders the maintainer publishes by hand (RELEASING.md "npm"), then trusted
+  publishers and `NPM_PUBLISH=true` within two days before the release.
 - [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
 - [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),
   INSTALL.md (what npm/pip installs give up on Ubuntu, WSL 2 notes, macOS needs a Linux VM),

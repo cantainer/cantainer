@@ -11,11 +11,12 @@ binary under another name for running published cans ([USING-CANS.md](USING-CANS
 | Homebrew (on Linux or WSL) | `brew install cantainer/tap/cantainer` |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
+| Node.js (npm, npx) | [`npx -y @cantainer/canx REF`](#npm) or `npm install -g @cantainer/canx` |
 | A container image | [`COPY --from=ghcr.io/cantainer/cant`](#container-image) in your Dockerfile |
 | Anything else | [static binary](#static-binary) |
 
 Every channel installs the same static binary, built and signed by the
-[release workflow](RELEASING.md), with shell completions and man pages (except cargo). On
+[release workflow](RELEASING.md), with shell completions and man pages (except cargo and npm). On
 Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that network
 allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
 
@@ -64,6 +65,34 @@ brew uninstall cantainer                # remove
 **macOS:** cants need a Linux kernel, so the formula is Linux-only and `brew install` refuses on
 a Mac. Use Cantainer inside a Linux VM ([CONTRIBUTING.md](../CONTRIBUTING.md#setup) has a Lima
 setup).
+
+## npm
+
+For MCP clients and anyone who has Node.js (18 or newer) on Linux:
+
+```sh
+npx -y @cantainer/canx server-memory     # run a can, as an MCP client would
+npm install -g @cantainer/canx           # or install `canx` and `cant` as commands
+```
+
+In an MCP client's configuration, pin the version, so an update is your choice:
+`{"command": "npx", "args": ["-y", "@cantainer/canx@X.Y.Z", "server-memory"]}`.
+
+`@cantainer/canx` is a small launcher (Node built-ins only, no install scripts, no downloads)
+that starts the static binary from `@cantainer/canx-linux-x64` or `@cantainer/canx-linux-arm64`,
+which npm picks for your machine. That binary is the release's, byte for byte (checked when the
+packages are built), published with npm provenance by the release workflow. What an npm install
+gives up:
+
+- **Ubuntu 24.04 and later:** the binary lives in a directory you can write, so it can't get the
+  AppArmor profile the `.deb` loads, and network allow lists aren't enforced. `canx` refuses a can
+  with an allow list there unless you pass `--allow-ports-only`; install the `.deb` for those.
+- **Linux only.** On macOS and Windows `canx` says so and exits; run it in a Linux VM (or WSL 2).
+- **No shell completions or man pages.** `cant completions` and `cant man` write them.
+- `--omit=optional` leaves out the binary; `canx` then names the missing package.
+
+A cant that runs other cants (such as `agent-sh`) works: the launcher puts the binary's
+directory first on the program's `PATH`, so a nested `cant` is the binary, not the launcher.
 
 ## Static binary
 
