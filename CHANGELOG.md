@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.26] - 2026-12-07
+
 ### Added
 
 - **`cant install [--dir DIR] [--system] [--force]`** copies this `cant` to `~/.local/bin` with
@@ -597,7 +599,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.25...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.26...HEAD
+[0.0.26]: https://github.com/cantainer/cantainer/compare/v0.0.25...v0.0.26
 [0.0.25]: https://github.com/cantainer/cantainer/compare/v0.0.24...v0.0.25
 [0.0.24]: https://github.com/cantainer/cantainer/compare/v0.0.23...v0.0.24
 [0.0.23]: https://github.com/cantainer/cantainer/compare/v0.0.22...v0.0.23
