@@ -22,6 +22,11 @@ Security-relevant changes are listed under **Security**.
   `@cantainer/canx-linux-x64` or `-arm64`, byte for byte; no install scripts, no downloads. See
   docs/INSTALL.md.
 
+- **PyPI packages**: `uvx --from canx cant install` puts the native `cant` and `canx` on `PATH`
+  (Linux, x86_64 and arm64); `uvx canx REF` runs a can without installing, and `pipx install
+  canx` / `uv tool install canx` work too. The wheels hold the release's static binary, byte for
+  byte, as the `canx` command; `pip install cantainer` installs the same. See docs/INSTALL.md.
+
 ### Changed
 
 - **`--approve-if-within` takes a policy name, not a file** (breaking). `--approve-if-within

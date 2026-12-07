@@ -827,7 +827,11 @@ of each before building it):
     installed binary. Docs: INSTALL.md (npm and PyPI sections lead with install), AGENTS.md
     and USING-CANS.md MCP configs (`canx`), ARCHITECTURE.md (the launcher becomes the
     fallback), CHANGELOG. Ships in 0.0.26, before 11.6. Propose the details before building.
-- [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
+- [x] 11.6 PyPI wheels and publishing (TestPyPI first). **Done 2026-12-07** (`packaging/wheels.py`,
+  `wheels-test.sh`, CI `pypi`/`pypi-arm64`, release.yml/channels.yml steps, `testpypi.yml`;
+  shim and builder 100% line and branch coverage). Added to the design: a `py3-none-any`
+  fallback wheel that refuses with 125, and `cantainer` as a wheel requiring `canx==V`. The
+  maintainer sets up the pending publishers (RELEASING.md "PyPI"), then a TestPyPI run for 0.0.25.
 - [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),
   INSTALL.md (what npm/pip installs give up on Ubuntu, WSL 2 notes, macOS needs a Linux VM),
   USING-CANS.md, SECURITY.md (trust policy, approvals, fail closed), RELEASING.md (first-time

@@ -12,13 +12,14 @@ binary under another name for running published cans ([USING-CANS.md](USING-CANS
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
 | Node.js (npm, npx) | [`npx -y -p @cantainer/canx cant install`](#npm) (puts `cant` and `canx` in `~/.local/bin`) |
+| Python (pip, pipx, uv) | [`uvx --from canx cant install`](#pypi) (puts `cant` and `canx` in `~/.local/bin`) |
 | A container image | [`COPY --from=ghcr.io/cantainer/cant`](#container-image) in your Dockerfile |
 | Anything else | [static binary](#static-binary) |
 
 Every channel installs the same static binary, built and signed by the
-[release workflow](RELEASING.md), with shell completions and man pages (except cargo and npm). On
-Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that network
-allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
+[release workflow](RELEASING.md), with shell completions and man pages (except cargo, npm and
+PyPI). On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
+network allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
 
 ## Debian and Ubuntu (APT)
 
@@ -102,6 +103,32 @@ copies that file, it downloads nothing. What an npm install gives up:
 
 A cant that runs other cants (such as `agent-sh`) works either way: through the launcher, the
 binary's directory comes first on the program's `PATH`, so a nested `cant` is the binary.
+
+## PyPI
+
+For MCP clients and anyone who has Python (3.8 or newer) on Linux. The `canx` wheel holds the
+static binary as the `canx` command itself; `cant install` copies it onto your `PATH`:
+
+```sh
+uvx --from canx cant install               # cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)
+sudo ~/.local/bin/cant install --system    # optional: /usr/local/bin, with the AppArmor profile
+```
+
+An MCP client's configuration then names the command: `{"command": "canx", "args":
+["server-memory"]}`. **Try it without installing:** `uvx canx server-memory` (or `pipx run canx
+server-memory`); the binary runs directly, with no Python process in between.
+
+`uv tool install canx` and `pipx install canx` work too: `canx` is the binary, and `cant` a
+small Python script that starts it. A cant that runs `cant` itself (such as `agent-sh`) then
+finds that script, which can't run inside the sandbox (no Python there): use `cant install`
+for those. Don't mix the two in one directory: `cant install` refuses to replace the tool's
+`cant` script (it says so; `--force` replaces it).
+
+The wheels are built from the release tarballs, byte for byte, and published with PyPI
+attestations by the release workflow; `pip install cantainer` installs the same `canx`. The
+limits are npm's above: host allow lists on Ubuntu 24.04 and later need `cant install
+--system`; Linux only (elsewhere pip and uv install a fallback that says so and exits); no
+shell completions or man pages (`cant completions`, `cant man`).
 
 ## Static binary
 

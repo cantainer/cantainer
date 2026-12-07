@@ -414,6 +414,26 @@ the installed `cant` (a `PATH` search and a 15 MB read on every `npx` run, and t
 would inspect binaries outside its package; `cant install` reports versions instead);
 self-update (a separate decision).
 
+### PyPI wheels: the binary as the command (2026-12-07, Phase 11.6)
+
+`packaging/wheels.py` (Python standard library only) writes the wheels from the release
+tarballs; nothing is compiled. The `canx` wheel for each architecture holds the static binary as
+`canx-V.data/scripts/canx`, which pip, pipx and uv install as the `canx` command itself, as Ruff
+and uv ship theirs: no Python process between an MCP client and the program. `cant` is a console
+script (`canx/__init__.py`, about 40 lines) that finds that binary next to itself and
+`os.execv`s it with `argv[0] = "cant"`, so the 11 MB binary is stored once. The binary is
+static, so one wheel per architecture carries both the manylinux (glibc) and musllinux tags.
+A `py3-none-any` wheel, which installers pick only where no Linux wheel fits, makes both
+commands say why (another OS, or a pip too old for these tags) and exit 125, as the npm launcher
+does. `cantainer` is a wheel that only requires `canx==V`, so both names install the same thing.
+Wheels are reproducible (fixed timestamps, sorted entries, explicit modes) and checked against
+the tarballs before upload; `pypa/gh-action-pypi-publish` uploads them with attestations.
+
+Rejected: maturin (it would build the binary again instead of shipping the release's); the
+binary twice (as `canx` and `cant`: wheels can't hold symlinks); a Python launcher for `canx`
+(the npm launcher's costs, without npm's reason); an sdist (it could build nothing useful); a
+shell script for `cant` (POSIX `sh` can't set `argv[0]`).
+
 ### Signed cans: cosign in CI, sigstore-verify in `cant` (2026-12-06, `cant` 0.0.24, Phase 11.2)
 
 Publishers sign with **cosign 3** (`cosign sign REF@DIGEST`, keyless in CI or with a key); `cant`
