@@ -284,10 +284,12 @@ struct RunOptions {
     allow_loopback: bool,
 
     /// For a can from a registry that isn't approved yet: run it without asking if everything
-    /// it asks for is within POLICY (for agents and CI; see docs/USING-CANS.md), refuse
-    /// otherwise. Nothing is stored: each run checks again
-    #[arg(long, value_name = "POLICY")]
-    approve_if_within: Option<PathBuf>,
+    /// it asks for is within the policy NAME, refuse otherwise (for agents and CI; see
+    /// docs/USING-CANS.md). The policy is ~/.config/cantainer/approve/NAME.toml or
+    /// /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is
+    /// stored: each run checks again
+    #[arg(long, value_name = "NAME", value_parser = policy_name)]
+    approve_if_within: Option<String>,
 
     /// For a can from a registry: never download; run only what is in the store
     #[arg(long, conflicts_with = "refresh")]
@@ -735,6 +737,52 @@ fn parse_allow_host(s: &str) -> Result<cant_manifest::net::UserHost, String> {
     cant_manifest::net::UserHost::parse(s)
 }
 
+/// Where administrators put approval policies for all users.
+const SYSTEM_APPROVE_DIR: &str = "/etc/cantainer/approve";
+
+/// `--approve-if-within NAME`: a policy name, never a path. A policy must be in a place no
+/// cant can write (CANS.md §5); a path would let whoever writes the command line write the
+/// policy too.
+fn policy_name(s: &str) -> Result<String, String> {
+    let valid = |s: &str| {
+        let mut chars = s.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+            && !s.ends_with(".toml")
+    };
+    if valid(s) {
+        return Ok(s.to_string());
+    }
+    let stem = Path::new(s)
+        .file_stem()
+        .and_then(|f| f.to_str())
+        .filter(|f| valid(f))
+        .unwrap_or("NAME");
+    Err(format!(
+        "takes a policy name, not a file: put the policy in \
+         ~/.config/cantainer/approve/{stem}.toml and pass {stem}"
+    ))
+}
+
+/// The file of the approval policy `name`: in `config` (the user's configuration directory,
+/// a protected path) or else in `system`.
+fn find_within(name: &str, config: &Path, system: &Path) -> Result<PathBuf, String> {
+    let places = [
+        config
+            .join("cantainer/approve")
+            .join(format!("{name}.toml")),
+        system.join(format!("{name}.toml")),
+    ];
+    if let Some(file) = places.iter().find(|f| f.exists()) {
+        return Ok(file.clone());
+    }
+    Err(format!(
+        "no approval policy named {name} (looked for {} and {})",
+        places[0].display(),
+        places[1].display()
+    ))
+}
+
 /// Hosts the user added on the command line: `--allow-host` entries and `--allow-loopback`.
 type NetFlags<'a> = (&'a [cant_manifest::net::UserHost], bool);
 
@@ -820,6 +868,14 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     } else {
         Fetch::Missing
     };
+    // Found before anything is pulled, so a misspelt name fails at once.
+    let within = match &args.opts.approve_if_within {
+        Some(name) => {
+            let config = cant_policy::Xdg::from_env(&home_dir()?).config;
+            Some(find_within(name, &config, Path::new(SYSTEM_APPROVE_DIR)).map_err(Failure::new)?)
+        }
+        None => None,
+    };
     let (found, ctx, mut plan, skipped) = prepare(
         &args.cant,
         &args.args,
@@ -842,7 +898,7 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     let outermost = std::env::var_os(POLICY_ENV).is_none() && !supervised;
     if from_registry {
         // Checked by the supervisor and again by the `cant` it starts, which never asks.
-        let within = args.opts.approve_if_within.as_deref();
+        let within = within.as_deref();
         require_approval(&args.cant, &found.manifest, &ctx, outermost, within)?;
     }
     if outermost {
@@ -1324,7 +1380,13 @@ fn require_approval(
         };
         return policy
             .check(&record, &rights, &resolve, hosts_enforced(&rights))
-            .map_err(|why| Failure::new(format!("{name} {why} (not within {})", file.display())));
+            .map_err(|why| {
+                let policy = file.file_stem().unwrap_or_default().to_string_lossy();
+                Failure::new(format!(
+                    "{name} {why} (not within policy {policy}, {})",
+                    display_path(file, home)
+                ))
+            });
     }
     let hint = format!("approve it first: cant approve {name}");
     if !may_ask {
@@ -1948,6 +2010,69 @@ fn check(out: &mut String) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_policies_are_names_never_paths() {
+        for ok in ["agent", "ci-2", "team.strict", "A_b"] {
+            assert_eq!(policy_name(ok), Ok(ok.to_string()));
+        }
+        for (bad, hint) in [
+            ("./p.toml", "approve/p.toml and pass p"),
+            ("/abs/agent", "approve/agent.toml and pass agent"),
+            ("p.toml", "approve/p.toml and pass p"),
+            ("a/b", "approve/b.toml and pass b"),
+            ("..", "approve/NAME.toml and pass NAME"),
+            (".hidden", "approve/NAME.toml and pass NAME"),
+            ("", "approve/NAME.toml and pass NAME"),
+            ("x y", "approve/NAME.toml and pass NAME"),
+        ] {
+            let e = policy_name(bad).expect_err(bad);
+            assert!(
+                e.starts_with("takes a policy name, not a file"),
+                "{bad}: {e}"
+            );
+            assert!(e.ends_with(hint), "{bad}: {e}");
+        }
+        // On the command line, for `cant run` and `canx` alike (after the reference, an
+        // option is the program's).
+        let Err(e) = Cli::try_parse_from(["cant", "run", "--approve-if-within", "./p.toml", "x"])
+        else {
+            panic!("a path was accepted");
+        };
+        let e = e.to_string();
+        assert!(e.contains("takes a policy name"), "{e}");
+        assert!(CanxCli::try_parse_from(["canx", "--approve-if-within", "./p.toml", "x"]).is_err());
+        let c = CanxCli::try_parse_from(["canx", "x", "--approve-if-within", "./p.toml"])
+            .expect("the program's option");
+        assert!(c.x.opts.approve_if_within.is_none());
+        let c =
+            CanxCli::try_parse_from(["canx", "--approve-if-within", "agent", "x"]).expect("parse");
+        assert_eq!(c.x.opts.approve_if_within.as_deref(), Some("agent"));
+    }
+
+    #[test]
+    fn approval_policies_are_found_in_the_user_then_the_system_directory() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path().join("config");
+        let system = dir.path().join("system");
+        let user_file = config.join("cantainer/approve/agent.toml");
+        let system_file = system.join("agent.toml");
+        let e = find_within("agent", &config, &system).expect_err("none yet");
+        assert_eq!(
+            e,
+            format!(
+                "no approval policy named agent (looked for {} and {})",
+                user_file.display(),
+                system_file.display()
+            )
+        );
+        std::fs::create_dir_all(&system).expect("mkdir");
+        std::fs::write(&system_file, "[allow]\n").expect("write");
+        assert_eq!(find_within("agent", &config, &system), Ok(system_file));
+        std::fs::create_dir_all(user_file.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&user_file, "[allow]\n").expect("write");
+        assert_eq!(find_within("agent", &config, &system), Ok(user_file));
+    }
 
     #[test]
     fn canx_options_stop_at_the_reference() {
