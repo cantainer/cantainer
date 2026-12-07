@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Build the npm packages from the release tarballs: @cantainer/canx (the launcher, with the
+# `canx` and `cant` commands) and @cantainer/canx-linux-{x64,arm64} (the static binary).
+#
+#   packaging/npm.sh VERSION DIST OUT              # from DIST/cant-vVERSION-*-linux-musl.tar.gz
+#   packaging/npm.sh 0.0.0 - OUT --placeholder     # the one-time placeholders (docs/RELEASING.md)
+#
+# Writes OUT/cantainer-canx-VERSION.tgz, OUT/cantainer-canx-linux-x64-VERSION.tgz and
+# OUT/cantainer-canx-linux-arm64-VERSION.tgz (`npm pack`: fixed timestamps, so reproducible),
+# then checks them with packaging/npm-verify.sh. No lifecycle scripts, no downloads: the binary
+# in each platform package is the one in the release tarball, byte for byte.
+set -euo pipefail
+umask 022
+
+version="${1:?usage: packaging/npm.sh VERSION DIST OUT [--placeholder]}"
+dist="${2:?missing DIST}"
+out="${3:?missing OUT}"
+placeholder=false
+case "${4:-}" in
+"") ;;
+--placeholder) placeholder=true ;;
+*) echo "npm.sh: unknown option ${4}" >&2; exit 2 ;;
+esac
+root="$(cd "$(dirname "$0")/.." && pwd)"
+
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  echo "npm.sh: '$version' is not a version" >&2
+  exit 2
+fi
+if $placeholder && [ "$version" != 0.0.0 ]; then
+  echo "npm.sh: placeholders are version 0.0.0" >&2
+  exit 2
+fi
+command -v npm > /dev/null || { echo "npm.sh: npm is not installed" >&2; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+
+# The fields every package.json shares, as JSON object members.
+common() { # common DESCRIPTION
+  cat <<EOF
+  "description": "$1",
+  "license": "MIT OR Apache-2.0",
+  "homepage": "https://github.com/cantainer/cantainer#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cantainer/cantainer.git",
+    "directory": "packaging/npm"
+  },
+  "bugs": "https://github.com/cantainer/cantainer/issues",
+EOF
+}
+
+pack() { # pack DIR
+  (cd "$1" && npm pack --pack-destination "$out" --silent > /dev/null)
+}
+
+platforms=("x64 x86_64" "arm64 aarch64")
+
+for p in "${platforms[@]}"; do
+  read -r cpu triple <<< "$p"
+  pkg="$work/canx-linux-$cpu"
+  mkdir -p "$pkg"
+  if $placeholder; then
+    description="Placeholder for the static cant binary for Linux $triple; the first release is 0.0.26"
+    files='[]'
+  else
+    description="The static cant binary for Linux $triple, started by @cantainer/canx"
+    files='["bin/cant", "LICENSE-MIT", "LICENSE-APACHE"]'
+    name="cant-v$version-$triple-unknown-linux-musl"
+    tar -xzf "$dist/$name.tar.gz" -C "$work" "$name/cant" "$name/LICENSE-MIT" "$name/LICENSE-APACHE"
+    mkdir -p "$pkg/bin"
+    install -m 755 "$work/$name/cant" "$pkg/bin/cant"
+    install -m 644 "$work/$name/LICENSE-MIT" "$work/$name/LICENSE-APACHE" "$pkg/"
+  fi
+  {
+    printf '{\n  "name": "@cantainer/canx-linux-%s",\n  "version": "%s",\n' "$cpu" "$version"
+    common "$description"
+    printf '  "os": ["linux"],\n  "cpu": ["%s"],\n  "files": %s\n}\n' "$cpu" "$files"
+  } > "$pkg/package.json"
+  printf '# @cantainer/canx-linux-%s\n\n%s.\nInstall [@cantainer/canx](https://www.npmjs.com/package/@cantainer/canx) instead.\n' \
+    "$cpu" "$description" > "$pkg/README.md"
+  pack "$pkg"
+done
+
+main="$work/canx"
+mkdir -p "$main"
+if $placeholder; then
+  {
+    printf '{\n  "name": "@cantainer/canx",\n  "version": "0.0.0",\n'
+    common "Placeholder: cant and canx, Cantainer's sandbox for executables; the first release is 0.0.26"
+    printf '  "files": []\n}\n'
+  } > "$main/package.json"
+  printf '# @cantainer/canx\n\nA placeholder. The first release is 0.0.26: see https://github.com/cantainer/cantainer.\n' \
+    > "$main/README.md"
+else
+  cp -R "$root/packaging/npm/bin" "$root/packaging/npm/lib" "$main/"
+  chmod 755 "$main"/bin/*.js
+  install -m 644 "$root/packaging/npm/README.md" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$main/"
+  {
+    printf '{\n  "name": "@cantainer/canx",\n  "version": "%s",\n' "$version"
+    common "Run signed, sandboxed programs (cans) on Linux: canx REF, by default you can't"
+    cat <<EOF
+  "keywords": ["sandbox", "landlock", "seccomp", "mcp", "security"],
+  "bin": {
+    "canx": "bin/canx.js",
+    "cant": "bin/cant.js"
+  },
+  "files": ["bin/", "lib/", "LICENSE-MIT", "LICENSE-APACHE"],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@cantainer/canx-linux-x64": "$version",
+    "@cantainer/canx-linux-arm64": "$version"
+  }
+}
+EOF
+  } > "$main/package.json"
+fi
+pack "$main"
+
+if $placeholder; then
+  ls -1 "$out"/cantainer-canx*-0.0.0.tgz
+else
+  "$root/packaging/npm-verify.sh" "$version" "$dist" "$out"
+fi
