@@ -6,7 +6,8 @@
 #
 # Checks: `canx` and `cant` start (argv0 reaches the binary), the sandbox works and refuses a
 # protected path, exit statuses pass through, a nested `cant` inside a cant finds the binary
-# rather than the launcher, and `npm exec` (what `npx` runs) works from the packed files.
+# rather than the launcher, `npm exec` (what `npx` runs) works from the packed files, and
+# `cant install` from there puts a working `cant` and `canx` in a directory.
 set -euo pipefail
 
 version="${1:?usage: packaging/npm-test.sh VERSION OUT}"
@@ -60,5 +61,16 @@ printf '%s\n' "$nested" | grep -qx hello || fail "nested: $nested"
 step "npm exec (npx) from the packed files"
 got="$(npm exec --yes --package="$main" --package="$platform" -- canx --version)"
 printf '%s\n' "$got" | grep -q "$version" || fail "npm exec canx --version: $got"
+
+step "cant install puts the native binary and canx in a directory"
+ibin="$(mkdir -p "$work/bin" && cd "$work/bin" && pwd -P)"
+npm exec --yes --package="$main" --package="$platform" -- cant install --dir "$ibin" > "$work/installed.txt" ||
+  fail "cant install: $(cat "$work/installed.txt")"
+grep -q "installed cant $version in $ibin" "$work/installed.txt" || fail "cant install said: $(cat "$work/installed.txt")"
+[ "$(readlink "$ibin/canx")" = cant ] || fail "canx isn't a link to cant"
+grep -aq "cantainer-version=$version" "$ibin/cant" || fail "no version marker in the installed cant"
+"$ibin/canx" --help | grep -q "^Usage: canx" || fail "installed canx --help"
+[ "$(cd "$work/proj" && "$ibin/cant" run cat notes.txt)" = hello ] || fail "installed cant run cat"
+"$ibin/cant" install --dir "$ibin" | grep -q "(this one)" || fail "reinstalling over itself"
 
 step "all passed ($(uname -m), node $(node --version), npm $(npm --version))"

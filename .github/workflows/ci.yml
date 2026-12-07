@@ -149,6 +149,23 @@ jobs:
           test ! -e /etc/apparmor.d/cant.usr.lib.cant-ci.cant
           "$bin" check > check.txt
           grep -q "Ubuntu's AppArmor" check.txt
+      - name: cant install --system copies cant and gives the copy its profile
+        # The user install first, then the system install from that copy (as INSTALL.md says
+        # for npm). /usr/local/bin is writable by others on GitHub's runners, so it is refused
+        # here; a directory only root can write is used instead.
+        run: |
+          "target/$TARGET/release/cant" install --dir "$RUNNER_TEMP"
+          ! sudo "$RUNNER_TEMP/cant" install --system 2> err.txt
+          cat err.txt
+          grep -q "won't install into /usr/local/bin" err.txt
+          sudo install -d -m 755 /usr/lib/cant-system
+          sudo "$RUNNER_TEMP/cant" install --system --dir /usr/lib/cant-system | tee out.txt
+          grep -q "loaded AppArmor profile cant-usr-lib-cant-system-cant" out.txt
+          test "$(readlink /usr/lib/cant-system/canx)" = cant
+          /usr/lib/cant-system/canx --version | grep -q "^canx "
+          /usr/lib/cant-system/cant check | tee check.txt
+          grep -q "host allowlists are enforced" check.txt
+          sudo /usr/lib/cant-system/cant setup apparmor --remove
       - name: A cant others can write gets no profile
         run: |
           d=$(mktemp -d); sudo chown root:root "$d"; sudo chmod 777 "$d"
