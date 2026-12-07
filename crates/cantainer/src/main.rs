@@ -11,6 +11,7 @@ mod build;
 mod canx;
 mod catalog;
 mod compose;
+mod install;
 mod netinfo;
 mod netjoin;
 #[cfg(target_os = "linux")]
@@ -50,7 +51,7 @@ const EXIT_NOT_FOUND: u8 = 127;
 #[derive(Debug, Parser)]
 #[command(
     name = "cant",
-    version,
+    version = install::own_version(),
     about = "Run executables as least-privilege capsules. By default, you can't.",
     after_help = "There is no cantainerd. No daemon. You cant."
 )]
@@ -212,6 +213,22 @@ enum Command {
     },
     /// Check whether this kernel can sandbox cants
     Check,
+    /// Put this cant on PATH: copy it to ~/.local/bin (or --dir), with canx next to it.
+    /// For npm, PyPI and tarball installs; packages need no install step
+    Install {
+        /// The directory to install into (default: ~/.local/bin, or /usr/local/bin with
+        /// --system)
+        #[arg(long, value_name = "DIR")]
+        dir: Option<PathBuf>,
+        /// Install for every user (as root: `sudo ~/.local/bin/cant install --system`): into a
+        /// directory only root can write, with the AppArmor profile Ubuntu needs before host
+        /// allow lists can be enforced
+        #[arg(long)]
+        system: bool,
+        /// Replace an older or a newer cant, or another program called cant or canx
+        #[arg(long)]
+        force: bool,
+    },
     /// Set up what cant needs from the system (run with sudo)
     Setup {
         #[command(subcommand)]
@@ -384,7 +401,7 @@ struct XArgs {
 #[derive(Debug, Parser)]
 #[command(
     name = "canx",
-    version,
+    version = install::own_version(),
     override_usage = "canx [OPTIONS] <REF> [ARGS]...",
     about = "Run a published can. By default, you can't.",
     after_help = "canx REF is cant x REF. Everything canx says goes to stderr; stdin and \
@@ -488,6 +505,7 @@ fn main() -> ExitCode {
         Command::Setup {
             what: Setup::Apparmor { print, remove },
         } => setup_apparmor(print, remove, &mut out),
+        Command::Install { dir, system, force } => install_command(dir, system, force, &mut out),
         Command::Proxy {
             allow,
             listen,
@@ -1921,6 +1939,26 @@ fn proxy(
     let _server = cant_proxy::Proxy::new(rules, log).serve(listener);
     let _ = signals.forever().next();
     eprintln!("cant proxy: stopped");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn install_command(
+    dir: Option<PathBuf>,
+    system: bool,
+    force: bool,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let source = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| Failure::new(format!("can't find this program's path: {e}")))?;
+    let request = install::Request {
+        source,
+        dir,
+        system,
+        force,
+    };
+    let said = install::install(&install::Host::real(), &request).map_err(Failure::new)?;
+    outln!(out, "{}", said.trim_end());
     Ok(ExitCode::SUCCESS)
 }
 

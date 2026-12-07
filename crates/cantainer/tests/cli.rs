@@ -235,3 +235,66 @@ fn canx_runs_only_published_cans() {
         text(&o.stderr)
     );
 }
+
+#[test]
+fn install_copies_the_real_binary_and_links_canx() {
+    use std::os::unix::fs::MetadataExt;
+    if std::fs::metadata("/proc/self").is_ok_and(|m| m.uid() == 0) {
+        return; // as root, `cant install` wants --system
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let home = std::fs::canonicalize(dir.path()).expect("canonical");
+    // The marker `cant install` reads, in the binary itself.
+    let bytes = std::fs::read(CANT).expect("read cant");
+    let marker = format!("\0cantainer-version={}\0", env!("CARGO_PKG_VERSION"));
+    assert!(
+        bytes.windows(marker.len()).any(|w| w == marker.as_bytes()),
+        "no version marker in {CANT}"
+    );
+    let o = run(&mut cant(&home, &["install"]));
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let bin = home.join(".local/bin");
+    let said = text(&o.stdout);
+    assert!(
+        said.contains(&format!(
+            "installed cant {} in {}",
+            env!("CARGO_PKG_VERSION"),
+            bin.display()
+        )) && said.contains("isn't on PATH"),
+        "{said}"
+    );
+    assert_eq!(std::fs::read(bin.join("cant")).expect("copy"), bytes);
+    // The copy runs, and canx dispatches through the link.
+    let o = run(&mut command(&bin.join("canx"), &home, &["--help"]));
+    assert!(
+        text(&o.stdout).contains("Usage: canx"),
+        "{}",
+        text(&o.stdout)
+    );
+    let o = run(&mut command(&bin.join("cant"), &home, &["--version"]));
+    assert_eq!(
+        text(&o.stdout),
+        format!("cant {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    // Again: already there. The copy installing itself: this one.
+    let o = run(&mut cant(&home, &["install"]));
+    assert!(
+        text(&o.stdout).contains("is already installed"),
+        "{}",
+        text(&o.stdout)
+    );
+    let o = run(&mut command(&bin.join("cant"), &home, &["install"]));
+    assert!(
+        text(&o.stdout).contains("(this one)"),
+        "{}",
+        text(&o.stdout)
+    );
+    // --system as a user is refused with 125.
+    let o = run(&mut cant(&home, &["install", "--system"]));
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("needs root"),
+        "{}",
+        text(&o.stderr)
+    );
+}
