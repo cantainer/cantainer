@@ -792,7 +792,9 @@ of each before building it):
   launcher puts the binary's directory first on `PATH` (nested cants work); the first versions
   are 0.0.0 placeholders the maintainer publishes by hand (RELEASING.md "npm"), then trusted
   publishers and `NPM_PUBLISH=true` within two days before the release.
-- [ ] 11.5b **Next (maintainer, 2026-12-07): npm and PyPI as install channels.** Running every
+- [x] 11.5b **Done 2026-12-07** (`cant install`; deviations: the launcher version warning was
+  dropped, see ARCHITECTURE.md "cant install"; `--dir` must exist unless it is the default
+  `~/.local/bin`). npm and PyPI as install channels (maintainer, 2026-12-07). Running every
   command through the Node launcher puts a Node process between an MCP client and the server
   (what the `canx` section of ARCHITECTURE.md rejected for a wrapper), costs a Node start per
   run, and can never get the AppArmor profile: on Ubuntu ≥ 24.04 a binary in `node_modules` (or
@@ -925,7 +927,9 @@ CI green and docs):
   - **Spike done 2026-12-07** (AI-CANS.md "13.1 spike results", dev/spikes/ai): works
     unchanged, no measurable inference cost at equal thread counts; findings F1-F6 (pack
     refuses `$ORIGIN/../lib`, xz pass over the model, CPU topology hidden, two copies for
-    `./x.can`) await the maintainer.
+    `./x.can`) and recommended fixes R1-R5 (R1-R3 small, could join 0.0.26; R4 a default
+    read of `/sys/devices/system/cpu`, to decide) plus "Packing a model today" await the
+    maintainer.
     A spike: llama.cpp (static or with its libraries, CPU only) packed with `cant pack` and a
     small GGUF, run under the current sandbox on amd64 and arm64. What do seccomp and Landlock
     refuse (CPU-feature probes in `/proc` and `/sys`, huge pages, thread affinity)? What does

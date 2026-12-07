@@ -157,6 +157,137 @@ On a cold start it is about 1.3 s of the arm64 runner's 1.9 s to the first token
 affinity, a static build (not needed: the shared build packed fine with `$ORIGIN`), and pulling
 from a registry.
 
+### Recommended fixes (proposals; none is built)
+
+These are ordered by value against size. R1-R3 are small, generic and backward compatible, and
+could join 0.0.26. R4 is a decision first. R5 needs no change to `cant`.
+
+- **R1 (F1): normalize library paths in `cant pack`, and validate before compressing.** A bug fix.
+  - **Paths:** in `Files::closure` (`crates/cant-pack/src/pack.rs`, the `r.found` loop), replace
+    each found library's parent directory with its canonical form before `self.add` and before
+    the parent joins `library_path`. Keep the file name, which may be a soname link. Canonical
+    (physical) rather than lexical normalization is how the kernel resolves the `..` when the
+    loader opens the path: with `bin` a symlink, `bin/../lib` is not `lib`. The result must still
+    fall under the staging root or sysroot, as `Files::rel` already requires.
+  - **Order:** check every path in `files.map` with the tree's path rules before the loop that
+    calls `put_file_compressed`, so a bad path fails in milliseconds and not after the
+    compression. This could be a `tree::validate_path` split out of `Tree::validate`.
+  - **Tests:** a staged program with RUNPATH `$ORIGIN/../lib` packs, and its `library_path` is
+    `opt/x/lib`. A `bin` symlink resolves the way the kernel would. A path whose `..` climbs out
+    of the staging root is refused before any blob is written.
+- **R2 (F2): don't compress what won't compress.** Generic, with no model-specific code.
+  - **Where:** in `put_compressed` (`crates/cant-pack/src/layout.rs`), for files over a threshold
+    (say 64 MiB).
+  - **How:** first compress a sample (three 1 MiB slices: start, middle and end) at the same
+    preset. If the sample stays above the existing 90% bar, store the file raw at once.
+  - **Effect:** the 640 MB GGUF packs in seconds instead of 5-8 minutes and about 680 MiB of RSS.
+  - **Risk:** a misjudged sample just leaves a compressible file raw. The can is still valid and
+    only bigger, and the format doesn't change (raw layers exist today).
+  - **Tests:** an incompressible 65 MiB file is stored raw without a full xz pass. A
+    compressible one is still compressed. The threshold boundary.
+- **R3 (F6): no second full copy when installing a local can.**
+  - **Where:** in `install` (`crates/cant-pack/src/install.rs`, the raw-blob `store.put_file`
+    branch).
+  - **How:** try a reflink (`FICLONE`, `rustix::fs::ioctl_ficlone`, rustix 1.1.6) into the
+    store's temporary file, then check the digest as now. Fall back to copying.
+  - **Effect:** btrfs and XFS share the blocks copy-on-write; ext4 keeps copying. The hash, about
+    2-3 s for 640 MB, stays: it is the verification.
+  - **Not a hard link:** the `.can` directory is the user's and writable. A hard link would make
+    the store object the same inode, so a later write to the `.can` would change the store.
+  - **Tests:** a can on a reflink filesystem (a loop-mounted btrfs image in the sandbox CI job,
+    or skipped where unavailable) installs with shared extents (`FIEMAP` or `filefrag`). The
+    fallback copies.
+- **R4 (F3): read access to `/sys/devices/system/cpu` for every cant.** This needs the
+  maintainer's decision.
+  - **Evidence:** granting it alone gives back native's thread choice (12 of 12 on OrbStack).
+    With it, nothing tries `/proc/stat` any more: glibc counts CPUs from `online` and
+    `possible`, and llama.cpp detects physical cores from `cpu*/topology`. `online` and
+    `possible` without `topology` give 6 of 12.
+  - **What it exposes:** CPU count, topology, caches and frequency limits. A program can already
+    learn most of that from `sched_getaffinity` and `sysconf`.
+  - **Not recommended:** `/proc/stat` as a default. Its per-IRQ interrupt counts are a known
+    keystroke-timing side channel, and it isn't needed once `/sys/devices/system/cpu` is
+    readable. Also not `/proc/cpuinfo`: it isn't needed (llama.cpp falls back) and it helps
+    fingerprinting.
+  - **How:** one more entry in `RUNTIME_READ` (`crates/cant-launch/src/lib.rs`), shown by
+    `--explain`, with a sandbox test: `nproc` inside a cant equals `nproc` outside.
+  - **Without R4:** recipes add `fs.ro = ["/sys/devices/system/cpu"]` themselves (see below).
+- **R5 (F4, F5): no change to `cant`.**
+  - F4 goes into 13.6: memory limits must count the engine's anonymous copy of the weights, which
+    is about the model's size on arm64.
+  - F5 is documented in the recipe notes: the `AF_UNIX`/`/etc/passwd` refusals are harmless, and
+    granting `/etc/passwd` or passing `HOME` isn't needed.
+
+### Packing a model today (recommendation, until 13.2)
+
+The recommendation is one can per engine and model, made with `cant pack` from a staged
+directory. Use `cant build` once 13.2 lets a Canfile list pinned resources; until then a Canfile
+can't fetch both the engine and the model.
+
+1. **Build the engine for portability, without a downloader.**
+   - **CMake flags:** `GGML_NATIVE=OFF`, so the can runs on any CPU of the architecture, and
+     `LLAMA_OPENSSL=OFF` (no `-hf` downloads). Build only the tools the can runs.
+   - **CPU-variant backends:** don't use `GGML_BACKEND_DL`/`GGML_CPU_ALL_VARIANTS` yet. They load
+     backends relative to the executable, and in a can `/proc/self/exe` is the loader. That is
+     untested.
+2. **Lay the libraries out with `$ORIGIN`.** Until R1, put them next to the binaries with
+   RUNPATH `$ORIGIN` (`patchelf --set-rpath '$ORIGIN'`), as llama.cpp's own release archives do.
+   A static build also works.
+3. **Pin the model by digest and put it inside the can.**
+   - **Fetch:** download a specific revision and check its sha256 before staging, then
+     `[pack] include` it. Include its license file too.
+   - **Locate it:** point the engine at `$CAN/...` in `entrypoint.args`.
+   - **Why inside:** the can is then complete and signed, runs offline after one pull, and the
+     user can't swap the weights by accident.
+   - **What it costs:** nothing in duplication. The GGUF is stored raw, so its layer is the file
+     itself, named by its sha256. The same model in another can, version or architecture is the
+     same blob, pulled and stored once. That is most of 13.2's "own layer" already, for
+     incompressible files.
+   - **Until R2:** expect `cant pack` to spend minutes on the model.
+4. **Grant nothing but CPU facts.** No `network`, no `exec`, no `[env] pass`, and
+   `fs.ro = ["/sys/devices/system/cpu"]` until R4 decides the default.
+   - **`[args.options]`:** declare value options as `"value"`. Declare file options the engine
+     reads (`-f`, `--file`, `--grammar-file`) as `"r"`, so naming a file grants exactly that
+     file.
+   - **Don't declare:** output options that write (`--prompt-cache`, `-o`) unless the can
+     needs them, and then as `"rw"`.
+5. **Ship an engine can with no model for "bring your own model".** It is small and quick to pack,
+   and `-m` is declared `"r"` (`llama-arg.toml` in the spike). It complements the model cans; it
+   doesn't replace them. Its weights are whatever file the user names, unsigned by us.
+6. **Pack once per architecture**, and merge with `cant merge`; the model blob is shared between
+   them. Check that native and can output are identical for a fixed seed (`run-matrix.sh`'s
+   correctness check) before publishing.
+
+A model can's manifest, as the spike used it (plus the CPU grant):
+
+```toml
+manifest_version = 2
+name = "qwen3-0.6b"
+version = "1.1.1-q8_0"
+description = "Qwen3 0.6B (Q8_0) on llama.cpp, CPU"
+
+[entrypoint]
+path = "/opt/llama/bin/llama-completion"          # staged; libraries beside it, RUNPATH $ORIGIN
+args = ["-m", "$CAN/opt/models/Qwen3-0.6B-Q8_0.gguf", "-no-cnv", "--no-display-prompt"]
+
+[args.options]
+"-p" = "value"
+"-n" = "value"
+"-c" = "value"
+"-t" = "value"
+"--temp" = "value"
+"--seed" = "value"
+"-f" = "r"
+"--file" = "r"
+
+[capabilities]
+network = false
+fs.ro = ["/sys/devices/system/cpu"]               # until R4; gives native's thread count
+
+[pack]
+include = ["/opt/models/Qwen3-0.6B-Q8_0.gguf", "/opt/models/LICENSE"]
+```
+
 ## The brief (maintainer, 2026-12-07)
 
 ### 1. Strategic vision
