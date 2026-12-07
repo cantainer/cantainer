@@ -530,6 +530,9 @@ pub fn pull(
 ) -> Result<Pulled, Error> {
     let store =
         FsStore::open(&data.join("store")).map_err(|e| msg(format!("{}: {e}", data.display())))?;
+    // Shared with other pulls and runs; `cant gc` waits for it (cant_pack::gc).
+    let _store_lock = cant_pack::gc::lock_store(data, cant_pack::gc::Mode::Shared, || {})
+        .map_err(|e| msg(e.to_string()))?;
     let (staging, digest, downloaded, reused, signature, _lock) =
         pull_into(reference, &store, data, auth, policy, report)?;
     let can = cant_pack::install::install(&staging, data)?;
@@ -908,9 +911,162 @@ pub fn installed(
     Ok(Some(cant_pack::install::open_installed(&dir)?))
 }
 
+#[cfg(target_os = "linux")]
+/// A pin: a reference that was pulled, and the can it stands for until `--refresh`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    /// `registry/repository:tag` or `registry/repository@sha256:…`.
+    pub reference: String,
+    /// The index digest it was pulled as.
+    pub index: String,
+    /// This machine's manifest digest: the installed can (`cans/<hex>`).
+    pub manifest: Digest,
+    /// When the pin was written (the ref file's mtime).
+    pub since: Option<std::time::SystemTime>,
+}
+
+#[cfg(target_os = "linux")]
+/// Every pin under `data/refs`. A ref file that can't be read or parsed is skipped: it pins
+/// nothing `cant run` could use either.
+pub fn pins(data: &Path) -> Vec<Pin> {
+    fn walk(dir: &Path, parts: &mut Vec<String>, out: &mut Vec<Pin>) {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = rd.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = e.path();
+            if path.is_dir() {
+                parts.push(name);
+                walk(&path, parts, out);
+                parts.pop();
+                continue;
+            }
+            if name.ends_with(".signature.json") || name.ends_with(".tmp") || parts.len() < 2 {
+                continue;
+            }
+            let at = if let Some(tag) = name.strip_prefix("tag-") {
+                format!(":{tag}")
+            } else if let Some(hex) = name.strip_prefix("sha256-") {
+                format!("@sha256:{hex}")
+            } else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let mut lines = text.lines();
+            let (Some(index), Some(Ok(manifest))) =
+                (lines.next(), lines.next().map(str::parse::<Digest>))
+            else {
+                continue;
+            };
+            out.push(Pin {
+                reference: format!("{}{at}", parts.join("/")),
+                index: index.to_string(),
+                manifest,
+                since: e.metadata().ok().and_then(|m| m.modified().ok()),
+            });
+        }
+    }
+    let mut out = Vec::new();
+    walk(&data.join("refs"), &mut Vec::new(), &mut out);
+    out
+}
+
+#[cfg(target_os = "linux")]
+/// The pin for `reference`, if it was pulled.
+pub fn pin(data: &Path, reference: &Reference) -> Option<Pin> {
+    let path = ref_path(data, reference);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let mut lines = text.lines();
+    let index = lines.next()?.to_string();
+    let manifest = lines.next()?.parse().ok()?;
+    Some(Pin {
+        reference: reference.to_string(),
+        index,
+        manifest,
+        since: std::fs::metadata(&path).and_then(|m| m.modified()).ok(),
+    })
+}
+
+#[cfg(target_os = "linux")]
+/// Removes the pin for `reference` and its signature record, so `cant gc` may remove the can.
+/// Returns whether there was one.
+pub fn forget(data: &Path, reference: &Reference) -> Result<bool, Error> {
+    let path = ref_path(data, reference);
+    let signature = signed::Record::path(&path);
+    let existed = path.exists();
+    for p in [&path, &signature] {
+        match std::fs::remove_file(p) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(msg(format!("{}: {e}", p.display()))),
+        }
+    }
+    Ok(existed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pins_are_listed_found_and_forgotten() {
+        let data = tempfile::tempdir().expect("tempdir");
+        let d = |c: char| format!("sha256:{}", c.to_string().repeat(64));
+        let write = |r: &str, body: String| {
+            let path = ref_path(data.path(), &parse(r).expect("ref"));
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&path, body).expect("write");
+            path
+        };
+        let tagged = write("localhost:9/org/x:1", format!("{}\n{}\n", d('1'), d('a')));
+        std::fs::write(signed::Record::path(&tagged), "{}").expect("signature");
+        write(
+            &format!("localhost:9/y@{}", d('2')),
+            format!("{}\n{}\n", d('2'), d('b')),
+        );
+        // Not pins: a half-written file, a corrupt one, a stray name.
+        let dir = tagged.parent().expect("dir").to_path_buf();
+        std::fs::write(dir.join("tag-2.123.tmp"), "x").expect("tmp");
+        std::fs::write(dir.join("tag-3"), "only one line\n").expect("corrupt");
+        std::fs::write(dir.join("README"), "x").expect("stray");
+        std::fs::write(data.path().join("refs/loose"), "x").expect("too shallow");
+        let pins = pins(data.path());
+        let names: Vec<&str> = pins.iter().map(|p| p.reference.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "localhost:9/org/x:1".to_string(),
+                format!("localhost:9/y@{}", d('2'))
+            ]
+        );
+        assert_eq!(pins[0].index, d('1'));
+        assert_eq!(pins[0].manifest.to_string(), d('a'));
+        assert!(pins[0].since.is_some());
+        let x = parse("localhost:9/org/x:1").expect("ref");
+        assert_eq!(
+            pin(data.path(), &x).map(|p| p.manifest),
+            Some(pins[0].manifest)
+        );
+        assert!(pin(data.path(), &parse("localhost:9/org/x:3").expect("ref")).is_none());
+        assert!(pin(data.path(), &parse("localhost:9/org/x:9").expect("ref")).is_none());
+        // Forgetting removes the pin and its signature record, once.
+        assert!(forget(data.path(), &x).expect("forget"));
+        assert!(!tagged.exists() && !signed::Record::path(&tagged).exists());
+        assert!(!forget(data.path(), &x).expect("again"));
+        assert_eq!(pins(data.path()).len(), 1);
+        // A pin that can't be removed is an error.
+        let blocked = write("localhost:9/z:1", format!("{}\n{}\n", d('3'), d('c')));
+        std::fs::remove_file(&blocked).expect("rm");
+        std::fs::create_dir(&blocked).expect("a directory where the pin was");
+        std::fs::write(blocked.join("f"), "x").expect("w");
+        assert!(forget(data.path(), &parse("localhost:9/z:1").expect("ref")).is_err());
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
