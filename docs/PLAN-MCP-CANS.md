@@ -862,6 +862,85 @@ lifts CLAUDE.md's "Linux only at runtime" constraint, so the maintainer decides 
 - [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (and
   `darwin-x64` if the route supports Intel Macs).
 
+## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in docs/AI-CANS.md)
+
+**Goal.** A model runs the way any utility does: `canx qwen3-0.6b "…"`, `git diff | canx
+code-review`, `canx whisper recording.wav`. The inference engine, weights, tokenizer, templates,
+licenses and provenance ship as one regular can, run with no network and only the files named,
+offline after the first pull, with no daemon, no Python and no Docker. The runtime stays
+model-agnostic: whatever this needs is a generic improvement (resources, large layers,
+resource limits, hardware capabilities) that every can gets. Not an inference platform:
+llama.cpp, whisper.cpp and friends do the inference. The brief, with requirements, the
+deliverables and a first reading against 0.0.25, is [AI-CANS.md](AI-CANS.md).
+
+**Order.** After Phase 11 (0.0.26 is 11.4b, 11.5, 11.6 and 10.2a/b, as agreed 2026-12-06).
+Relative to Phases 7, 8 and 12, the maintainer decides at 13.1's review.
+
+**Steps** (propose each before building it, as in Phase 11; each with tests, `dev/check.sh`,
+CI green and docs):
+- [ ] 13.1 **Assessment and feasibility.**
+  - Read both repositories against the brief's §2 list, checking the code rather than the
+    docs.
+  - A spike: llama.cpp (static or with its libraries, CPU only) packed with `cant pack` and a
+    small GGUF, run under the current sandbox on amd64 and arm64. What do seccomp and Landlock
+    refuse (CPU-feature probes in `/proc` and `/sys`, huge pages, thread affinity)? What does
+    installing copy, as opposed to hard-link? Does mmap from the store work?
+  - First numbers, native against the can: cold start, warm start, time to first token,
+    tokens/s, peak RSS.
+  - Prior art (brief §11: Ollama, llama.cpp, Hugging Face, Docker Model Runner, CNCF
+    ModelPack, LocalAI, BentoML, ONNX Runtime, OCI model distribution), with what each does
+    that we shouldn't redo, and where to interoperate.
+  - Licensing of the candidate model and engine (Qwen3 0.6B, llama.cpp).
+  - Deliverables: an assessment and an architecture proposal in AI-CANS.md, ADRs in
+    ARCHITECTURE.md, measurable acceptance criteria for 13.2-13.3, and the decisions the
+    maintainer needs to make (below).
+- [ ] 13.2 **Generic resources in Canfiles and cans** (only what 13.1 shows is needed).
+  Several pinned remote resources per Canfile (`url`, `sha256` required, a destination path),
+  fetched and cached at build time, recorded in `[lock]` and the SBOM (upstream identity and
+  license). Large incompressible files in their own layer (uncompressed or a fast codec), so
+  the same weights are one blob across cans, versions and architectures, and are pulled once.
+  Backward compatible: older cans and Canfiles unchanged; the can format version only moves if
+  the layer change needs it (spec/can-format.md).
+- [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
+  chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
+  the existing CI.
+  - Behavior: the prompt from an argument or stdin; streamed output; interactive mode if
+    llama.cpp's own works cleanly under the sandbox; exit codes and signals passed through.
+  - Rights: no network, no exec, no environment, files only when named (powerbox).
+  - Tests in the cans CI: offline runs, an attempted network connection, an unnamed file, an
+    environment leak, a cached rerun.
+  - The README demo.
+- [ ] 13.4 **Benchmarks**: the same model, parameters and hardware natively and as a can (brief
+  §13), separating model loading from `cant`'s own overhead; a reproducible script, published
+  numbers, including unfavorable ones.
+- [ ] 13.5 **More AI utilities**, each testing a different part of the architecture: `whisper`
+  (audio files as powerbox grants), `embed` (machine-readable output), and `ocr` or `translate`.
+  Pipelines, and use alongside the MCP cans.
+- [ ] 13.6 **Resource governance** (generic, for every can): memory, CPU, threads, time, temp
+  storage, processes. Use `setrlimit` where it is reliable, and cgroup v2 only where it is
+  available without root or a daemon (to verify: delegated user slices). Never promise what the
+  kernel won't enforce.
+- [ ] 13.7 **Hardware capabilities** (research first, its own decision): a generic
+  `[capabilities.hardware]`, never "all of `/dev`". The device nodes, ioctl filtering, the
+  driver-sharing risks, and a CPU fallback.
+- [ ] 13.8 **Agents** (brief §10): agents using model, MCP and CLI cans through the existing
+  attenuation and approval. Model output never grants rights; delegation and audit trails as
+  designs first.
+
+**Decisions for the maintainer (at 13.1's review).**
+1. Where it sits relative to Phases 7, 8 and 12.
+2. The first model and quantization, and whether its license allows redistribution (Qwen3 is
+   Apache-2.0 upstream, to verify for the exact files).
+3. A new layer kind for resources (and a can format version), or resources kept as ordinary
+   files in bundles.
+4. Whether short names like `summarize` or `code-review` are cans of their own (a model plus a
+   prompt template) or arguments to one model can.
+
+**Rejected up front (brief §4, §14).** A model daemon as a requirement; downloading or
+replacing weights at run time; Python in the core; a separate AI repository or artifact type;
+GPU access by opening host devices wholesale or loosening the sandbox; treating model output as
+authorization.
+
 ## Backlog touched by this plan
 
 - **`--approve-if-within` from protected locations only**: next minor item, Phase 11 step
