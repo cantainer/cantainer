@@ -61,7 +61,9 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `canx REF ARGS...` | The same, by its reference or a short name (below). |
 | `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it, without running it: to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. |
 | `cant approve REF` / `cant revoke REF` | Approves what a can asks for (pulling it first if needed), or forgets the approval for its repository. |
-| `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows the manifest, who signed it, the program and its digest, the bundled loader, and the capabilities. |
+| `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time), then the manifest, the program, the bundled loader and the capabilities. Never downloads: `cant pull` first. |
+| `cant gc [--dry-run] [--now]` | Removes what the store no longer needs; see [Cleaning up](#cleaning-up). |
+| `cant rm REF` | Forgets a pulled can (its pin), so `cant gc` removes it. Its approval stays (`cant revoke`). |
 
 A registry reference must start with a registry host (`ghcr.io/…`, `localhost:5000/…`), so it
 can't be mistaken for a cant name or a file. Registries on `localhost` use plain HTTP; all others
@@ -169,7 +171,8 @@ Allow? [y/N]
   run exits 125 and says to run `cant approve REF`. For an MCP client, approve once in a
   terminal; the client config then just runs `canx REF`.
 - **`cant approve REF`** approves ahead of time and prints what it approved; `cant revoke REF`
-  forgets it. `cant inspect REF` shows the approval.
+  forgets it. `cant inspect REF` shows the approval, and what running this version would need:
+  inspect it after `cant pull` and before approving.
 - **`--approve-if-within NAME`**, for agents and CI: a can that isn't approved runs
   without a question if everything it asks for is within the policy NAME, and is refused
   otherwise, naming the first right outside it. Nothing is stored; each run checks again. Paths
@@ -274,6 +277,21 @@ can whose program or loader changed is refused when it's opened.
 
 Cans share files. libc and the loader are stored once, however many cans bundle them, and a pull
 downloads only what's missing.
+
+## Cleaning up
+
+`cant gc` removes from the store what nothing keeps:
+
+- a can that no pin (a pulled reference) points to and that wasn't run in the last **14 days**:
+  the old version after a tag moved (`cant pull`, `--refresh`), a `./NAME.can` you ran once;
+- the stored files only removed cans used;
+- leftovers of interrupted work more than a day old (a failed pull's partial downloads).
+
+A pulled can stays until you forget it: `cant rm REF`, then `cant gc`. `--dry-run` lists what
+would go; `--now` skips the 14 days and the day for leftovers. gc waits while a pull or a
+starting cant uses the store. A program already running keeps the files it has open after its
+can is removed, but could fail to load a library later: that's why gc waits 14 days unless you
+say `--now`.
 
 ## How a can runs
 

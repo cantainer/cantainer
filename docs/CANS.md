@@ -648,6 +648,19 @@ workflow builds `cant`, packs `grep` and `git` on an Ubuntu 24.04 runner, pushes
 to `cantainer/cans`) until step 4 (signing) and §8 (sources) are done. Pulling them from
 elsewhere works with a token; anonymous pulls are refused.
 
+**Inspect and gc (done, 2026-12-07, `cant` 0.0.26, plan Phase 10.2):** §6's `cant inspect REF`
+shows the pin, the signature, the approval with what a run would decide, the label in plain
+words, and contents from the tree and SBOM (files, size, packages, licenses where known, build
+time); closure age and known vulnerabilities wait for `cant audit` (Phase 7). §2's `cant gc` as
+built, with these differences: no "newest two versions per repository" rule (pins keep what each
+tag means, and approvals hold digests and rights, not files), so a pulled can stays until `cant
+rm REF` forgets its pin; last use is the mtime of `cans/<digest>/used`, set on each run, not a
+`state/` index; the lock is `data/locks/store` (shared: pull, install, the start of a run, never
+held while the program runs; exclusive: gc). gc also removes leftovers of interrupted work
+(`.pull-*`, `store/tmp`, `cans/.tmp-*`, `.bundles-*`, per-can lock files). Not as §2 says,
+found while building this: there is no reflink fallback (hard link, else copy), and refs record
+no fetch time (`cant inspect` shows the ref file's mtime as "since").
+
 ## 14. Backlog
 
 - **Host allowlist enforcement** (Decision A): user + network namespace with a `CONNECT` proxy

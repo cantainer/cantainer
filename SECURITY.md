@@ -122,6 +122,12 @@ design does about each, are in its section 10. In short:
 
 These are current gaps. Most are kernel limits, and some are planned work.
 
+- **`cant gc --now` and running programs.** gc removes a can no pin keeps once it went unused
+  for 14 days, or at once with `--now`. A program still running from that can keeps the files
+  it has open, but loading another library or program from the can later fails. Nothing is
+  weakened (the program just can't find files), but a long-running MCP server started from a
+  `./x.can` can break; `cant gc` without `--now` waits the 14 days.
+
 - **Hardlinked package stores (fixed in 0.0.21 where user namespaces work).** Landlock checks
   the path a file is opened by, not the file itself, and can't take single files out of a
   writable directory. pnpm, Bun and uv (and Yarn with `nmMode: hardlinks-*`) fill

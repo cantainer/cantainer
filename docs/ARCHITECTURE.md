@@ -386,6 +386,29 @@ for whoever sets the environment); always forwarding SIGINT. Publishing: trusted
 versions were 0.0.0 placeholders published by hand, because a trusted publisher can only be
 added to a package that exists.
 
+### `cant gc` and the store lock (2026-12-07, Phase 10.2)
+
+The store only grew: every pull, every `--refresh` to a new digest, every `./x.can` run. `cant gc`
+is a mark and sweep (CANS.md §2): kept are the cans a pin points to, cans run in the last 14
+days, and the objects their `tree.json` files name; removed are other cans (renamed to `.gc-*`
+first, so a crash never leaves a half-removed can under its name), unused objects, and leftovers
+of interrupted work. A pinned can stays until `cant rm REF` forgets the pin: removing it on its
+own would change what the tag means at the next run. Last use is the mtime of
+`cans/<digest>/used`, set when a run resolves its can.
+
+`data/locks/store` (flock) is shared by pulls, installs and the start of a run, and exclusive for
+gc, so gc never removes an object between a pull's "the store has it" and its hard link, and a
+run has recorded its use before gc looks or finds its can gone and pulls it again. A run drops
+the lock before the program starts, and the file is close-on-exec. Inside a cant the data
+directory is read-only: no lock, no use record (the outer run made both), and gc can't run.
+
+Rejected: atime (often `noatime`/`relatime`); a `state/` index of last uses (one more file to
+keep consistent with `cans/`); holding the lock while the program runs (gc would wait as long as
+an MCP server runs; the 14 days protect running programs instead, which keep their open files
+anyway but could fail to `dlopen` later); the "newest two versions per repository" rule of §2
+(approvals keep digests and rights, not files; old versions are what gc is for); collecting
+pinned cans that went unused (it would silently re-resolve a tag on the next run).
+
 ### `cant install`: npm and PyPI are install channels (2026-12-07, Phase 11.5b)
 
 Running every command through the npm launcher costs a Node start per run, keeps a Node process

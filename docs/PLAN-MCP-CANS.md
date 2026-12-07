@@ -639,6 +639,9 @@ out of experimental.
 1. Signing and approval (CLAUDE.md step 4): Sigstore keyless in `cans`, verification in `cant`,
    first-run approval prompt, diff on update, `--approve-if-within`.
 2. `cant inspect REF`, `cant gc` (step 5); `cant audit` is Phase 7's osv-scanner report.
+   **Done 2026-12-07 (10.2a/b, for 0.0.26):** inspect shows the pin, signature, approval
+   verdict, label in plain words and contents; `cant gc` (pins and 14 days of use keep a can;
+   store lock; leftovers) and `cant rm REF`. Deviations in CANS.md "Inspect and gc".
 3. Licensing (step 6): GPL/LGPL sources as referrers (glibc, libstdc++ are in every Node can),
    licenses in the SBOM. Then make the GHCR packages public.
 4. `docs/MCP.md`, the demo (an agent tries to read `~/.ssh` through an MCP can and fails),

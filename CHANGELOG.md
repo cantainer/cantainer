@@ -27,6 +27,14 @@ Security-relevant changes are listed under **Security**.
   canx` / `uv tool install canx` work too. The wheels hold the release's static binary, byte for
   byte, as the `canx` command. See docs/INSTALL.md.
 
+- **`cant gc [--dry-run] [--now]`** removes what the store no longer needs: cans no pin keeps
+  that weren't run in 14 days (old versions after a tag moved, local `.can`s), the files only
+  they used, and leftovers of interrupted pulls. **`cant rm REF`** forgets a pulled can's pin so
+  gc can remove it (the approval stays). gc waits for pulls and starting cants (a store lock).
+- **`cant inspect REF` says more:** the digest the tag is pinned to and since when, what the can
+  may do in plain words (as the approval asks), whether this version would run or what
+  approving it adds, and what it holds (files, size, packages, build time).
+
 ### Changed
 
 - **`--approve-if-within` takes a policy name, not a file** (breaking). `--approve-if-within
