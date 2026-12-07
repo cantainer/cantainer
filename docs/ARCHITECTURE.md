@@ -338,7 +338,8 @@ deeper than one level below a writable directory.
 name of `argv[0]` and parses `canx [OPTIONS] REF [ARGS...]`, sharing `cant run`'s option
 definitions and its whole run path. Processes `cant` starts again keep that choice: the
 supervisor restarts with its own `argv[0]`, and the probe children always start as `cant`
-(PyPI's wheel will install the binary itself as `canx`). Short names resolve in one namespace
+(PyPI's wheel installs the binary itself as `canx`; its `cant` is a script that execs it as
+`cant`). Short names resolve in one namespace
 fixed in the code (`ghcr.io/cantainer`), never searched across registries and not configurable,
 so nothing can redirect `canx server-memory`. Where `cant run` warns and limits an allow list to
 its ports (no user namespaces), `canx` refuses unless `--allow-ports-only`: it's the command for

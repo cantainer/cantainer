@@ -68,7 +68,7 @@ makes the **executable** the unit of isolation:
 ## Install
 
 Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The package is
-`cantainer`; the command is `cant`.
+`cantainer`; the commands are `cant` and `canx` (for published cans).
 
 | You use | Install with |
 |---|---|
@@ -76,6 +76,8 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 | Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](docs/INSTALL.md#fedora-rhel-opensuse-rpm) |
 | Homebrew (Linux, WSL) | `brew install cantainer/tap/cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` |
+| npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](docs/INSTALL.md#npm)) |
+| PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](docs/INSTALL.md#pypi)) |
 | a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](docs/INSTALL.md#container-image)) |
 | anything else | a signed [static binary](docs/INSTALL.md#static-binary) |
 

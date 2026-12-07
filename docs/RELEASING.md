@@ -120,15 +120,16 @@ configuration expires unless it publishes within two days. So, once (decided 202
 3. Within two days before tagging the release that should publish: on npmjs.com, for each of
    the three packages → Settings → Trusted publishing → GitHub Actions: organization
    `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release`; and a
-   second entry with workflow `channels.yml`. (Done 2026-12-07; if a configuration expired
-   unused, add it again.)
+   second entry with workflow `channels.yml`. **Each of the three packages needs its own
+   entries**: 0.0.26's first publish was refused (`403 … OIDC permission denied for this
+   action`) for each package whose entry was missing or named another environment, until it
+   matched. (Done 2026-12-07; if a configuration expired unused, add it again.)
 4. Optionally, under each package's Settings, require two-factor authentication and disallow
    tokens, so only the workflows can publish.
 
 If the npm step fails, fix the cause and re-run the job, or run **channels** for the version:
-both skip what is already on npm. Not yet verified: whether trusted publishing accepts a
-`.tgz` argument to `npm publish` (the docs don't say); if it doesn't, publish from the unpacked
-directory instead.
+both skip what is already on npm. Trusted publishing accepts the packed `.tgz` files (0.0.26
+was published that way, with provenance).
 
 The unscoped name `canx` belongs to an abandoned 2019 package; a transfer request to npm support
 is planned (decided 2026-12-06), and `canx` would then be a thin alias.
@@ -137,18 +138,18 @@ is planned (decided 2026-12-06), and `canx` would then be a thin alias.
 
 Three `canx` wheels per version, from the release tarballs (docs/ARCHITECTURE.md, "PyPI
 wheels"): x86_64 and aarch64 (manylinux and musllinux tags in one file: the binary is static),
-and one for any other platform (it says why there is no binary and exits 125). The `pypi` CI job builds, installs and uses them on every
-push. Versions use PEP 440 (`0.1.0-rc.1` is `0.1.0rc1`).
+and one for any other platform (it says why there is no binary and exits 125). The `pypi` CI
+job builds, installs and uses them on every push. Versions use PEP 440 (`0.1.0-rc.1` is `0.1.0rc1`).
 
 PyPI's trusted publishing can create a project on its first upload (a *pending publisher*), but
 a pending publisher doesn't reserve the name, and one workflow + environment can be pending
 for only one project. Once:
 
 1. On pypi.org → Account settings → Publishing: a pending publisher for project `canx`, owner
-   `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release` (done
-   2026-12-07).
+   `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release`. Done
+   2026-12-07; 0.0.26 created the project.
 2. After the first release has created `canx`: add a second publisher with workflow
-   `channels.yml`. The name `cantainer` can then be taken too, if wanted (not published now).
+   `channels.yml` (not yet checked: a **channels** run's PyPI step shows it). The name `cantainer` can then be taken too, if wanted (not published now).
 
 If the PyPI step fails, fix the cause and re-run the job, or run **channels** for the version:
 both skip files already on PyPI. PyPI never accepts a file name twice, even after a delete.

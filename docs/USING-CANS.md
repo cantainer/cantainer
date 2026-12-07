@@ -71,8 +71,9 @@ need HTTPS.
 
 ### `canx`
 
-`canx` is `cant` installed under a second name (a symlink; `cant x` is the same command). It
-runs published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--explain`,
+`canx` is `cant` installed under a second name (a symlink; `cant x` is the same command; from
+npm or PyPI, `cant install` makes the link, see [INSTALL.md](INSTALL.md#npm)). It runs
+published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--explain`,
 `--grant`, `--allow-host`, `--allow-loopback`, `--approve-if-within`, `--offline`, `--refresh`).
 
 - **Short names** are cans in `ghcr.io/cantainer`: `canx server-memory` is

@@ -125,9 +125,10 @@ for those. Don't mix the two in one directory: `cant install` refuses to replace
 `cant` script (it says so; `--force` replaces it).
 
 The wheels are built from the release tarballs, byte for byte, and published with PyPI
-attestations by the release workflow. The limits are npm's above: host allow lists on Ubuntu 24.04 and later need `cant install
---system`; Linux only (elsewhere pip and uv install a fallback that says so and exits); no
-shell completions or man pages (`cant completions`, `cant man`).
+attestations by the release workflow. The limits are npm's above: host allow lists on Ubuntu
+24.04 and later need `cant install --system`; Linux only (elsewhere pip and uv install a
+fallback that says so and exits); no shell completions or man pages (`cant completions`, `cant
+man`).
 
 ## Static binary
 
