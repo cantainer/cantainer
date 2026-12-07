@@ -80,6 +80,16 @@ impl Fixture {
         }
     }
 
+    /// Writes the approval policy NAME (`~/.config/cantainer/approve/NAME.toml`), as an
+    /// operator would: no cant can write there.
+    fn approve_policy(&self, name: &str, text: &str) -> PathBuf {
+        let dir = self.home.join(".config/cantainer/approve");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let file = dir.join(format!("{name}.toml"));
+        std::fs::write(&file, text).expect("write policy");
+        file
+    }
+
     /// Trusts unsigned cans from the registry `reference` names.
     fn trust_unsigned_from(&self, reference: &str) {
         let host = reference.split('/').next().expect("a registry host");
@@ -2139,9 +2149,8 @@ fn registry_cans_run_once_approved_on_the_terminal() {
         stdout(&o)
     );
     // --approve-if-within: runs what stays within the policy, refuses the rest, stores nothing.
-    let policy = user.home.join("agent-policy.toml");
-    std::fs::write(&policy, "[allow]\nfs_ro = [\"$CWD\"]\nnetwork = \"none\"\n").expect("write");
-    let policy = policy.to_str().expect("utf8");
+    user.approve_policy("agent", "[allow]\nfs_ro = [\"$CWD\"]\nnetwork = \"none\"\n");
+    let policy = "agent";
     let o = user.cant(&[
         "run",
         "--approve-if-within",
@@ -2156,11 +2165,102 @@ fn registry_cans_run_once_approved_on_the_terminal() {
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(
         stderr(&o).contains(&format!(
-            "{v2} wants to network: any host (not within {policy})"
+            "{v2} wants to network: any host (not within policy agent, \
+             ~/.config/cantainer/approve/agent.toml)"
         )),
         "{}",
         stderr(&o)
     );
+    // A policy is a name, never a file: one the caller wrote (here, in the project) is
+    // refused before anything runs.
+    std::fs::write(
+        user.work.join("lenient.toml"),
+        "[allow]\nnetwork = \"any\"\n",
+    )
+    .expect("write");
+    for path in ["lenient.toml", "./lenient.toml"] {
+        let o = user.canx(&["--approve-if-within", path, &v2, "hello", "notes.txt"]);
+        assert!(!o.status.success(), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains(
+                "takes a policy name, not a file: put the policy in \
+                 ~/.config/cantainer/approve/lenient.toml and pass lenient"
+            ),
+            "{}",
+            stderr(&o)
+        );
+        assert!(stdout(&o).is_empty(), "{}", stdout(&o));
+    }
+    // A name with no policy behind it is refused, naming where it looked.
+    let o = user.cant(&["run", "--approve-if-within", "lenient", &v1, "hello"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("no approval policy named lenient (looked for ")
+            && stderr(&o).contains(
+                "/.config/cantainer/approve/lenient.toml and /etc/cantainer/approve/lenient.toml)"
+            ),
+        "{}",
+        stderr(&o)
+    );
+    // Inside a cant: a named policy still lets what is within it run; a path is still refused.
+    let parent = "[[grants]]\npath = \"/\"\naccess = \"rwx\"\norigin = \"user\"\n";
+    let o = user
+        .command(&[
+            "run",
+            "--approve-if-within",
+            "agent",
+            &v1,
+            "hello",
+            "notes.txt",
+        ])
+        .env("CANT_POLICY", parent)
+        .output()
+        .expect("run cant");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\n");
+    let o = user
+        .command(&["run", "--approve-if-within", "./lenient.toml", &v2, "hello"])
+        .env("CANT_POLICY", parent)
+        .output()
+        .expect("run cant");
+    assert!(stderr(&o).contains("takes a policy name"), "{}", stderr(&o));
+    // Names are looked up where approvals and the trust policy are: XDG_CONFIG_HOME moves all
+    // three (a parent cant that sets it for a nested one gains nothing: ARCHITECTURE.md).
+    let moved = user.home.join("cfg/cantainer");
+    std::fs::create_dir_all(moved.join("approve")).expect("mkdir");
+    std::fs::copy(
+        user.home.join(".config/cantainer/policy.toml"),
+        moved.join("policy.toml"),
+    )
+    .expect("copy trust policy");
+    std::fs::write(
+        moved.join("approve/moved.toml"),
+        "[allow]\nfs_ro = [\"$CWD\"]\n",
+    )
+    .expect("write");
+    let o = user
+        .command(&[
+            "run",
+            "--approve-if-within",
+            "moved",
+            &v1,
+            "hello",
+            "notes.txt",
+        ])
+        .env("XDG_CONFIG_HOME", user.home.join("cfg"))
+        .output()
+        .expect("run cant");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\n");
+    let o = user.cant(&[
+        "run",
+        "--approve-if-within",
+        "moved",
+        &v1,
+        "hello",
+        "notes.txt",
+    ]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     let o = user.cant(&["inspect", &v1]);
     assert!(
         stdout(&o).contains("approval: not approved yet"),
@@ -2270,10 +2370,8 @@ fn registry_cans_are_pulled_on_first_use_and_pinned() {
     push("tool1", base, &latest);
     let user = Fixture::new();
     user.trust_unsigned_from(&repo);
-    let policy = user.home.join("agent-policy.toml");
-    std::fs::write(&policy, "[allow]\nnetwork = \"none\"\n").expect("write");
-    let policy = policy.to_str().expect("utf8");
-    let within = ["--approve-if-within", policy];
+    user.approve_policy("agent", "[allow]\nnetwork = \"none\"\n");
+    let within = ["--approve-if-within", "agent"];
 
     // Not in the store and --offline: refused, nothing downloaded.
     let o = user.canx(&["--offline", &latest, "hello", "notes.txt"]);
@@ -2324,6 +2422,7 @@ fn registry_cans_are_pulled_on_first_use_and_pinned() {
     // Two first runs at once: both pull, both run, one store.
     let fresh = Fixture::new();
     fresh.trust_unsigned_from(&repo);
+    fresh.approve_policy("agent", "[allow]\nnetwork = \"none\"\n");
     let pinned = format!("{repo}:1");
     push("tool3", base, &pinned);
     let runs: Vec<Output> = std::thread::scope(|s| {
@@ -2352,19 +2451,12 @@ fn registry_cans_are_pulled_on_first_use_and_pinned() {
          [env]\npass = [\"CANT_REGISTRY_TOKEN\", \"VISIBLE\"]\n",
         &env,
     );
-    let lenient = user.home.join("env-policy.toml");
-    std::fs::write(
-        &lenient,
+    user.approve_policy(
+        "env",
         "[allow]\nenv = [\"CANT_REGISTRY_TOKEN\", \"VISIBLE\"]\n",
-    )
-    .expect("write");
+    );
     let o = user
-        .command(&[
-            "run",
-            "--approve-if-within",
-            lenient.to_str().expect("utf8"),
-            &env,
-        ])
+        .command(&["run", "--approve-if-within", "env", &env])
         .env("CANT_REGISTRY_TOKEN", "s3cret")
         .env("VISIBLE", "yes")
         .output()
@@ -2428,14 +2520,13 @@ fn canx_runs_pulled_cans_like_cant_run() {
     }
     // --approve-if-within and an allow list: within the policy where hosts are enforced, any
     // host (so not within) where they can't be.
-    let policy = user.home.join("net-policy.toml");
-    std::fs::write(&policy, "[allow]\nnetwork = [\"example.com\"]\n").expect("write");
+    user.approve_policy("net", "[allow]\nnetwork = [\"example.com\"]\n");
     let o = user.cant(&["revoke", &net]);
     assert!(o.status.success(), "{}", stderr(&o));
     let o = user.cant(&[
         "run",
         "--approve-if-within",
-        policy.to_str().expect("utf8"),
+        "net",
         &net,
         "hello",
         "notes.txt",
