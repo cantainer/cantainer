@@ -382,9 +382,9 @@ Rejected: a `postinstall` that downloads or links the binary (scripts are often 
 it's a download at install time); a symlink `canx -> cant` in the platform package (npm drops
 symlinks); an environment variable naming the binary to start (a second way to choose what runs,
 for whoever sets the environment); always forwarding SIGINT. Publishing: trusted publishing from
-`release.yml` and `channels.yml` (environment `release`), behind the repository variable
-`NPM_PUBLISH`; the first versions were 0.0.0 placeholders published by hand, because a trusted
-publisher can only be added to a package that exists.
+`release.yml` and `channels.yml` (environment `release`, whose approval is the gate); the first
+versions were 0.0.0 placeholders published by hand, because a trusted publisher can only be
+added to a package that exists.
 
 ### `cant install`: npm and PyPI are install channels (2026-12-07, Phase 11.5b)
 

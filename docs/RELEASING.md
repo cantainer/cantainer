@@ -51,8 +51,7 @@ builds and publishes everything after a maintainer approves.
    `npm-verify.sh`: each binary equals the tarball's, no scripts, exact versions), installs and
    uses them on the runner (`npm-test.sh`), then publishes through trusted publishing with
    provenance, platform packages first, `next` dist-tag for pre-releases. Versions already on
-   npm are skipped. **Only a dry run unless the repository variable `NPM_PUBLISH` is `true`**
-   (see "npm" below).
+   npm are skipped. Needs the trusted publishers (see "npm" below).
 5. **Container image**: `packaging/image.sh push` packs the two static binaries from the
    tarballs into `ghcr.io/cantainer/cant:VERSION` (and `:latest` for a non-pre-release), one
    index for amd64 and arm64, reproducible from the tag's commit time. `cosign sign` then signs
@@ -115,8 +114,8 @@ configuration expires unless it publishes within two days. So, once (decided 202
 3. Within two days before tagging the release that should publish: on npmjs.com, for each of
    the three packages → Settings → Trusted publishing → GitHub Actions: organization
    `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release`; and a
-   second entry with workflow `channels.yml`. Then set the repository variable
-   `NPM_PUBLISH` to `true` (Settings → Secrets and variables → Actions → Variables).
+   second entry with workflow `channels.yml`. (Done 2026-12-07; if a configuration expired
+   unused, add it again.)
 4. Optionally, under each package's Settings, require two-factor authentication and disallow
    tokens, so only the workflows can publish.
 

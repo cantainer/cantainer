@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The npm channel of a release: build the packages from the release tarballs, install and use
-# them on this machine, then publish them, or only a dry run unless NPM_PUBLISH=true.
+# them on this machine, then publish them (only a dry run with NPM_DRY_RUN=1).
 #
 #   packaging/npm-release.sh VERSION DIST
 #
@@ -23,8 +23,4 @@ fi
 rm -rf "$out"
 "$root/packaging/npm.sh" "$version" "$dist" "$out"
 "$root/packaging/npm-test.sh" "$version" "$out"
-if [ "${NPM_PUBLISH:-}" != true ]; then
-  echo "::notice::npm: dry run only. To publish, set the repository variable NPM_PUBLISH=true (docs/RELEASING.md, \"npm\")."
-  export NPM_DRY_RUN=1
-fi
 "$root/packaging/npm-publish.sh" "$version" "$out"

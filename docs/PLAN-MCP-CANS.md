@@ -791,7 +791,8 @@ of each before building it):
   both architectures and in Fedora 42 and Debian, dry-run publish. Decided 2026-12-07: the
   launcher puts the binary's directory first on `PATH` (nested cants work); the first versions
   are 0.0.0 placeholders the maintainer publishes by hand (RELEASING.md "npm"), then trusted
-  publishers and `NPM_PUBLISH=true` within two days before the release.
+  publishers (added 2026-12-07; the `NPM_PUBLISH` gate was removed then, the `release`
+  environment's approval is the gate).
 - [x] 11.5b **Done 2026-12-07** (`cant install`; deviations: the launcher version warning was
   dropped, see ARCHITECTURE.md "cant install"; `--dir` must exist unless it is the default
   `~/.local/bin`). npm and PyPI as install channels (maintainer, 2026-12-07). Running every

@@ -55,9 +55,7 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: npm (trusted publishing; a dry run unless NPM_PUBLISH is true)
-        env:
-          NPM_PUBLISH: ${{ vars.NPM_PUBLISH }}
+      - name: npm (trusted publishing)
         run: packaging/npm-release.sh "$VERSION" dist
       - name: Publish to the package channels
         env:
