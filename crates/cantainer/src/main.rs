@@ -1362,7 +1362,7 @@ fn print_signature(out: &mut String, name: &str, home: &Path, manifest: &cant_ma
         Decision::Ask {
             previous: Some(p), ..
         } => {
-            format!("this version is signed by someone else than {p}: cant approve {name}")
+            format!("this version isn't from the signer you approved ({p}): cant approve {name}")
         }
         Decision::Ask {
             added: Some(added), ..

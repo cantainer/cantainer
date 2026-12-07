@@ -2093,6 +2093,7 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let reference = format!("{registry}/gc-{unique}/tool:1");
     let push = |extra: &str| {
         let m = publisher.manifest("tool", &format!("{base}{extra}"));
+        let _ = std::fs::remove_dir_all(format!("{}.can", m.display())); // the previous version
         let can = pack(&publisher, m.to_str().expect("utf8"));
         let o = publisher.cant(&["push", "--quiet", &can, &reference]);
         assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
@@ -2204,6 +2205,10 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let o = publisher.cant(&["gc", "--now"]);
     assert!(stdout(&o).contains("removed can tool "), "{}", stdout(&o));
     assert!(installed_cans(&publisher).is_empty());
+    // A cant that isn't a can has no label or contents lines.
+    let o = publisher.cant(&["inspect", "grep"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stdout(&o).contains("it may:"), "{}", stdout(&o));
     // A store that was never made: nothing to do.
     let fresh = Fixture::new();
     let o = fresh.cant(&["gc"]);
@@ -2272,7 +2277,14 @@ fn registry_cans_run_once_approved_on_the_terminal() {
         stdout(&o)
     );
 
-    // Version 2 asks for more: refused without a terminal, and asked about the difference only.
+    // Version 2 asks for more: inspect says what, a run without a terminal is refused, and
+    // the terminal is asked about the difference only.
+    let o = user.cant(&["inspect", &v2]);
+    assert!(
+        stdout(&o).contains("this version also wants: ! network: any host"),
+        "{}",
+        stdout(&o)
+    );
     let o = user.cant(&["run", &v2, "hello", "notes.txt"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(stderr(&o).contains("needs your approval"), "{}", stderr(&o));
@@ -2428,6 +2440,14 @@ fn registry_cans_run_once_approved_on_the_terminal() {
     let text = std::fs::read_to_string(&approval).expect("approval file");
     // Another tag of the same can's rights: a new version that asks for nothing new runs.
     let v1b = tool("1b", "");
+    let o = user.cant(&["pull", "-q", &v1b]);
+    assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    let o = user.cant(&["inspect", &v1b]);
+    assert!(
+        stdout(&o).contains("this version asks for nothing new: it runs"),
+        "{}",
+        stdout(&o)
+    );
     let o = user.cant(&["run", &v1b, "hello", "notes.txt"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(
@@ -2450,6 +2470,12 @@ fn registry_cans_run_once_approved_on_the_terminal() {
     );
     // Approved for another signer: asked again in full, with a warning naming it.
     std::fs::write(&approval, format!("signer = \"someone\"\n{text}")).expect("write");
+    let o = user.cant(&["inspect", &v1]);
+    assert!(
+        stdout(&o).contains("this version isn't from the signer you approved (signed by someone)"),
+        "{}",
+        stdout(&o)
+    );
     let (code, shown) = on_terminal(&user, &format!("run {v1} hello notes.txt"), "n\n");
     assert_eq!(code, Some(125), "{shown}");
     assert!(

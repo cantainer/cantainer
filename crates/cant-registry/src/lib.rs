@@ -1036,8 +1036,8 @@ mod tests {
         std::fs::write(dir.join("tag-3"), "only one line\n").expect("corrupt");
         std::fs::write(dir.join("README"), "x").expect("stray");
         std::fs::write(data.path().join("refs/loose"), "x").expect("too shallow");
-        let pins = pins(data.path());
-        let names: Vec<&str> = pins.iter().map(|p| p.reference.as_str()).collect();
+        let listed = pins(data.path());
+        let names: Vec<&str> = listed.iter().map(|p| p.reference.as_str()).collect();
         assert_eq!(
             names,
             [
@@ -1045,13 +1045,13 @@ mod tests {
                 format!("localhost:9/y@{}", d('2'))
             ]
         );
-        assert_eq!(pins[0].index, d('1'));
-        assert_eq!(pins[0].manifest.to_string(), d('a'));
-        assert!(pins[0].since.is_some());
+        assert_eq!(listed[0].index, d('1'));
+        assert_eq!(listed[0].manifest.to_string(), d('a'));
+        assert!(listed[0].since.is_some());
         let x = parse("localhost:9/org/x:1").expect("ref");
         assert_eq!(
             pin(data.path(), &x).map(|p| p.manifest),
-            Some(pins[0].manifest)
+            Some(listed[0].manifest)
         );
         assert!(pin(data.path(), &parse("localhost:9/org/x:3").expect("ref")).is_none());
         assert!(pin(data.path(), &parse("localhost:9/org/x:9").expect("ref")).is_none());

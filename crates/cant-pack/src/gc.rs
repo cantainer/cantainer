@@ -239,7 +239,7 @@ pub fn collect(data: &Path, opts: &Options) -> Result<Report, Error> {
             }
         }
     }
-    report.cans.sort_by(|a, b| a.digest.cmp(&b.digest));
+    report.cans.sort_by_key(|c| c.digest);
 
     // Objects the kept cans use.
     let mut live = BTreeSet::new();
@@ -435,7 +435,9 @@ mod tests {
             dry.objects, 2,
             "o1 and o2; `shared` is kept by the pinned can"
         );
-        assert_eq!(dry.bytes, 4);
+        // o1 and o2, and the removed can's own files (its tree, manifest, use record); its
+        // root's hard links free nothing.
+        assert_eq!(dry.bytes, 4 + bytes_under(&old_dir, true));
         assert!(old_dir.is_dir());
         assert_eq!(objects(data), 5);
 
@@ -567,8 +569,14 @@ mod tests {
         std::fs::set_permissions(dir.join("root/bin"), std::fs::Permissions::from_mode(0o555))
             .expect("chmod");
         set_age(&dir.join("complete"), 30 * DAY);
+        let own = bytes_under(&dir, true);
+        assert!(own > 3, "the copy and the can's own files");
         let report = collect(data, &opts(&[])).expect("gc");
-        assert_eq!(report.bytes, 3 + 3, "the object and its copy");
+        assert_eq!(
+            report.bytes,
+            3 + own,
+            "the object, its copy and the can's files"
+        );
         assert!(!dir.exists());
         assert!(
             std::fs::read_dir(data.join("cans"))
