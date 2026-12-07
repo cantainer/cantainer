@@ -1,7 +1,7 @@
 name: channels
 
-# Publishes an existing GitHub release to the package channels (APT/RPM repositories, Homebrew
-# tap, AUR) without rebuilding anything: for when release.yml's channel step failed, or a
+# Publishes an existing GitHub release to the package channels (npm, APT/RPM repositories,
+# Homebrew tap, AUR) without rebuilding anything: for when release.yml's channel step failed, or a
 # channel was set up after the release. Started by hand; waits for approval like a release.
 
 on:
@@ -25,6 +25,9 @@ jobs:
   channels:
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      id-token: write   # npm Trusted Publishing
     env:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -48,6 +51,14 @@ jobs:
           gpg --batch --verify dist/SHA256SUMS.asc dist/SHA256SUMS
           (cd dist && sha256sum --check SHA256SUMS)
           rm dist/SHA256SUMS dist/SHA256SUMS.asc
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm (trusted publishing; a dry run unless NPM_PUBLISH is true)
+        env:
+          NPM_PUBLISH: ${{ vars.NPM_PUBLISH }}
+        run: packaging/npm-release.sh "$VERSION" dist
       - name: Publish to the package channels
         env:
           PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}

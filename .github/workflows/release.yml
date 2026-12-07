@@ -112,7 +112,7 @@ jobs:
     environment: release
     permissions:
       contents: write   # GitHub release
-      id-token: write   # crates.io Trusted Publishing; keyless signing of the image
+      id-token: write   # crates.io and npm Trusted Publishing; keyless signing of the image
       packages: write   # ghcr.io/cantainer/cant
     env:
       VERSION: ${{ needs.verify.outputs.version }}
@@ -192,6 +192,16 @@ jobs:
             gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
               --title "Cantainer $VERSION" --notes-file notes.md "${flags[@]}"
           fi
+
+      # --- npm: @cantainer/canx and its platform packages (docs/RELEASING.md, "npm") ------------
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm (trusted publishing; a dry run unless NPM_PUBLISH is true)
+        env:
+          NPM_PUBLISH: ${{ vars.NPM_PUBLISH }}
+        run: packaging/npm-release.sh "$VERSION" dist
 
       # --- Container image: the static binary as a layer for any distribution's image ---------
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
