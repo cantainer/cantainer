@@ -322,6 +322,14 @@ jobs:
         with:
           name: cant-musl
           path: target/x86_64-unknown-linux-musl/release/cant
+      - name: Release tarball, for the npm packages
+        run: |
+          bin=target/x86_64-unknown-linux-musl/release/cant
+          packaging/tarball.sh "$("$bin" --version | cut -d' ' -f2)" x86_64-unknown-linux-musl "$bin" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball-x86_64
+          path: dist/*.tar.gz
 
   cans-pack-ubuntu:
     needs: cans-cant
@@ -439,6 +447,14 @@ jobs:
         with:
           name: cant-musl-arm64
           path: target/aarch64-unknown-linux-musl/release/cant
+      - name: Release tarball, for the npm packages
+        run: |
+          bin=target/aarch64-unknown-linux-musl/release/cant
+          packaging/tarball.sh "$("$bin" --version | cut -d' ' -f2)" aarch64-unknown-linux-musl "$bin" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball-aarch64
+          path: dist/*.tar.gz
 
   cans-pack-arm64:
     needs: cans-cant-arm64
@@ -482,3 +498,59 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: cans-merged, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
+
+  # ---- npm: @cantainer/canx and its platform packages ------------------------------------------
+  # Built from release tarballs of this commit (docs/RELEASING.md, "npm"), installed and used on
+  # each architecture and in Fedora and Debian containers; publishing is a dry run.
+
+  npm:
+    needs: [cans-cant, cans-cant-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with: { pattern: tarball-*, path: dist, merge-multiple: true }
+      - name: Launcher tests (every line covered)
+        run: |
+          node --test --experimental-test-coverage --test-coverage-include='packaging/npm/lib/**' \
+            --test-coverage-lines=100 packaging/npm/test/launcher.test.js
+      - run: packaging/npm/test/npm-sh.test.sh
+      - name: Packages
+        run: |
+          version="$(ls dist | sed -n 's/^cant-v\(.*\)-x86_64-unknown-linux-musl\.tar\.gz$/\1/p')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          packaging/npm.sh "$version" dist npm-out
+      - run: packaging/npm-test.sh "$VERSION" npm-out
+      - name: Installed in Fedora 42 and Debian (node:22)
+        run: |
+          for image in fedora:42 node:22; do
+            setup=true
+            [ "$image" = fedora:42 ] && setup='dnf install -y -q --setopt=install_weak_deps=False nodejs npm'
+            docker run --rm --security-opt seccomp=unconfined -v "$PWD:/src:ro" "$image" \
+              bash -c "$setup && /src/packaging/npm-test.sh $VERSION /src/npm-out"
+          done
+      - name: Publish (dry run)
+        run: NPM_DRY_RUN=1 packaging/npm-publish.sh "$VERSION" npm-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-packages
+          path: npm-out/*.tgz
+
+  npm-arm64:
+    needs: npm
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with: { name: npm-packages, path: npm-out }
+      - run: node --test packaging/npm/test/launcher.test.js
+      - name: Installed and used on arm64
+        run: |
+          version="$(ls npm-out | sed -n 's/^cantainer-canx-\([0-9].*\)\.tgz$/\1/p')"
+          packaging/npm-test.sh "$version" npm-out
