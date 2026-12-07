@@ -10,7 +10,8 @@
 set -euo pipefail
 
 version="${1:?usage: packaging/npm-publish.sh VERSION OUT}"
-out="${2:?missing OUT}"
+# Absolute: npm reads a relative `dir/file.tgz` as a GitHub repository (user/repo).
+out="$(cd "${2:?missing OUT}" && pwd)"
 
 flags=(--access public)
 [[ "$version" == *-* ]] && flags+=(--tag next)
