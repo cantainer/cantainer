@@ -54,8 +54,10 @@ the named signer published, in the named workflow. Not that it's safe: that is w
 **approval** is for. A registry can runs only once you approved the rights its manifest asks
 for (asked on `/dev/tty`, never stdin; refused without a terminal or inside a cant), per
 repository and signer; an update with new rights, another signer or an older signature is
-asked about or refused again. `--approve-if-within POLICY` approves a run only if every right
-is within the policy, and stores nothing. What approval doesn't do: judge whether a right is
+asked about or refused again. `--approve-if-within NAME` approves a run only if every right
+is within the policy NAME, and stores nothing; the policy is read only from
+`~/.config/cantainer/approve/` or `/etc/cantainer/approve/`, never from a file named on the
+command line. What approval doesn't do: judge whether a right is
 used well. A server you allow to reach `api.github.com` with your token can do anything that
 token allows there. Local `./x.can` cans aren't signed at all: only run those you made or
 trust. Registries other than `localhost` are reached over HTTPS only. Installed cans live in
@@ -183,3 +185,8 @@ These are current gaps. Most are kernel limits, and some are planned work.
   `build.rs` or test outside a cant.
 - **`CANT_POLICY` is informational.** A cant can forge it to change what a nested `cant` prints,
   but not what the kernel enforces.
+- **Approval separates you from a sandboxed program, not from software running as you.** Trust
+  policy, approvals and approval policies live in `~/.config/cantainer`, which no cant can
+  write. A program running as you outside any cant (an agent with a plain shell, for example)
+  can run `cant approve`, edit those files, or set `XDG_CONFIG_HOME` to read others. A cant can
+  set `XDG_CONFIG_HOME` for a `cant` it starts, but that run stays inside the cant's own rights.

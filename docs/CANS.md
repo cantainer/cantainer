@@ -323,13 +323,15 @@ Allow? [y/N]
   the protocol stream. With no controlling terminal and no applicable policy, `cant run` exits 125
   and says how to approve (`cant approve REF`, or `--approve-if-within`). For MCP, the user runs
   `cant pull` and `cant approve` once; the client config then just runs the can.
-- **Non-interactive: `--approve-if-within POLICY.toml`.** Approves automatically **only if** the
+- **Non-interactive: `--approve-if-within NAME`.** Approves automatically **only if** the
   can's effective capabilities are a subset of the policy. Never prompts. This is the feature for
   agents and CI: an agent may install and run any can that stays inside the envelope its operator
-  set.
+  set. The policy is a name, read from `~/.config/cantainer/approve/NAME.toml` or
+  `/etc/cantainer/approve/NAME.toml` (protected), never a path: whoever writes the command line
+  could otherwise write the envelope too (0.0.25 took a path; fixed in 0.0.26).
 
   ```toml
-  # agent-policy.toml
+  # ~/.config/cantainer/approve/agent.toml
   [allow]
   fs_rw        = ["$CWD"]
   fs_ro        = ["$CWD", "/etc/ssl/certs"]
@@ -508,7 +510,7 @@ These also go into SECURITY.md under "Cans (planned)".
 | **Signer compromise** (CI identity, key) | Approval is keyed by signer *and* capabilities: a new version needing more is re-prompted. | A compromised signer can ship a malicious update that asks for nothing new and is still run. Short-lived keyless certificates and the transparency log limit this and make it visible, but don't prevent it. |
 | **Downgrade** | Signed time and version are compared with the last accepted from the same signer; refusal unless `--allow-downgrade`. | The state is local. A fresh machine has no history. |
 | **Approval fatigue** | Short plain-language label, diff-only on update, default N, no "allow all", highlights for risky capabilities, policies for repeated use. | People click yes. Policies and the `--approve-if-within` envelope exist so that agents and teams don't have to. |
-| **Prompt injection of the approval** (an agent being told to approve) | The prompt reads `/dev/tty`, never stdin. An agent's tool calls have no tty. `--approve-if-within` can only approve within an operator-written policy, in a file the cant can't write. | An agent that also controls the user's terminal is outside the model. |
+| **Prompt injection of the approval** (an agent being told to approve) | The prompt reads `/dev/tty`, never stdin. An agent's tool calls have no tty. `--approve-if-within` can only approve within an operator-written policy, read by name from a protected directory (never a path on the command line). | An agent that also controls the user's terminal is outside the model. |
 | **Local store tampering** | The store is read-only protected for cants; blobs verified on write; every file re-hashed when its recorded stamp (device, inode, size, mtime, ctime) changes; `--paranoid` (planned) re-hashes everything. | Your uid can edit the store, and the approvals; so can any program you run outside a cant. fs-verity or composefs will fix this class later. |
 | **Malicious archive content** (path traversal, symlink escape, huge files, hard-link tricks) | The tree format forbids them ([spec §4.1](../spec/can-format.md#41-path-and-entry-rules), §5) and the reader rejects the whole can on a violation; files are created without following symlinks and only under the can's own root. | Parser bugs; the reader is small and fuzzable (Phase 2 adds fuzz tests). |
 | **Stale dependencies** | `cant audit`, closure age in `inspect`, policy ceiling. | A publisher who never updates. |

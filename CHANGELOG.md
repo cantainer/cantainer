@@ -8,6 +8,20 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- **`--approve-if-within` takes a policy name, not a file** (breaking). `--approve-if-within
+  agent` reads `~/.config/cantainer/approve/agent.toml` (or `$XDG_CONFIG_HOME/...`), else
+  `/etc/cantainer/approve/agent.toml`. A path is refused, with the place to move the file to.
+  A name with no policy is an error at once, even for a can already approved.
+
+### Security
+
+- An approval policy can no longer come from a file the caller wrote. In 0.0.25, whoever wrote
+  the command line (an agent inside a cant, for example) could write a lenient policy into the
+  project and pass its path, so any can ran without approval. Policies are now read only from
+  directories no cant can write.
+
 ## [0.0.25] - 2026-12-06
 
 ### Added

@@ -190,12 +190,17 @@ program's stdin, so a tool's input stream can't answer it, and without a termina
 refused. An agent can't change the trust policy or the approvals (both protected paths).
 Running a can inside agent-sh isn't supported yet.
 
-**For agents: `--approve-if-within POLICY.toml`.** A can that isn't approved runs only if
+**For agents: `--approve-if-within NAME`.** A can that isn't approved runs only if
 everything it asks for fits a policy you wrote (paths, network, environment variables, trusted
-signers), and is refused otherwise; nothing outside the policy runs without you. Protected paths
-stay unreachable, whatever a can or a policy says. An MCP client config can use it:
-`"command": "canx", "args": ["--approve-if-within", "/home/you/agent-policy.toml",
-"server-memory:2.2.1"]`.
+signers), and is refused otherwise; nothing outside the policy runs without you. The policy is
+`~/.config/cantainer/approve/NAME.toml` (or `/etc/cantainer/approve/NAME.toml`), never a file
+named on the command line, so an agent that writes the command line can't write the policy too.
+Protected paths stay unreachable, whatever a can or a policy says. An MCP client config can use
+it: `"command": "canx", "args": ["--approve-if-within", "agent", "server-memory:2.2.1"]`.
+
+This separates you from an agent that runs **inside a cant**, which can't write
+`~/.config/cantainer`. An agent running as you, outside any cant, can do whatever you can:
+run `cant approve`, edit the policies and approvals, or point `XDG_CONFIG_HOME` elsewhere.
 
 **Planned** ([CANS.md](CANS.md) §7):
 

@@ -580,7 +580,7 @@ Propose each step's plan before building it.
   Report-only with SARIF in GitHub code scanning first; then per-recipe baselines (each accepted
   finding with its reason) and CI fails only on new high findings. A scan that can't finish is
   reported as such, never as clean.
-- [ ] 7.7 **Policy**: `--approve-if-within POLICY` (Phase 10) may require reports ("osv-scanner,
+- [ ] 7.7 **Policy**: `--approve-if-within NAME` (Phase 10) may require reports ("osv-scanner,
   no high findings, at most 30 days old").
 
 Scanner versions are pinned and their release attestations checked, like any other input.
@@ -713,7 +713,7 @@ without their run-anything model. "By default, you can't" holds for `canx` too.
 - *Approval* (CANS.md §5): stored under `~/.config/cantainer/approvals/` (protected), bound to
   repository, signer identity, digest and the canonical effective capabilities; prompt on
   `/dev/tty` only, never stdin; no terminal → exit 125 with "approve once: `cant approve REF`";
-  `--approve-if-within POLICY` for agents and CI; protected paths can't be approved. For MCP,
+  `--approve-if-within NAME` for agents and CI; protected paths can't be approved. For MCP,
   the user approves once in a terminal and the client config then just runs `canx REF`.
 - *Fail closed.* For `canx`, a requested restriction that can't be enforced refuses to run: an
   allow list without namespaces exits 125 unless the user passes `--allow-ports-only` (named for
@@ -771,7 +771,7 @@ of each before building it):
   verified pull, and the "pull it yourself" rule goes. Done 2026-12-06 for 0.0.25 (5bed1a9); concurrent
   pulls of one can were broken (shared staging files) and now take turns (flock);
   `CANT_REGISTRY_*` is never passed to a cant.
-- [ ] 11.4b **Next (maintainer, 2026-12-06): `--approve-if-within` takes only protected
+- [x] 11.4b **Next (maintainer, 2026-12-06): `--approve-if-within` takes only protected
   policies.** In 0.0.25 it takes any path, so an agent (even one inside a cant that may write
   the project) can write a lenient policy (`network = "any"`) and pass it, skipping the
   approval for everything but protected paths: the injected prompt that wants the install
@@ -781,7 +781,9 @@ of each before building it):
   one works, inside a cant too. Docs: USING-CANS.md, AGENTS.md (the MCP config example),
   SECURITY.md, stating plainly that approval separates the user from a *sandboxed* agent only:
   an agent running as the user (outside any cant) can run `cant approve` or edit the approvals.
-  Ships as the next minor release (0.0.26).
+  Ships as the next minor release (0.0.26). Done 2026-12-07 (0d87e89): names only, a path is
+  refused with a hint, the file is found before any pull; the lookup follows `XDG_CONFIG_HOME`
+  like approvals and trust (a nested run gains nothing, ARCHITECTURE.md). Coverage 94.89% -> 94.91%.
 - [ ] 11.5 npm packages, launcher and publishing (dry run in CI until the maintainer enables it).
 - [ ] 11.6 PyPI wheels and publishing (TestPyPI first).
 - [ ] 11.7 Docs: README (one table row per channel, MCP configs for native, npm and uvx),
@@ -943,8 +945,7 @@ authorization.
 
 ## Backlog touched by this plan
 
-- **`--approve-if-within` from protected locations only**: next minor item, Phase 11 step
-  11.4b above.
+- **`--approve-if-within` from protected locations only**: done in 11.4b (0.0.26).
 - **Test coverage of the whole workspace (deferred 2026-11-29, maintainer's call).** New code
   follows the guideline in CLAUDE.md (Quality bar). Baseline measured 2026-11-29 in
   `cant-ubuntu`: 80.9% of lines (77.8% of regions) before Phase 3's tests, 84.5% (81.5%) after.

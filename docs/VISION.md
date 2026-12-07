@@ -46,7 +46,7 @@ Done:
 Planned, roughly in order:
 
 - **Signing and approval** (next, toward 0.1.0). Sigstore signatures on cans, checked at pull and
-  at run time; a first-run approval prompt; `--approve-if-within POLICY` for agents.
+  at run time; a first-run approval prompt; `--approve-if-within NAME` for agents.
 - **MCP servers as cans**, `cant audit`, and published sources for the GPL programs in public
   cans (0.1.0).
 - **composefs and fs-verity** behind the store, so the kernel verifies files on read.

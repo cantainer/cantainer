@@ -407,6 +407,15 @@ put a prompt in front of the user. They (and runs without a terminal) need a sto
 `--approve-if-within`, which is checked again by the supervised child (same argv), so no
 environment variable skips it.
 
+**Approval policies are names, read from protected directories.** `--approve-if-within NAME`
+reads `<config>/cantainer/approve/NAME.toml`, else `/etc/cantainer/approve/NAME.toml`; a path is
+refused when the command line is parsed, and the file is located before anything is pulled, so a
+misspelt name fails even for an approved can. Whoever writes the command line (an agent, an MCP
+config, a CI job's inputs) can't write those directories from inside a cant, so it can't widen
+the envelope. (0.0.25 took a path: an agent could write `network = "any"` into the project and
+pass it.) The lookup uses the same configuration directory as approvals and the trust policy,
+`XDG_CONFIG_HOME` included (see "Protected paths follow XDG" below).
+
 **Pull on first use, then pinned.** The ref file a pull writes is the tag's pin: later runs use
 it with no network until `--refresh`. Only the outermost `cant` pulls. Two pulls of one can
 take turns (an `flock` per index digest); before, they wrote the same staging files.
@@ -419,7 +428,11 @@ nested run stays inside the parent's Landlock domain, so it gains nothing.
 
 *Rejected:* approving per digest only (every update would ask again, which trains people to say
 yes); an "always allow" answer; asking on stdin (an MCP client's stream would answer); storing
-`--approve-if-within` approvals (a later run without the policy would inherit them); the union
+`--approve-if-within` approvals (a later run without the policy would inherit them); a policy
+path checked for being protected (symlinks, races, and a second copy of the protected-path
+logic); a policy digest on the command line (whoever writes the command line writes the digest);
+ignoring `XDG_CONFIG_HOME` for policies only (inconsistent with approvals and trust, and a
+nested run gains nothing from it); the union
 of all approved rights (an approval should describe one can someone looked at); pulling inside
 a cant (the store is read-only there, by design).
 

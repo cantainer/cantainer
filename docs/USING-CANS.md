@@ -170,13 +170,21 @@ Allow? [y/N]
   terminal; the client config then just runs `canx REF`.
 - **`cant approve REF`** approves ahead of time and prints what it approved; `cant revoke REF`
   forgets it. `cant inspect REF` shows the approval.
-- **`--approve-if-within POLICY.toml`**, for agents and CI: a can that isn't approved runs
-  without a question if everything it asks for is within the policy, and is refused otherwise,
-  naming the first right outside it. Nothing is stored; each run checks again. Paths are
-  compared as the run resolves them; an allow list this machine can't enforce counts as any
+- **`--approve-if-within NAME`**, for agents and CI: a can that isn't approved runs
+  without a question if everything it asks for is within the policy NAME, and is refused
+  otherwise, naming the first right outside it. Nothing is stored; each run checks again. Paths
+  are compared as the run resolves them; an allow list this machine can't enforce counts as any
   host.
 
+  The policy is a file you write in `~/.config/cantainer/approve/NAME.toml` (or
+  `$XDG_CONFIG_HOME/cantainer/approve/`), or that an administrator or a CI image puts in
+  `/etc/cantainer/approve/NAME.toml`; the first one found counts. Both are places no cant can
+  write. A file named on the command line is refused (`./policy.toml`, `policy.toml`): whoever
+  writes the command line, such as an agent, could write a lenient policy too. Don't confuse
+  `approve/` (your policies) with `approvals/` (what you approved, written by `cant`).
+
   ```toml
+  # ~/.config/cantainer/approve/agent.toml
   [allow]
   fs_rw         = ["$CWD"]
   fs_ro         = ["/etc/ssl/certs"]
@@ -191,8 +199,8 @@ Allow? [y/N]
   ```
 
   ```console
-  $ canx --approve-if-within agent-policy.toml mcp-server-fetch
-  canx: ghcr.io/cantainer/mcp-server-fetch:latest wants to network: any host (not within agent-policy.toml)
+  $ canx --approve-if-within agent mcp-server-fetch
+  canx: ghcr.io/cantainer/mcp-server-fetch:latest wants to network: any host (not within policy agent, ~/.config/cantainer/approve/agent.toml)
   ```
 
 **Credentials** come from `CANT_REGISTRY_USER` and `CANT_REGISTRY_TOKEN`; no cant ever receives
