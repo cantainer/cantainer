@@ -1,6 +1,6 @@
 name: channels
 
-# Publishes an existing GitHub release to the package channels (npm, APT/RPM repositories,
+# Publishes an existing GitHub release to the package channels (npm, PyPI, APT/RPM repositories,
 # Homebrew tap, AUR) without rebuilding anything: for when release.yml's channel step failed, or a
 # channel was set up after the release. Started by hand; waits for approval like a release.
 
@@ -27,7 +27,7 @@ jobs:
     environment: release
     permissions:
       contents: read
-      id-token: write   # npm Trusted Publishing
+      id-token: write   # npm and PyPI Trusted Publishing
     env:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -57,6 +57,18 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: npm (trusted publishing)
         run: packaging/npm-release.sh "$VERSION" dist
+
+      # --- PyPI: the canx wheels and cantainer (docs/RELEASING.md, "PyPI") ---------------------
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: PyPI wheels (built from the tarballs, installed and used here)
+        env:
+          WHEELS_TEST_REQUIRE: pipx uv
+        run: packaging/pypi-release.sh "$VERSION" dist "$RUNNER_TEMP/pypi"
+      - name: PyPI (trusted publishing, attestations)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: ${{ runner.temp }}/pypi/
+          skip-existing: true
       - name: Publish to the package channels
         env:
           PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
