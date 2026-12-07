@@ -1,0 +1,24 @@
+# Phase 13.1 spike: the same program without the model; the model is named with -m (powerbox).
+manifest_version = 2
+name = "llama-arg"
+version = "1.1.1-spike"
+description = "llama.cpp v1.1.1 llama-completion, model given with -m (13.1 spike, not shipped)"
+
+[entrypoint]
+path = "/opt/llama/bin/llama-completion"
+
+[args.options]
+"-p" = "value"
+"-n" = "value"
+"-t" = "value"
+"-c" = "value"
+"-s" = "value"
+"--seed" = "value"
+"--temp" = "value"
+"-f" = "r"
+"--file" = "r"
+"-m" = "r"
+"--model" = "r"
+
+[capabilities]
+network = false

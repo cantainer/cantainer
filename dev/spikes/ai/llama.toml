@@ -1,0 +1,26 @@
+# Phase 13.1 spike: llama.cpp's one-shot completion tool with the model inside the can.
+manifest_version = 2
+name = "llama"
+version = "1.1.1-spike"
+description = "llama.cpp v1.1.1 llama-completion with Qwen3-0.6B Q8_0 (13.1 spike, not shipped)"
+
+[entrypoint]
+path = "/opt/llama/bin/llama-completion"
+args = ["-m", "$CAN/opt/models/Qwen3-0.6B-Q8_0.gguf"]
+
+[args.options]
+"-p" = "value"
+"-n" = "value"
+"-t" = "value"
+"-c" = "value"
+"-s" = "value"
+"--seed" = "value"
+"--temp" = "value"
+"-f" = "r"
+"--file" = "r"
+
+[capabilities]
+network = false
+
+[pack]
+include = ["/opt/models/Qwen3-0.6B-Q8_0.gguf"]

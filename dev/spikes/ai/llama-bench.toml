@@ -1,0 +1,20 @@
+# Phase 13.1 spike: llama-bench; the model is named with -m (powerbox), so packing is quick.
+manifest_version = 2
+name = "llama-bench"
+version = "1.1.1-spike"
+description = "llama.cpp v1.1.1 llama-bench (13.1 spike, not shipped)"
+
+[entrypoint]
+path = "/opt/llama/bin/llama-bench"
+
+[args.options]
+"-m" = "r"
+"--model" = "r"
+"-p" = "value"
+"-n" = "value"
+"-t" = "value"
+"-r" = "value"
+"-o" = "value"
+
+[capabilities]
+network = false

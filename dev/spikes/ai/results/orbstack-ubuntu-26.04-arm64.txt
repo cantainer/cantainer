@@ -1,0 +1,136 @@
+== machine
+date: 2026-12-07T18:20:36Z
+kernel: Linux 7.2.12-orbstack-00394-gbecdd6130068 aarch64
+cpu: -, 11 online for this process, 12 in /proc/cpuinfo
+memory: 16039 MiB
+fs of the data dir: btrfs
+cant: cant 0.0.25
+llama.cpp: version: 1.1.1-dev (build 1, commit 1579b02)
+model: 9465e63a22add535… 639446688 bytes
+== pack
+llama: reusing ~/spike-ai/w/llama.can
+llama-arg: reusing ~/spike-ai/w/llama-arg.can
+llama-bench: reusing ~/spike-ai/w/llama-bench.can
+model blob in the can: 639446688 bytes (raw = 639446688)
+== install
+first run (install + run, -n 1): exit 0, 1153 ms
+second run (-n 1): exit 0, 238 ms
+store object: inode 1198245, links 2, mode 555
+installed:    inode 1198245, links 2, mode 555
+disk: data dir 630M, llama.can 616M
+== refusals (strace -f -Z, failed syscalls; futex and readlink noise left out)
+-- native: n_threads = 12 (n_threads_batch = 12) / 12
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+-- can: n_threads = 5 (n_threads_batch = 5) / 11
+      3 openat(AT_FDCWD, "/proc/stat", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      2 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0) = -1 EPERM (Operation not permitted)
+      2 openat(AT_FDCWD, "/sys/devices/system/cpu/online", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/sys/devices/system/cpu/possible", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/sys/devices/system/cpu/cpu0/topology/thread_siblings", O_RDONLY) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/proc/cpuinfo", O_RDONLY) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/nsswitch.conf", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+      1 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=X, parent_tid=X, exit_signal=0, stack=X, stack_size=X, tls=X}, 88) = -1 ENOSYS (Function not implemented)
+-- grants: n_threads = 12 (n_threads_batch = 12) / 12
+      2 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0) = -1 EPERM (Operation not permitted)
+      1 openat(AT_FDCWD, "/proc/cpuinfo", O_RDONLY) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/nsswitch.conf", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+      1 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=X, parent_tid=X, exit_signal=0, stack=X, stack_size=X, tls=X}, 88) = -1 ENOSYS (Function not implemented)
+-- syscalls attempted at all in the can (perf, io_uring, affinity, mbind, hugetlb):
+      1 madvise(0xaaaac9400000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaac9600000, 4194304, MADV_HUGEPAGE
+      1 madvise(0xaaaac9a00000, 6291456, MADV_HUGEPAGE
+      1 madvise(0xaaaaca000000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaaca200000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaaca400000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaaca600000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaaca800000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacaa00000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacac00000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacae00000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacb000000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacb200000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacb400000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacb600000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacb800000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacba00000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacbc00000, 6291456, MADV_HUGEPAGE
+      1 madvise(0xaaaacc200000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacc400000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacc600000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xaaaacc800000, 4194304, MADV_HUGEPAGE
+      1 madvise(0xffff17b5a000, 325869568, MADV_HUGEPAGE
+      1 madvise(0xffff2b220000, 50298880, MADV_HUGEPAGE
+      1 madvise(0xffff2e218000, 234885120, MADV_HUGEPAGE
+      1 madvise(0xffff3c219000, 633237504, MADV_HUGEPAGE
+      1 madvise(0xffff61e00000, 639446688, MADV_WILLNEED
+      1 madvise(0xffff85008000, 50298880, MADV_HUGEPAGE
+      1 madvise(0xffff88000000, 2097152, MADV_HUGEPAGE
+      1 madvise(0xffff8c8e0000, 65536, MADV_GUARD
+      1 madvise(0xffff8d0f0000, 65536, MADV_GUARD
+      1 madvise(0xffff8d900000, 65536, MADV_GUARD
+      1 madvise(0xffff8da0c000, 6078464, MADV_HUGEPAGE
+      1 madvise(0xffff8dfd8000, 4866048, MADV_HUGEPAGE
+      1 madvise(0xffff8e110000, 65536, MADV_GUARD
+      1 madvise(0xffff8e47c000, 4866048, MADV_HUGEPAGE
+      1 madvise(0xffff8e920000, 65536, MADV_GUARD
+      1 madvise(0xffff8e920000, 8310784, MADV_DONTNEED
+      5 sched_getaffinity
+      2 socket(AF_UNIX
+== mmap from the store
+-- one run (default load mode, mmap):
+gguf mappings: 2, file: $WORK/data/cantainer/cans/1b850b7e9fe3ba1c00bea1113a1a7242fe6d5b577c7b676877b1498416a08f23/root/opt/models/Qwen3-0.6B-Q8_0.gguf
+Rss: 1557928 kB Pss: 1557920 kB Pss_Anon: 929324 kB Pss_File: 628596 kB
+-- two concurrent runs:
+Rss: 1558348 kB Pss: 1244042 kB Pss_Anon: 929744 kB Pss_File: 314298 kB
+Rss: 1558468 kB Pss: 1244162 kB Pss_Anon: 929864 kB Pss_File: 314298 kB
+-- control, -lm none (no mmap):
+gguf mappings: 0
+Rss: 1107268 kB Pss: 1107260 kB Pss_Anon: 1094120 kB Pss_File: 13140 kB
+== correctness (-n 64, greedy)
+can: identical to native (310 bytes)
+grants: identical to native (310 bytes)
+arg: identical to native (310 bytes)
+text:  The sentence should include the word "waves" and the word "sea". The sentence should be in the past tense. The sentence should be in the present tense. The sen
+== timings (5 runs each; ms)
+-- native
+cold, to exit (-n 32):       median 1016 (min 999, max 1048, n=5)
+cold, to first token:        median 327 (min 314, max 352, n=5)
+warm, to exit (-n 32):       median 982 (min 956, max 1091, n=5)
+warm, to first token:        median 297 (min 291, max 409, n=5)
+peak RSS, MiB:               median 1520 (min 1520, max 1521, n=5)
+-- native -t 5 (the can's own count)
+cold, to exit (-n 32):       median 480 (min 475, max 515, n=5)
+cold, to first token:        median 270 (min 266, max 304, n=5)
+warm, to exit (-n 32):       median 445 (min 435, max 464, n=5)
+warm, to first token:        median 226 (min 224, max 259, n=5)
+peak RSS, MiB:               median 1521 (min 1520, max 1522, n=5)
+-- can
+cold, to exit (-n 32):       median 505 (min 481, max 533, n=5)
+cold, to first token:        median 273 (min 253, max 324, n=5)
+warm, to exit (-n 32):       median 437 (min 435, max 540, n=5)
+warm, to first token:        median 231 (min 225, max 249, n=5)
+peak RSS, MiB:               median 1520 (min 1519, max 1521, n=5)
+-- can + grants
+cold, to exit (-n 32):       median 1061 (min 1006, max 1070, n=5)
+cold, to first token:        median 316 (min 312, max 334, n=5)
+warm, to exit (-n 32):       median 1017 (min 981, max 1152, n=5)
+warm, to first token:        median 299 (min 286, max 361, n=5)
+peak RSS, MiB:               median 1521 (min 1521, max 1523, n=5)
+-- cant's own overhead (--version, 50 runs, mean ms)
+native: 1.86  can: 2.81
+== llama-bench (-p 128 -n 64 -r 5; tokens/s)
+header: avg_ts
+native (pp128 tg64): 561.750742 42.484978
+native -t 5:         497.188879 152.063638
+can (pp128 tg64):    511.591802 153.069373
+can + grants:        553.349076 41.419097
+== rights
+unnamed file (--grammar-file, not in [args]): exit 1: error while handling argument "--grammar-file": error: failed to open file '~/spike-ai/w/secret.txt'
+protected path as -m: exit 125: cant: llama-arg can't read ~/.ssh/id_ed25519 (~/.ssh is protected); to allow it anyway: cant run --grant ~/.ssh/id_ed25519:r llama-arg ...
+llama-arg without -m: exit 1: error: --model or -hf is required
+sockets attempted (strace, can): 2
+== done

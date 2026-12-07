@@ -1,0 +1,49 @@
+name: ai-spike
+
+# Phase 13.1 spike (docs/AI-CANS.md, "13.1 spike results"; dev/spikes/ai): llama.cpp and a
+# Qwen3 0.6B GGUF packed with `cant pack` and run under the current sandbox, against the same
+# binary natively, on GitHub's amd64 and arm64 runners. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake patchelf strace time
+      - name: Get cant (latest release, checked against SHA256SUMS)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(uname -m)" in
+            x86_64) t=x86_64-unknown-linux-musl ;;
+            aarch64) t=aarch64-unknown-linux-musl ;;
+          esac
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          cd "$RUNNER_TEMP"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p "cant-$tag-$t.tar.gz" -p SHA256SUMS
+          grep " cant-$tag-$t.tar.gz\$" SHA256SUMS | sha256sum -c -
+          tar -xzf "cant-$tag-$t.tar.gz" --strip-components=1
+          sudo install -m 0755 cant /usr/local/bin/cant
+          cant --version
+      - name: llama.cpp and the model (pinned, fetch.sh)
+        run: SPIKE_SRC="$RUNNER_TEMP/llama.cpp" dev/spikes/ai/fetch.sh
+      - name: Run the matrix
+        run: dev/spikes/ai/run-matrix.sh /usr/local/bin/cant 5 2>&1 | tee "results-${{ matrix.runner }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-spike-${{ matrix.runner }}
+          path: "results-*.txt"
