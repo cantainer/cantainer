@@ -571,3 +571,59 @@ jobs:
         run: |
           version="$(ls npm-out | sed -n 's/^cantainer-canx-\([0-9].*\)\.tgz$/\1/p')"
           packaging/npm-test.sh "$version" npm-out
+
+  # ---- PyPI: the canx wheels and the cantainer meta-package ----------------------------------
+  # Built from release tarballs of this commit (docs/RELEASING.md, "PyPI"), installed and used
+  # with pip, pipx and uv on each architecture and in Fedora and Debian (Python 3.9 and 3.13).
+
+  pypi:
+    needs: [cans-cant, cans-cant-arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@v4
+        with: { pattern: tarball-*, path: dist, merge-multiple: true }
+      - name: Shim and builder tests (every line and branch covered)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cov"
+          "$RUNNER_TEMP/cov/bin/pip" install -q coverage==7.18.0
+          "$RUNNER_TEMP/cov/bin/python" -m coverage run --branch \
+            --include='packaging/wheels.py,packaging/pypi/canx/*' \
+            -m unittest discover -s packaging/pypi/test
+          "$RUNNER_TEMP/cov/bin/python" -m coverage report -m --fail-under=100
+      - name: Wheels
+        run: |
+          version="$(ls dist | sed -n 's/^cant-v\(.*\)-x86_64-unknown-linux-musl\.tar\.gz$/\1/p')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          python3 packaging/wheels.py "$version" dist wheels-out
+      - run: packaging/wheels-test.sh "$VERSION" wheels-out
+        env:
+          WHEELS_TEST_REQUIRE: pipx uv
+      - name: Installed in Fedora 42 and Debian (Python 3.9 and 3.13)
+        run: |
+          for image in fedora:42 python:3.9-slim python:3.13-slim; do
+            setup=true
+            [ "$image" = fedora:42 ] && setup='dnf install -y -q --setopt=install_weak_deps=False python3-pip'
+            docker run --rm --security-opt seccomp=unconfined -v "$PWD:/src:ro" "$image" \
+              bash -c "$setup && /src/packaging/wheels-test.sh $VERSION /src/wheels-out"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels
+          path: wheels-out/*.whl
+
+  pypi-arm64:
+    needs: pypi
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@v4
+        with: { name: wheels, path: wheels-out }
+      - name: Installed and used on arm64
+        env:
+          WHEELS_TEST_REQUIRE: pipx uv
+        run: |
+          version="$(ls wheels-out | sed -n 's/^cantainer-\([0-9.]*\)-py3-none-any\.whl$/\1/p')"
+          packaging/wheels-test.sh "$version" wheels-out
