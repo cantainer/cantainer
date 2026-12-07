@@ -425,14 +425,17 @@ script (`canx/__init__.py`, about 40 lines) that finds that binary next to itsel
 static, so one wheel per architecture carries both the manylinux (glibc) and musllinux tags.
 A `py3-none-any` wheel, which installers pick only where no Linux wheel fits, makes both
 commands say why (another OS, or a pip too old for these tags) and exit 125, as the npm launcher
-does. `cantainer` is a wheel that only requires `canx==V`, so both names install the same thing.
-Wheels are reproducible (fixed timestamps, sorted entries, explicit modes) and checked against
+does. Wheels are reproducible (fixed timestamps, sorted entries, explicit modes) and checked against
 the tarballs before upload; `pypa/gh-action-pypi-publish` uploads them with attestations.
 
 Rejected: maturin (it would build the binary again instead of shipping the release's); the
 binary twice (as `canx` and `cant`: wheels can't hold symlinks); a Python launcher for `canx`
 (the npm launcher's costs, without npm's reason); an sdist (it could build nothing useful); a
-shell script for `cant` (POSIX `sh` can't set `argv[0]`).
+shell script for `cant` (POSIX `sh` can't set `argv[0]`); a `cantainer` package requiring
+`canx` (PyPI allows a workflow only one pending project, and it adds nothing a user needs; the
+name can be taken once `canx` exists); TestPyPI first (`ziglang` already publishes static
+binaries with the same mixed tags, and the PyPI step runs last in the release job, so a
+first-upload failure leaves the other channels done).
 
 ### Signed cans: cosign in CI, sigstore-verify in `cant` (2026-12-06, `cant` 0.0.24, Phase 11.2)
 

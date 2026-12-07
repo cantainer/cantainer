@@ -57,8 +57,15 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: npm (trusted publishing)
         run: packaging/npm-release.sh "$VERSION" dist
+      - name: Publish to the package channels
+        env:
+          PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: packaging/publish-channels.sh "$VERSION" dist
 
-      # --- PyPI: the canx wheels and cantainer (docs/RELEASING.md, "PyPI") ---------------------
+      # --- PyPI, last: a first-upload surprise leaves every other channel done ---------------
+      # (docs/RELEASING.md, "PyPI"; `channels` retries what is missing)
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: PyPI wheels (built from the tarballs, installed and used here)
         env:
@@ -69,9 +76,3 @@ jobs:
         with:
           packages-dir: ${{ runner.temp }}/pypi/
           skip-existing: true
-      - name: Publish to the package channels
-        env:
-          PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
-          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-        run: packaging/publish-channels.sh "$VERSION" dist

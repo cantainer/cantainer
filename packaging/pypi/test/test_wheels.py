@@ -70,13 +70,13 @@ class Wheels(unittest.TestCase):
         self.assertEqual(status, 0, err)
         return said
 
-    def test_builds_four_verified_reproducible_wheels(self):
+    def test_builds_three_verified_reproducible_wheels(self):
         said = self.build()
-        self.assertIn("the four wheels of 9.8.7 are as expected", said)
+        self.assertIn("the three wheels of 9.8.7 are as expected", said)
         again = os.path.join(self.tmp.name, "again")
         self.build(again)
         names = sorted(os.listdir(self.out))
-        self.assertEqual(len(names), 4)
+        self.assertEqual(len(names), 3)
         self.assertEqual(names, sorted(os.listdir(again)))
         for n in names:
             self.assertEqual(sha(os.path.join(self.out, n)), sha(os.path.join(again, n)), n)
@@ -105,16 +105,12 @@ class Wheels(unittest.TestCase):
             self.assertIn("Requires-Python: >=3.8\n", meta)
             self.assertTrue(z.namelist()[-1].endswith("/RECORD"))
 
-    def test_the_fallback_and_the_cantainer_wheels(self):
+    def test_the_fallback_wheel(self):
         self.build()
         with zipfile.ZipFile(os.path.join(self.out, "canx-9.8.7-py3-none-any.whl")) as z:
             entry = z.read("canx-9.8.7.dist-info/entry_points.txt").decode()
             self.assertIn("canx = canx:unsupported\n", entry)
             self.assertFalse([n for n in z.namelist() if ".data/" in n])
-        with zipfile.ZipFile(os.path.join(self.out, "cantainer-9.8.7-py3-none-any.whl")) as z:
-            meta = z.read("cantainer-9.8.7.dist-info/METADATA").decode()
-            self.assertIn("Requires-Dist: canx==9.8.7\n", meta)
-            self.assertFalse([n for n in z.namelist() if not n.startswith("cantainer-9.8.7.dist")])
 
     def test_versions_in_pep_440_form(self):
         self.assertEqual(wheels.pep440("0.0.26"), "0.0.26")
@@ -149,7 +145,7 @@ class Wheels(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("no cant-v9.8.7-x86_64-unknown-linux-musl/cant", err)
         self.build()
-        os.remove(os.path.join(self.out, wheels.wheel_name("cantainer", VERSION)))
+        os.remove(os.path.join(self.out, wheels.wheel_name("canx", VERSION)))
         status, _, err = run([VERSION, self.dist, self.out, "--verify-only"])
         self.assertEqual(status, 1)
         self.assertIn("is missing", err)

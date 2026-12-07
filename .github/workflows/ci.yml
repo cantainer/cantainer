@@ -572,7 +572,7 @@ jobs:
           version="$(ls npm-out | sed -n 's/^cantainer-canx-\([0-9].*\)\.tgz$/\1/p')"
           packaging/npm-test.sh "$version" npm-out
 
-  # ---- PyPI: the canx wheels and the cantainer meta-package ----------------------------------
+  # ---- PyPI: the canx wheels ----------------------------------------------------------------
   # Built from release tarballs of this commit (docs/RELEASING.md, "PyPI"), installed and used
   # with pip, pipx and uv on each architecture and in Fedora and Debian (Python 3.9 and 3.13).
 
@@ -625,5 +625,5 @@ jobs:
         env:
           WHEELS_TEST_REQUIRE: pipx uv
         run: |
-          version="$(ls wheels-out | sed -n 's/^cantainer-\([0-9.]*\)-py3-none-any\.whl$/\1/p')"
+          version="$(ls wheels-out | sed -n 's/^canx-\([0-9.]*\)-py3-none-any\.whl$/\1/p')"
           packaging/wheels-test.sh "$version" wheels-out

@@ -52,12 +52,6 @@ builds and publishes everything after a maintainer approves.
    uses them on the runner (`npm-test.sh`), then publishes through trusted publishing with
    provenance, platform packages first, `next` dist-tag for pre-releases. Versions already on
    npm are skipped. Needs the trusted publishers (see "npm" below).
-   **PyPI**: `packaging/pypi-release.sh` builds the `canx` wheels (one per architecture, the
-   binary as the `canx` command, plus a fallback wheel that refuses where no binary fits) and
-   `cantainer` (requires `canx==V`) with `packaging/wheels.py`, which checks each binary against
-   the tarball's; `wheels-test.sh` installs and uses them with pip, pipx and uv. Then
-   `pypa/gh-action-pypi-publish` uploads them through trusted publishing, with attestations;
-   versions already there are skipped (see "PyPI" below).
 5. **Container image**: `packaging/image.sh push` packs the two static binaries from the
    tarballs into `ghcr.io/cantainer/cant:VERSION` (and `:latest` for a non-pre-release), one
    index for amd64 and arm64, reproducible from the tag's commit time. `cosign sign` then signs
@@ -69,6 +63,12 @@ builds and publishes everything after a maintainer approves.
    [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap).
 8. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
    `AUR_SSH_KEY` is unset.
+9. **PyPI**, last: `packaging/pypi-release.sh` builds the `canx` wheels (one per architecture,
+   the binary as the `canx` command, plus a fallback wheel that refuses where no binary fits)
+   with `packaging/wheels.py`, which checks each binary against the tarball's; `wheels-test.sh`
+   installs and uses them with pip, pipx and uv. Then `pypa/gh-action-pypi-publish` uploads
+   them through trusted publishing, with attestations; files already there are skipped (see
+   "PyPI" below).
 
 Steps 6–8 are skipped for pre-releases. Every step skips or replaces what already exists, so
 after a failure fix the cause and click **Re-run failed jobs**.
@@ -135,23 +135,20 @@ is planned (decided 2026-12-06), and `canx` would then be a thin alias.
 
 ## PyPI
 
-Four wheels per version, from the release tarballs (docs/ARCHITECTURE.md, "PyPI wheels"):
-`canx` for x86_64 and aarch64 (manylinux and musllinux tags in one file: the binary is
-static), `canx` for any other platform (it says why there is no binary and exits 125), and
-`cantainer`, which requires `canx==V`. The `pypi` CI job builds, installs and uses them on every
+Three `canx` wheels per version, from the release tarballs (docs/ARCHITECTURE.md, "PyPI
+wheels"): x86_64 and aarch64 (manylinux and musllinux tags in one file: the binary is static),
+and one for any other platform (it says why there is no binary and exits 125). The `pypi` CI job builds, installs and uses them on every
 push. Versions use PEP 440 (`0.1.0-rc.1` is `0.1.0rc1`).
 
 PyPI's trusted publishing can create a project on its first upload (a *pending publisher*), but
-a pending publisher doesn't reserve the name. Once:
+a pending publisher doesn't reserve the name, and one workflow + environment can be pending
+for only one project. Once:
 
-1. On test.pypi.org (a separate account): Account settings → Publishing → add a pending
-   publisher for project `canx`: owner `cantainer`, repository `cantainer`, workflow
-   `testpypi.yml`, environment `release`; the same for `cantainer`. Then run the **testpypi**
-   workflow for an existing release (0.0.25 first) and check
-   `uvx --index-url https://test.pypi.org/simple/ canx --version` on Linux.
-2. On pypi.org: pending publishers for `canx` and `cantainer` with workflow `release.yml`,
-   environment `release`. After the first release has created the projects, add a second
-   publisher for each with workflow `channels.yml`.
+1. On pypi.org → Account settings → Publishing: a pending publisher for project `canx`, owner
+   `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release` (done
+   2026-12-07).
+2. After the first release has created `canx`: add a second publisher with workflow
+   `channels.yml`. The name `cantainer` can then be taken too, if wanted (not published now).
 
 If the PyPI step fails, fix the cause and re-run the job, or run **channels** for the version:
 both skip files already on PyPI. PyPI never accepts a file name twice, even after a delete.

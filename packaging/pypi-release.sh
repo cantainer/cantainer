@@ -4,8 +4,8 @@
 #
 #   packaging/pypi-release.sh VERSION DIST OUT
 #
-# The upload is pypa/gh-action-pypi-publish in .github/workflows/release.yml, channels.yml and
-# testpypi.yml (trusted publishing, the `release` environment). See docs/RELEASING.md, "PyPI".
+# The upload is pypa/gh-action-pypi-publish in .github/workflows/release.yml and channels.yml
+# (trusted publishing, the `release` environment). See docs/RELEASING.md, "PyPI".
 set -euo pipefail
 
 version="${1:?usage: packaging/pypi-release.sh VERSION DIST OUT}"

@@ -7,7 +7,7 @@
 # With pip (a venv), and with pipx and uv where they are installed (WHEELS_TEST_REQUIRE="pipx uv"
 # makes them required): `canx` is the binary, `cant` the shim that execs it, the sandbox works
 # and refuses a protected path; `uvx --from … cant install` puts a working native copy in a
-# directory; `cantainer` pulls `canx`; the fallback wheel refuses with 125.
+# directory; the fallback wheel refuses with 125.
 set -euo pipefail
 
 version="${1:?usage: packaging/wheels-test.sh VERSION OUT}"
@@ -20,7 +20,6 @@ esac
 pyversion="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wheels; print(wheels.pep440(sys.argv[2]))' "$root/packaging" "$version")"
 wheel="$(ls "$out"/canx-"$pyversion"-py3-none-manylinux_*"$arch"*.whl)"
 fallback="$out/canx-$pyversion-py3-none-any.whl"
-meta="$out/cantainer-$pyversion-py3-none-any.whl"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -58,11 +57,6 @@ sys.exit(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]) != open(sys.argv[3], "rb
   fail "the installed canx differs from the wheel's"
 uses "$work/venv/bin"
 
-step "pip install cantainer pulls canx"
-python3 -m venv "$work/meta"
-"$work/meta/bin/pip" install -q --no-index --find-links "$out" "cantainer==$pyversion"
-"$work/meta/bin/canx" --version | grep -q "^canx $version$" || fail "cantainer didn't bring canx"
-
 step "the fallback wheel refuses"
 python3 -m venv "$work/fallback"
 "$work/fallback/bin/pip" install -q "$fallback"
@@ -89,11 +83,6 @@ if command -v uv > /dev/null; then
   uses "$work/uv-bin"
   got="$(cd "$work/proj" && uvx -q --from "$wheel" canx --version)"
   [ "$got" = "canx $version" ] || fail "uvx canx --version: $got"
-  if [ -n "${WHEELS_TEST_SKIP_INSTALL:-}" ]; then
-    step "cant install: skipped (WHEELS_TEST_SKIP_INSTALL; releases before 0.0.26 don't have it)"
-    step "all passed ($(uname -m), $(python3 --version))"
-    exit 0
-  fi
   step "uvx --from … cant install puts the native binary and canx in a directory"
   ibin="$(mkdir -p "$work/bin" && cd "$work/bin" && pwd -P)"
   uvx -q --from "$wheel" cant install --dir "$ibin" > "$work/installed.txt" ||

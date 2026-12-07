@@ -9,8 +9,7 @@ Writes into OUT:
   aarch64): the release's static binary as the `canx` command (`.data/scripts`, byte for byte),
   and `cant`, a console script that execs it (packaging/pypi/canx/__init__.py);
 - canx-V-py3-none-any.whl: the fallback pip and uv pick where no Linux wheel fits; both
-  commands say why there is no binary and exit 125;
-- cantainer-V-py3-none-any.whl: requires canx==V, so `pip install cantainer` works too.
+  commands say why there is no binary and exit 125.
 
 V is VERSION in PEP 440 form (1.2.3-rc.1 -> 1.2.3rc1). Fixed timestamps and sorted entries make
 the wheels reproducible. Python standard library only. See docs/ARCHITECTURE.md, "PyPI wheels".
@@ -79,7 +78,7 @@ def tarball_binary(dist_dir, version, arch):
         raise Refused("%s: no %s/cant (%s)" % (path, name, e))
 
 
-def metadata(dist, version, summary, requires=None):
+def metadata(dist, version, summary):
     lines = [
         "Metadata-Version: 2.4",
         "Name: " + dist,
@@ -98,8 +97,6 @@ def metadata(dist, version, summary, requires=None):
         "Classifier: Topic :: Security",
         "Requires-Python: >=3.8",
     ]
-    if requires:
-        lines.append("Requires-Dist: " + requires)
     lines.append("Description-Content-Type: text/markdown")
     return ("\n".join(lines) + "\n\n").encode() + read(README)
 
@@ -126,14 +123,6 @@ def contents(dist, version, arch, dist_dir):
     files = {}
     for name in LICENSES:
         files["%s/licenses/%s" % (info, name)] = (read(os.path.join(ROOT, name)), 0o644)
-    if dist == "cantainer":
-        files[info + "/METADATA"] = (
-            metadata(dist, version, "Cantainer's canx and cant: see the canx package",
-                     "canx==" + pep440(version)),
-            0o644,
-        )
-        files[info + "/WHEEL"] = (wheel_file(True, ["any"]), 0o644)
-        return files
     files["canx/__init__.py"] = (read(SHIM), 0o644)
     summary = "Run signed, sandboxed programs (cans) on Linux: canx REF, by default you can't"
     files[info + "/METADATA"] = (metadata(dist, version, summary), 0o644)
@@ -173,8 +162,8 @@ def write_wheel(path, files, info):
 
 
 def expected():
-    """(dist, arch) of every wheel, arch None for the pure ones."""
-    return [("canx", a) for a in ARCHES] + [("canx", None), ("cantainer", None)]
+    """(dist, arch) of every wheel, arch None for the fallback."""
+    return [("canx", a) for a in ARCHES] + [("canx", None)]
 
 
 def build(version, dist_dir, out):
@@ -248,7 +237,7 @@ def main(argv):
     except Refused as e:
         sys.stderr.write("wheels: %s\n" % e)
         return e.status
-    print("wheels: the four wheels of %s are as expected" % version)
+    print("wheels: the three wheels of %s are as expected" % version)
     for n in names:
         print(os.path.join(out, n))
     return 0
