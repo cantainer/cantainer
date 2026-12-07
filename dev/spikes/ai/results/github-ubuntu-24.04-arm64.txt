@@ -1,0 +1,100 @@
+== machine
+date: 2026-12-07T18:26:56Z
+kernel: Linux 7.0.0-1020-azure aarch64
+cpu: Neoverse-V3, 4 online for this process, 4 in /proc/cpuinfo
+memory: 15941 MiB
+fs of the data dir: ext4
+cant: cant 0.0.25
+llama.cpp: version: 1.1.1-dev (build 1, commit 1579b02)
+model: 9465e63a22add535… 639446688 bytes
+== pack
+llama: 340.08 s, peak RSS 676 MiB, 615M on disk; 15 files, 659.6 MB (644.6 MB compressed)
+llama-arg: 4.67 s, peak RSS 73 MiB, 5.0M on disk; 14 files, 20.2 MB (5.1 MB compressed)
+llama-bench: 4.68 s, peak RSS 73 MiB, 5.1M on disk; 14 files, 20.5 MB (5.2 MB compressed)
+model blob in the can: 639446688 bytes (raw = 639446688)
+== install
+first run (install + run, -n 1): exit 0, 3848 ms
+second run (-n 1): exit 0, 736 ms
+store object: inode 6815827, links 2, mode 555
+installed:    inode 6815827, links 2, mode 555
+disk: data dir 630M, llama.can 615M
+== refusals (strace -f -Z, failed syscalls; futex and readlink noise left out)
+-- native: n_threads = 4 (n_threads_batch = 4) / 4
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+-- can: n_threads = 4 (n_threads_batch = 4) / 4
+      3 openat(AT_FDCWD, "/proc/stat", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      2 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0) = -1 EPERM (Operation not permitted)
+      2 openat(AT_FDCWD, "/sys/devices/system/cpu/online", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/sys/devices/system/cpu/possible", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/sys/devices/system/cpu/cpu0/topology/thread_siblings", O_RDONLY) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/proc/cpuinfo", O_RDONLY) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/nsswitch.conf", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+      1 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=X, parent_tid=X, exit_signal=0, stack=X, stack_size=X, tls=X}, 88) = -1 ENOSYS (Function not implemented)
+-- grants: n_threads = 4 (n_threads_batch = 4) / 4
+      2 socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0) = -1 EPERM (Operation not permitted)
+      1 openat(AT_FDCWD, "/proc/cpuinfo", O_RDONLY) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/passwd", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/etc/nsswitch.conf", O_RDONLY|O_CLOEXEC) = -1 EACCES (Permission denied)
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+      1 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=X, parent_tid=X, exit_signal=0, stack=X, stack_size=X, tls=X}, 88) = -1 ENOSYS (Function not implemented)
+-- syscalls attempted at all in the can (perf, io_uring, affinity, mbind, hugetlb):
+      1 madvise(0xff9b4de00000, 639446688, MADV_WILLNEED
+      1 madvise(0xff9b793a0000, 16699392, MADV_DONTNEED
+      5 sched_getaffinity
+      2 socket(AF_UNIX
+== mmap from the store
+-- one run (default load mode, mmap):
+gguf mappings: 2, file: $WORK/data/cantainer/cans/1e3041c207e0df6d15a58fe550df9eb37a67cb464230e769106f5087d986a79f/root/opt/models/Qwen3-0.6B-Q8_0.gguf
+Rss: 1536684 kB Pss: 1536676 kB Pss_Anon: 908248 kB Pss_File: 628428 kB
+-- two concurrent runs:
+Rss: 1536684 kB Pss: 1222462 kB Pss_Anon: 908248 kB Pss_File: 314214 kB
+Rss: 1536684 kB Pss: 1222462 kB Pss_Anon: 908248 kB Pss_File: 314214 kB
+-- control, -lm none (no mmap):
+gguf mappings: 0
+Rss: 1086308 kB Pss: 1086300 kB Pss_Anon: 1073200 kB Pss_File: 13100 kB
+== correctness (-n 64, greedy)
+can: identical to native (310 bytes)
+grants: identical to native (310 bytes)
+arg: identical to native (310 bytes)
+text:  The sentence should include the word "waves" and the word "sea". The sentence should be in the past tense. The sentence should be in the present tense. The sen
+== timings (5 runs each; ms)
+-- native
+cold, to exit (-n 32):       median 2494 (min 2476, max 2523, n=5)
+cold, to first token:        median 1931 (min 1916, max 1960, n=5)
+warm, to exit (-n 32):       median 1241 (min 1233, max 1248, n=5)
+warm, to first token:        median 668 (min 664, max 672, n=5)
+peak RSS, MiB:               median 1500 (min 1500, max 1500, n=5)
+-- native -t 4 (the can's own count)
+cold, to exit (-n 32):       median 2507 (min 2476, max 2523, n=5)
+cold, to first token:        median 1928 (min 1906, max 1958, n=5)
+warm, to exit (-n 32):       median 1237 (min 1223, max 1242, n=5)
+warm, to first token:        median 669 (min 666, max 670, n=5)
+peak RSS, MiB:               median 1500 (min 1500, max 1500, n=5)
+-- can
+cold, to exit (-n 32):       median 2520 (min 2515, max 2550, n=5)
+cold, to first token:        median 1953 (min 1951, max 1985, n=5)
+warm, to exit (-n 32):       median 1232 (min 1227, max 1246, n=5)
+warm, to first token:        median 672 (min 667, max 673, n=5)
+peak RSS, MiB:               median 1500 (min 1500, max 1500, n=5)
+-- can + grants
+cold, to exit (-n 32):       median 2520 (min 2508, max 2529, n=5)
+cold, to first token:        median 1959 (min 1936, max 1972, n=5)
+warm, to exit (-n 32):       median 1234 (min 1230, max 1260, n=5)
+warm, to first token:        median 669 (min 666, max 673, n=5)
+peak RSS, MiB:               median 1500 (min 1500, max 1500, n=5)
+-- cant's own overhead (--version, 50 runs, mean ms)
+native: 2.99  can: 4.20
+== llama-bench (-p 128 -n 64 -r 5; tokens/s)
+header: avg_ts
+native (pp128 tg64): 147.733619 61.481460
+native -t 4:         148.100643 62.082573
+can (pp128 tg64):    148.175094 61.911868
+can + grants:        148.612459 61.984335
+== rights
+unnamed file (--grammar-file, not in [args]): exit 1: error while handling argument "--grammar-file": error: failed to open file '/tmp/tmp.TjVGCFOVxJ/secret.txt'
+protected path as -m: exit 125: cant: llama-arg can't read ~/.ssh/id_ed25519 (~/.ssh is protected); to allow it anyway: cant run --grant ~/.ssh/id_ed25519:r llama-arg ...
+llama-arg without -m: exit 1: error: --model or -hf is required
+sockets attempted (strace, can): 2
+== done

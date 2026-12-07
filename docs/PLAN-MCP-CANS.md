@@ -889,7 +889,11 @@ CI green and docs):
 - [ ] 13.1 **Assessment and feasibility.**
   - Read both repositories against the brief's §2 list, checking the code rather than the
     docs.
-  - A spike: llama.cpp (static or with its libraries, CPU only) packed with `cant pack` and a
+  - **Spike done 2026-12-07** (AI-CANS.md "13.1 spike results", dev/spikes/ai): works
+    unchanged, no measurable inference cost at equal thread counts; findings F1-F6 (pack
+    refuses `$ORIGIN/../lib`, xz pass over the model, CPU topology hidden, two copies for
+    `./x.can`) await the maintainer.
+    A spike: llama.cpp (static or with its libraries, CPU only) packed with `cant pack` and a
     small GGUF, run under the current sandbox on amd64 and arm64. What do seccomp and Landlock
     refuse (CPU-feature probes in `/proc` and `/sys`, huge pages, thread affinity)? What does
     installing copy, as opposed to hard-link? Does mmap from the store work?

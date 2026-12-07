@@ -42,6 +42,121 @@ Gaps, as far as a first reading goes:
   inference engine**, for example its `/proc` and `/sys` CPU-feature probes and huge pages. A
   spike will show it.
 
+## 13.1 spike results (2026-12-07)
+
+**The spike only.** The rest of 13.1 is still open: the code read, prior art, licensing and ADRs.
+llama.cpp `v1.1.1` was built CPU-only with `GGML_NATIVE=OFF` and shared libraries. The model was
+Qwen3-0.6B Q8_0 (639,446,688 bytes, Apache-2.0). It was packed with `cant pack` 0.0.25, with no
+changes to `cant`, and run against the same binary natively. The tooling and raw results blocks
+are in [dev/spikes/ai](../dev/spikes/ai/) (`results/`), and `.github/workflows/ai-spike.yml`
+reruns them.
+
+The test machines:
+- **GitHub `ubuntu-24.04`:** amd64, Xeon 6975P, 4 vCPU, ext4.
+- **GitHub `ubuntu-24.04-arm`:** Neoverse-V3, 4 vCPU, ext4.
+- **OrbStack `cant-ubuntu`:** arm64, 26.04, 12 vCPU, btrfs. It is a VM on a Mac, so its "cold"
+  runs still hit the host's cache.
+
+### It works, unchanged
+
+- **Output:** `cant run ./llama.can …` worked on the first try on all three machines. Greedy
+  output was byte-identical to native for the model inside the can, the model given as a powerbox
+  `-m`, and the can with grants.
+- **Rights:**
+  - An unnamed file (`--grammar-file`, not in `[args]`) fails to open.
+  - `-m ~/.ssh/id_ed25519` is refused before launch (exit 125, protected path).
+  - Only 2 sockets were attempted, both `AF_UNIX` and both refused (see F5).
+- **Install hard-links, and mmap from the store works.** The store object and
+  `cans/<digest>/root/opt/models/…gguf` are one inode (2 links, mode 0555), on both ext4 and btrfs.
+  The running engine maps the file from there.
+- **Page cache is shared between processes.** With two concurrent runs, each process's
+  `Pss_File` halves (628 → 314 MB).
+- **The model blob is the upstream file.** It is stored raw, and its digest is Hugging Face's
+  LFS sha256 (`9465e63a…`).
+
+### What the sandbox costs: nothing measurable once thread counts match
+
+The GitHub arm64 runner is the clean case: native and the can choose the same 4 threads.
+
+| arm64 runner, median of 5 | native | can | can + grants |
+|---|---|---|---|
+| warm, to exit (`-n 32`) | 1241 ms | 1232 ms | 1234 ms |
+| warm, to first token | 668 ms | 672 ms | 669 ms |
+| cold (caches dropped), to first token | 1931 ms | 1953 ms | 1959 ms |
+| llama-bench pp128 / tg64, tokens/s | 147.7 / 61.5 | 148.2 / 61.9 | 148.6 / 62.0 |
+| peak RSS | 1500 MiB | 1500 MiB | 1500 MiB |
+
+`cant`'s own launch costs 1.2 ms on the arm64 runner (`--version`, mean of 50: 2.99 against
+4.20 ms) and 1.4 ms on amd64 (3.46 against 4.90 ms). Model loading dominates everything else.
+On a cold start it is about 1.3 s of the arm64 runner's 1.9 s to the first token.
+
+### Findings
+
+- **F1. `cant pack` refuses `$ORIGIN/../lib`. This is a bug.**
+  - The ELF resolver handles `$ORIGIN/../lib` (`elf.rs` `expand_origin`, tested). But pack
+    records the library at `opt/llama/bin/../lib/…` without normalizing it, and the tree
+    validation rejects the `..`.
+  - The rejection only comes after the whole xz pass, 319 s in.
+  - `$ORIGIN/../lib` is the usual layout for CMake installs. The spike put the libraries next to
+    the binaries instead (`$ORIGIN`), as llama.cpp's release archives do.
+  - Proposed fix: normalize lexically after `$ORIGIN` expansion, and validate the tree before
+    compressing.
+- **F2. Packing a large model spends minutes on an xz pass whose result is thrown away.**
+  - Every non-bundled file goes through xz preset 9. The GGUF compresses by about 2%, so it is
+    stored raw.
+  - Cost: 319 s (OrbStack), 340 s (arm64 runner) and 467 s (amd64 runner), single-threaded, at
+    about 680 MiB peak RSS.
+  - The same pack without the model takes 3.4-6.3 s.
+  - This is the concrete case for 13.2's resource layer, stored uncompressed. Until then, a cheap
+    fix is to compress a sample first and skip files that don't shrink.
+- **F3. Landlock hides the CPU topology, so the engine's thread count differs from native.** It
+  is sometimes faster and sometimes slower.
+  - **What is denied:**
+    - `/proc/stat` and `/sys/devices/system/cpu/{online,possible}`: glibc's `get_nprocs` and
+      libgomp count CPUs from these.
+    - `/sys/devices/system/cpu/cpu0/topology/thread_siblings` and `/proc/cpuinfo`: llama.cpp
+      detects physical cores from these.
+  - **amd64 runner:** native picks 2 threads (the SMT siblings detected) and the can picks 4.
+    The can's generation is faster: 36.4 against 23.0 tokens/s.
+  - **OrbStack:** native picks 12 threads and the can picks 5. The can is faster again, at 153
+    against 42 tokens/s, because 12 threads oversubscribe that VM.
+  - **arm64 runner:** both pick 4.
+  - **Controls:**
+    - With `-t` set to the can's count, native matches the can on every machine (warm to exit:
+      1354 against 1338 ms on amd64, 445 against 437 ms on OrbStack).
+    - `--grant /proc/stat --grant /sys/devices/system/cpu` gives back native's choice exactly.
+      `/proc/cpuinfo` made no further difference.
+  - **The difference is all in the engine's thread choice, not the sandbox.** But a can should
+    make the same choice as native. Read access to `/sys/devices/system/cpu` and `/proc/stat` as
+    runtime defaults is a decision for the maintainer: `/proc/stat` exposes system-wide CPU
+    times, and `/proc/cpuinfo` (not needed) helps fingerprinting. Until then, recipes can grant
+    them in `fs.ro`.
+- **F4. On arm64, mmap doesn't make the weights shared.**
+  - llama.cpp's CPU REPACK copies Q8_0 weights into anonymous memory (about 910 MB per process,
+    even with mmap). On amd64 it doesn't (290 MB anonymous with mmap, 908 MB with `-lm none`).
+  - So per-process memory on arm64 is about 1.5 GB whether or not the file is shared.
+  - That is an engine property, not something for `cant`, but it matters for 13.6's memory
+    limits and for any "many concurrent runs" claim.
+- **F5. The engine hit no seccomp rule.**
+  - **What it did:** `madvise` (`MADV_HUGEPAGE`, `MADV_WILLNEED`, `MADV_GUARD`) and
+    `sched_getaffinity` are allowed. It attempted no `perf_event_open`, `io_uring`,
+    `sched_setaffinity` or `mbind`. Explicit affinity (`-C`) wasn't tried.
+  - **What was refused:** `clone3` returns ENOSYS and glibc falls back to `clone`, as designed.
+    `socket(AF_UNIX)` is refused twice: glibc's `getpwuid` tries nscd because `HOME` isn't
+    passed, after `/etc/passwd` and `/etc/nsswitch.conf` were denied. Harmless: llama.cpp only
+    wanted `~/.config/llama.cpp/config.ini`.
+- **F6. `cant run ./x.can` keeps two copies of the model.**
+  - The first run copies it into the store and verifies it, which takes 2.6-3.1 s more than a
+    later run on the runners (first run 3.8 s against 0.7 s on arm64). The `.can` directory
+    keeps its own copy: 630 MB of data dir plus 616 MB of `.can`.
+  - A pulled can has no `.can` directory left behind; that is to verify in 13.2.
+  - For local cans on the same filesystem, hard-linking raw blobs into the store would avoid the
+    copy (proposal).
+
+**Not covered by the spike:** interactive mode and the TTY, signals (Ctrl-C mid-generation), `-C`
+affinity, a static build (not needed: the shared build packed fine with `$ORIGIN`), and pulling
+from a registry.
+
 ## The brief (maintainer, 2026-12-07)
 
 ### 1. Strategic vision
