@@ -108,7 +108,10 @@ design does about each, are in its section 10. In short:
   it lets `cant` create the user namespace Ubuntu otherwise refuses, and confines nothing (cant
   confines what it runs with Landlock and seccomp). `cant setup apparmor` refuses a binary that
   anyone but root could replace (the file or any directory above it not root-owned, or
-  writable by group or others), since whoever replaces it would get `userns`.
+  writable by group or others), since whoever replaces it would get `userns`. `cant install
+  --system` applies the same check to its target directory before copying, and only then loads
+  the profile; it reads the version of a `cant` already there from a marker in the file and
+  never runs it, so an install as root executes nothing it finds.
   `cant-seccomp.json` is Docker's default profile plus `unshare` with only
   `CLONE_NEWUSER|CLONE_NEWNET`.
 

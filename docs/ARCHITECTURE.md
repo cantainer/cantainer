@@ -386,6 +386,34 @@ for whoever sets the environment); always forwarding SIGINT. Publishing: trusted
 `NPM_PUBLISH`; the first versions were 0.0.0 placeholders published by hand, because a trusted
 publisher can only be added to a package that exists.
 
+### `cant install`: npm and PyPI are install channels (2026-12-07, Phase 11.5b)
+
+Running every command through the npm launcher costs a Node start per run, keeps a Node process
+between an MCP client and the server, and can never get the AppArmor profile (the binary sits in
+a directory its user can write). So the launcher is the "try it" path, and the documented one is
+`npx -y -p @cantainer/canx cant install`, as `claude install` does for Claude Code. `cant install`
+is a subcommand of the Rust binary, so npm, PyPI and the tarball share it and its tests. It copies
+`current_exe` (for npm, the platform package's file, which npm checked against its integrity
+hash) to `~/.local/bin/cant` (or `--dir`), next to a `canx -> cant` symlink: a hidden file
+written, synced and read back, then renamed over the old one. It never downloads.
+
+The version of a `cant` already in the target is read from a marker the binary carries
+(`\0cantainer-version=X.Y.Z\0`, kept by reading it through `black_box` for `--version`), never by
+running it: an installer running as root must not execute what it finds. An older copy is
+replaced; a newer one, or a file without the marker (another program called `cant`), only with
+`--force`. `/usr/bin/cant` (the package manager's) isn't copied, and root must say `--system`.
+
+`--system` (as root; `cant` never calls sudo) installs to `/usr/local/bin`, refused unless every
+directory up to `/` belongs to root and only root can write it (the check `cant setup apparmor`
+uses), then loads the AppArmor profile for the installed path. A user installs first and then
+runs `sudo ~/.local/bin/cant install --system`, so sudo needs no Node.
+
+Rejected: a `postinstall` script (see above); running the target's `--version` (executes
+whatever is there, as root with `--system`); a launcher warning when its package is newer than
+the installed `cant` (a `PATH` search and a 15 MB read on every `npx` run, and the launcher
+would inspect binaries outside its package; `cant install` reports versions instead);
+self-update (a separate decision).
+
 ### Signed cans: cosign in CI, sigstore-verify in `cant` (2026-12-06, `cant` 0.0.24, Phase 11.2)
 
 Publishers sign with **cosign 3** (`cosign sign REF@DIGEST`, keyless in CI or with a key); `cant`

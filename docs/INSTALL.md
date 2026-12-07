@@ -11,7 +11,7 @@ binary under another name for running published cans ([USING-CANS.md](USING-CANS
 | Homebrew (on Linux or WSL) | `brew install cantainer/tap/cantainer` |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
-| Node.js (npm, npx) | [`npx -y @cantainer/canx REF`](#npm) or `npm install -g @cantainer/canx` |
+| Node.js (npm, npx) | [`npx -y -p @cantainer/canx cant install`](#npm) (puts `cant` and `canx` in `~/.local/bin`) |
 | A container image | [`COPY --from=ghcr.io/cantainer/cant`](#container-image) in your Dockerfile |
 | Anything else | [static binary](#static-binary) |
 
@@ -68,39 +68,49 @@ setup).
 
 ## npm
 
-For MCP clients and anyone who has Node.js (18 or newer) on Linux:
+For MCP clients and anyone who has Node.js (18 or newer) on Linux. npm fetches the binary;
+`cant install` then copies it onto your `PATH`, so later runs don't go through Node:
 
 ```sh
-npx -y @cantainer/canx server-memory     # run a can, as an MCP client would
-npm install -g @cantainer/canx           # or install `canx` and `cant` as commands
+npx -y -p @cantainer/canx cant install     # cant and canx in ~/.local/bin
+sudo ~/.local/bin/cant install --system    # optional: /usr/local/bin, with the AppArmor profile
 ```
 
-In an MCP client's configuration, pin the version, so an update is your choice:
-`{"command": "npx", "args": ["-y", "@cantainer/canx@X.Y.Z", "server-memory"]}`.
+An MCP client's configuration then names the command: `{"command": "canx", "args":
+["server-memory"]}`. To update, run the first line again with `@cantainer/canx@latest`; `cant
+install` replaces an older copy, refuses to replace a newer one unless you pass `--force`, and
+says whether the directory is on your `PATH`.
+
+**Try it without installing:** `npx -y @cantainer/canx server-memory` runs a can through the
+launcher (an MCP client can do the same, with the version pinned: `{"command": "npx", "args":
+["-y", "@cantainer/canx@X.Y.Z", "server-memory"]}`). It costs a Node start on every run and
+keeps a Node process between the client and the server.
 
 `@cantainer/canx` is a small launcher (Node built-ins only, no install scripts, no downloads)
 that starts the static binary from `@cantainer/canx-linux-x64` or `@cantainer/canx-linux-arm64`,
 which npm picks for your machine. That binary is the release's, byte for byte (checked when the
-packages are built), published with npm provenance by the release workflow. What an npm install
-gives up:
+packages are built), published with npm provenance by the release workflow; `cant install`
+copies that file, it downloads nothing. What an npm install gives up:
 
-- **Ubuntu 24.04 and later:** the binary lives in a directory you can write, so it can't get the
-  AppArmor profile the `.deb` loads, and network allow lists aren't enforced. `canx` refuses a can
-  with an allow list there unless you pass `--allow-ports-only`; install the `.deb` for those.
+- **Ubuntu 24.04 and later:** host allow lists need the AppArmor profile, and only a binary in a
+  directory only root can write may have one. `sudo ~/.local/bin/cant install --system` makes
+  that copy (in `/usr/local/bin`) and loads its profile. Without it, `canx` refuses a can with
+  an allow list unless you pass `--allow-ports-only`.
 - **Linux only.** On macOS and Windows `canx` says so and exits; run it in a Linux VM (or WSL 2).
 - **No shell completions or man pages.** `cant completions` and `cant man` write them.
 - `--omit=optional` leaves out the binary; `canx` then names the missing package.
 
-A cant that runs other cants (such as `agent-sh`) works: the launcher puts the binary's
-directory first on the program's `PATH`, so a nested `cant` is the binary, not the launcher.
+A cant that runs other cants (such as `agent-sh`) works either way: through the launcher, the
+binary's directory comes first on the program's `PATH`, so a nested `cant` is the binary.
 
 ## Static binary
 
 Download `cant-vX.Y.Z-<arch>-unknown-linux-musl.tar.gz` from the
 [releases](https://github.com/cantainer/cantainer/releases), check it against `SHA256SUMS`
 (signed as `SHA256SUMS.asc` with the [package key](../packaging/signing-key.asc)), and put `cant`
-on your `PATH` (and `canx`, a symlink to it, if you want that command). It has no
-dependencies.
+on your `PATH` with `./cant install` (`~/.local/bin`, with `canx` next to it; `--dir DIR` for
+another directory; `sudo ./cant install --system` for `/usr/local/bin` and the AppArmor profile).
+It has no dependencies.
 
 ## Container image
 
@@ -142,7 +152,7 @@ and `cant check` explains how to fix it:
 - **Ubuntu 24.04 and later** restrict user namespaces to programs with an AppArmor profile. The
   `.deb` installs and loads one for `/usr/bin/cant`. For a copy in another directory only root
   can write (often `/usr/local/bin`), run `sudo /usr/local/bin/cant setup apparmor` (`--print`
-  shows it first). A `cant` in a directory anyone but root can write (`cargo install`,
+  shows it first); `sudo cant install --system` copies `cant` there and does this in one step. A `cant` in a directory anyone but root can write (`cargo install`,
   Homebrew) can't safely get one: anything that could replace the binary would get its rights,
   so `cant` refuses.
 - **Docker:** start the container with `--security-opt seccomp=cant-seccomp.json` (a release

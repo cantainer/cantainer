@@ -10,11 +10,17 @@ Security-relevant changes are listed under **Security**.
 
 ### Added
 
-- **npm packages**: `npx -y @cantainer/canx REF` runs a can, and `npm install -g
-  @cantainer/canx` installs `canx` and `cant` (Linux, x86_64 and arm64). A small launcher starts
-  the release's static binary from `@cantainer/canx-linux-x64` or `-arm64`, byte for byte; no
-  install scripts, no downloads. On Ubuntu 24.04 and later, an npm install can't enforce network
-  allow lists (no AppArmor profile): use the `.deb` for those. See docs/INSTALL.md.
+- **`cant install [--dir DIR] [--system] [--force]`** copies this `cant` to `~/.local/bin` with
+  `canx` next to it, and says whether that directory is on `PATH`. It replaces an older copy,
+  refuses a newer one or another program called `cant` (unless `--force`), and reads the old
+  copy's version without running it. `sudo cant install --system` installs to `/usr/local/bin`
+  (only if root alone can write it) and loads the AppArmor profile, so host allow lists are
+  enforced on Ubuntu 24.04 and later.
+- **npm packages**: `npx -y -p @cantainer/canx cant install` puts the native `cant` and `canx`
+  on `PATH` (Linux, x86_64 and arm64); `npx -y @cantainer/canx REF` runs a can without
+  installing. A small launcher starts the release's static binary from
+  `@cantainer/canx-linux-x64` or `-arm64`, byte for byte; no install scripts, no downloads. See
+  docs/INSTALL.md.
 
 ### Changed
 
