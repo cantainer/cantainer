@@ -2062,6 +2062,158 @@ fn on_terminal(f: &Fixture, args: &str, typed: &str) -> (Option<i32>, String) {
     (o.status.code(), format!("{}{}", stdout(&o), stderr(&o)))
 }
 
+/// The installed cans in a fixture's store (directory names, without leftovers).
+fn installed_cans(f: &Fixture) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(f.home.join(".local/share/cantainer/cans"))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| !n.starts_with('.'))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let base = "[entrypoint]\npath = \"grep\"\n[args]\noperands = \"r\"\nvalue_operands = 1\n";
+    let reference = format!("{registry}/gc-{unique}/tool:1");
+    let push = |extra: &str| {
+        let m = publisher.manifest("tool", &format!("{base}{extra}"));
+        let can = pack(&publisher, m.to_str().expect("utf8"));
+        let o = publisher.cant(&["push", "--quiet", &can, &reference]);
+        assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+        can
+    };
+    let local = push("");
+    let user = Fixture::new();
+    user.trust_unsigned_from(&reference);
+    let o = user.cant(&["pull", "-q", &reference]);
+    assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+
+    // inspect: the pin, the signature, what it may do, what it holds, whether it may run.
+    let o = user.cant(&["inspect", &reference]);
+    let shown = stdout(&o);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(shown.contains("\npinned:   sha256:"), "{shown}");
+    assert!(
+        shown.contains("`cant run --refresh` looks again"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("\nsignature: unsigned; accepted by entry"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&format!(
+            "approval: not approved yet; cant approve {reference}"
+        )),
+        "{shown}"
+    );
+    assert!(shown.contains("\nit may:\n  "), "{shown}");
+    assert!(shown.contains("no network"), "{shown}");
+    assert!(shown.contains("\ncontents: "), "{shown}");
+    assert!(shown.contains(" files, "), "{shown}");
+    assert!(shown.contains("\nbuilt:    "), "{shown}");
+    let o = user.cant(&["approve", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let o = user.cant(&["inspect", &reference]);
+    assert!(
+        stdout(&o).contains("; this version is approved"),
+        "{}",
+        stdout(&o)
+    );
+    user.works(&[&reference, "hello", "notes.txt"], "hello\n");
+
+    // gc keeps a pinned can, even with --now.
+    let pulled = installed_cans(&user);
+    assert_eq!(pulled.len(), 1);
+    let o = user.cant(&["gc", "--dry-run"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(!stdout(&o).contains("remove can"), "{}", stdout(&o));
+    let o = user.cant(&["gc", "--now"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(installed_cans(&user), pulled);
+    user.works(&[&reference, "hello", "notes.txt"], "hello\n");
+
+    // A new version under the same tag: pulling again moves the pin; the old can goes.
+    push("[env]\nset = { GREP_COLOR = \"never\" }\n");
+    let o = user.cant(&["pull", "-q", &reference]);
+    assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    assert_eq!(installed_cans(&user).len(), 2);
+    let o = user.cant(&["gc", "--dry-run", "--now"]);
+    assert!(
+        stdout(&o).contains("would remove can tool "),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(installed_cans(&user).len(), 2, "a dry run removes nothing");
+    let o = user.cant(&["gc"]);
+    assert!(
+        !stdout(&o).contains("removed can"),
+        "used today: kept for 14 days: {}",
+        stdout(&o)
+    );
+    let o = user.cant(&["gc", "--now"]);
+    assert!(stdout(&o).contains("removed can tool "), "{}", stdout(&o));
+    assert!(stdout(&o).contains(" freed\n"), "{}", stdout(&o));
+    let kept = installed_cans(&user);
+    assert_eq!(kept.len(), 1);
+    assert_ne!(kept, pulled);
+
+    // rm forgets the pin; gc --now then removes the can; pulling brings it back.
+    let o = user.cant(&["rm", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("Its approval stays"), "{}", stdout(&o));
+    let o = user.cant(&["rm", &reference]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("isn't pulled"), "{}", stderr(&o));
+    let o = user.cant(&["inspect", &reference]);
+    assert_eq!(o.status.code(), Some(125), "inspect never pulls");
+    let o = user.cant(&["gc", "--now"]);
+    assert!(stdout(&o).contains("removed can tool "), "{}", stdout(&o));
+    assert!(installed_cans(&user).is_empty());
+    let o = user.cant(&["gc", "--now"]);
+    assert_eq!(stdout(&o), "cant gc: nothing to remove\n");
+    let o = user.cant(&["pull", "-q", &reference]);
+    assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    assert_eq!(installed_cans(&user), kept);
+
+    // A local .can: installed when run, unpinned, so it goes after `gc --now`.
+    let o = publisher.cant(&["run", &local, "hello", "notes.txt"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let o = publisher.cant(&["inspect", &local]);
+    assert!(stdout(&o).contains("\nit may:\n"), "{}", stdout(&o));
+    assert!(!stdout(&o).contains("pinned:"), "{}", stdout(&o));
+    assert_eq!(installed_cans(&publisher).len(), 1);
+    let o = publisher.cant(&["gc"]);
+    assert!(!stdout(&o).contains("removed can"), "{}", stdout(&o));
+    let o = publisher.cant(&["gc", "--now"]);
+    assert!(stdout(&o).contains("removed can tool "), "{}", stdout(&o));
+    assert!(installed_cans(&publisher).is_empty());
+    // A store that was never made: nothing to do.
+    let fresh = Fixture::new();
+    let o = fresh.cant(&["gc"]);
+    assert!(
+        stdout(&o).starts_with("cant gc: nothing to remove"),
+        "{}",
+        stdout(&o)
+    );
+}
+
 #[test]
 fn registry_cans_run_once_approved_on_the_terminal() {
     if !library_ready(&["grep"]) || !have("script") {

@@ -161,6 +161,24 @@ enum Command {
         /// HOST/NAME[:TAG], or a short name
         reference: String,
     },
+    /// Remove cans and files the store no longer needs: cans no pin keeps that weren't used in
+    /// 14 days (older versions after --refresh, local .can files), and leftovers of interrupted
+    /// pulls. A pulled can stays until `cant rm`
+    Gc {
+        /// List what would be removed, and remove nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't wait 14 days: also remove unpinned cans used recently (a program still running
+        /// from one keeps its open files, but may fail to load more)
+        #[arg(long)]
+        now: bool,
+    },
+    /// Forget a pulled can: remove its pin, so the next `cant gc` removes its files. Its
+    /// approval stays (`cant revoke` removes that)
+    Rm {
+        /// HOST/NAME[:TAG|@DIGEST], or a short name
+        reference: String,
+    },
     /// Show a cant's manifest, binary, digest and capabilities
     Inspect {
         /// Cant name or path to a manifest
@@ -476,6 +494,8 @@ fn main() -> ExitCode {
             allow_downgrade,
         } => approve_command(&reference, allow_downgrade, &mut out),
         Command::Revoke { reference } => revoke_command(&reference, &mut out),
+        Command::Gc { dry_run, now } => gc_command(dry_run, now, &mut out),
+        Command::Rm { reference } => rm_command(&reference, &mut out),
         Command::Pack { cant, output } => pack(&cant, output, &mut out),
         Command::Build {
             canfile,
@@ -617,12 +637,16 @@ fn open_can(
     home: &Path,
     fetch: Fetch,
 ) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
+    // Until the can is resolved and its use recorded, `cant gc` waits (cant_pack::gc). Dropped
+    // when this returns, before the program starts.
+    let _store_lock = cant_pack::gc::lock_store_shared(&data_dir(home));
     let can = if cant_registry::is_reference(name) {
         installed_or_pulled(name, home, fetch)?
     } else {
         cant_pack::install::install(Path::new(name), &data_dir(home))
             .map_err(|e| Failure::new(format!("{name} can't be used: {e}")))?
     };
+    cant_pack::gc::touch_used(&can.dir);
     let text = std::fs::read_to_string(can.dir.join("config.toml"))
         .map_err(|e| Failure::new(format!("{}: {e}", can.dir.display())))?;
     let start = cant_launch::CanStart {
@@ -905,7 +929,7 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     if args.opts.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
         if from_registry {
-            print_signature(out, &args.cant, &ctx.home);
+            print_signature(out, &args.cant, &ctx.home, &found.manifest);
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -1252,11 +1276,13 @@ fn print_explain(
 
 fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     let (found, ctx, plan, skipped) = prepare(name, &[], &[], (&[], false), Fetch::Pulled)?;
-    let text = found.text;
+    let text = found.text.clone();
     let digest = cant_store::Digest::of_file(&plan.entrypoint)
         .map_err(|e| Failure::new(format!("{}: {e}", plan.entrypoint.display())))?;
     outln!(out, "manifest: {}", found.source);
-    print_signature(out, name, &ctx.home);
+    print_pin(out, name, &ctx.home);
+    print_signature(out, name, &ctx.home, &found.manifest);
+    print_contents(out, &found, &ctx.home);
     outln!(out, "---");
     out.push_str(&text);
     if !text.ends_with('\n') {
@@ -1290,34 +1316,161 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// How a pulled can (a registry reference) was signed, as recorded when it was pulled.
+/// How a pulled can (a registry reference) was signed, as recorded when it was pulled, and
+/// whether this version may run: what `cant run` would decide, without asking or recording.
 #[cfg(target_os = "linux")]
-fn print_signature(out: &mut String, name: &str, home: &Path) {
-    let record = cant_registry::parse(name)
-        .ok()
-        .and_then(|r| cant_registry::signature(&data_dir(home), &r).ok().flatten());
-    if let Some(record) = record {
+fn print_signature(out: &mut String, name: &str, home: &Path, manifest: &cant_manifest::Manifest) {
+    use approve::Decision;
+    let Ok(r) = cant_registry::parse(name) else {
+        return;
+    };
+    let record = cant_registry::signature(&data_dir(home), &r).ok().flatten();
+    if let Some(record) = &record {
         outln!(out, "signature: {}", record.summary());
     }
-    if let Ok(r) = cant_registry::parse(name) {
-        let stored = approve::path(&cant_policy::Xdg::from_env(home).config, &r)
-            .and_then(|f| approve::load(&f));
-        match stored {
-            Ok(Some(a)) => outln!(
-                out,
-                "approval: {} by {}, {} version(s) approved",
+    let stored =
+        approve::path(&cant_policy::Xdg::from_env(home).config, &r).and_then(|f| approve::load(&f));
+    let stored = match stored {
+        Ok(stored) => stored,
+        Err(e) => {
+            outln!(out, "approval: {e}");
+            return;
+        }
+    };
+    let state = stored.as_ref().map_or_else(
+        || "not approved yet".to_string(),
+        |a| {
+            format!(
+                "{} by {}, {} version(s) approved",
                 utc(a.approved_at),
                 a.how,
                 a.digests.len()
-            ),
-            Ok(None) => outln!(out, "approval: not approved yet"),
-            Err(e) => outln!(out, "approval: {e}"),
+            )
+        },
+    );
+    let Some(record) = record else {
+        outln!(out, "approval: {state}");
+        return;
+    };
+    let rights = cant_policy::Rights::of(manifest);
+    let verdict = match approve::decide(stored.as_ref(), &record, &rights) {
+        Decision::Run => "this version is approved".to_string(),
+        Decision::Updated => "this version asks for nothing new: it runs".to_string(),
+        Decision::Downgrade { .. } => format!(
+            "this version is older than the newest approved (cant approve --allow-downgrade {name})"
+        ),
+        Decision::Ask {
+            previous: Some(p), ..
+        } => {
+            format!("this version is signed by someone else than {p}: cant approve {name}")
         }
+        Decision::Ask {
+            added: Some(added), ..
+        } => format!(
+            "this version also wants: {}; cant approve {name}",
+            added
+                .lines()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Decision::Ask { .. } => format!("cant approve {name}"),
+    };
+    outln!(out, "approval: {state}; {verdict}");
+}
+
+#[cfg(not(target_os = "linux"))]
+fn print_signature(_out: &mut String, _name: &str, _home: &Path, _m: &cant_manifest::Manifest) {}
+
+/// The pin of a pulled can: the digest its tag stands for here, and since when.
+#[cfg(target_os = "linux")]
+fn print_pin(out: &mut String, name: &str, home: &Path) {
+    let Some(pin) = cant_registry::parse(name)
+        .ok()
+        .and_then(|r| cant_registry::pin(&data_dir(home), &r))
+    else {
+        return;
+    };
+    let since = pin
+        .since
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| format!(" since {}", utc(d.as_secs() as i64)))
+        .unwrap_or_default();
+    outln!(
+        out,
+        "pinned:   {} (this machine: {}){since}; `cant run --refresh` looks again",
+        pin.index,
+        pin.manifest
+    );
+}
+
+#[cfg(not(target_os = "linux"))]
+fn print_pin(_out: &mut String, _name: &str, _home: &Path) {}
+
+/// What an installed can may do, in plain words (as the approval prompt says it), and what it
+/// holds (from its tree and SBOM).
+#[cfg(target_os = "linux")]
+fn print_contents(out: &mut String, found: &Found, home: &Path) {
+    let catalog::Source::Can(_, digest) = &found.source else {
+        return;
+    };
+    outln!(out, "it may:");
+    for line in cant_policy::Rights::of(&found.manifest).lines() {
+        outln!(out, "  {line}");
+    }
+    let dir = data_dir(home)
+        .join("cans")
+        .join(digest.trim_start_matches("sha256:"));
+    let Ok(s) = cant_pack::sbom::Summary::read(&dir) else {
+        return;
+    };
+    let licensed = if s.packages > 0 {
+        format!(" ({} with a known license)", s.licensed)
+    } else {
+        String::new()
+    };
+    outln!(
+        out,
+        "contents: {} files, {}; {} packages{licensed}",
+        s.files,
+        progress::size(s.bytes),
+        s.packages
+    );
+    if let Some(built) = &s.built {
+        let ago = days_since(built)
+            .map(|d| format!(" ({d} days ago)"))
+            .unwrap_or_default();
+        outln!(out, "built:    {built}{ago}");
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn print_signature(_out: &mut String, _name: &str, _home: &Path) {}
+fn print_contents(_out: &mut String, _found: &Found, _home: &Path) {}
+
+/// Whole days from a `YYYY-MM-DD…` time to now, if it parses.
+#[cfg(target_os = "linux")]
+fn days_since(time: &str) -> Option<i64> {
+    let date = time.get(..10)?;
+    let mut it = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (y, m, d) = (it.next()??, it.next()??, it.next()??);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let then = era * 146_097 + doe - 719_468;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64
+        / 86_400;
+    Some(now - then)
+}
 
 /// A time as `2026-12-06 11:50 UTC`.
 #[cfg(target_os = "linux")]
@@ -1547,6 +1700,102 @@ fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
 #[cfg(not(target_os = "linux"))]
 fn revoke_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new("cans can be approved on Linux only"))
+}
+
+/// `cant gc`: see cant_pack::gc.
+#[cfg(target_os = "linux")]
+fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Failure> {
+    use cant_pack::gc;
+    let home = canonical_home()?;
+    let data = data_dir(&home);
+    if !data.is_dir() {
+        outln!(
+            out,
+            "cant gc: nothing to remove (no store at {})",
+            display_path(&data, &home)
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let _lock = gc::lock_store(&data, gc::Mode::Exclusive, || {
+        eprintln!("cant gc: waiting for a pull or a starting cant to finish");
+    })
+    .map_err(|e| Failure::new(format!("can't lock the store: {e}")))?;
+    let opts = gc::Options {
+        pinned: cant_registry::pins(&data)
+            .iter()
+            .map(|p| p.manifest)
+            .collect(),
+        grace: if now {
+            std::time::Duration::ZERO
+        } else {
+            gc::GRACE
+        },
+        leftover_age: if now {
+            std::time::Duration::ZERO
+        } else {
+            gc::LEFTOVER_AGE
+        },
+        dry_run,
+        now: std::time::SystemTime::now(),
+    };
+    let report = gc::collect(&data, &opts)
+        .map_err(|e| Failure::new(format!("cant gc removed nothing: {e}")))?;
+    let verb = if dry_run { "would remove" } else { "removed" };
+    for c in &report.cans {
+        let short = &c.digest.hex()[..12];
+        match &c.name {
+            Some(n) => outln!(out, "{verb} can {n} ({short})"),
+            None => outln!(out, "{verb} can {short}"),
+        }
+    }
+    for l in &report.leftovers {
+        outln!(out, "{verb} {}", display_path(l, &home));
+    }
+    if report.cans.is_empty() && report.leftovers.is_empty() && report.objects == 0 {
+        outln!(out, "cant gc: nothing to remove");
+    } else {
+        outln!(
+            out,
+            "cant gc: {verb} {} can(s), {} stored file(s), {} leftover(s): {} {}",
+            report.cans.len(),
+            report.objects,
+            report.leftovers.len(),
+            progress::size(report.bytes),
+            if dry_run { "to free" } else { "freed" }
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn gc_command(_dry_run: bool, _now: bool, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans are stored on Linux only"))
+}
+
+/// `cant rm REF`: forgets the pin, so `cant gc` may remove the can.
+#[cfg(target_os = "linux")]
+fn rm_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
+    let name = canx::resolve(name).map_err(Failure::new)?;
+    let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
+    let home = canonical_home()?;
+    let data = data_dir(&home);
+    let _lock = cant_pack::gc::lock_store_shared(&data);
+    if !cant_registry::forget(&data, &reference).map_err(|e| Failure::new(e.to_string()))? {
+        return Err(Failure::new(format!(
+            "{name} isn't pulled, so there is nothing to remove"
+        )));
+    }
+    outln!(
+        out,
+        "forgot {name}: `cant gc` removes its files once no other pin keeps them and it's \
+         unused for 14 days (`cant gc --now`: at once). Its approval stays: cant revoke {name}"
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn rm_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans are stored on Linux only"))
 }
 
 /// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
@@ -2048,6 +2297,28 @@ fn check(out: &mut String) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn days_since_counts_whole_days() {
+        assert_eq!(
+            days_since("1970-01-01T00:00:00Z").map(|d| d > 20_000),
+            Some(true)
+        );
+        let today = days_since("1970-01-01").expect("epoch");
+        assert_eq!(days_since("1970-01-11"), Some(today - 10));
+        assert_eq!(days_since("2000-03-01"), Some(today - 11_017));
+        for bad in [
+            "",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-01-32",
+            "abcd-ef-gh",
+            "2026-1-1",
+        ] {
+            assert_eq!(days_since(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn approval_policies_are_names_never_paths() {
