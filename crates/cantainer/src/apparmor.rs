@@ -79,6 +79,8 @@ pub struct Host {
     pub root: bool,
     /// `apparmor_parser`.
     pub parser: PathBuf,
+    /// Why a path may not get a profile ([`cant_launch::netns::root_owned`]).
+    pub root_owned: fn(&Path) -> Result<(), String>,
 }
 
 impl Host {
@@ -88,6 +90,7 @@ impl Host {
             enabled: "/sys/module/apparmor/parameters/enabled".into(),
             root: rustix::process::geteuid().is_root(),
             parser: "apparmor_parser".into(),
+            root_owned: cant_launch::netns::root_owned,
         }
     }
 }
@@ -103,6 +106,28 @@ pub enum Action {
     Remove,
 }
 
+/// Whether this host restricts user namespaces at all: `Err` (saying why no profile is needed)
+/// when AppArmor is off or older than 4.0.
+pub fn needed(host: &Host) -> Result<(), String> {
+    let on = std::fs::read_to_string(&host.enabled).is_ok_and(|s| s.trim() == "Y");
+    if !on {
+        return Err(
+            "AppArmor isn't enabled here, so nothing restricts user namespaces: \
+                    cant needs no profile"
+                .into(),
+        );
+    }
+    let abi = host.etc.join("abi/4.0");
+    if !abi.exists() {
+        return Err(format!(
+            "this AppArmor is older than 4.0 (no {}); it doesn't restrict user namespaces, \
+             so cant needs no profile",
+            abi.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Runs `action` for the `cant` at `exe` (canonical). Returns what to print.
 pub fn setup(host: &Host, exe: &Path, action: Action) -> Result<String, String> {
     let t = target(exe, &host.etc)?;
@@ -111,7 +136,7 @@ pub fn setup(host: &Host, exe: &Path, action: Action) -> Result<String, String> 
         return Ok(format!("# {}\n{text}", t.file.display()));
     }
     if action == Action::Install {
-        cant_launch::netns::root_owned(exe).map_err(|e| {
+        (host.root_owned)(exe).map_err(|e| {
             format!(
                 "won't give {} a profile ({e}): anything that can replace it would get the \
                  profile's rights. Install the .deb, or put cant in a directory only root can \
@@ -119,22 +144,7 @@ pub fn setup(host: &Host, exe: &Path, action: Action) -> Result<String, String> 
                 exe.display()
             )
         })?;
-        let on = std::fs::read_to_string(&host.enabled).is_ok_and(|s| s.trim() == "Y");
-        if !on {
-            return Err(
-                "AppArmor isn't enabled here, so nothing restricts user namespaces: \
-                        cant needs no profile"
-                    .into(),
-            );
-        }
-        let abi = host.etc.join("abi/4.0");
-        if !abi.exists() {
-            return Err(format!(
-                "this AppArmor is older than 4.0 (no {}); it doesn't restrict user namespaces, \
-                 so cant needs no profile",
-                abi.display()
-            ));
-        }
+        needed(host)?;
     }
     if !host.root {
         return Err(format!(
@@ -271,6 +281,7 @@ mod tests {
             enabled,
             root: true,
             parser: parser.into(),
+            root_owned: cant_launch::netns::root_owned,
         };
         let exe = std::fs::canonicalize("/bin/sh").expect("sh");
         (dir, host, exe)
@@ -359,6 +370,10 @@ mod tests {
         std::fs::remove_file(host.etc.join("abi/4.0")).expect("rm");
         let e = setup(&host, &exe, Action::Install).expect_err("old");
         assert!(e.contains("older than 4.0"), "{e}");
+        assert_eq!(needed(&host), Err(e));
+        std::fs::write(host.etc.join("abi/4.0"), "").expect("abi");
+        assert_eq!(needed(&host), Ok(()));
+        std::fs::remove_file(host.etc.join("abi/4.0")).expect("rm");
         // A binary its user can write (skipped as root, where everything belongs to root).
         let mine = dir.path().join("cant");
         std::fs::write(&mine, "").expect("write");
