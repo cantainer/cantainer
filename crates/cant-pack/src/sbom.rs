@@ -217,8 +217,126 @@ pub fn build_with(
     })
 }
 
+/// What `cant inspect` says about an installed can's contents, from its `sbom.json` and
+/// `tree.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Files in the root.
+    pub files: usize,
+    /// Their total size.
+    pub bytes: u64,
+    /// Packages the files come from.
+    pub packages: usize,
+    /// Of those, how many declare a license.
+    pub licensed: usize,
+    /// When it was packed or built (`metadata.timestamp`), as written.
+    pub built: Option<String>,
+}
+
+impl Summary {
+    /// Reads the summary of the can installed in `dir`. A missing or unreadable SBOM leaves
+    /// the package counts and the time empty; the tree is required.
+    pub fn read(dir: &std::path::Path) -> Result<Summary, crate::Error> {
+        let path = dir.join("tree.json");
+        let bytes = std::fs::read(&path).map_err(|e| crate::Error::Io {
+            path: path.clone(),
+            source: e,
+        })?;
+        let tree: crate::tree::Tree = serde_json::from_slice(&bytes)
+            .map_err(|e| crate::Error::Invalid(vec![format!("{}: {e}", path.display())]))?;
+        let files: Vec<_> = tree
+            .entries
+            .iter()
+            .filter(|e| e.kind == crate::tree::Kind::File)
+            .collect();
+        let mut summary = Summary {
+            files: files.len(),
+            bytes: files.iter().filter_map(|e| e.size).sum(),
+            ..Summary::default()
+        };
+        let sbom: Option<Value> = std::fs::read(dir.join("sbom.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        if let Some(sbom) = sbom {
+            let libraries: Vec<&Value> = sbom["components"]
+                .as_array()
+                .map(|c| c.iter().filter(|c| c["type"] == "library").collect())
+                .unwrap_or_default();
+            summary.packages = libraries.len();
+            summary.licensed = libraries
+                .iter()
+                .filter(|c| c["licenses"].as_array().is_some_and(|l| !l.is_empty()))
+                .count();
+            summary.built = sbom["metadata"]["timestamp"].as_str().map(str::to_string);
+        }
+        Ok(summary)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn summaries_count_files_packages_and_licenses() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tree = serde_json::json!({"version": 1, "entrypoint": {"path": "a"}, "entries": [
+            {"path": "a", "type": "file", "size": 10, "digest": format!("sha256:{}", "a".repeat(64))},
+            {"path": "b", "type": "file", "size": 5, "digest": format!("sha256:{}", "b".repeat(64))},
+            {"path": "d", "type": "dir"}
+        ]});
+        std::fs::write(dir.path().join("tree.json"), tree.to_string()).expect("tree");
+        let only_tree = super::Summary::read(dir.path()).expect("summary");
+        assert_eq!(
+            only_tree,
+            super::Summary {
+                files: 2,
+                bytes: 15,
+                ..Default::default()
+            }
+        );
+        let known = [
+            super::SourcePackage {
+                purl: "pkg:npm/x@1".into(),
+                name: "x".into(),
+                version: "1".into(),
+                license: Some("MIT".into()),
+                prefix: "a".into(),
+            },
+            super::SourcePackage {
+                purl: "pkg:npm/y@1".into(),
+                name: "y".into(),
+                version: "1".into(),
+                license: None,
+                prefix: "b".into(),
+            },
+        ];
+        let host = std::path::Path::new("/nonexistent/x");
+        let shipped: Vec<super::Shipped> = ["a", "b"]
+            .iter()
+            .map(|p| super::Shipped {
+                path: p,
+                host,
+                digest: "sha256:00",
+            })
+            .collect();
+        let sbom = super::build_with(
+            "can",
+            "1",
+            &shipped,
+            "2026-11-29T00:00:00Z",
+            &known,
+            &Default::default(),
+        );
+        std::fs::write(dir.path().join("sbom.json"), sbom.to_string()).expect("sbom");
+        let s = super::Summary::read(dir.path()).expect("summary");
+        assert_eq!((s.packages, s.licensed), (2, 1));
+        assert_eq!(s.built.as_deref(), Some("2026-11-29T00:00:00Z"));
+        // The tree is required.
+        std::fs::write(dir.path().join("tree.json"), "{").expect("bad");
+        assert!(super::Summary::read(dir.path()).is_err());
+        std::fs::remove_file(dir.path().join("tree.json")).expect("rm");
+        assert!(super::Summary::read(dir.path()).is_err());
+    }
+
     #[test]
     fn known_packages_and_pedigree_are_recorded() {
         let host = std::path::Path::new("/nonexistent/x");

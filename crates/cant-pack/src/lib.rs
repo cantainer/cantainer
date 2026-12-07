@@ -4,12 +4,15 @@
 //!   validation rules;
 //! - [`layout`]: a can as an OCI image layout directory (`git.can/`);
 //! - [`pack`]: `cant pack`, which builds a can from an installed program (Linux);
-//! - [`install`]: verifies a can into the content-addressed store and builds its root (Linux).
+//! - [`install`]: verifies a can into the content-addressed store and builds its root (Linux);
+//! - [`gc`]: removes what the store no longer needs, and the store lock (Linux).
 
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
+pub mod gc;
 #[cfg(target_os = "linux")]
 mod glob;
 pub mod layout;

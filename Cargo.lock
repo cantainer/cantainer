@@ -230,6 +230,7 @@ dependencies = [
  "cant-store",
  "flate2",
  "lzma-rust2",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

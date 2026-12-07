@@ -22,6 +22,8 @@ cant-store.workspace = true
 flate2.workspace = true
 # xz for file and bundle blobs (format 4), pure Rust; the encoder for `cant pack`.
 lzma-rust2 = { workspace = true, features = ["encoder"] }
+# flock for the store lock (gc).
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
