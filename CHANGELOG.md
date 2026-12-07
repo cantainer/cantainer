@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant install` run from `uvx` (or `pipx run`) no longer warns that PATH finds another `cant`
+  first: that was the tool environment's own `cant` script, on PATH for that one run only.
+
 ## [0.0.26] - 2026-12-07
 
 ### Added

@@ -357,11 +357,16 @@ fn link_canx(dir: &Path) -> Result<(), String> {
         })
 }
 
-/// Whether PATH finds the installed `cant` first. npm's own directories (`node_modules`) are
-/// skipped, since `npx` adds them for one run only, and so is `source`, the copy running now.
+/// Whether PATH finds the installed `cant` first. Skipped: `source` (the copy running now),
+/// anything in its directory (uvx's and pipx's temporary environments put their `cant` script
+/// next to the binary), and npm's directories (`node_modules`): `npx` and `uvx` add those to
+/// PATH for one run only.
 fn path_note(host: &Host, source: &Path, dir: &Path) -> String {
+    let source_dir = source.parent().and_then(|d| std::fs::canonicalize(d).ok());
     let first = first_on_path(host.path.as_deref(), "cant", |p| {
-        !same_file(p, source) && !p.components().any(|c| c.as_os_str() == "node_modules")
+        !same_file(p, source)
+            && p.parent().and_then(|d| std::fs::canonicalize(d).ok()) != source_dir
+            && !p.components().any(|c| c.as_os_str() == "node_modules")
     });
     match first {
         Some(p)
@@ -850,6 +855,17 @@ mod tests {
         let src_dir = f.dir.path().join("running");
         std::fs::create_dir(&src_dir).expect("mkdir");
         std::fs::hard_link(&req.source, src_dir.join("cant")).expect("link");
+        // A temporary tool environment (uvx): the binary, and a `cant` script beside it.
+        let uvx = f.dir.path().join("uvx-env/bin");
+        std::fs::create_dir_all(&uvx).expect("mkdir");
+        std::fs::copy(&req.source, uvx.join("canx")).expect("binary");
+        std::fs::write(uvx.join("cant"), "#!/usr/bin/python3\n").expect("script");
+        std::fs::set_permissions(uvx.join("cant"), std::fs::Permissions::from_mode(0o755))
+            .expect("chmod");
+        let from_uvx = Request {
+            source: std::fs::canonicalize(uvx.join("canx")).expect("canonical"),
+            ..req.clone()
+        };
         std::fs::set_permissions(&req.source, std::fs::Permissions::from_mode(0o755))
             .expect("chmod");
         let path = |dirs: &[&Path]| Some(std::env::join_paths(dirs).expect("join"));
@@ -873,6 +889,8 @@ mod tests {
         );
         let said = install(&with(&[&src_dir, &npm]), &req).expect("absent");
         assert!(said.contains("isn't on PATH"), "{said}");
+        let said = install(&with(&[&uvx, &bin]), &from_uvx).expect("uvx");
+        assert!(said.contains("is on PATH: run cant or canx"), "{said}");
         let said = install(
             &Host {
                 path: None,
