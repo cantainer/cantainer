@@ -149,7 +149,8 @@ for only one project. Once:
    `cantainer`, repository `cantainer`, workflow `release.yml`, environment `release`. Done
    2026-12-07; 0.0.26 created the project.
 2. After the first release has created `canx`: add a second publisher with workflow
-   `channels.yml` (not yet checked: a **channels** run's PyPI step shows it). The name `cantainer` can then be taken too, if wanted (not published now).
+   `channels.yml`. Added by the maintainer 2026-12-09 (not yet exercised: the next **channels**
+   run's PyPI step shows it). The name `cantainer` can then be taken too, if wanted (not published now).
 
 If the PyPI step fails, fix the cause and re-run the job, or run **channels** for the version:
 both skip files already on PyPI. PyPI never accepts a file name twice, even after a delete.
