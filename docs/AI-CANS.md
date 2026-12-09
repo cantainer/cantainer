@@ -127,10 +127,9 @@ On a cold start it is about 1.3 s of the arm64 runner's 1.9 s to the first token
     - `--grant /proc/stat --grant /sys/devices/system/cpu` gives back native's choice exactly.
       `/proc/cpuinfo` made no further difference.
   - **The difference is all in the engine's thread choice, not the sandbox.** But a can should
-    make the same choice as native. Read access to `/sys/devices/system/cpu` and `/proc/stat` as
-    runtime defaults is a decision for the maintainer: `/proc/stat` exposes system-wide CPU
-    times, and `/proc/cpuinfo` (not needed) helps fingerprinting. Until then, recipes can grant
-    them in `fs.ro`.
+    make the same choice as native. Decided: R4, an allow list of the CPU files
+    that carry the count and topology. `/proc/stat` and `/proc/cpuinfo` stay closed. Until R4
+    ships, recipes grant `/sys/devices/system/cpu` in `fs.ro`.
 - **F4. On arm64, mmap doesn't make the weights shared.**
   - llama.cpp's CPU REPACK copies Q8_0 weights into anonymous memory (about 910 MB per process,
     even with mmap). On amd64 it doesn't (290 MB anonymous with mmap, 908 MB with `-lm none`).
@@ -159,8 +158,8 @@ from a registry.
 
 ### Recommended fixes (proposals; none is built)
 
-These are ordered by value against size. R1-R3 are small, generic and backward compatible, and
-could join 0.0.26. R4 is a decision first. R5 needs no change to `cant`.
+These are ordered by value against size. R1-R3 are small, generic and backward compatible. R4 was decided on
+2026-12-09. All four are planned for 0.0.27. R5 needs no change to `cant`.
 
 - **R1 (F1): normalize library paths in `cant pack`, and validate before compressing.** A bug fix.
   - **Paths:** in `Files::closure` (`crates/cant-pack/src/pack.rs`, the `r.found` loop), replace
@@ -197,21 +196,39 @@ could join 0.0.26. R4 is a decision first. R5 needs no change to `cant`.
   - **Tests:** a can on a reflink filesystem (a loop-mounted btrfs image in the sandbox CI job,
     or skipped where unavailable) installs with shared extents (`FIEMAP` or `filefrag`). The
     fallback copies.
-- **R4 (F3): read access to `/sys/devices/system/cpu` for every cant.** This needs the
-  maintainer's decision.
-  - **Evidence:** granting it alone gives back native's thread choice (12 of 12 on OrbStack).
-    With it, nothing tries `/proc/stat` any more: glibc counts CPUs from `online` and
-    `possible`, and llama.cpp detects physical cores from `cpu*/topology`. `online` and
-    `possible` without `topology` give 6 of 12.
-  - **What it exposes:** CPU count, topology, caches and frequency limits. A program can already
-    learn most of that from `sched_getaffinity` and `sysconf`.
-  - **Not recommended:** `/proc/stat` as a default. Its per-IRQ interrupt counts are a known
-    keystroke-timing side channel, and it isn't needed once `/sys/devices/system/cpu` is
-    readable. Also not `/proc/cpuinfo`: it isn't needed (llama.cpp falls back) and it helps
-    fingerprinting.
-  - **How:** one more entry in `RUNTIME_READ` (`crates/cant-launch/src/lib.rs`), shown by
-    `--explain`, with a sandbox test: `nproc` inside a cant equals `nproc` outside.
-  - **Without R4:** recipes add `fs.ro = ["/sys/devices/system/cpu"]` themselves (see below).
+- **R4 (F3): an allow list of CPU facts, file by file.** Decided by the maintainer on
+  2026-12-09; it replaces the earlier proposal to open all of `/sys/devices/system/cpu`.
+  - **Principle:** a cant reads only the system data it needs, and that data is named exactly.
+    The real `/proc/stat` and `/proc/cpuinfo` stay closed.
+  - **Evidence:** the data glibc and llama.cpp need is already in small sysfs files that hold
+    nothing else. glibc counts CPUs from `online` and `possible`, and llama.cpp detects physical
+    cores from `cpuN/topology`. With those readable, nothing tries `/proc/stat` (12 of 12
+    threads on OrbStack). `online` and `possible` without `topology` give 6 of 12.
+  - **The list:** `/sys/devices/system/cpu/{online,possible,present}` and each
+    `/sys/devices/system/cpu/cpuN/topology/`, found at launch.
+  - **Still closed:** CPU caches, `cpufreq`, `vulnerabilities`, microcode, `/proc/stat` (its
+    per-IRQ counts are a known keystroke-timing side channel) and `/proc/cpuinfo` (not needed:
+    llama.cpp falls back; it helps fingerprinting).
+  - **Why Landlock file rules, not generated files:**
+    - Landlock can only allow or deny a file. It can't change what a file holds or show
+      another file in its place.
+    - Seccomp can't read paths. Serving made-up files would need user notification, so a
+      supervisor for every cant and a round trip on every `open`.
+    - A mount namespace can put generated files over `/proc` and `/sys`, as LXCFS does, but
+      only where unprivileged user namespaces work.
+    - The CPU data needs none of that: it already sits in separate files.
+  - **When generated files will be needed:** 13.6. A cant limited to 2 GB still reads the
+    host's total in `/proc/meminfo`, and a CPU quota doesn't change `online`. Showing the limits
+    takes content we write ourselves. The mount namespace route is decided there, with Phase 6's
+    probe and fallback.
+  - **Limits:** CPUs hot-plugged after launch aren't in the list. The rules are fixed when the
+    cant starts.
+  - **How:** a `CPU_FACTS` list in `cant-launch` and a new grant origin, so that `--explain`
+    shows one line ("CPU count and topology") instead of one line per CPU. A sandbox test
+    checks that `nproc` and `getconf _NPROCESSORS_CONF` inside a cant equal the host's, and
+    that `/proc/stat`, `/proc/cpuinfo` and `cpu0/cache` stay refused.
+  - **Without R4** (cants on 0.0.26 and earlier): recipes add
+    `fs.ro = ["/sys/devices/system/cpu"]` themselves (see below).
 - **R5 (F4, F5): no change to `cant`.**
   - F4 goes into 13.6: memory limits must count the engine's anonymous copy of the weights, which
     is about the model's size on arm64.
@@ -245,7 +262,7 @@ can't fetch both the engine and the model.
      incompressible files.
    - **Until R2:** expect `cant pack` to spend minutes on the model.
 4. **Grant nothing but CPU facts.** No `network`, no `exec`, no `[env] pass`, and
-   `fs.ro = ["/sys/devices/system/cpu"]` until R4 decides the default.
+   `fs.ro = ["/sys/devices/system/cpu"]` until R4 ships (0.0.27).
    - **`[args.options]`:** declare value options as `"value"`. Declare file options the engine
      reads (`-f`, `--file`, `--grammar-file`) as `"r"`, so naming a file grants exactly that
      file.
@@ -282,7 +299,7 @@ args = ["-m", "$CAN/opt/models/Qwen3-0.6B-Q8_0.gguf", "-no-cnv", "--no-display-p
 
 [capabilities]
 network = false
-fs.ro = ["/sys/devices/system/cpu"]               # until R4; gives native's thread count
+fs.ro = ["/sys/devices/system/cpu"]               # until R4 ships; native's thread count
 
 [pack]
 include = ["/opt/models/Qwen3-0.6B-Q8_0.gguf", "/opt/models/LICENSE"]

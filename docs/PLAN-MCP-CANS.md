@@ -936,9 +936,9 @@ CI green and docs):
   - **Spike done 2026-12-07** (AI-CANS.md "13.1 spike results", dev/spikes/ai): works
     unchanged, no measurable inference cost at equal thread counts; findings F1-F6 (pack
     refuses `$ORIGIN/../lib`, xz pass over the model, CPU topology hidden, two copies for
-    `./x.can`) and recommended fixes R1-R5 (R1-R3 small, could join 0.0.26; R4 a default
-    read of `/sys/devices/system/cpu`, to decide) plus "Packing a model today" await the
-    maintainer.
+    `./x.can`) and recommended fixes R1-R5 (R1-R3 small; R4, decided 2026-12-09: an allow list
+    of CPU facts, file by file, with `/proc/stat` and `/proc/cpuinfo` closed). R1-R4 are
+    planned for 0.0.27.
     A spike: llama.cpp (static or with its libraries, CPU only) packed with `cant pack` and a
     small GGUF, run under the current sandbox on amd64 and arm64. What do seccomp and Landlock
     refuse (CPU-feature probes in `/proc` and `/sys`, huge pages, thread affinity)? What does
