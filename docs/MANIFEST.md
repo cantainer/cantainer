@@ -172,7 +172,10 @@ exist are skipped; `--explain` lists them.
 The program's own executable, its ELF interpreter and its shared libraries are granted
 automatically. So is a small runtime base: the loader cache, locale, time zone and terminfo
 data, the host's public CA trust store (`/etc/ssl/certs`, `/etc/pki/tls/certs` and the
-directories their entries point into, never `/etc/ssl/private`), plus `/dev/null`, `/dev/tty`, `/dev/zero`, `/dev/full`, `/dev/random` and `/dev/urandom`.
+directories their entries point into, never `/etc/ssl/private`), the CPU count and topology
+(`/sys/devices/system/cpu/{online,possible,present}` and each `cpuN/topology`; not
+`/proc/stat` or `/proc/cpuinfo`), plus `/dev/null`, `/dev/tty`, `/dev/zero`, `/dev/full`,
+`/dev/random` and `/dev/urandom`.
 ### `network = { allow = [...] }`
 
 An allow list names the hosts a cant may reach: `["api.github.com"]`, `["api.github.com:443",

@@ -156,10 +156,24 @@ On a cold start it is about 1.3 s of the arm64 runner's 1.9 s to the first token
 affinity, a static build (not needed: the shared build packed fine with `$ORIGIN`), and pulling
 from a registry.
 
-### Recommended fixes (proposals; none is built)
+### Recommended fixes (R1-R4 built 2026-12-09, for 0.0.27)
 
-These are ordered by value against size. R1-R3 are small, generic and backward compatible. R4 was decided on
-2026-12-09. All four are planned for 0.0.27. R5 needs no change to `cant`.
+These are ordered by value against size. R1-R3 are small, generic and backward compatible. R4 was
+decided on 2026-12-09. R5 needs no change to `cant`.
+
+**Built, and measured again with the spike's model in the VM (release build):**
+- **R1:** llama.cpp with its libraries in `lib/` and RUNPATH `$ORIGIN/../lib` packs and runs.
+- **R2:** the 640 MB GGUF packs in 5 s with 82 MiB peak memory, against 5-8 minutes and about
+  680 MiB. A deviation: the samples are eight 256 KiB slices, one from the middle of each eighth.
+  The first version sampled start, middle and end, and the GGUF's tokenizer at its start made the
+  model look compressible.
+- **R3:** `cant run ./x.can` on btrfs added 19 MB to the volume instead of the model's 616 MB, and
+  the store's copy of the model shares its extents.
+- **R4:** llama.cpp picks 12 of 12 threads inside the can, as native does, without `fs.ro`. The
+  CPU grants are runtime grants rather than a new `Origin`, so `CANT_POLICY` keeps its format for
+  an older nested `cant`.
+
+The proposals as written before they were built:
 
 - **R1 (F1): normalize library paths in `cant pack`, and validate before compressing.** A bug fix.
   - **Paths:** in `Files::closure` (`crates/cant-pack/src/pack.rs`, the `r.found` loop), replace
@@ -262,7 +276,7 @@ can't fetch both the engine and the model.
      incompressible files.
    - **Until R2:** expect `cant pack` to spend minutes on the model.
 4. **Grant nothing but CPU facts.** No `network`, no `exec`, no `[env] pass`, and
-   `fs.ro = ["/sys/devices/system/cpu"]` until R4 ships (0.0.27).
+   `fs.ro = ["/sys/devices/system/cpu"]` only for `cant` 0.0.26 and older (R4 grants it from 0.0.27).
    - **`[args.options]`:** declare value options as `"value"`. Declare file options the engine
      reads (`-f`, `--file`, `--grammar-file`) as `"r"`, so naming a file grants exactly that
      file.
@@ -299,7 +313,7 @@ args = ["-m", "$CAN/opt/models/Qwen3-0.6B-Q8_0.gguf", "-no-cnv", "--no-display-p
 
 [capabilities]
 network = false
-fs.ro = ["/sys/devices/system/cpu"]               # until R4 ships; native's thread count
+fs.ro = ["/sys/devices/system/cpu"]               # cant <= 0.0.26 only (R4); native's thread count
 
 [pack]
 include = ["/opt/models/Qwen3-0.6B-Q8_0.gguf", "/opt/models/LICENSE"]

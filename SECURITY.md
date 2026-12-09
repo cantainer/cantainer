@@ -144,6 +144,12 @@ These are current gaps. Most are kernel limits, and some are planned work.
   `/etc/pki/tls/certs` and where their entries point), so TLS works without a grant in each
   label. It holds only public certificates; `/etc/ssl/private` and `/etc/pki/tls/private` are
   not granted. A cant can therefore see which CAs the host trusts, including a company's own.
+- **Every cant can read the CPU count and topology**
+  (`/sys/devices/system/cpu/{online,possible,present}` and each `cpuN/topology`), so programs
+  choose their thread count as they would outside. A program learns about as much from
+  `sched_getaffinity`. Caches, frequency limits, the `vulnerabilities` reports, `/proc/stat`
+  (its per-interrupt counts are a known keystroke-timing side channel) and `/proc/cpuinfo` are
+  not granted.
 - **Metadata reads aren't hidden.** A cant can `stat()` any path, so it learns that
   `~/.ssh/id_rsa` exists, its size and its timestamps, though not its contents. It can't list
   directories it has no read grant for.

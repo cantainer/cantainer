@@ -8,8 +8,23 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Every cant may read the CPU count and topology**:
+  `/sys/devices/system/cpu/{online,possible,present}` and each CPU's `topology` directory, so a
+  program picks as many threads inside a cant as outside (llama.cpp picked 5 of 12 before).
+  Only those files: the rest of that directory (caches, frequencies, vulnerabilities, its
+  listing), `/proc/stat` and `/proc/cpuinfo` stay closed. `--explain` shows them as one line.
+- `cant pack` stores a file over 64 MiB as it is when samples from all through it don't
+  compress, instead of a full xz pass whose result was thrown away: a 640 MB model packs
+  in seconds rather than minutes.
+- Installing a local can (`cant run ./x.can`) on btrfs or XFS clones its uncompressed files
+  into the store instead of copying them, so a large model isn't on disk twice.
+
 ### Fixed
 
+- `cant pack` accepts libraries found through a RUNPATH such as `$ORIGIN/../lib` (it refused
+  the `..` in their path), and checks every path in the can before compressing anything.
 - `cant install` run from `uvx` (or `pipx run`) no longer warns that PATH finds another `cant`
   first: that was the tool environment's own `cant` script, on PATH for that one run only.
 

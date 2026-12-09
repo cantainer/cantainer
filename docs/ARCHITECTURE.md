@@ -39,7 +39,7 @@ cant run vim notes.txt
        powerbox           files named in argv per [args]; refused if protected
   4. plan                 cant-launch::plan
        ELF interpreter + shared libraries (+ exec targets' libraries)
-       runtime base (ld.so.cache, locale, terminfo, /dev/null, /dev/tty, ...)
+       runtime base (ld.so.cache, locale, terminfo, CPU count, /dev/null, /dev/tty, ...)
        attenuation against CANT_POLICY if nested; filtered env; argv
   5. --explain?           print plan.effective and stop
   6. enforce              create pending rw files → Landlock restrict_self → seccomp
@@ -409,6 +409,47 @@ an MCP server runs; the 14 days protect running programs instead, which keep the
 anyway but could fail to `dlopen` later); the "newest two versions per repository" rule of §2
 (approvals keep digests and rights, not files; old versions are what gc is for); collecting
 pinned cans that went unused (it would silently re-resolve a tag on the next run).
+
+### CPU facts, file by file (2026-12-09, Phase 13.1 R4)
+
+A cant read none of `/sys/devices/system/cpu`, so glibc and llama.cpp guessed the CPU count and
+picked a different thread count than outside (AI-CANS.md F3). The data they need is in small
+files that hold nothing else: `online`, `possible` and `present` (glibc 2.35 and later read
+these without listing the directory; musl, Go and Rust use `sched_getaffinity`) and
+`cpuN/topology` (physical cores). Every cant gets exactly those, read-only, found at launch, as
+runtime grants (no new `Origin`, so `CANT_POLICY` keeps its format for an older nested `cant`);
+`--explain` shows one line. Measured: `getconf _NPROCESSORS_ONLN` gives 12 inside a cant, as outside, on the 12-CPU VM.
+
+Rejected: all of `/sys/devices/system/cpu` (caches, frequency limits and the `vulnerabilities`
+reports, for no gain); `/proc/stat` (per-interrupt counts are a keystroke-timing side channel)
+and `/proc/cpuinfo` (fingerprinting; not needed); generated files, which Landlock can't serve
+(it only allows or denies a file), seccomp can't either without user notification (a supervisor
+for every cant and a round trip on every `open`), and a mount namespace could only where
+unprivileged user namespaces work. Generated files come back in 13.6, where a limited cant must
+see its limits in `/proc/meminfo`. CPUs hot-plugged after launch aren't in the list. The cost
+is one Landlock rule per CPU: `cant run cat` went from 1.46 to 1.49 ms on the 12-CPU VM (1000
+runs each, within noise), about 2.5 µs per CPU, so roughly 0.3 ms on a 128-CPU machine.
+
+### Packing large files: sample first, clone into the store (2026-12-09, Phase 13.1 R2-R3)
+
+A 640 MB model went through a full xz pass (5-8 minutes, about 680 MiB of memory) whose result
+was thrown away, because weights don't compress. Files over 64 MiB are now sampled: eight
+256 KiB slices, one from the middle of each eighth, compressed together with the same preset; if
+they save less than a tenth, the file is stored as it is. The slices stay away from the start:
+a first version sampled start, middle and end, and the GGUF's tokenizer (megabytes of text at
+the start) made the model look compressible. Measured: the 640 MB model samples at 0.97 and
+packs in 5 s with 82 MiB peak memory (it was 5-8 minutes); the 77-117 MB programs in our
+published cans sample at 0.19-0.33, so they take the full pass as before and their digests
+don't change. The decision depends only on the bytes, so builds stay reproducible; a big file
+that compresses overall but not in its samples would be stored raw, a larger can but a valid
+one. Rejected: a size cutoff alone (programs over 100 MB compress to a third); a list of
+extensions (`.gguf`), which is model-specific.
+
+Installing a local can copied each uncompressed file into the store, so `cant run ./x.can` kept
+the model twice. `FsStore::put_file` now tries `FICLONE` first: on btrfs and XFS the store's
+file shares the blocks, and it is still read back and hashed before it gets its name. Rejected:
+a hard link (the `.can` directory is the user's and writable, so writing to it would change the
+store object).
 
 ### `cant install`: npm and PyPI are install channels (2026-12-07, Phase 11.5b)
 
