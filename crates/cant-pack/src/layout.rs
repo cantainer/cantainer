@@ -57,25 +57,29 @@ pub fn xz_options(size: u64) -> lzma_rust2::XzOptions {
 
 /// Files larger than this are sampled before compressing (see [`incompressible`]).
 const SAMPLE_ABOVE: u64 = 64 << 20;
-/// The size of each of the three samples.
-const SAMPLE: usize = 1 << 20;
+/// How many slices are sampled, and the size of each.
+const SAMPLES: u64 = 8;
+const SAMPLE: usize = 256 << 10;
 
-/// True if a file over `above` bytes won't shrink: three samples (its start, middle and end)
-/// compressed together with the same preset save less than a tenth. A model's weights or a
-/// compressed archive then skip a full xz pass whose result would be thrown away (minutes for
-/// hundreds of MB). The answer depends only on the file's bytes, so packing stays
-/// reproducible. Smaller files always get the full pass and its exact check.
+/// True if a file over `above` bytes won't shrink: eight slices, one from the middle of each
+/// eighth of the file, compressed together with the same preset save less than a tenth. A
+/// model's weights or a compressed archive then skip a full xz pass whose result would be
+/// thrown away (minutes for hundreds of MB). The slices stay away from the file's start, whose
+/// header (a GGUF's tokenizer, megabytes of text) compresses when the rest doesn't. The answer
+/// depends only on the file's bytes, so packing stays reproducible. Smaller files always get
+/// the full pass and its exact check.
 fn incompressible(source: &Path, size: u64, above: u64) -> io::Result<bool> {
     use std::io::Write;
     use std::os::unix::fs::FileExt;
-    if size <= above || size < SAMPLE as u64 {
+    let part = size / SAMPLES;
+    if size <= above || part < SAMPLE as u64 {
         return Ok(false);
     }
     let file = std::fs::File::open(source)?;
-    let mut sample = vec![0u8; 3 * SAMPLE];
-    let last = size - SAMPLE as u64;
-    for (i, at) in [0, last / 2, last].into_iter().enumerate() {
-        file.read_exact_at(&mut sample[i * SAMPLE..(i + 1) * SAMPLE], at)?;
+    let mut sample = vec![0u8; SAMPLES as usize * SAMPLE];
+    for (i, slice) in sample.chunks_exact_mut(SAMPLE).enumerate() {
+        let at = i as u64 * part + (part - SAMPLE as u64) / 2;
+        file.read_exact_at(slice, at)?;
     }
     let mut xz = lzma_rust2::XzWriter::new(Vec::new(), xz_options(sample.len() as u64))?;
     xz.write_all(&sample)?;
@@ -748,22 +752,30 @@ mod tests {
             std::fs::write(&p, bytes).expect("write");
             p
         };
-        let mb = SAMPLE as u64;
-        let random = at("random", noise(4 * SAMPLE));
+        let mb: u64 = 1 << 20;
+        let random = at("random", noise(4 << 20));
         let text = at("text", "the same line again\n".repeat(220_000).into_bytes());
         let text_size = std::fs::metadata(&text).expect("size").len();
         assert!(text_size > 4 * mb);
         // Over the threshold: noise is caught by its samples, text isn't.
         assert!(incompressible(&random, 4 * mb, 3 * mb).expect("sample"));
         assert!(!incompressible(&text, text_size, 3 * mb).expect("sample"));
-        // At or under the threshold, or smaller than a sample: the full pass decides.
+        // At or under the threshold, or too small for eight slices: the full pass decides.
         assert!(!incompressible(&random, 4 * mb, 4 * mb).expect("at"));
-        assert!(!incompressible(&random, mb - 1, 0).expect("tiny"));
-        // Noise in the middle only still counts: the middle sample is read.
-        let mut mixed = vec![0u8; 5 * SAMPLE];
-        mixed[2 * SAMPLE..3 * SAMPLE].copy_from_slice(&noise(SAMPLE));
-        let mixed = at("mixed", mixed);
-        assert!(!incompressible(&mixed, 5 * mb, 3 * mb).expect("mixed"));
+        assert!(!incompressible(&random, 2 * mb - 1, 0).expect("tiny"));
+        // Like a GGUF model: a header of text (bigger than any one slice), then weights. The
+        // header doesn't decide: the first slice is in the middle of the first eighth.
+        let mut model = "token\n".repeat(200_000).into_bytes();
+        model.extend(noise(30 << 20));
+        let model_size = model.len() as u64;
+        let model = at("model", model);
+        assert!(incompressible(&model, model_size, 3 * mb).expect("model"));
+        // Like a program: compressible all through, with some noise in it.
+        let mut program = "mov rax, rbx\n".repeat(400_000).into_bytes();
+        program[(2 << 20)..(3 << 20)].copy_from_slice(&noise(1 << 20));
+        let program_size = program.len() as u64;
+        let program = at("program", program);
+        assert!(!incompressible(&program, program_size, 3 * mb).expect("program"));
         // A file shorter than it claims (changed while packing) is an error, not a guess.
         assert!(incompressible(&random, 9 * mb, 3 * mb).is_err());
         assert!(incompressible(&dir.path().join("missing"), 9 * mb, 3 * mb).is_err());
