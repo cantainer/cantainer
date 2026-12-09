@@ -727,6 +727,12 @@ mod tests {
             sysroot.join("usr/lib/libs.so")
         );
         assert!(f.library_at(&sysroot.join("../outside/lib/l.so")).is_err());
+        // A staged library, with a sysroot set too: the staging root applies.
+        assert_eq!(
+            f.library_at(&stage.join("opt/x/bin/../lib/l.so"))
+                .expect("staged"),
+            stage.join("opt/x/lib/l.so")
+        );
     }
 
     #[test]

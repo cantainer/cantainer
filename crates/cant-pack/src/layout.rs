@@ -77,7 +77,7 @@ fn incompressible(source: &Path, size: u64, above: u64) -> io::Result<bool> {
     }
     let file = std::fs::File::open(source)?;
     let mut sample = vec![0u8; SAMPLES as usize * SAMPLE];
-    for (i, slice) in sample.chunks_exact_mut(SAMPLE).enumerate() {
+    for (i, slice) in sample.as_chunks_mut::<SAMPLE>().0.iter_mut().enumerate() {
         let at = i as u64 * part + (part - SAMPLE as u64) / 2;
         file.read_exact_at(slice, at)?;
     }
