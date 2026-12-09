@@ -290,6 +290,7 @@ dependencies = [
 name = "cant-store"
 version = "0.0.26"
 dependencies = [
+ "rustix",
  "sha2",
  "tempfile",
  "thiserror",

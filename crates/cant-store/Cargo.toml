@@ -17,5 +17,9 @@ workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# FICLONE: a local can's files are cloned into the store where the filesystem shares blocks.
+rustix.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true

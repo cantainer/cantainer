@@ -92,30 +92,73 @@ impl FsStore {
                 file.write_all(&buf[..n])?;
             }
             file.sync_all()?;
-            let digest = Digest(hasher.finalize().into());
-            if let Some(expected) = expected
-                && *expected != digest
-            {
-                return Err(StoreError::Corrupt {
-                    expected: *expected,
-                    actual: digest,
-                });
-            }
-            file.set_permissions(std::fs::Permissions::from_mode(OBJECT_MODE))?;
-            let target = self.path_of(&digest);
-            if !self.has(&digest) {
-                std::fs::create_dir_all(target.parent().expect("object paths have a parent"))?;
-                std::fs::rename(&tmp, &target)?;
-            }
-            Ok(digest)
+            self.place(&tmp, &file, Digest(hasher.finalize().into()), expected)
         })();
         let _ = std::fs::remove_file(&tmp);
         result
     }
 
-    /// Adds the contents of a file.
+    /// Gives a written and synced temporary file its name, if its digest is the expected one.
+    fn place(
+        &self,
+        tmp: &Path,
+        file: &std::fs::File,
+        digest: Digest,
+        expected: Option<&Digest>,
+    ) -> Result<Digest, StoreError> {
+        if let Some(expected) = expected
+            && *expected != digest
+        {
+            return Err(StoreError::Corrupt {
+                expected: *expected,
+                actual: digest,
+            });
+        }
+        file.set_permissions(std::fs::Permissions::from_mode(OBJECT_MODE))?;
+        let target = self.path_of(&digest);
+        if !self.has(&digest) {
+            std::fs::create_dir_all(target.parent().expect("object paths have a parent"))?;
+            std::fs::rename(tmp, &target)?;
+        }
+        Ok(digest)
+    }
+
+    /// On a filesystem that shares blocks between files (btrfs, XFS), adds a clone of `src`:
+    /// no second copy on disk. The clone is read back and hashed before it gets its name, like
+    /// any other write, so a source changed meanwhile is caught. `None` where the filesystem
+    /// can't clone (ext4, tmpfs, another filesystem), and the caller copies.
+    #[cfg(target_os = "linux")]
+    fn put_clone(
+        &self,
+        src: &std::fs::File,
+        expected: Option<&Digest>,
+    ) -> Result<Option<Digest>, StoreError> {
+        let tmp = self.temp_path();
+        let result = (|| {
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&tmp)?;
+            if rustix::fs::ioctl_ficlone(&file, src).is_err() {
+                return Ok(None);
+            }
+            let digest = Digest::of_reader(&file)?;
+            file.sync_all()?;
+            self.place(&tmp, &file, digest, expected).map(Some)
+        })();
+        let _ = std::fs::remove_file(&tmp);
+        result
+    }
+
+    /// Adds the contents of a file: a clone where the filesystem can make one, else a copy.
     pub fn put_file(&self, path: &Path, expected: Option<&Digest>) -> Result<Digest, StoreError> {
-        self.put_reader(std::fs::File::open(path)?, expected)
+        let file = std::fs::File::open(path)?;
+        #[cfg(target_os = "linux")]
+        if let Some(digest) = self.put_clone(&file, expected)? {
+            return Ok(digest);
+        }
+        self.put_reader(file, expected)
     }
 
     /// Re-reads an object and checks its digest.
@@ -232,5 +275,78 @@ mod tests {
             s.verify(&Digest::of_bytes(b"absent")),
             Err(StoreError::NotFound(_))
         ));
+    }
+
+    /// `put_file` on a store at `root`, with the source next to it: a clone where `root`'s
+    /// filesystem can make one. Returns the source, the object and its digest.
+    fn put_file_in(root: &Path) -> (PathBuf, PathBuf, Digest) {
+        let s = FsStore::open(&root.join("store")).expect("open");
+        let src = root.join("source");
+        let bytes: Vec<u8> = (0..1_000_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&src, &bytes).expect("write");
+        let want = Digest::of_bytes(&bytes);
+        // The wrong digest stores nothing and leaves nothing behind.
+        let wrong = Digest::of_bytes(b"something else");
+        assert!(matches!(
+            s.put_file(&src, Some(&wrong)),
+            Err(StoreError::Corrupt { .. })
+        ));
+        assert!(!s.has(&want));
+        let d = s.put_file(&src, Some(&want)).expect("put");
+        assert_eq!(d, want);
+        s.verify(&d).expect("verify");
+        assert_eq!(
+            std::fs::read_dir(root.join("store/tmp"))
+                .expect("tmp")
+                .count(),
+            0,
+            "no temporary files left"
+        );
+        let object = s.path_of(&d);
+        let mode = std::fs::metadata(&object)
+            .expect("object")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, OBJECT_MODE);
+        (src, object, d)
+    }
+
+    #[test]
+    fn put_file_copies_where_the_filesystem_cant_clone() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (src, object, _) = put_file_in(dir.path());
+        // A copy: changing the source leaves the object alone.
+        std::fs::write(&src, b"changed").expect("write");
+        assert_eq!(std::fs::metadata(&object).expect("object").len(), 1_000_000);
+        assert!(
+            FsStore::open(dir.path())
+                .expect("open")
+                .put_file(&dir.path().join("missing"), None)
+                .is_err()
+        );
+    }
+
+    /// Runs where `CANT_TEST_REFLINK_DIR` names a directory on btrfs or XFS (the VM's check
+    /// mounts one); skipped elsewhere.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn put_file_clones_where_the_filesystem_shares_blocks() {
+        let Some(base) = std::env::var_os("CANT_TEST_REFLINK_DIR") else {
+            eprintln!("skipped: CANT_TEST_REFLINK_DIR is not set");
+            return;
+        };
+        let dir = tempfile::tempdir_in(base).expect("tempdir");
+        let (src, object, _) = put_file_in(dir.path());
+        // filefrag marks extents that other files share.
+        let out = std::process::Command::new("filefrag")
+            .arg("-v")
+            .arg(&object)
+            .output()
+            .expect("filefrag");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("shared"), "not a clone:\n{text}");
+        // Still a separate file: changing the source leaves the object alone.
+        std::fs::write(&src, b"changed").expect("write");
+        assert_eq!(std::fs::metadata(&object).expect("object").len(), 1_000_000);
     }
 }
