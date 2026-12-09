@@ -59,6 +59,8 @@ pack() { # pack DIR
 
 platforms=("x64 x86_64" "arm64 aarch64")
 
+# The can picture at the top of packaging/npm/README.md, for the platform packages too.
+icon=$(grep -m1 '^<img ' "$root/packaging/npm/README.md")
 for p in "${platforms[@]}"; do
   read -r cpu triple <<< "$p"
   pkg="$work/canx-linux-$cpu"
@@ -80,8 +82,8 @@ for p in "${platforms[@]}"; do
     common "$description"
     printf '  "os": ["linux"],\n  "cpu": ["%s"],\n  "files": %s\n}\n' "$cpu" "$files"
   } > "$pkg/package.json"
-  printf '# @cantainer/canx-linux-%s\n\n%s.\nInstall [@cantainer/canx](https://www.npmjs.com/package/@cantainer/canx) instead.\n' \
-    "$cpu" "$description" > "$pkg/README.md"
+  printf '# @cantainer/canx-linux-%s\n\n%s\n\n%s.\nInstall [@cantainer/canx](https://www.npmjs.com/package/@cantainer/canx) instead.\n' \
+    "$cpu" "$icon" "$description" > "$pkg/README.md"
   pack "$pkg"
 done
 
