@@ -92,7 +92,7 @@ impl Entry {
 }
 
 /// Checks one path against spec §4.1.
-fn check_path(path: &str, limits: &Limits) -> Result<(), String> {
+pub(crate) fn check_path(path: &str, limits: &Limits) -> Result<(), String> {
     if path.is_empty() {
         return Err("empty path".into());
     }

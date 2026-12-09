@@ -80,6 +80,18 @@ fn rel(path: &Path) -> Result<String, Error> {
     Ok(r.to_string())
 }
 
+/// Every path's violations of the tree's path rules (spec §4.1), or `Ok`.
+fn check_paths<'a>(paths: impl Iterator<Item = &'a String>) -> Result<(), Error> {
+    let bad: Vec<String> = paths
+        .filter_map(|p| tree::check_path(p, &Limits::default()).err())
+        .collect();
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Invalid(bad))
+    }
+}
+
 struct Files {
     map: BTreeMap<String, Source>,
     exclude: Vec<String>,
@@ -133,6 +145,52 @@ impl Files {
         Ok(())
     }
 
+    /// Where a library the resolver found goes in the can. A RUNPATH like `$ORIGIN/../lib`
+    /// gives a path with `..`, which a can can't hold: its directory is resolved the way the
+    /// kernel resolves it (symlinks included, so `bin/../lib` with `bin` a link is not `lib`),
+    /// and must stay in the staging root or sysroot it was found in. Paths without `..` stay
+    /// as found, so cans packed before pack to the same digest.
+    fn library_at(&self, found: &Path) -> Result<PathBuf, Error> {
+        if !found
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+        {
+            return Ok(found.to_path_buf());
+        }
+        let (Some(dir), Some(name)) = (found.parent(), found.file_name()) else {
+            return Err(Error::Invalid(vec![format!(
+                "{}: not a library path",
+                found.display()
+            )]));
+        };
+        let resolved = std::fs::canonicalize(dir)
+            .map_err(|e| Error::Io {
+                path: dir.to_path_buf(),
+                source: e,
+            })?
+            .join(name);
+        for root in [self.sysroot.as_deref(), self.stage_root.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            // The root as given (what `rel` strips) and as the kernel sees it.
+            let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+            if !(found.starts_with(root) || found.starts_with(&canonical)) {
+                continue;
+            }
+            return match resolved.strip_prefix(&canonical) {
+                Ok(inside) => Ok(root.join(inside)),
+                Err(_) => Err(Error::Invalid(vec![format!(
+                    "{} resolves to {}, outside {}",
+                    found.display(),
+                    resolved.display(),
+                    root.display()
+                )])),
+            };
+        }
+        Ok(resolved)
+    }
+
     /// The program's or a library's closure.
     fn closure(&mut self, elf: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
         let r = match &self.sysroot {
@@ -159,7 +217,8 @@ impl Files {
         }
         let mut dirs: Vec<String> = Vec::new();
         for (found, canonical) in &r.found {
-            self.add(found, canonical, "0644")?;
+            let found = self.library_at(found)?;
+            self.add(&found, canonical, "0644")?;
             if let Some(parent) = found.parent() {
                 let d = self.rel(parent)?;
                 if !dirs.contains(&d) {
@@ -383,6 +442,16 @@ pub fn pack_with(
         }
     }
 
+    // Every path the tree will hold is checked before anything is compressed, so a bad one
+    // fails at once and not after minutes of xz. `tree.validate` below checks the rest.
+    check_paths(
+        files.map.keys().chain(
+            launch
+                .iter()
+                .flat_map(|(loader, dirs)| dirs.iter().chain([loader])),
+        ),
+    )?;
+
     // The tree: directories for every parent, then the files.
     let writer = layout::Writer::create(out)?;
     let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
@@ -564,4 +633,114 @@ pub fn pack_with(
         manifest_digest,
         notes: files.notes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn files(stage_root: Option<PathBuf>, sysroot: Option<PathBuf>) -> Files {
+        Files {
+            map: BTreeMap::new(),
+            exclude: Vec::new(),
+            notes: Vec::new(),
+            stage_root,
+            sysroot,
+        }
+    }
+
+    fn mkdir(p: &Path) {
+        std::fs::create_dir_all(p).expect("mkdir");
+    }
+
+    #[test]
+    fn libraries_found_through_dot_dot_land_where_the_kernel_finds_them() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let stage = tmp.join("stage");
+        mkdir(&stage.join("opt/x/bin"));
+        mkdir(&stage.join("opt/x/lib"));
+        let f = files(Some(stage.clone()), None);
+
+        // Without `..`, a path stays as found (even one that doesn't exist).
+        let plain = Path::new("/lib/nowhere/libc.so.6");
+        assert_eq!(f.library_at(plain).expect("plain"), plain);
+
+        // `$ORIGIN/../lib`: the file name (maybe a soname link) is kept.
+        assert_eq!(
+            f.library_at(&stage.join("opt/x/bin/../lib/libz.so.1"))
+                .expect("resolves"),
+            stage.join("opt/x/lib/libz.so.1")
+        );
+
+        // With `bin` a symlink, `bin/..` is the link target's parent, as for the kernel.
+        mkdir(&stage.join("opt/y/real/bin"));
+        mkdir(&stage.join("opt/y/real/lib"));
+        std::os::unix::fs::symlink("real/bin", stage.join("opt/y/bin")).expect("symlink");
+        assert_eq!(
+            f.library_at(&stage.join("opt/y/bin/../lib/liby.so"))
+                .expect("resolves"),
+            stage.join("opt/y/real/lib/liby.so")
+        );
+
+        // A `..` that climbs out of the staging root is refused, naming the library.
+        mkdir(&tmp.join("outside/lib"));
+        let e = f
+            .library_at(&stage.join("opt/../../outside/lib/libout.so"))
+            .expect_err("outside")
+            .to_string();
+        assert!(e.contains("libout.so") && e.contains("outside"), "{e}");
+
+        // A directory that doesn't exist, and a path that names no file.
+        assert!(matches!(
+            f.library_at(&stage.join("opt/x/gone/../lib/l.so")),
+            Err(Error::Io { .. })
+        ));
+        let e = f.library_at(Path::new("/a/..")).expect_err("no file name");
+        assert!(e.to_string().contains("not a library path"), "{e}");
+
+        // Without roots (a plain `cant pack`), the host path is resolved.
+        assert_eq!(
+            files(None, None)
+                .library_at(&stage.join("opt/x/bin/../lib/l.so"))
+                .expect("host"),
+            stage.join("opt/x/lib/l.so")
+        );
+
+        // A staging root given through a symlink keeps that spelling, which `rel` strips.
+        let link = tmp.join("stage-link");
+        std::os::unix::fs::symlink(&stage, &link).expect("symlink");
+        assert_eq!(
+            files(Some(link.clone()), None)
+                .library_at(&link.join("opt/x/bin/../lib/l.so"))
+                .expect("via link"),
+            link.join("opt/x/lib/l.so")
+        );
+
+        // A sysroot is checked the same way, before the staging root.
+        let sysroot = tmp.join("sysroot");
+        mkdir(&sysroot.join("usr/lib/x"));
+        let f = files(Some(stage.clone()), Some(sysroot.clone()));
+        assert_eq!(
+            f.library_at(&sysroot.join("usr/lib/x/../libs.so"))
+                .expect("in sysroot"),
+            sysroot.join("usr/lib/libs.so")
+        );
+        assert!(f.library_at(&sysroot.join("../outside/lib/l.so")).is_err());
+    }
+
+    #[test]
+    fn bad_paths_are_refused_all_together() {
+        let ok = ["usr/bin/x".to_string(), "lib/l.so".to_string()];
+        assert!(check_paths(ok.iter()).is_ok());
+        let bad = [
+            "usr/../etc/passwd".to_string(),
+            "ok/file".to_string(),
+            "/abs".to_string(),
+        ];
+        let Err(Error::Invalid(msgs)) = check_paths(bad.iter()) else {
+            panic!("refused");
+        };
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+    }
 }
