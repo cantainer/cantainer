@@ -55,6 +55,34 @@ pub fn xz_options(size: u64) -> lzma_rust2::XzOptions {
     o
 }
 
+/// Files larger than this are sampled before compressing (see [`incompressible`]).
+const SAMPLE_ABOVE: u64 = 64 << 20;
+/// The size of each of the three samples.
+const SAMPLE: usize = 1 << 20;
+
+/// True if a file over `above` bytes won't shrink: three samples (its start, middle and end)
+/// compressed together with the same preset save less than a tenth. A model's weights or a
+/// compressed archive then skip a full xz pass whose result would be thrown away (minutes for
+/// hundreds of MB). The answer depends only on the file's bytes, so packing stays
+/// reproducible. Smaller files always get the full pass and its exact check.
+fn incompressible(source: &Path, size: u64, above: u64) -> io::Result<bool> {
+    use std::io::Write;
+    use std::os::unix::fs::FileExt;
+    if size <= above || size < SAMPLE as u64 {
+        return Ok(false);
+    }
+    let file = std::fs::File::open(source)?;
+    let mut sample = vec![0u8; 3 * SAMPLE];
+    let last = size - SAMPLE as u64;
+    for (i, at) in [0, last / 2, last].into_iter().enumerate() {
+        file.read_exact_at(&mut sample[i * SAMPLE..(i + 1) * SAMPLE], at)?;
+    }
+    let mut xz = lzma_rust2::XzWriter::new(Vec::new(), xz_options(sample.len() as u64))?;
+    xz.write_all(&sample)?;
+    let compressed = xz.finish()?.len();
+    Ok(compressed.saturating_mul(10) > sample.len().saturating_mul(9))
+}
+
 /// Largest JSON or TOML document (index, manifest, config, tree) read into memory.
 const MAX_DOCUMENT: u64 = 16 << 20;
 
@@ -207,6 +235,9 @@ impl Writer {
     ) -> Result<(Descriptor, Digest, u64), Error> {
         use std::io::{Read, Write};
         let (d, size) = self.file_digest(source)?;
+        if incompressible(source, size, SAMPLE_ABOVE).map_err(|e| io_err(source, e))? {
+            return Ok((self.put_file(raw_type, source)?, d, size));
+        }
         let mut input = std::fs::File::open(source).map_err(|e| io_err(source, e))?;
         let tmp = self.dir.join(format!("blobs/.xz-{}", d.hex()));
         let file = std::fs::File::create(&tmp).map_err(|e| io_err(&tmp, e))?;
@@ -707,5 +738,48 @@ mod tests {
         assert_eq!(bundle.media_type, BUNDLE_MEDIA_TYPE);
         // A file that isn't there.
         assert!(w.put_file_compressed(&dir.path().join("missing")).is_err());
+    }
+
+    #[test]
+    fn large_files_that_wont_compress_are_sampled_not_compressed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = |name: &str, bytes: Vec<u8>| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, bytes).expect("write");
+            p
+        };
+        let mb = SAMPLE as u64;
+        let random = at("random", noise(4 * SAMPLE));
+        let text = at("text", "the same line again\n".repeat(220_000).into_bytes());
+        let text_size = std::fs::metadata(&text).expect("size").len();
+        assert!(text_size > 4 * mb);
+        // Over the threshold: noise is caught by its samples, text isn't.
+        assert!(incompressible(&random, 4 * mb, 3 * mb).expect("sample"));
+        assert!(!incompressible(&text, text_size, 3 * mb).expect("sample"));
+        // At or under the threshold, or smaller than a sample: the full pass decides.
+        assert!(!incompressible(&random, 4 * mb, 4 * mb).expect("at"));
+        assert!(!incompressible(&random, mb - 1, 0).expect("tiny"));
+        // Noise in the middle only still counts: the middle sample is read.
+        let mut mixed = vec![0u8; 5 * SAMPLE];
+        mixed[2 * SAMPLE..3 * SAMPLE].copy_from_slice(&noise(SAMPLE));
+        let mixed = at("mixed", mixed);
+        assert!(!incompressible(&mixed, 5 * mb, 3 * mb).expect("mixed"));
+        // A file shorter than it claims (changed while packing) is an error, not a guess.
+        assert!(incompressible(&random, 9 * mb, 3 * mb).is_err());
+        assert!(incompressible(&dir.path().join("missing"), 9 * mb, 3 * mb).is_err());
+
+        // Through the writer, at the real threshold: stored as it is, without a full pass.
+        let w = Writer::create(&dir.path().join("can")).expect("writer");
+        let big = at("big", noise(SAMPLE_ABOVE as usize + 1));
+        let (desc, d, size) = w.put_file_compressed(&big).expect("put");
+        assert_eq!(desc.media_type, FILE_MEDIA_TYPE);
+        assert_eq!(
+            (size, desc.digest.clone()),
+            (SAMPLE_ABOVE + 1, d.to_string())
+        );
+        assert_eq!(
+            w.put_bundle_compressed(&big).expect("bundle").0.media_type,
+            BUNDLE_MEDIA_TYPE
+        );
     }
 }
