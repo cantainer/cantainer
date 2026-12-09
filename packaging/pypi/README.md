@@ -1,5 +1,7 @@
 # canx
 
+<img src="https://raw.githubusercontent.com/cantainer/cantainer/main/misc/can.png" width="240" alt="A can labelled cantainer, grep 3.11: program + libc + ld.so, manifest + SBOM. MAY: read (args only); not net; not ~/.ssh. sha256:71e5b8...">
+
 `canx` runs a signed program (a *can*) in a sandbox the Linux kernel enforces: it gets only the
 files, network and environment variables its label asks for, and you approve that label once.
 **By default, you can't.** This package also installs `cant`, the command that manages cans.
