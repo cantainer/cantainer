@@ -23,7 +23,7 @@
 #![cfg_attr(coverage, deny(unsafe_code))]
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cant_policy::Policy;
 
@@ -78,6 +78,39 @@ pub const RUNTIME_READ: &[&str] = &[
     "/dev/urandom",
     "/dev/random",
 ];
+
+/// Where the kernel lists the CPUs.
+pub const CPU_DIR: &str = "/sys/devices/system/cpu";
+/// The files in [`CPU_DIR`] every cant may read (see [`cpu_facts`]).
+pub const CPU_FILES: &[&str] = &["online", "possible", "present"];
+
+/// The CPU facts every cant may read: the CPU count (`online`, `possible`, `present`) and each
+/// CPU's `topology` directory, found in `dir` ([`CPU_DIR`]) at launch, so a program picks as
+/// many threads inside a cant as outside. Only these: the rest of the directory (caches,
+/// frequencies, vulnerabilities), `/proc/stat` (a keystroke-timing side channel) and
+/// `/proc/cpuinfo` stay closed. glibc counts CPUs from `online` and `possible`, without
+/// listing the directory. CPUs hot-plugged later aren't in the list.
+pub fn cpu_facts(dir: &Path) -> Vec<PathBuf> {
+    let mut cpus: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            let n = name.to_str()?.strip_prefix("cpu")?;
+            if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            Some((n.parse().ok()?, e.path().join("topology")))
+        })
+        .collect();
+    cpus.sort();
+    CPU_FILES
+        .iter()
+        .map(|f| dir.join(f))
+        .chain(cpus.into_iter().map(|(_, p)| p))
+        .collect()
+}
 
 /// What name resolution reads, granted (read-only) to every cant with `network = true`:
 /// without them a program may reach the network but can't look up a host name. They hold no
@@ -398,6 +431,35 @@ pub(crate) fn coverage_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_facts_are_the_count_and_each_cpus_topology() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = dir.path();
+        for sub in [
+            "cpu0", "cpu1", "cpu10", "cpu2", "cpufreq", "cpuidle", "cpu", "cpu1a",
+        ] {
+            std::fs::create_dir_all(d.join(sub)).expect("mkdir");
+        }
+        let names: Vec<String> = cpu_facts(d)
+            .iter()
+            .map(|p| p.strip_prefix(d).expect("inside").display().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "online",
+                "possible",
+                "present",
+                "cpu0/topology",
+                "cpu1/topology",
+                "cpu2/topology",
+                "cpu10/topology"
+            ]
+        );
+        // No directory: just the three files (granted only if they exist).
+        assert_eq!(cpu_facts(&d.join("missing")).len(), CPU_FILES.len());
+    }
 
     #[test]
     fn the_proxy_environment_replaces_the_users() {

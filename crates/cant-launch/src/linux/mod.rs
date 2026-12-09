@@ -50,6 +50,9 @@ pub fn plan(
     for path in RUNTIME_READ_WRITE {
         add_existing(&mut policy, Path::new(path), Access::RW, Origin::Runtime);
     }
+    for path in crate::cpu_facts(Path::new(crate::CPU_DIR)) {
+        add_existing(&mut policy, &path, Access::R, Origin::Runtime);
+    }
     if policy.network {
         for path in NETWORK_READ {
             add_existing(&mut policy, Path::new(path), Access::R, Origin::Runtime);

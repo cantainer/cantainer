@@ -1191,7 +1191,11 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
         }
     );
     outln!(out, "files:");
-    let mut grants: Vec<_> = policy.grants.iter().collect();
+    // The CPU facts (`cant_launch::cpu_facts`) are one line, not one per CPU.
+    let cpu_fact = |g: &cant_policy::Grant| {
+        g.origin == Origin::Runtime && g.path.starts_with(cant_launch::CPU_DIR)
+    };
+    let mut grants: Vec<_> = policy.grants.iter().filter(|g| !cpu_fact(g)).collect();
     grants.sort_by(|a, b| {
         origin_rank(&a.origin)
             .cmp(&origin_rank(&b.origin))
@@ -1205,6 +1209,18 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
             g.access.to_string(),
             ctx.show(&g.path),
             g.origin
+        );
+    }
+    if policy.grants.iter().any(cpu_fact) {
+        outln!(
+            out,
+            "  {:<4} {:<48} runtime: CPU count and topology",
+            "r",
+            format!(
+                "{}/{{{},cpu*/topology}}",
+                cant_launch::CPU_DIR,
+                cant_launch::CPU_FILES.join(",")
+            )
         );
     }
     outln!(out, "  everything else: denied");

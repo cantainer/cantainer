@@ -250,6 +250,67 @@ fn ungranted_file_is_denied_by_the_kernel() {
 }
 
 #[test]
+fn a_cant_sees_the_cpu_count_and_topology_and_nothing_more() {
+    let cpu = Path::new("/sys/devices/system/cpu");
+    if !supported() || !have("cat") || !have("getconf") || !cpu.join("online").exists() {
+        return;
+    }
+    let f = Fixture::new();
+    // The same thread count as outside: glibc reads `online` and `possible`.
+    let getconf = f.manifest("getconf", "[entrypoint]\npath = \"getconf\"\n");
+    let getconf = getconf.to_str().expect("utf8");
+    for name in ["_NPROCESSORS_ONLN", "_NPROCESSORS_CONF"] {
+        let host = Command::new("getconf").arg(name).output().expect("getconf");
+        let o = f.cant(&["run", getconf, name]);
+        assert!(o.status.success(), "{name}: {}", stderr(&o));
+        assert_eq!(stdout(&o), String::from_utf8_lossy(&host.stdout), "{name}");
+    }
+    // Operands are not files for this cant: only what every cant may read is readable.
+    let m = f.manifest("blindcat", "[entrypoint]\npath = \"cat\"\n");
+    let m = m.to_str().expect("utf8");
+    for allowed in ["online", "possible", "cpu0/topology/core_id"] {
+        let path = cpu.join(allowed);
+        if path.exists() {
+            let o = f.cant(&["run", m, path.to_str().expect("utf8")]);
+            assert!(o.status.success(), "{allowed}: {}", stderr(&o));
+        }
+    }
+    for closed in [
+        "/proc/stat",
+        "/proc/cpuinfo",
+        "/sys/devices/system/cpu/cpu0/cache/index0/size",
+        "/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq",
+        "/sys/devices/system/cpu/vulnerabilities/meltdown",
+    ] {
+        if Path::new(closed).exists() {
+            let o = f.cant(&["run", m, closed]);
+            assert!(!o.status.success(), "{closed} is readable");
+            assert!(
+                stderr(&o).contains("Permission denied"),
+                "{closed}: {}",
+                stderr(&o)
+            );
+        }
+    }
+    // Not even the list of what's there.
+    if have("ls") {
+        let ls = f.manifest("blindls", "[entrypoint]\npath = \"ls\"\n");
+        let o = f.cant(&["run", ls.to_str().expect("utf8"), "/sys/devices/system/cpu"]);
+        assert!(!o.status.success(), "{}", stdout(&o));
+    }
+    // One line in --explain, not one per CPU.
+    let o = f.cant(&["run", "--explain", m]);
+    let explain = stdout(&o);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        explain.contains("/sys/devices/system/cpu/{online,possible,present,cpu*/topology}")
+            && explain.contains("runtime: CPU count and topology"),
+        "{explain}"
+    );
+    assert!(!explain.contains("cpu0/topology"), "{explain}");
+}
+
+#[test]
 fn a_cant_gets_its_own_data_directory_under_home() {
     if !supported() || !have("mkdir") {
         return;
