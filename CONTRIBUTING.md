@@ -109,6 +109,14 @@ skipped because their standard library isn't installed. CI runs the same checks,
 tests on x86_64 and natively on arm64 (both with a local registry), cans packed on Ubuntu and
 run on Fedora and the reverse, and a macOS build. After pushing, check that CI is green.
 
+**Documentation is part of the change.** A change to what users see (a command or option, a
+manifest field, a permission, a security property, installation, packaging, distribution, an
+integration, a message) isn't finished until the pages in `docs/` say so. `dev/docs.sh check`
+builds the site strictly (a broken link or anchor fails), checks the marked manifest examples,
+and regenerates the command-line reference from `cant --help`, so help text is written in the
+code, not in a page. `dev/docs.sh tutorial` runs the getting-started tutorials' commands.
+`dev/docs.sh serve` previews the site.
+
 ## Rules of the road
 
 - `#![forbid(unsafe_code)]` in every crate. If you need a syscall nobody wraps safely, propose a
