@@ -891,6 +891,56 @@ mod tests {
     }
 
     #[test]
+    fn revert_restores_symlinks_and_recreates_removed_directories() {
+        if !isolated() {
+            return;
+        }
+        let f = fx();
+        // Before: .envrc is a symlink (to a shared file), and .vscode has a task.
+        std::os::unix::fs::symlink("../shared.envrc", f.work.join(".envrc")).expect("symlink");
+        std::fs::create_dir_all(f.work.join(".vscode")).expect("mkdir");
+        std::fs::write(f.work.join(".vscode/tasks.json"), "{\"tasks\": []}\n").expect("write");
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        // The cant replaces the link with a file of its own and removes .vscode entirely.
+        std::fs::remove_file(f.work.join(".envrc")).expect("rm");
+        std::fs::write(f.work.join(".envrc"), "evil\n").expect("write");
+        std::fs::remove_dir_all(f.work.join(".vscode")).expect("rm -r");
+        finish(s, &before).expect("finish").expect("changes");
+        let id = pending(&f.home, &f.work)[0].short().to_string();
+        revert(find(&f.home, &id).expect("find"), false).expect("revert");
+        assert_eq!(
+            std::fs::read_link(f.work.join(".envrc")).expect("a symlink again"),
+            PathBuf::from("../shared.envrc")
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.work.join(".vscode/tasks.json")).expect("recreated"),
+            "{\"tasks\": []}\n"
+        );
+    }
+
+    #[test]
+    fn revert_leaves_a_directory_that_now_holds_other_files() {
+        if !isolated() {
+            return;
+        }
+        let f = fx();
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        // The cant adds a .vscode directory with a task.
+        std::fs::create_dir_all(f.work.join(".vscode")).expect("mkdir");
+        std::fs::write(f.work.join(".vscode/tasks.json"), "evil\n").expect("write");
+        finish(s, &before).expect("finish").expect("changes");
+        // Then something not recorded lands in it (deeper than the watch goes), so removing
+        // the directory would delete it: revert stops and says so.
+        let deep = f.work.join(".vscode/a/b/c/d");
+        std::fs::create_dir_all(&deep).expect("mkdir");
+        std::fs::write(deep.join("notes.txt"), "the user's\n").expect("write");
+        let id = pending(&f.home, &f.work)[0].short().to_string();
+        let e = revert(find(&f.home, &id).expect("find"), true).expect_err("not empty");
+        assert!(e.contains("other files in it"), "{e}");
+        assert!(deep.join("notes.txt").exists(), "the user's file is kept");
+    }
+
+    #[test]
     fn keep_closes_and_dead_supervisor_is_finished_later() {
         if !isolated() {
             return;

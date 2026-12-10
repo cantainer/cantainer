@@ -308,3 +308,76 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
     seccomp::install(&plan.policy)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(r: Result<(), LaunchError>, path: &Path) {
+        match r {
+            Err(LaunchError::Create { path: p, .. }) => assert_eq!(p, path),
+            other => panic!("expected a refusal to create {}: {other:?}", path.display()),
+        }
+    }
+
+    #[test]
+    fn a_pending_file_is_created_or_accepted_only_as_a_regular_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let new = dir.path().join("new.txt");
+        create_pending(&new).expect("created");
+        assert!(new.is_file());
+        // Created in the meantime (or by an earlier run): a regular file is accepted as is.
+        std::fs::write(&new, "kept").expect("write");
+        create_pending(&new).expect("an existing regular file");
+        assert_eq!(std::fs::read_to_string(&new).expect("read"), "kept");
+
+        // Anything else at that name is refused: a symlink planted there (never followed, so
+        // its target isn't created), or a directory.
+        let target = dir.path().join("elsewhere");
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+        refused(create_pending(&link), &link);
+        assert!(!target.exists(), "the symlink's target was created");
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).expect("mkdir");
+        refused(create_pending(&sub), &sub);
+
+        // A missing parent isn't created for a file.
+        let orphan = dir.path().join("missing/new.txt");
+        refused(create_pending(&orphan), &orphan);
+    }
+
+    #[test]
+    fn a_pending_directory_is_created_with_its_parents_or_accepted_only_as_a_directory() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = dir.path().join("share/tool");
+        create_pending_dir(&data).expect("created with its parent");
+        assert!(data.is_dir());
+        create_pending_dir(&data).expect("an existing directory");
+
+        // A file, or a symlink (even to a directory), at that name is refused.
+        let file = dir.path().join("file");
+        std::fs::write(&file, "x").expect("write");
+        refused(create_pending_dir(&file), &file);
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&data, &link).expect("symlink");
+        refused(create_pending_dir(&link), &link);
+
+        // A parent that can't be created is named in the refusal.
+        let under_file = file.join("sub/dir");
+        refused(create_pending_dir(&under_file), &file.join("sub"));
+        // So is a directory that can't be made in an existing parent.
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).expect("mkdir");
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o555))
+            .expect("chmod");
+        let inside = locked.join("new");
+        let r = create_pending_dir(&inside);
+        std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .expect("chmod back");
+        if rustix::process::geteuid().is_root() {
+            return; // root may write anywhere
+        }
+        refused(r, &inside);
+    }
+}

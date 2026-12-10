@@ -311,6 +311,48 @@ fn a_cant_sees_the_cpu_count_and_topology_and_nothing_more() {
 }
 
 #[test]
+fn unix_sockets_are_refused_unless_the_manifest_allows_them() {
+    if !supported() || !have("python3") {
+        return;
+    }
+    let f = Fixture::new();
+    // A local service on a pathname Unix socket, as an SSH agent or the Docker socket would be.
+    let socket = f.work.join("service.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
+    let server = std::thread::spawn(move || {
+        use std::io::Write as _;
+        if let Ok((mut conn, _)) = listener.accept() {
+            let _ = conn.write_all(b"pong\n");
+        }
+    });
+    let client = "import socket, sys\n\
+                  s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n\
+                  s.connect(sys.argv[1])\n\
+                  print(s.recv(16).decode().strip())\n";
+    // python3 reads its standard library from /usr/lib (the version varies by distribution).
+    let body = |sockets: bool| {
+        format!(
+            "[entrypoint]\npath = \"python3\"\n\
+             [capabilities]\nunix_sockets = {sockets}\nfs.ro = [\"/usr/lib\", \"/usr/local/lib\"]\n"
+        )
+    };
+    let sock = socket.to_str().expect("utf8");
+
+    // Denied (the default): seccomp refuses to create the socket at all.
+    let denied = f.manifest("py-nosock", &body(false));
+    let o = f.cant(&["run", denied.to_str().expect("utf8"), "-c", client, sock]);
+    assert!(!o.status.success(), "connected without unix_sockets");
+    assert!(stderr(&o).contains("PermissionError"), "{}", stderr(&o));
+
+    // Allowed: the service answers. With Landlock ABI 9 this needs the socket-path rule too.
+    let allowed = f.manifest("py-sock", &body(true));
+    let o = f.cant(&["run", allowed.to_str().expect("utf8"), "-c", client, sock]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o).trim(), "pong");
+    server.join().expect("server");
+}
+
+#[test]
 fn a_cant_gets_its_own_data_directory_under_home() {
     if !supported() || !have("mkdir") {
         return;
