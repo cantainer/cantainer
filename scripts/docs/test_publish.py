@@ -131,6 +131,9 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.remote_json(), {"dev": []})
         self.assertEqual(self.root_target(), "dev")
         self.assertIn("Allow: /", self.show("robots.txt"))
+        # The search consoles' ownership tag is on the root page too (mike's redirect).
+        if "google_site_verification: i" in (self.repo / "mkdocs.yml").read_text():
+            self.assertIn('<meta name="google-site-verification"', self.show("index.html"))
         self.assertEqual(run("git", "cat-file", "-e", "gh-pages:sitemap.xml", cwd=self.remote,
                              check=False).returncode != 0, True)  # no release yet: no sitemap
 

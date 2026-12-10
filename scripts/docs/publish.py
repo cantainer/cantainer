@@ -66,9 +66,29 @@ Sitemap: {root}sitemap.xml
 """
 
 
+def verification_tags():
+    """The search consoles' ownership tags configured in mkdocs.yml (extra.*_verification)."""
+    with open("mkdocs.yml", encoding="utf-8") as f:
+        text = f.read()
+    tags = []
+    for key, name in [("google_site_verification", "google-site-verification"),
+                      ("bing_site_verification", "msvalidate.01")]:
+        m = re.search(rf"^\s*{key}:\s*\"?([A-Za-z0-9_=-]+)\"?\s*$", text, re.M)
+        if m:
+            tags.append(f'<meta name="{name}" content="{m.group(1)}">')
+    return tags
+
+
 def root_files(branch, root, latest_version):
     """{name: text} for the site's root, from the version `latest` points to."""
     files = {"robots.txt": ROBOTS.format(root=root)}
+    # The root page is mike's redirect; the consoles check it for their ownership tags.
+    page = git("show", f"{branch}:index.html", check=False)
+    tags = verification_tags()
+    if page.returncode == 0 and tags and "<head>" in page.stdout:
+        html = re.sub(r'\n?<meta name="(google-site-verification|msvalidate\.01)"[^>]*>', "",
+                      page.stdout)
+        files["index.html"] = html.replace("<head>", "<head>\n" + "\n".join(tags), 1)
     if latest_version:
         own, alias = f"{root}{latest_version}/", f"{root}latest/"
         for name in ["sitemap.xml", "llms.txt"]:
