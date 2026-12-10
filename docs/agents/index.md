@@ -174,17 +174,17 @@ cant show agent-sh > ~/.config/cantainer/cants/agent-sh.toml
 
 Agents install tools for themselves. MCP servers are the clearest case: today they come from
 `npx` or `uvx`, unsigned, and run with all your rights. A **can**
-([USING-CANS.md](../guides/using-cans.md)) is a tool packed with its libraries and its manifest, so what
+([Using cans](../guides/using-cans.md)) is a tool packed with its libraries and its manifest, so what
 it may do is written on it and enforced by the kernel wherever it runs.
 
 **Today (experimental):** you can pack a tool, push it to a registry, pull it on another machine
 and run it there under its manifest. **Node MCP servers build as cans** from a Canfile
-(`cant build`, [CANFILE.md](../reference/canfile.md)): `@modelcontextprotocol/server-memory` runs as a can
+(`cant build`, [the Canfile reference](../reference/canfile.md)): `@modelcontextprotocol/server-memory` runs as a can
 with no network and one data directory, and answers MCP requests; its recipe is in
 [cantainer/cans](https://github.com/cantainer/cans). Configure it in a client as
 `"command": "cant", "args": ["run", "/path/to/server-memory.can"]`. A can from a registry is
 pulled on first use, only if its signature is the one your trust policy asks for
-([USING-CANS.md](../guides/using-cans.md#trust-policy)), and runs only once *you* approved what it asks
+([trust policy](../guides/using-cans.md#trust-policy)), and runs only once *you* approved what it asks
 for ([approval](../guides/using-cans.md#approval)): the question goes to your terminal, never to the
 program's stdin, so a tool's input stream can't answer it, and without a terminal the run is
 refused. An agent can't change the trust policy or the approvals (both protected paths).
@@ -202,26 +202,14 @@ This separates you from an agent that runs **inside a cant**, which can't write
 `~/.config/cantainer`. An agent running as you, outside any cant, can do whatever you can:
 run `cant approve`, edit the policies and approvals, or point `XDG_CONFIG_HOME` elsewhere.
 
-**Planned** ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §7):
-
-- **MCP servers as cans**, starting with static Go servers, with configuration snippets for
-  Claude Code and other clients:
-
-  ```json
-  { "mcpServers": { "github": {
-      "command": "cant",
-      "args": ["run", "ghcr.io/cantainer/github-mcp-server:VERSION", "stdio"],
-      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PAT}" }
-  } } }
-  ```
-
-  (Illustrative: this can doesn't exist yet.) A can's network access is all-or-nothing for now:
-  Landlock can limit ports but not hosts, so "only `api.github.com`" needs a network namespace
-  with a proxy, which is on the backlog.
+**MCP servers as cans.** The same applies to the MCP servers an agent uses: each runs as a can
+with only the files, hosts and variables its label declares. GitHub's server reaches only
+`api.github.com` and a few related hosts, so the token it holds can't be sent anywhere else. See
+[MCP servers in a can](../mcp/index.md).
 
 ## Limits
 
-agent-sh inherits Cantainer's limits ([SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md)): the kernel is trusted,
+agent-sh inherits Cantainer's limits ([Security](../security/index.md)): the kernel is trusted,
 file metadata (names, sizes) outside the grants can still be seen with `stat`, inherited file
 descriptors stay usable, and seccomp is a deny list. Signals to your other processes are only
 blocked on Linux ≥ 6.12 (Landlock ABI 6).
@@ -231,4 +219,4 @@ into a store shared by all your projects, and a writable project would let agent
 that store. From 0.0.21, `cant` mounts `node_modules` and `.venv` read-only for agent-sh and
 the other cants that write the project (caches such as `node_modules/.cache` stay writable), so
 install packages outside agent-sh. Where user namespaces don't work, `cant` warns instead
-([SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md#known-limitations)).
+([security: known limitations](../security/index.md#known-limitations)).

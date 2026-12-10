@@ -38,19 +38,11 @@ $ cant run vim notes.txt       # vim works normally, but can write only notes.tx
 
 ## The words
 
-- **Cantainer** is the project: the runtime, its packages and its docs.
-- **`cant`** is the command-line tool you install. `cant run`, `cant list`, `cant pull` and the
-  rest are its subcommands.
-- **`canx`** runs a published can: `canx server-memory`. It is `cant` under another name,
-  installed with it.
-- **A cant** is one program running in the sandbox: an ordinary executable plus a
-  **manifest**, a short TOML file that declares what the program may read, write, run and
-  reach. `cant` ships manifests for common tools; you can write your own.
-- **A can** is a cant packed for distribution: the program, its runtime and libraries, its
-  manifest and an SBOM in one pinned OCI artifact. You `cant pull` it from a registry and
-  `cant run` it like any other cant. A **Canfile** is the recipe `cant build` makes a can from.
-- **The label** is what a can's manifest says it may do. `cant inspect` shows it before you
-  run anything.
+- **`cant`** is the command-line tool. **A cant** is one program running in the sandbox: an
+  ordinary executable plus a **manifest**, a short TOML file that declares what it may read,
+  write, run and reach.
+- **A can** is a cant packed for distribution: the program, its libraries, its manifest and an
+  SBOM in one signed, pinned OCI artifact. **`canx`** runs published cans: `canx server-memory`.
 
 ## Why
 
@@ -84,37 +76,6 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.
 On macOS, use a Linux VM. Details: [docs/getting-started/install.md](docs/getting-started/install.md).
 
-## Using it
-
-```sh
-cant run cat notes.txt                  # a built-in cant: reads only notes.txt
-cant run --explain git status           # what it may touch, and why, without running it
-cant run --grant ~/.aws/config:r tool   # the only way to reach a protected path
-cant list                               # cants you can run by name
-cant show cat > ~/.config/cantainer/cants/cat.toml   # copy one to customize
-```
-
-`cant` comes with manifests for `cat`, `grep`, `rg`, `find`, `jq`, `sed`, `vim`, `git`, `cargo`,
-`curl` and others, and for `agent-sh`, a shell for AI agents that works in the current
-directory, has no network, and runs those tools as cants ([docs/agents/index.md](docs/agents/index.md)). A
-manifest is a short TOML file ([docs/reference/manifest.md](docs/reference/manifest.md)):
-
-```toml
-manifest_version = 1
-name = "cat"
-version = "0.1.0"
-description = "Concatenate files to standard output"
-
-[entrypoint]
-path = "cat"
-
-[args]
-operands = "r"        # non-option arguments are files to read
-
-[env]
-pass = ["LANG", "LC_*"]
-```
-
 ## MCP servers in a can
 
 <p align="center">
@@ -122,101 +83,30 @@ pass = ["LANG", "LC_*"]
 </p>
 
 Most MCP servers start as `npx -y some-server`: whatever npm resolves that day, running with
-all your rights. A **can** packs a program, its runtime and libraries, an SBOM and its
-permissions into one pinned, reproducible OCI artifact, and the kernel enforces those
-permissions:
-
-| | `npx -y @modelcontextprotocol/server-memory` | `cant run ghcr.io/cantainer/server-memory:2.2.1` |
-|---|---|---|
-| **What runs** | whatever npm resolves at that moment | Node, 7 npm packages and Debian's `libc`, each pinned by hash; the same bytes wherever it's built |
-| **Your files** | everything you can read | one directory, `~/.local/share/mcp-memory` |
-| **Network** | unrestricted | none |
-| **Who enforces it** | nobody | the kernel, with no daemon and no root |
-
-```console
-$ cant approve server-memory:2.2.1      # pulls it, checks its signature, approves its label
-$ claude mcp add memory -- canx server-memory:2.2.1
-$ claude mcp add memory -- cant run ghcr.io/cantainer/server-memory:2.2.1   # the same, longer
-```
-
-### MCP servers with the network
-
-Most useful servers talk to one API, and the key you give them is only as safe as the hosts
-they can reach. So a can's label names them, and the server reaches those and nothing else,
-whatever its dependencies try. GitHub's server, as a can:
-
-```toml
-[capabilities]          # its label: no files, and only these hosts
-network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] }
-```
-
-```console
-$ claude mcp add github -e GITHUB_PERSONAL_ACCESS_TOKEN=… -- cant run ghcr.io/cantainer/github-mcp-server:2.3.0
-$ GITHUB_HOST=https://ghe.corp.example cant run --explain ghcr.io/cantainer/github-mcp-server:2.3.0
-network:      only api.github.com:443, uploads.github.com:443, raw.githubusercontent.com:443, *.ghe.com:443, ghe.corp.example:443 (GITHUB_HOST)
-host limits:  enforced here (a private network whose only way out is a filtering proxy)
-```
-
-The server runs in its own network namespace whose only way out is a proxy that checks each
-host by name before any DNS lookup. Anything else is refused, and the refusal says how to allow
-it:
-
-```console
-cant: mcp-grafana may not reach stats.grafana.org:443 (not in its allow list; to allow it: cant run --allow-host stats.grafana.org ...)
-```
-
-Hosts only you know join for one run: `cant run --allow-host grafana.corp.example`, a variable
-the label names (`GRAFANA_URL`, `GITHUB_HOST`), or the URL you give `mcp-remote`. They may be on
-your private network; a service on your own machine also needs `--allow-loopback`. On Ubuntu
-24.04 and later this needs the `.deb` (it loads an AppArmor profile); where it isn't available,
-`cant` limits the server to the listed ports instead and says so
-([docs/guides/using-cans.md](docs/guides/using-cans.md#the-network)).
-
-### Getting them
-
-Sixteen servers are built and tested this way, on amd64 and arm64, from recipes in
-[cantainer/cans](https://github.com/cantainer/cans): the official memory, filesystem,
-sequential-thinking, fetch and time servers, GitHub, Grafana, Terraform, Kubernetes, Context7,
-Brave Search, Exa, Firecrawl, Notion, Supabase and `mcp-remote`.
-
-> **How it goes:** the first `canx REF` (or `cant run REF`) pulls the can, checks its
-> signature against your [trust policy](docs/guides/using-cans.md#trust-policy), shows what it asks
-> for and asks you once, on the terminal ([approval](docs/guides/using-cans.md#approval)). The official cans at `ghcr.io/cantainer` stay private until their sources are
-> published with them. Build the same can, with the identical digest, from its recipe:
-> `cant build recipes/server-memory/Canfile` in a clone of
-> [cantainer/cans](https://github.com/cantainer/cans).
-
-Make your own with `cant pack` (any program on this machine) or `cant build` (a Canfile: Node
-and Python MCP servers, release binaries): [docs/guides/using-cans.md](docs/guides/using-cans.md),
-[docs/reference/canfile.md](docs/reference/canfile.md).
-
-## How it works
-
-`cant` reads the manifest and builds a policy: the executable, its loader and libraries (found
-without running anything), the manifest's paths and the files named on the command line. It
-applies a Landlock ruleset that denies everything else and seccomp filters that refuse sockets,
-namespace creation, `ptrace`, `io_uring` and other rarely needed interfaces, then `exec`s the
-program. No process stays behind, so exit codes, signals and the terminal behave as without
-`cant`.
-
-Two cases keep a small supervisor: cants that may write your project (`git`, `cargo`,
-`agent-sh`), so `cant` can report changes to hooks and config afterwards (`cant diff`,
-`cant revert`), and cants with a host allow list, which run behind a proxy that lets through
-only those hosts. Details and rejected alternatives: [design/ARCHITECTURE.md](design/ARCHITECTURE.md).
+all your rights. As a can, a server gets only the files, hosts and variables its label declares,
+and the kernel holds it to that: GitHub's server reaches only `api.github.com` and a few related
+hosts, so your token can't go anywhere else. Recipes for sixteen servers are in
+[cantainer/cans](https://github.com/cantainer/cans); the published cans are private for now, and
+`cant build` makes the identical can from a recipe.
+[MCP servers in a can](docs/mcp/index.md) shows how to use them with Claude Code and other
+clients.
 
 ## Documentation
 
-| | |
-|---|---|
-| [INSTALL](docs/getting-started/install.md) | every install channel; network allow lists on Ubuntu and in Docker |
-| [MANIFEST](docs/reference/manifest.md) | the manifest format |
-| [AGENTS](docs/agents/index.md) | running AI agents' tools in cants; `agent-sh` |
-| [USING-CANS](docs/guides/using-cans.md) | packing, pushing, pulling and running cans; the network |
-| [CANFILE](docs/reference/canfile.md) | recipes for `cant build` |
-| [COMPARISON](docs/comparisons/index.md) | Docker, Flatpak, bubblewrap, Nix, pkgx, WASI |
-| [SECURITY](SECURITY.md) | threat model and known limitations |
-| [ARCHITECTURE](design/ARCHITECTURE.md), [CANS](design/CANS.md), [spec](spec/can-format.md) | design decisions; the can format |
-| [VISION](design/VISION.md) | where this is going: a Linux where every command is a cant |
+The [documentation](docs/index.md) covers everything else:
+
+- [Your first cant](docs/getting-started/first-cant.md), a ten-minute tutorial, and
+  [your first can](docs/getting-started/first-can.md)
+- [How it works](docs/concepts/index.md) and [permissions](docs/concepts/permissions.md)
+- [Sandboxing a command-line tool](docs/guides/write-a-manifest.md),
+  [using cans](docs/guides/using-cans.md), [AI agents](docs/agents/index.md)
+- Reference: [the manifest](docs/reference/manifest.md), [the Canfile](docs/reference/canfile.md),
+  [the can format](spec/can-format.md)
+- [Security](docs/security/index.md): the threat model and known limitations
+- [Comparisons](docs/comparisons/index.md) with Docker, bubblewrap, Firejail, Nix and others
+
+Design decisions and plans are in [design/](design/ARCHITECTURE.md);
+[VISION](design/VISION.md) is where this is going: a Linux where every command is a cant.
 
 ## Contributing, security, license
 

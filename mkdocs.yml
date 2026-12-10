@@ -99,12 +99,33 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting started:
+      - Requirements: getting-started/requirements.md
       - Install: getting-started/install.md
+      - Your first cant: getting-started/first-cant.md
+      - Your first can: getting-started/first-can.md
+      - Updating and uninstalling: getting-started/update-uninstall.md
+      - Troubleshooting: getting-started/troubleshooting.md
+  - Concepts:
+      - How it works: concepts/index.md
+      - Permissions: concepts/permissions.md
+      - Cans and trust: concepts/cans-and-trust.md
   - Guides:
+      - Sandboxing a command-line tool: guides/write-a-manifest.md
+      - Pipes, exit codes and the terminal: guides/pipelines.md
       - Using cans: guides/using-cans.md
-  - Agents: agents/index.md
+      - CI and containers: guides/ci-and-containers.md
+  - MCP servers: mcp/index.md
+  - AI agents: agents/index.md
+  - canx, npm and PyPI: canx.md
   - Reference:
       - Command line: reference/cli/index.md
       - Manifest: reference/manifest.md
       - Canfile: reference/canfile.md
+      - Can format: reference/can-format.md
+      - Environment, files, exit codes: reference/environment.md
+  - Security: security/index.md
+  - Architecture: architecture/index.md
   - Comparisons: comparisons/index.md
+  - FAQ: faq.md
+  - Development: development.md
+  - Releases and roadmap: releases.md

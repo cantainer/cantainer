@@ -132,7 +132,7 @@ Grants for files named on the command line:
 | `fs.ro` | `[]` | Paths to read: a file, or a whole directory tree. |
 | `fs.rw` | `[]` | Paths to read and write: create, modify, rename and delete within. |
 | `exec` | `[]` | Programs this cant may execute: absolute paths, directories (everything beneath), or bare names. |
-| `chmod_by_path` | `false` | May change permissions by path (`chmod`), to modes within `0775` (no setuid, setgid, sticky or other-write). Needed by GNU ld, which marks the programs it links executable this way. It applies to any path, including files the cant can't open; see [SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md). |
+| `chmod_by_path` | `false` | May change permissions by path (`chmod`), to modes within `0775` (no setuid, setgid, sticky or other-write). Needed by GNU ld, which marks the programs it links executable this way. It applies to any path, including files the cant can't open; see [Security](../security/index.md). |
 | `cants` | `[]` | Cants this cant may run with `cant run NAME` (for example an agent's shell: `cants = ["git", "rg"]`). See below. |
 
 `fs.rw` also accepts `$CWD/*`, and `fs.ensure_dirs` / `fs.ensure_files` name entries to create:
@@ -150,7 +150,7 @@ would cover `.git/hooks` too. Inside existing subdirectories everything works. E
 after launch aren't covered. That is why cargo declares `ensure_dirs` and `ensure_files`: it
 must create `target/` and `Cargo.lock` in a fresh project. Only the top level is checked: a
 nested `.envrc`, `.vscode` or a submodule's `.git` inside a granted subdirectory is writable
-(see [SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md)).
+(see [Security](../security/index.md)).
 
 **Package trees stay read-only.** Under each writable directory (from `fs.rw`, an argument or
 `--grant`) and one level down, `node_modules` and virtualenvs (`.venv` or `venv` with a

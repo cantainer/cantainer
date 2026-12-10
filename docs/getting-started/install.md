@@ -2,7 +2,7 @@
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The
 package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
-binary under another name for running published cans ([USING-CANS.md](../guides/using-cans.md#canx)).
+binary under another name for running published cans ([canx](../canx.md)).
 
 | You use | Install with |
 |---|---|
@@ -146,7 +146,7 @@ arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless
 
 ```dockerfile
 FROM debian:trixie
-COPY --from=ghcr.io/cantainer/cant:0.0.23 /usr/bin/cant /usr/bin/cant
+COPY --from=ghcr.io/cantainer/cant:0.0.27 /usr/bin/cant /usr/bin/cant
 RUN ln -s cant /usr/bin/canx    # optional: COPY --from of /usr/bin/canx would copy the binary again
 ```
 
@@ -157,8 +157,8 @@ signed by the release workflow with Sigstore (keyless). To check one with
 doesn't read the newer signature format and says "no signatures found"):
 
 ```sh
-cosign verify ghcr.io/cantainer/cant:0.0.22 \
-  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.22 \
+cosign verify ghcr.io/cantainer/cant:0.0.27 \
+  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -190,7 +190,7 @@ and `cant check` explains how to fix it:
 - **Fedora, Debian** and most other distributions need nothing.
 
 The same user namespace lets `cant` mount `node_modules` and `.venv` read-only for cants that
-write a project ([SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md#known-limitations)); where it can't, `cant` warns.
+write a project ([security: known limitations](../security/index.md#known-limitations)); where it can't, `cant` warns.
 In Docker they stay writable for now: `cant-seccomp.json` allows the network namespace only.
 
 Behind a proxy (`HTTPS_PROXY=http://...`, or `ALL_PROXY=socks5h://...`, with a login if needed),

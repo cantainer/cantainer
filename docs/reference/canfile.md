@@ -86,7 +86,7 @@ Exactly one of `npm`, `pypi` and `url` is required.
 ### 3.3 The label: `[capabilities]`, `[args]`, `[env]`
 
 These tables are the manifest's own, with the same fields and rules
-([MANIFEST.md](manifest.md)). They are copied into the can's manifest as written, plus the
+([the manifest reference](manifest.md)). They are copied into the can's manifest as written, plus the
 preset's additions listed in §5, which `cant build --explain` shows.
 
 **A preset never widens the label.** It may set environment variables and pass `HOME`; it never

@@ -1,0 +1,44 @@
+---
+description: >-
+  What Cantainer needs: Linux 6.2 or later with Landlock, x86_64 or aarch64, no root and no
+  daemon. How to check a machine with cant check.
+---
+
+# Requirements
+
+Cantainer runs on Linux only. It needs no root, no daemon and no container runtime.
+
+| | Required | Notes |
+|---|---|---|
+| **Kernel** | Linux 6.2 or later, with Landlock enabled | Landlock ABI 3 is the minimum; `cant` refuses to run below it. |
+| **Network rules** | Linux 6.7 or later (Landlock ABI 4) | Below it, seccomp blocks the network for cants without network access, and port limits aren't available. |
+| **Architecture** | x86_64 or aarch64 | Release binaries and packages are built for both. riscv64 builds from source; other architectures are unsupported. |
+| **Host allow lists** | unprivileged user and network namespaces | Needed to limit a cant to named hosts. On Ubuntu 24.04 and later this needs Cantainer's `.deb` or `cant setup apparmor`; in Docker, a seccomp profile. See [Install](install.md#network-allow-lists-apparmor-and-docker). |
+| **macOS, Windows** | not supported | Use a Linux VM or WSL 2 with a recent kernel. |
+
+Newer kernels add protections that `cant` uses automatically: signal and abstract-socket scoping
+from Landlock ABI 6 (Linux 6.12), and pathname Unix socket rules from ABI 9. The
+[security page](../security/index.md#known-limitations) lists what each one closes.
+
+## Check a machine
+
+`cant check` reports what this kernel supports and exits with status 1 if cants can't run:
+
+```console
+$ cant check
+kernel:   7.2.12-orbstack-00394-gbecdd6130068
+landlock: ABI 9 (filesystem and TCP rules)
+seccomp:  supported on aarch64
+netns:    user + network namespaces work (host allowlists are enforced)
+pkgtrees: node_modules and .venv are mounted read-only for cants that write the project
+ok: cants can run here
+```
+
+| Line | What it means |
+|---|---|
+| `landlock` | The Landlock ABI version. `filesystem and TCP rules` is ABI 4 or later; `filesystem rules; no TCP rules` is ABI 3; `not available` means the kernel was built without Landlock or it isn't in the `lsm=` boot parameter. |
+| `seccomp` | Whether `cant` has seccomp filters for this architecture. |
+| `netns` | Whether cants with a host allow list can be limited to those hosts here. If not, the line says why and how to fix it. |
+| `pkgtrees` | Whether `node_modules` and `.venv` can be made read-only for cants that may write the project (hard-linked package stores; see [security](../security/index.md#known-limitations)). |
+
+If something is missing, [Troubleshooting](troubleshooting.md) explains each message.

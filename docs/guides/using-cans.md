@@ -12,7 +12,7 @@ policy can read what a can may do before it runs, and the kernel holds it to tha
 > **Status: experimental.** A can from a registry is pulled on first use, and only if its
 > signature is the one your [trust policy](#trust-policy) asks for; then it runs only once you
 > [approved](#approval) what its manifest asks for. A signature says who published a can, not
-> that it's safe: the approval is where you decide. [SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md) has the
+> that it's safe: the approval is where you decide. [Security](../security/index.md) has the
 > details.
 
 The design is in [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md). The file format is an open specification, versioned on its
@@ -72,7 +72,7 @@ need HTTPS.
 ### `canx`
 
 `canx` is `cant` installed under a second name (a symlink; `cant x` is the same command; from
-npm or PyPI, `cant install` makes the link, see [INSTALL.md](../getting-started/install.md#npm)). It runs
+npm or PyPI, `cant install` makes the link, see [Install](../getting-started/install.md#npm)). It runs
 published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--explain`,
 `--grant`, `--allow-host`, `--allow-loopback`, `--approve-if-within`, `--offline`, `--refresh`).
 
@@ -152,7 +152,7 @@ $ canx server-memory
 server-memory 2.2.1 (ghcr.io/cantainer/server-memory:latest)
 signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main (https://token.actions.githubusercontent.com)
 wants:
-    read and write ~/.local/share/server-memory
+    read and write ~/.local/share/mcp-memory
     no network
 Allow? [y/N]
 ```
@@ -214,7 +214,7 @@ to pull, or `write:packages` to push. In GitHub Actions, use `github.actor` and 
 
 ## Packing your own
 
-`cant pack` starts from a manifest (see [MANIFEST.md](../reference/manifest.md)). It finds the program and
+`cant pack` starts from a manifest (see [the manifest reference](../reference/manifest.md)). It finds the program and
 follows its shared libraries the way the loader would, bundling libc and the loader too. It adds
 whatever `[pack]` lists:
 
@@ -242,7 +242,7 @@ came from (via `dpkg` or `rpm`) and its SHA-256.
 ## Building from a Canfile
 
 `cant build` makes a can from a recipe instead of from programs installed on your machine
-([CANFILE.md](../reference/canfile.md); experimental, Linux). A Canfile names the program's source pinned by
+([the Canfile reference](../reference/canfile.md); experimental, Linux). A Canfile names the program's source pinned by
 hash (an npm package on the official Node build, or a release archive) and the label:
 
 | Command | What it does |
@@ -252,12 +252,11 @@ hash (an npm package on the official Node build, or a release archive) and the l
 | `cant build CANFILE [-o DIR]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. |
 
 - Builds of a Canfile committed in git are reproducible: the can's time is the Canfile's last
-  commit, so the same Canfile gives the same digest **on the same OS image**: the system
-  libraries a dynamic program needs (`libc`, `libstdc++`, …) are still copied from the build
-  machine, and so is `strip`. Pinning them in the lock is planned (PLAN-MCP-CANS.md, 5.1).
-  Outside git, `cant build` says it isn't reproducible.
+  commit, and the system libraries a dynamic program needs (`libc`, `libstdc++`, …) and the
+  `strip` that strips it come from Debian packages pinned in the lock (`cant` 0.0.10 and
+  later), so the same Canfile gives the same digest on any distribution. Outside git,
+  `cant build` says it isn't reproducible.
 - A stale lock (the top part changed after `--lock`) is refused, with what changed.
-- `strip` (binutils) is needed on the build machine.
 - `cant inspect` on a built can shows the preset that built it and what it added to the label;
   its SBOM names every npm package with its license, and the upstream digest of stripped files.
 - Build each architecture on its own machine and `cant merge` the results.
@@ -321,7 +320,7 @@ network = { allow = ["api.github.com"] }      # or false (none), or true (any ho
 | `network = false` | no IP sockets at all (seccomp, Landlock) | the same |
 | `network = { allow = [...] }` | only the listed **hosts**: the can runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup | TCP connects only to the listed **ports**, to any host, with a warning that says why hosts aren't enforced |
 
-`cant check` says which applies here and how to fix it ([INSTALL.md](../getting-started/install.md#network-allow-lists-apparmor-and-docker)).
+`cant check` says which applies here and how to fix it ([Install](../getting-started/install.md#network-allow-lists-apparmor-and-docker)).
 The design and its tests are in [NETWORK-ALLOWLIST.md](https://github.com/cantainer/cantainer/blob/main/design/NETWORK-ALLOWLIST.md).
 
 Hosts only you know join a can's list for one run:
@@ -342,9 +341,6 @@ every host and where it came from, and a refusal says how to allow the host.
 
 ## Limitations today
 
-- **No approval prompt yet.** A signature says who published a can. Planned next: a
-  plain-language approval prompt on first run, one showing only what's new when an update asks
-  for more, and `--approve-if-within POLICY` for agents. See [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5.
 - **`cant push` doesn't sign**; cosign does (`cosign sign`, version 3).
 - **`/proc/self/exe` is the loader.** Programs that check it refuse to run, for example Ubuntu
   26.04's coreutils (uutils `cat`, `head`, …). GNU coreutils (Ubuntu 24.04, Fedora) and static
@@ -357,11 +353,13 @@ every host and where it came from, and a refusal says how to allow the host.
   `cant pull` and `cant run` pick this machine's.
   `cant audit` (known vulnerabilities, closure age) isn't there yet.
 - **Licenses:** packing GPL or LGPL programs (which includes glibc) and publishing the cans makes
-  you a distributor. Publish the sources too. `cant` will help with this ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §8);
+  you a distributor. Publish the sources too. `cant` will help with this (design: [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §8);
   today it doesn't.
 
 ## Official cans
 
-[cantainer/cans](https://github.com/cantainer/cans) packs and publishes cans built from the
-built-in cants to `ghcr.io/cantainer/<name>`, signed by its build workflow. They're **private**
-until their sources are published alongside them.
+[cantainer/cans](https://github.com/cantainer/cans) builds MCP servers from Canfiles, tests them
+on amd64 and arm64, and publishes them to `ghcr.io/cantainer/<name>`, signed by its build
+workflow ([MCP servers in a can](../mcp/index.md)). The packages are **private** for now, until
+the sources of the GPL and LGPL programs inside them are published alongside; the recipes are
+public, and `cant build` makes the identical can from one.
