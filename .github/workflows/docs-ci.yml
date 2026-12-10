@@ -1,0 +1,78 @@
+name: docs-ci
+
+# The documentation site (design/DOCS-SITE.md): generate the CLI reference from this commit's
+# cant, build strictly (a missing page or anchor fails), check the manifest examples with the
+# real parser and that no moved repository path is left, and keep the built site as a
+# preview artifact. The same as `dev/docs.sh check` locally. Publishing is docs-publish.yml.
+# Read-only: no secrets, no deployment, so pull requests from forks run it safely.
+
+on:
+  pull_request:
+    paths: &paths
+      - docs/**
+      - overrides/**
+      - mkdocs.yml
+      - requirements-docs.*
+      - requirements-mike.txt
+      - scripts/docs/**
+      - dev/docs.sh
+      - crates/cantainer/src/**
+      - crates/cant-manifest/**
+      - spec/**
+      - README.md
+      - CHANGELOG.md
+      - .github/workflows/docs-ci.yml
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: "17 5 * * 1"   # weekly: links to other sites (below)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show   # installs the toolchain from rust-toolchain.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # vim: the manifest example in the reference runs vim, and `cant inspect` resolves it.
+      - name: Programs the examples name
+        run: command -v vim || dev/apt-install.sh vim
+      - name: Build and check (dev/docs.sh check)
+        run: dev/docs.sh check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site-preview
+          path: site/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Links to other sites, weekly and on demand only: another site's outage must not fail a
+  # pull request. A link that stays broken shows up here week after week.
+  external-links:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --no-progress --max-retries 4 --retry-wait-time 10 --accept 200,206,429
+            --exclude-path docs/reference/cli
+            'docs/**/*.md' README.md
+          fail: true

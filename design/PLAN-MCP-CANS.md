@@ -536,7 +536,7 @@ versions; `docs/` is the site only, design notes in `design/`; one snapshot per 
   (fails on missing pages and anchors); versions, aliases and the default redirect checked
   with mike in a scratch repository. Still to see in a browser: the version selector and the
   outdated banner (D5).
-- [ ] D3 generated reference and docs CI
+- [x] D3 generated reference and docs CI (2026-12-11): `scripts/docs/cli.py` (pages + `cli.json` from the binary's --help, never committed), `check-examples.py` (`cant inspect` on marked manifests), old-path check, `docs-ci.yml` (weekly external links with lychee)
 - [ ] D4 content
 - [ ] D5 versioned publishing and the release hook
 - [ ] D6 discoverability

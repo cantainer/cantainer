@@ -104,6 +104,7 @@ nav:
       - Using cans: guides/using-cans.md
   - Agents: agents/index.md
   - Reference:
+      - Command line: reference/cli/index.md
       - Manifest: reference/manifest.md
       - Canfile: reference/canfile.md
   - Comparisons: comparisons/index.md

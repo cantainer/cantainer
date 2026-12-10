@@ -26,6 +26,7 @@ another cant's manifest.
 
 ## Example
 
+<!-- check: manifest -->
 ```toml
 manifest_version = 1
 name = "vim"

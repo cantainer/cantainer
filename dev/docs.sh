@@ -2,10 +2,13 @@
 # The documentation site: the same commands locally and in CI.
 #
 #   dev/docs.sh setup    # a virtualenv in .venv-docs with the pinned tools (Python >= 3.11)
-#   dev/docs.sh serve    # preview at http://127.0.0.1:8000, rebuilt on save
-#   dev/docs.sh build    # strict build into site/ (any warning fails)
+#   dev/docs.sh serve    # generate the reference, preview at http://127.0.0.1:8000
+#   dev/docs.sh build    # generate the reference, strict build into site/ (any warning fails)
+#   dev/docs.sh check    # build, then check the manifest examples and old paths
 #
-# The tools are pinned with hashes in requirements-docs.txt (regenerate it from
+# The CLI reference (docs/reference/cli/, not committed) is generated from a cant binary:
+# $CANT_BIN if set (a release build uses that release's binary), else `cargo build -p
+# cantainer`. The tools are pinned with hashes in requirements-docs.txt (regenerate it from
 # requirements-docs.in, as that file says) and Zensical's mike fork by commit in
 # requirements-mike.txt. None of this is part of cant.
 set -euo pipefail
@@ -37,9 +40,41 @@ setup() {
   fi
 }
 
+cant_bin() {
+  if [ -n "${CANT_BIN:-}" ]; then
+    echo "$CANT_BIN"
+  else
+    cargo build --quiet -p cantainer >&2
+    echo "${CARGO_TARGET_DIR:-$root/target}/debug/cant"
+  fi
+}
+
+reference() {
+  rm -rf docs/reference/cli
+  "$venv/bin/python" scripts/docs/cli.py "$1" docs/reference/cli
+}
+
+# Repository paths that moved in step 6.9 (design/DOCS-SITE.md, D2). Past CHANGELOG entries
+# keep them as history.
+old_paths() {
+  local pattern='docs/(ARCHITECTURE|PLAN-MCP-CANS|AI-CANS|CANS|NETWORK-ALLOWLIST|MCP-RUNTIMES|RELEASING|VISION|INSTALL|MANIFEST|CANFILE|USING-CANS|AGENTS|COMPARISON)\.md|docs/research/'
+  if git grep -nE "$pattern" -- . ':!CHANGELOG.md' ':!dev/docs.sh' ':!design/DOCS-SITE.md'; then
+    echo "dev/docs.sh: the paths above moved (docs/ is the site, design notes are in design/)" >&2
+    return 1
+  fi
+}
+
 case "${1:-}" in
   setup) setup ;;
-  serve) setup; exec "$venv/bin/zensical" serve ;;
-  build) setup; NO_COLOR=1 "$venv/bin/zensical" build --clean --strict ;;
-  *) sed -n '2,7p' "$0" >&2; exit 2 ;;
+  serve) setup; reference "$(cant_bin)"; exec "$venv/bin/zensical" serve ;;
+  build) setup; reference "$(cant_bin)"; NO_COLOR=1 "$venv/bin/zensical" build --clean --strict ;;
+  check)
+    setup
+    cant="$(cant_bin)"
+    reference "$cant"
+    NO_COLOR=1 "$venv/bin/zensical" build --clean --strict
+    "$venv/bin/python" scripts/docs/check-examples.py "$cant" docs
+    old_paths
+    ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
 esac
