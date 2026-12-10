@@ -33,7 +33,7 @@ function run(name, sys = {}) {
   if (platform !== "linux" || !ARCHES.includes(arch)) {
     return fail(
       `runs on Linux (x86_64, arm64) only; this is ${platform} ${arch}. On macOS, run it in ` +
-        "a Linux VM: https://github.com/cantainer/cantainer/blob/main/docs/getting-started/install.md",
+        "a Linux VM: https://cantainer.github.io/cantainer/latest/getting-started/install/",
     );
   }
   const pkg = `@cantainer/canx-linux-${arch}`;

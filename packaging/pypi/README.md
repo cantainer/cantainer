@@ -36,7 +36,7 @@ downloads.
   need an AppArmor profile, which only a root-owned copy may have: `sudo ~/.local/bin/cant
   install --system` puts one in `/usr/local/bin` and loads it. Otherwise `canx` refuses such
   cans unless you pass `--allow-ports-only`. See
-  [the install guide](https://github.com/cantainer/cantainer/blob/main/docs/getting-started/install.md#pypi).
+  [the install guide](https://cantainer.github.io/cantainer/latest/getting-started/install/#pypi).
 
 Status: experimental. Documentation, threat model and limitations:
 https://github.com/cantainer/cantainer. Licensed under MIT or Apache-2.0.

@@ -14,7 +14,7 @@ import sys
 import sysconfig
 
 EXIT_CANT = 125
-_DOCS = "https://github.com/cantainer/cantainer/blob/main/docs/getting-started/install.md"
+_DOCS = "https://cantainer.github.io/cantainer/latest/getting-started/install/"
 
 
 def _candidates(script):

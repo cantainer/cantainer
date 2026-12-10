@@ -90,7 +90,7 @@ def metadata(dist, version, summary):
     lines += ["License-File: " + name for name in LICENSES]
     lines += [
         "Project-URL: Homepage, " + REPO,
-        "Project-URL: Documentation, %s/blob/main/docs/getting-started/install.md" % REPO,
+        "Project-URL: Documentation, https://cantainer.github.io/cantainer/latest/",
         "Project-URL: Issues, %s/issues" % REPO,
         "Classifier: Development Status :: 3 - Alpha",
         "Classifier: Operating System :: POSIX :: Linux",

@@ -125,7 +125,7 @@ impl Policy {
                 format!(
                     "no trust policy entry covers {repository}, so its cans aren't accepted \
                      (to accept them, add an entry to ~/.config/cantainer/policy.toml: \
-                     docs/guides/using-cans.md, \"Trust policy\")"
+                     https://cantainer.github.io/cantainer/latest/guides/using-cans/#trust-policy)"
                 )
             })
     }

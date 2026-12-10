@@ -8,6 +8,29 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- **A documentation site**, https://cantainer.github.io/cantainer/, with a version for every
+  release from this one (`latest` is the newest, `dev` follows `main`): requirements,
+  installing, tutorials for a first cant and a first can, how it works, permissions, cans and
+  trust, guides (writing a manifest, pipes and exit codes, CI and containers), MCP servers in a
+  can, `canx`, a command-line reference generated from `cant --help`, the manifest, Canfile
+  and can format, security (who enforces what, how it fails, the limits), architecture,
+  comparisons, an FAQ, and `llms.txt` / `llms-full.txt` for AI assistants. The release notes
+  link to the release's own version.
+
+### Changed
+
+- The documentation moved: user guides are in `docs/` (the site's sources), design notes and
+  plans in `design/`. The README is shorter, and SECURITY.md keeps the reporting policy and
+  points at the site's security page.
+- `cant new`'s manifest template, the "no trust policy entry" error, the npm launcher and the
+  PyPI package link to the documentation site instead of files on GitHub; the crates'
+  homepage is the site.
+- Corrected in the guides: system libraries and `strip` for `cant build` come from pinned
+  Debian packages (since 0.0.10), approval of registry cans exists (since 0.0.25), host allow
+  lists exist (since 0.0.19), and `server-memory` keeps its data in `~/.local/share/mcp-memory`.
+
 ## [0.0.27] - 2026-12-09
 
 ### Changed
