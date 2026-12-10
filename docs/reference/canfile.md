@@ -1,3 +1,8 @@
+---
+description: >-
+  Reference for the Canfile, the recipe cant build makes a reproducible can from: sources pinned by hash, Node, Python and binary presets, the label, tests and the lock.
+---
+
 # The Canfile
 
 **Status: approved by the maintainer 2026-11-29, `canfile_version = 0` (experimental).** Nothing here is

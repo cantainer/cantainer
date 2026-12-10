@@ -1,3 +1,8 @@
+---
+description: >-
+  How to restrict AI agent tool permissions: run an agent's tools as cants with agent-sh, so it can use git and cargo in the project but can't reach ~/.ssh, credentials or the network.
+---
+
 # Running an AI agent's tools in cants
 
 An agent that runs shell commands runs them with all your rights: it can read `~/.ssh`, push to

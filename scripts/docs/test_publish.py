@@ -83,10 +83,12 @@ class Lifecycle(unittest.TestCase):
         self.remote = self.tmp / "remote.git"
         run("git", "init", "-q", "--bare", str(self.remote), cwd=self.tmp)
         self.repo = self.clone("repo")
-        for name in ["mkdocs.yml", "docs", "overrides", "CHANGELOG.md"]:
+        for name in ["mkdocs.yml", "docs", "overrides", "CHANGELOG.md"]:  # docs as last built
             src = ROOT / name
             (shutil.copytree if src.is_dir() else shutil.copy)(src, self.repo / name)
-        (self.repo / ".gitignore").write_text("/site/\n/.cache/\n")
+        shutil.copytree(ROOT / "scripts" / "docs", self.repo / "scripts" / "docs")
+        (self.repo / ".gitignore").write_text(
+            "/site/\n/.cache/\n/docs/llms.txt\n/docs/llms-full.txt\n__pycache__/\n")
         self.commit(self.repo, "site")
         run("git", "push", "-q", "origin", "HEAD:main", cwd=self.repo)
 
@@ -114,6 +116,9 @@ class Lifecycle(unittest.TestCase):
         out = run("git", "show", "gh-pages:versions.json", cwd=self.remote)
         return {e["version"]: e["aliases"] for e in json.loads(out.stdout)}
 
+    def show(self, path):
+        return run("git", "show", f"gh-pages:{path}", cwd=self.remote).stdout
+
     def tree(self, path):
         return run("git", "rev-parse", f"gh-pages:{path}", cwd=self.remote).stdout.strip()
 
@@ -125,11 +130,21 @@ class Lifecycle(unittest.TestCase):
         self.publish("dev")
         self.assertEqual(self.remote_json(), {"dev": []})
         self.assertEqual(self.root_target(), "dev")
+        self.assertIn("Allow: /", self.show("robots.txt"))
+        self.assertEqual(run("git", "cat-file", "-e", "gh-pages:sitemap.xml", cwd=self.remote,
+                             check=False).returncode != 0, True)  # no release yet: no sitemap
 
         self.publish("0.0.28")
         self.assertEqual(self.remote_json(), {"dev": [], "0.0.28": ["latest"]})
         self.assertEqual(self.root_target(), "latest")
         first = self.tree("0.0.28")
+        # The root files describe latest, with /latest/ URLs (the canonical ones).
+        sitemap = self.show("sitemap.xml")
+        self.assertIn("https://cantainer.github.io/cantainer/latest/", sitemap)
+        self.assertNotIn("/0.0.28/", sitemap)
+        self.assertIn("/latest/", self.show("llms.txt"))
+        self.assertIn("Sitemap: https://cantainer.github.io/cantainer/sitemap.xml",
+                      self.show("robots.txt"))
 
         # The next release keeps the first one, byte for byte, and takes latest.
         (self.repo / "docs" / "index.md").write_text(

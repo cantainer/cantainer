@@ -1,3 +1,8 @@
+---
+description: >-
+  Pack, push, pull and run cans: distribute executables as OCI artifacts with their libraries and permissions, signed with Sigstore, checked against a trust policy and approved before they run.
+---
+
 # Using cans
 
 A **can** is a cant you can hand to someone else. It holds one program, the libraries it needs

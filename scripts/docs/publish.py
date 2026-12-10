@@ -14,6 +14,10 @@ VERSION is `dev` (built from main) or a release version such as 0.0.28 or 0.1.0-
   `dev` (or to the only version there is).
 - After deploying, the version's pages are checked to name the version they were built for
   (a meta tag from overrides/main.html) before anything is pushed.
+- The site's root gets sitemap.xml and llms.txt for `latest` (with /latest/ URLs, the pages'
+  canonical ones; nothing before the first release), and robots.txt (ROBOTS below). A crawler
+  reads robots.txt only at a domain's root, so it takes effect with a custom domain; until
+  then, submit the sitemap in the search consoles (design/RELEASING.md, "Documentation").
 
 Needs git, and mike and zensical on PATH (dev/docs.sh setup). Python standard library only.
 """
@@ -23,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 STABLE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 RELEASE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
@@ -50,6 +55,45 @@ def plan(version, published):
     return aliases, ("dev" if has_dev else version)
 
 
+# Search engines and AI search assistants may read everything; so may AI training crawlers
+# (the documentation is open source). To keep training crawlers out, add a group per agent,
+# e.g. "User-agent: GPTBot", "User-agent: ClaudeBot", "User-agent: Google-Extended",
+# "User-agent: CCBot", each followed by "Disallow: /". Maintainer's choice (DOCS-SITE.md, D6).
+ROBOTS = """User-agent: *
+Allow: /
+
+Sitemap: {root}sitemap.xml
+"""
+
+
+def root_files(branch, root, latest_version):
+    """{name: text} for the site's root, from the version `latest` points to."""
+    files = {"robots.txt": ROBOTS.format(root=root)}
+    if latest_version:
+        own, alias = f"{root}{latest_version}/", f"{root}latest/"
+        for name in ["sitemap.xml", "llms.txt"]:
+            out = git("show", f"{branch}:{latest_version}/{name}", check=False)
+            if out.returncode == 0:
+                files[name] = out.stdout.replace(own, alias)
+    return files
+
+
+def commit_root_files(branch, files):
+    """Commit files at the root of `branch` (a worktree, so the checkout isn't touched)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wt = os.path.join(tmp, "pages")
+        git("worktree", "add", "--quiet", wt, branch)
+        try:
+            for name, text in files.items():
+                with open(os.path.join(wt, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            git("-C", wt, "add", *files)
+            if git("-C", wt, "diff", "--cached", "--quiet", check=False).returncode != 0:
+                git("-C", wt, "commit", "--quiet", "-m", "Site root: robots.txt, sitemap.xml, llms.txt")
+        finally:
+            git("worktree", "remove", "--force", wt)
+
+
 def git(*args, check=True, capture=True):
     out = subprocess.run(["git", *args], check=False, text=True,
                          capture_output=capture)
@@ -61,6 +105,15 @@ def git(*args, check=True, capture=True):
 def published_versions(branch):
     out = git("show", f"{branch}:versions.json", check=False)
     return json.loads(out.stdout) if out.returncode == 0 else []
+
+
+def site_root():
+    """extra.site_root from mkdocs.yml: the site's address without a version."""
+    with open("mkdocs.yml", encoding="utf-8") as f:
+        m = re.search(r"^\s*site_root:\s*(\S+)", f.read(), re.M)
+    if not m:
+        sys.exit("publish.py: mkdocs.yml has no extra.site_root")
+    return m.group(1).rstrip("/") + "/"
 
 
 def deployed_version(branch, version):
@@ -90,6 +143,10 @@ def main():
         sys.exit(f"publish.py: {e}")
 
     env = dict(os.environ, CANT_DOCS_VERSION=a.version, NO_COLOR="1")
+    # llms.txt and llms-full.txt name the version in their URLs: write them for this one.
+    # (They are generated, not committed, so the tree stays clean.)
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "llms.py"),
+                    "docs", "mkdocs.yml"], check=True, env=env)
     cmd = ["mike", "deploy", "--branch", a.branch, "--remote", a.remote,
            "--title", a.version, "--alias-type", "symlink"]
     if aliases:
@@ -104,6 +161,10 @@ def main():
     if found != a.version:
         sys.exit(f"publish.py: {a.branch}:{a.version}/index.html names version {found!r}, "
                  f"not {a.version!r}; nothing pushed")
+    latest = next((v["version"] for v in published_versions(a.branch)
+                   if LATEST in v.get("aliases", [])), None)
+    root = site_root()
+    commit_root_files(a.branch, root_files(a.branch, root, latest))
     print(f"publish.py: {a.version} deployed to {a.branch}"
           f"{' as ' + ', '.join(aliases) if aliases else ''}; the root goes to {default}")
 

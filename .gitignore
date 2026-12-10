@@ -32,3 +32,5 @@ __pycache__/
 /site/
 /.cache/
 /docs/reference/cli/
+/docs/llms.txt
+/docs/llms-full.txt

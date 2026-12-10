@@ -1,3 +1,8 @@
+---
+description: >-
+  Install Cantainer on Linux: APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary; AppArmor on Ubuntu and Docker's seccomp profile for host allow lists.
+---
+
 # Installing Cantainer
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The

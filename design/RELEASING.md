@@ -228,3 +228,25 @@ to it, and run **docs-publish** with `version` = X.Y.Z and `ref` = `docs/vX.Y.Z`
 refuses a branch that doesn't start from the tag. The branch, the run and the `gh-pages` commit
 record the change; ordinary deploys never rewrite old versions.
 
+**Search engines and AI assistants.** Every page has a description, Open Graph tags and a
+canonical link to its `latest` copy; `dev` and prereleases carry `noindex`; the home page has
+Schema.org `SoftwareApplication` data. Each version serves `llms.txt` and `llms-full.txt`
+(generated from the pages), and the site's root has `llms.txt` and `sitemap.xml` for `latest`
+plus `robots.txt`. A crawler reads `robots.txt` only at a domain's root, so on
+`cantainer.github.io/cantainer/` it has no effect until the site has its own domain; the
+sitemap reaches search engines through their consoles instead:
+
+1. [Google Search Console](https://search.google.com/search-console): add the URL-prefix
+   property `https://cantainer.github.io/cantainer/`, choose the HTML tag method, put its
+   `content` value in `mkdocs.yml` as `extra.google_site_verification`, publish (`dev` is
+   enough), verify, then submit `https://cantainer.github.io/cantainer/sitemap.xml`.
+2. [Bing Webmaster Tools](https://www.bing.com/webmasters): import from Google Search Console,
+   or add the site with the meta tag method (`extra.bing_site_verification`) and submit the
+   same sitemap.
+
+The robots policy (search engines, AI search assistants and AI training crawlers all allowed)
+is in `scripts/docs/publish.py` (`ROBOTS`), with how to exclude training crawlers.
+
+**A custom domain** later: set `site_url` and `extra.site_root` in `mkdocs.yml` to it, add a
+`CNAME` file at the root of `gh-pages` (or set the domain in Settings → Pages), and publish.
+

@@ -58,6 +58,13 @@ extra_css:
   - stylesheets/extra.css
 
 extra:
+  # The site without a version (mike adds the version to site_url when it deploys): canonical
+  # links, social cards and the announcements point into <site_root>latest/. A custom domain
+  # changes this and site_url, nothing else.
+  site_root: https://cantainer.github.io/cantainer/
+  # Search console ownership checks (design/RELEASING.md, "Documentation"); empty until set.
+  google_site_verification: ""
+  bing_site_verification: ""
   # "dev" on main; a release build gets its version from scripts/docs/publish.py, through the
   # environment, so publishing never needs an edited (dirty) tree.
   cant_version: !ENV [CANT_DOCS_VERSION, dev]

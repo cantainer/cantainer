@@ -1,3 +1,8 @@
+---
+description: >-
+  Reference for the cant manifest: entrypoint, arguments and the powerbox, filesystem, network, Unix socket and exec capabilities, environment, protected paths and validation.
+---
+
 # Manifest format
 
 A manifest describes one cant: which executable runs, which of its command-line arguments are

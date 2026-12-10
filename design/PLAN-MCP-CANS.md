@@ -539,7 +539,7 @@ versions; `docs/` is the site only, design notes in `design/`; one snapshot per 
 - [x] D3 generated reference and docs CI (2026-12-11): `scripts/docs/cli.py` (pages + `cli.json` from the binary's --help, never committed), `check-examples.py` (`cant inspect` on marked manifests), old-path check, `docs-ci.yml` (weekly external links with lychee)
 - [x] D4 content: pages written 2026-12-11 (getting started, concepts, guides, MCP, canx, reference, security, architecture, comparisons, FAQ, development, releases; README and SECURITY.md shrunk); `dev/docs.sh tutorial` runs both tutorials' commands in docs-ci
 - [x] D5 versioned publishing and the release hook (2026-12-11): `scripts/docs/publish.py` (aliases, clean tree, version check before push), `test_publish.py` (rules + lifecycle in scratch repos, in docs-ci), `docs-publish.yml` (release binary checked against signed SHA256SUMS; deploys gh-pages head; warns while Pages is off), `release.yml` `docs` job, verify-time docs check, release-notes link; RELEASING.md "Documentation". Waiting on the maintainer: Pages source = Actions, `v*` tags on the `github-pages` environment
-- [ ] D6 discoverability
+- [x] D6 discoverability (2026-12-11): descriptions, Open Graph, canonical to `latest`, `noindex` on dev and prereleases, JSON-LD on the home page, `llms.txt`/`llms-full.txt` per version (`scripts/docs/llms.py`), root sitemap/llms/robots from `publish.py`; robots.txt only works at a domain root (custom domain), so the sitemap goes through the search consoles (RELEASING.md). Robots policy allows training crawlers: maintainer's choice
 - [ ] D7 final check
 
 Done when: a can with `network.allow = ["api.github.com"]` reaches only that host on Ubuntu (with

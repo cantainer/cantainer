@@ -7,7 +7,8 @@
 #   dev/docs.sh check    # build, then check the manifest examples and old paths
 #   dev/docs.sh tutorial # run the getting-started tutorials' commands (Linux with Landlock)
 #
-# The CLI reference (docs/reference/cli/, not committed) is generated from a cant binary:
+# The CLI reference (docs/reference/cli/) and llms.txt/llms-full.txt (not committed) are
+# generated at build time; the CLI reference from a cant binary:
 # $CANT_BIN if set (a release build uses that release's binary), else `cargo build -p
 # cantainer`. The tools are pinned with hashes in requirements-docs.txt (regenerate it from
 # requirements-docs.in, as that file says) and Zensical's mike fork by commit in
@@ -53,6 +54,7 @@ cant_bin() {
 reference() {
   rm -rf docs/reference/cli
   "$venv/bin/python" scripts/docs/cli.py "$1" docs/reference/cli
+  "$venv/bin/python" scripts/docs/llms.py docs mkdocs.yml
 }
 
 # Repository paths that moved in step 6.9 (design/DOCS-SITE.md, D2). Past CHANGELOG entries
