@@ -1,0 +1,855 @@
+{
+ "version": "0.0.27",
+ "programs": [
+  {
+   "about": "Run executables as least-privilege capsules. By default, you can't.",
+   "usage": "cant <COMMAND>",
+   "sections": {
+    "Commands": [
+     [
+      "run",
+      "Run a cant: `cant run cat notes.txt`"
+     ],
+     [
+      "x",
+      "Run a published can: `cant x server-memory` (also installed as `canx`). Like `cant run`, but only for registry references and short names, and an allow list it can't enforce is refused"
+     ],
+     [
+      "pack",
+      "Make a can from a cant: its program, the program's libraries (libc and the loader included), the manifest's `[pack]` files and an SBOM, as an OCI layout directory"
+     ],
+     [
+      "build",
+      "Build a can from a Canfile (docs/reference/canfile.md; experimental). `--explain` shows what it would build and the full label without building anything"
+     ],
+     [
+      "merge",
+      "Merge builds of one can for different platforms (from `cant pack` on each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest, so the can declares the same rights on every platform"
+     ],
+     [
+      "push",
+      "Push a can (a directory made by `cant pack`) to a registry: `cant push grep.can ghcr.io/you/grep:3.11`. Credentials: CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN"
+     ],
+     [
+      "pull",
+      "Download a can from a registry, check its signature and install it (`cant run REFERENCE` and `canx` do this on first use; pull to fetch ahead, or to update a tag)"
+     ],
+     [
+      "approve",
+      "Approve a can from a registry: what it may do, as its manifest says, for this repository and signer. `cant run` and `canx` ask on the terminal the first time; this approves beforehand, e.g. for an MCP client that starts the can without a terminal"
+     ],
+     [
+      "revoke",
+      "Forget the approval for a can's repository: its next run asks again"
+     ],
+     [
+      "gc",
+      "Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`"
+     ],
+     [
+      "rm",
+      "Forget a pulled can: remove its pin, so the next `cant gc` removes its files. Its approval stays (`cant revoke` removes that)"
+     ],
+     [
+      "inspect",
+      "Show a cant's manifest, binary, digest and capabilities"
+     ],
+     [
+      "show",
+      "Print a cant's manifest, e.g. to customize it: `cant show git > ~/.config/cantainer/cants/git.toml`"
+     ],
+     [
+      "list",
+      "List the cants that `cant run NAME` can find, and where each comes from"
+     ],
+     [
+      "new",
+      "Write a starting manifest for a program to ~/.config/cantainer/cants/, denying everything"
+     ],
+     [
+      "verify",
+      "List unresolved changes that cants made to files that run code outside the sandbox (`.git/hooks`, `.git/config`, `.envrc`, `.vscode`, ...); exits 1 if there are any"
+     ],
+     [
+      "diff",
+      "Show what a session changed: `cant diff 7f3a2c`"
+     ],
+     [
+      "revert",
+      "Put back the files a session changed, as they were before it"
+     ],
+     [
+      "keep",
+      "Accept a session's changes, so `cant` stops reporting them"
+     ],
+     [
+      "log",
+      "List sessions in which cants changed files that run code outside the sandbox"
+     ],
+     [
+      "check",
+      "Check whether this kernel can sandbox cants"
+     ],
+     [
+      "install",
+      "Put this cant on PATH: copy it to ~/.local/bin (or --dir), with canx next to it. For npm, PyPI and tarball installs; packages need no install step"
+     ],
+     [
+      "setup",
+      "Set up what cant needs from the system (run with sudo)"
+     ],
+     [
+      "completions",
+      "Print a shell completion script: `cant completions bash > /etc/bash_completion.d/cant`"
+     ],
+     [
+      "proxy",
+      "Run the network allow-list proxy as a plain HTTPS proxy, to check an allow list (experimental). Advisory only: without the network namespace a cant will get, a program can simply ignore it"
+     ],
+     [
+      "help",
+      "Print this message or the help of the given subcommand(s)"
+     ]
+    ],
+    "Options": [
+     [
+      "-h, --help",
+      "Print help"
+     ],
+     [
+      "-V, --version",
+      "Print version"
+     ]
+    ]
+   },
+   "footer": "There is no cantainerd. No daemon. You cant.",
+   "command": "cant",
+   "children": [
+    {
+     "about": "Run a cant: `cant run cat notes.txt`",
+     "usage": "cant run [OPTIONS] <CANT> [ARGS]...",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANT>...",
+        "Cant name (looked up in ~/.config/cantainer/cants, /etc/cantainer/cants, then the built-in cants) or path to a manifest, then the program's arguments: files named there are granted as the manifest declares. Options after the name are the program's"
+       ]
+      ],
+      "Options": [
+       [
+        "--explain",
+        "Print the effective policy and exit without running anything"
+       ],
+       [
+        "--grant <PATH[:ACCESS]>",
+        "Also grant PATH (default access `r`; `rw`, `rx`, `rwx` also accepted). Needed to reach protected paths such as ~/.ssh. Repeatable"
+       ],
+       [
+        "--allow-host <HOST[:PORT]>",
+        "For a cant with a network allow list: also allow HOST[:PORT] (port 443 by default). It may be a private host or an IP address (`10.0.0.5:6443`, `[fd00::1]:443`). Repeatable"
+       ],
+       [
+        "--allow-loopback",
+        "Let the hosts you allow (with --allow-host, a URL argument or a variable such as GRAFANA_URL) be loopback or this machine's own addresses: services on this machine"
+       ],
+       [
+        "--approve-if-within <NAME>",
+        "For a can from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME, refuse otherwise (for agents and CI; see docs/guides/using-cans.md). The policy is ~/.config/cantainer/approve/NAME.toml or /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is stored: each run checks again"
+       ],
+       [
+        "--offline",
+        "For a can from a registry: never download; run only what is in the store"
+       ],
+       [
+        "--refresh",
+        "For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant run",
+     "children": []
+    },
+    {
+     "about": "Run a published can: `cant x server-memory` (also installed as `canx`). Like `cant run`, but only for registry references and short names, and an allow list it can't enforce is refused",
+     "usage": "cant x [OPTIONS] <REF> [ARGS]...",
+     "sections": {
+      "Arguments": [
+       [
+        "<REF>...",
+        "The can: HOST/NAME:TAG, HOST/NAME@sha256:..., or a short name such as server-memory (ghcr.io/cantainer/server-memory:latest), which must have been pulled (cant pull); then the program's arguments. Options after REF are the program's"
+       ]
+      ],
+      "Options": [
+       [
+        "--explain",
+        "Print the effective policy and exit without running anything"
+       ],
+       [
+        "--grant <PATH[:ACCESS]>",
+        "Also grant PATH (default access `r`; `rw`, `rx`, `rwx` also accepted). Needed to reach protected paths such as ~/.ssh. Repeatable"
+       ],
+       [
+        "--allow-host <HOST[:PORT]>",
+        "For a cant with a network allow list: also allow HOST[:PORT] (port 443 by default). It may be a private host or an IP address (`10.0.0.5:6443`, `[fd00::1]:443`). Repeatable"
+       ],
+       [
+        "--allow-loopback",
+        "Let the hosts you allow (with --allow-host, a URL argument or a variable such as GRAFANA_URL) be loopback or this machine's own addresses: services on this machine"
+       ],
+       [
+        "--approve-if-within <NAME>",
+        "For a can from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME, refuse otherwise (for agents and CI; see docs/guides/using-cans.md). The policy is ~/.config/cantainer/approve/NAME.toml or /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is stored: each run checks again"
+       ],
+       [
+        "--offline",
+        "For a can from a registry: never download; run only what is in the store"
+       ],
+       [
+        "--refresh",
+        "For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again"
+       ],
+       [
+        "--allow-ports-only",
+        "Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant x",
+     "children": []
+    },
+    {
+     "about": "Make a can from a cant: its program, the program's libraries (libc and the loader included), the manifest's `[pack]` files and an SBOM, as an OCI layout directory",
+     "usage": "cant pack [OPTIONS] <CANT>",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANT>",
+        "Cant name or path to a manifest"
+       ]
+      ],
+      "Options": [
+       [
+        "-o, --output <OUTPUT>",
+        "Where to write the can (default: ./NAME.can)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant pack",
+     "children": []
+    },
+    {
+     "about": "Build a can from a Canfile (docs/reference/canfile.md; experimental). `--explain` shows what it would build and the full label without building anything",
+     "usage": "cant build [OPTIONS] <CANFILE>",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANFILE>",
+        "The Canfile"
+       ]
+      ],
+      "Options": [
+       [
+        "--lock",
+        "Resolve and download the sources and rewrite the Canfile's lock section"
+       ],
+       [
+        "--explain",
+        "Show the can, its inputs, the lock's state and the label; build nothing"
+       ],
+       [
+        "-o, --output <OUTPUT>",
+        "Where to write the can (default: ./NAME.can)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant build",
+     "children": []
+    },
+    {
+     "about": "Merge builds of one can for different platforms (from `cant pack` on each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest, so the can declares the same rights on every platform",
+     "usage": "cant merge --output <OUTPUT> <CANS> <CANS>...",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANS> <CANS>...",
+        "The cans to merge (layout directories), at least two"
+       ]
+      ],
+      "Options": [
+       [
+        "-o, --output <OUTPUT>",
+        "Where to write the merged can"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant merge",
+     "children": []
+    },
+    {
+     "about": "Push a can (a directory made by `cant pack`) to a registry: `cant push grep.can ghcr.io/you/grep:3.11`. Credentials: CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN",
+     "usage": "cant push [OPTIONS] <CAN> <REFERENCE>",
+     "sections": {
+      "Arguments": [
+       [
+        "<CAN>",
+        "The can's directory"
+       ],
+       [
+        "<REFERENCE>",
+        "Where to push it: HOST/NAME:TAG"
+       ]
+      ],
+      "Options": [
+       [
+        "-t, --tag <TAG>",
+        "Another tag in the same repository for the same can (repeatable): `--tag 2.4 --tag latest`. Written after the upload, one request each"
+       ],
+       [
+        "-q, --quiet",
+        "No progress output, only the result (and retries, errors)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant push",
+     "children": []
+    },
+    {
+     "about": "Download a can from a registry, check its signature and install it (`cant run REFERENCE` and `canx` do this on first use; pull to fetch ahead, or to update a tag)",
+     "usage": "cant pull [OPTIONS] <REFERENCE>",
+     "sections": {
+      "Arguments": [
+       [
+        "<REFERENCE>",
+        "HOST/NAME:TAG or HOST/NAME@sha256:..."
+       ]
+      ],
+      "Options": [
+       [
+        "-q, --quiet",
+        "No progress output, only the result (and retries, errors)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant pull",
+     "children": []
+    },
+    {
+     "about": "Approve a can from a registry: what it may do, as its manifest says, for this repository and signer. `cant run` and `canx` ask on the terminal the first time; this approves beforehand, e.g. for an MCP client that starts the can without a terminal",
+     "usage": "cant approve [OPTIONS] <REFERENCE>",
+     "sections": {
+      "Arguments": [
+       [
+        "<REFERENCE>",
+        "HOST/NAME:TAG, HOST/NAME@sha256:..., or a short name (server-memory)"
+       ]
+      ],
+      "Options": [
+       [
+        "--allow-downgrade",
+        "Also approve a can older than the newest one approved (a downgrade)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant approve",
+     "children": []
+    },
+    {
+     "about": "Forget the approval for a can's repository: its next run asks again",
+     "usage": "cant revoke <REFERENCE>",
+     "sections": {
+      "Arguments": [
+       [
+        "<REFERENCE>",
+        "HOST/NAME[:TAG], or a short name"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant revoke",
+     "children": []
+    },
+    {
+     "about": "Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`",
+     "usage": "cant gc [OPTIONS]",
+     "sections": {
+      "Options": [
+       [
+        "--dry-run",
+        "List what would be removed, and remove nothing"
+       ],
+       [
+        "--now",
+        "Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant gc",
+     "children": []
+    },
+    {
+     "about": "Forget a pulled can: remove its pin, so the next `cant gc` removes its files. Its approval stays (`cant revoke` removes that)",
+     "usage": "cant rm <REFERENCE>",
+     "sections": {
+      "Arguments": [
+       [
+        "<REFERENCE>",
+        "HOST/NAME[:TAG|@DIGEST], or a short name"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant rm",
+     "children": []
+    },
+    {
+     "about": "Show a cant's manifest, binary, digest and capabilities",
+     "usage": "cant inspect <CANT>",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANT>",
+        "Cant name or path to a manifest"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant inspect",
+     "children": []
+    },
+    {
+     "about": "Print a cant's manifest, e.g. to customize it: `cant show git > ~/.config/cantainer/cants/git.toml`",
+     "usage": "cant show <CANT>",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANT>",
+        "Cant name or path to a manifest"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant show",
+     "children": []
+    },
+    {
+     "about": "List the cants that `cant run NAME` can find, and where each comes from",
+     "usage": "cant list",
+     "sections": {
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant list",
+     "children": []
+    },
+    {
+     "about": "Write a starting manifest for a program to ~/.config/cantainer/cants/, denying everything",
+     "usage": "cant new [OPTIONS] <PROGRAM>",
+     "sections": {
+      "Arguments": [
+       [
+        "<PROGRAM>",
+        "Program name (looked up in the system bin directories) or absolute path"
+       ]
+      ],
+      "Options": [
+       [
+        "--force",
+        "Overwrite an existing manifest, or shadow a built-in one"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant new",
+     "children": []
+    },
+    {
+     "about": "List unresolved changes that cants made to files that run code outside the sandbox (`.git/hooks`, `.git/config`, `.envrc`, `.vscode`, ...); exits 1 if there are any",
+     "usage": "cant verify [DIR]",
+     "sections": {
+      "Arguments": [
+       [
+        "[DIR]",
+        "Directory to check (default: the current directory)"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant verify",
+     "children": []
+    },
+    {
+     "about": "Show what a session changed: `cant diff 7f3a2c`",
+     "usage": "cant diff <SESSION>",
+     "sections": {
+      "Arguments": [
+       [
+        "<SESSION>",
+        "Session ID (or its first digits), from `cant run`'s message or `cant log`"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant diff",
+     "children": []
+    },
+    {
+     "about": "Put back the files a session changed, as they were before it",
+     "usage": "cant revert [OPTIONS] <SESSION>",
+     "sections": {
+      "Arguments": [
+       [
+        "<SESSION>",
+        "Session ID (or its first digits)"
+       ]
+      ],
+      "Options": [
+       [
+        "--force",
+        "Overwrite files that changed again after the session"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant revert",
+     "children": []
+    },
+    {
+     "about": "Accept a session's changes, so `cant` stops reporting them",
+     "usage": "cant keep <SESSION>",
+     "sections": {
+      "Arguments": [
+       [
+        "<SESSION>",
+        "Session ID (or its first digits)"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant keep",
+     "children": []
+    },
+    {
+     "about": "List sessions in which cants changed files that run code outside the sandbox",
+     "usage": "cant log [DIR]",
+     "sections": {
+      "Arguments": [
+       [
+        "[DIR]",
+        "Only sessions in this directory"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant log",
+     "children": []
+    },
+    {
+     "about": "Check whether this kernel can sandbox cants",
+     "usage": "cant check",
+     "sections": {
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant check",
+     "children": []
+    },
+    {
+     "about": "Put this cant on PATH: copy it to ~/.local/bin (or --dir), with canx next to it. For npm, PyPI and tarball installs; packages need no install step",
+     "usage": "cant install [OPTIONS]",
+     "sections": {
+      "Options": [
+       [
+        "--dir <DIR>",
+        "The directory to install into (default: ~/.local/bin, or /usr/local/bin with --system)"
+       ],
+       [
+        "--system",
+        "Install for every user (as root: `sudo ~/.local/bin/cant install --system`): into a directory only root can write, with the AppArmor profile Ubuntu needs before host allow lists can be enforced"
+       ],
+       [
+        "--force",
+        "Replace an older or a newer cant, or another program called cant or canx"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant install",
+     "children": []
+    },
+    {
+     "about": "Set up what cant needs from the system (run with sudo)",
+     "usage": "cant setup <COMMAND>",
+     "sections": {
+      "Commands": [
+       [
+        "apparmor",
+        "Give this `cant` (if root owns it, e.g. /usr/local/bin/cant) the AppArmor profile Ubuntu requires before it can enforce network allow lists. The .deb does this for /usr/bin/cant"
+       ],
+       [
+        "help",
+        "Print this message or the help of the given subcommand(s)"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant setup",
+     "children": [
+      {
+       "about": "Give this `cant` (if root owns it, e.g. /usr/local/bin/cant) the AppArmor profile Ubuntu requires before it can enforce network allow lists. The .deb does this for /usr/bin/cant",
+       "usage": "cant setup apparmor [OPTIONS]",
+       "sections": {
+        "Options": [
+         [
+          "--print",
+          "Print the profile and where it would go, and change nothing"
+         ],
+         [
+          "--remove",
+          "Unload and delete the profile"
+         ],
+         [
+          "-h, --help",
+          "Print help"
+         ]
+        ]
+       },
+       "footer": "",
+       "command": "cant setup apparmor",
+       "children": []
+      }
+     ]
+    },
+    {
+     "about": "Print a shell completion script: `cant completions bash > /etc/bash_completion.d/cant`",
+     "usage": "cant completions <SHELL>",
+     "sections": {
+      "Arguments": [
+       [
+        "<SHELL>",
+        "bash, zsh, fish, elvish or powershell [possible values: bash, elvish, fish, powershell, zsh]"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant completions",
+     "children": []
+    },
+    {
+     "about": "Run the network allow-list proxy as a plain HTTPS proxy, to check an allow list (experimental). Advisory only: without the network namespace a cant will get, a program can simply ignore it",
+     "usage": "cant proxy [OPTIONS] --allow <ALLOW>",
+     "sections": {
+      "Options": [
+       [
+        "--allow <ALLOW>",
+        "Allowed hosts, comma-separated, as in `network = { allow = [...] }`: `api.github.com,*.example.com:8443`"
+       ],
+       [
+        "--listen <LISTEN>",
+        "Loopback address to listen on (port 0: any free port) [default: 127.0.0.1:0]"
+       ],
+       [
+        "--upstream <UPSTREAM>",
+        "A proxy to chain through: http://[user:pass@]host:port or socks5h://[user:pass@]host[:port]"
+       ],
+       [
+        "--no-upstream <NO_UPSTREAM>",
+        "Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all)"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant proxy",
+     "children": []
+    }
+   ]
+  },
+  {
+   "about": "Run a published can. By default, you can't.",
+   "usage": "canx [OPTIONS] <REF> [ARGS]...",
+   "sections": {
+    "Arguments": [
+     [
+      "<REF>...",
+      "The can: HOST/NAME:TAG, HOST/NAME@sha256:..., or a short name such as server-memory (ghcr.io/cantainer/server-memory:latest), which must have been pulled (cant pull); then the program's arguments. Options after REF are the program's"
+     ]
+    ],
+    "Options": [
+     [
+      "--explain",
+      "Print the effective policy and exit without running anything"
+     ],
+     [
+      "--grant <PATH[:ACCESS]>",
+      "Also grant PATH (default access `r`; `rw`, `rx`, `rwx` also accepted). Needed to reach protected paths such as ~/.ssh. Repeatable"
+     ],
+     [
+      "--allow-host <HOST[:PORT]>",
+      "For a cant with a network allow list: also allow HOST[:PORT] (port 443 by default). It may be a private host or an IP address (`10.0.0.5:6443`, `[fd00::1]:443`). Repeatable"
+     ],
+     [
+      "--allow-loopback",
+      "Let the hosts you allow (with --allow-host, a URL argument or a variable such as GRAFANA_URL) be loopback or this machine's own addresses: services on this machine"
+     ],
+     [
+      "--approve-if-within <NAME>",
+      "For a can from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME, refuse otherwise (for agents and CI; see docs/guides/using-cans.md). The policy is ~/.config/cantainer/approve/NAME.toml or /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is stored: each run checks again"
+     ],
+     [
+      "--offline",
+      "For a can from a registry: never download; run only what is in the store"
+     ],
+     [
+      "--refresh",
+      "For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again"
+     ],
+     [
+      "--allow-ports-only",
+      "Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing"
+     ],
+     [
+      "-h, --help",
+      "Print help"
+     ],
+     [
+      "-V, --version",
+      "Print version"
+     ]
+    ]
+   },
+   "footer": "canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.",
+   "command": "canx",
+   "children": []
+  }
+ ]
+}
