@@ -1,7 +1,7 @@
 //! Network allow lists: `capabilities.network = { allow = ["api.github.com:443"] }`.
 //!
 //! One canonicaliser for manifests and, later, for the proxy's `CONNECT` requests
-//! (docs/NETWORK-ALLOWLIST.md §6): name parsing is where egress proxies have had their bugs
+//! (design/NETWORK-ALLOWLIST.md §6): name parsing is where egress proxies have had their bugs
 //! (smokescreen's trailing-dot, case and bracket CVEs), so anything unusual is refused rather
 //! than normalised.
 //!

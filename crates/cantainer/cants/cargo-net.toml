@@ -19,7 +19,7 @@ operands = "none"
 [capabilities]
 network = true
 # GNU ld sets the executable bit with chmod(path) after writing a program (Rust uses it on
-# aarch64, gcc everywhere). Allowed only for modes within 0775; see docs/MANIFEST.md.
+# aarch64, gcc everywhere). Allowed only for modes within 0775; see docs/reference/manifest.md.
 chmod_by_path = true
 fs.rw = ["$CWD/*", "~/.cargo/registry", "~/.cargo/git"]   # .git, .envrc, .vscode, ... read-only
 # New top-level entries can't be created under `$CWD/*`; cargo needs these two.

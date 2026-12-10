@@ -1,5 +1,5 @@
 # A copy of cantainer/cans recipes/server-memory, locked here so CI can build it on Ubuntu and
-# on Fedora and require the same can digest (docs/CANFILE.md §6). Re-lock with:
+# on Fedora and require the same can digest (docs/reference/canfile.md §6). Re-lock with:
 #   cant build --lock dev/repro/Canfile
 
 canfile_version = 0

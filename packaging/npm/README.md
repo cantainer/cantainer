@@ -35,7 +35,7 @@ and, through an optional dependency for your platform, the static `cant` binary 
   need an AppArmor profile, which only a root-owned copy may have: `sudo ~/.local/bin/cant
   install --system` puts one in `/usr/local/bin` and loads it. Otherwise `canx` refuses such
   cans unless you pass `--allow-ports-only`. See
-  [INSTALL.md](https://github.com/cantainer/cantainer/blob/main/docs/INSTALL.md#npm).
+  [the install guide](https://github.com/cantainer/cantainer/blob/main/docs/getting-started/install.md#npm).
 
 Status: experimental. Documentation, threat model and limitations:
 https://github.com/cantainer/cantainer. Licensed under MIT or Apache-2.0.

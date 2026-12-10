@@ -1,5 +1,5 @@
 //! `cant install`: copy this `cant` onto PATH, with `canx` (a symlink) next to it. It is how
-//! npm, PyPI and tarball users get the native binary on PATH (docs/ARCHITECTURE.md,
+//! npm, PyPI and tarball users get the native binary on PATH (design/ARCHITECTURE.md,
 //! "cant install"): a copy of a binary that is already here, never a download, never an
 //! install script. `--system` puts it in a root-owned directory and gives it the AppArmor
 //! profile, so it can enforce host allow lists on Ubuntu.

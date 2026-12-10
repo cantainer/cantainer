@@ -150,8 +150,8 @@ jobs:
           "$bin" check > check.txt
           grep -q "Ubuntu's AppArmor" check.txt
       - name: cant install --system copies cant and gives the copy its profile
-        # The user install first, then the system install from that copy (as INSTALL.md says
-        # for npm). /usr/local/bin is writable by others on GitHub's runners, so it is refused
+        # The user install first, then the system install from that copy (as
+        # docs/getting-started/install.md says for npm). /usr/local/bin is writable by others on GitHub's runners, so it is refused
         # here; a directory only root can write is used instead.
         run: |
           "target/$TARGET/release/cant" install --dir "$RUNNER_TEMP"
@@ -230,7 +230,7 @@ jobs:
     # Line coverage of the whole workspace, unit and integration tests, uploaded to Codecov.
     # Informational (codecov.yml): it never fails a build. Code that runs in the sandboxed child
     # after it restricts itself can't be measured (that process execs without writing its
-    # profile); see docs/PLAN-MCP-CANS.md, Backlog.
+    # profile); see design/PLAN-MCP-CANS.md, Backlog.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -389,7 +389,7 @@ jobs:
         with: { name: cans-ubuntu, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
-  # A can is the same wherever it's built (docs/CANFILE.md §4.4): build one locked Canfile on
+  # A can is the same wherever it's built (docs/reference/canfile.md §4.4): build one locked Canfile on
   # Ubuntu and on Fedora and require the same digest.
   repro-ubuntu:
     needs: cans-cant
@@ -517,7 +517,7 @@ jobs:
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
   # ---- npm: @cantainer/canx and its platform packages ------------------------------------------
-  # Built from release tarballs of this commit (docs/RELEASING.md, "npm"), installed and used on
+  # Built from release tarballs of this commit (design/RELEASING.md, "npm"), installed and used on
   # each architecture and in Fedora and Debian containers; publishing is a dry run.
 
   npm:
@@ -573,7 +573,7 @@ jobs:
           packaging/npm-test.sh "$version" npm-out
 
   # ---- PyPI: the canx wheels ----------------------------------------------------------------
-  # Built from release tarballs of this commit (docs/RELEASING.md, "PyPI"), installed and used
+  # Built from release tarballs of this commit (design/RELEASING.md, "PyPI"), installed and used
   # with pip, pipx and uv on each architecture and in Fedora and Debian (Python 3.9 and 3.13).
 
   pypi:

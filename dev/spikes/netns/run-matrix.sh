@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 6.1 spike: the same checks on every environment (docs/NETWORK-ALLOWLIST.md §10).
+# Phase 6.1 spike: the same checks on every environment (design/NETWORK-ALLOWLIST.md §10).
 #
 #   run-matrix.sh SPIKE [CANT]
 #

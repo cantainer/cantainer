@@ -1,4 +1,4 @@
-//! Checking a can's Sigstore signature (`docs/CANS.md` §4, `spec/can-format.md` §7).
+//! Checking a can's Sigstore signature (`design/CANS.md` §4, `spec/can-format.md` §7).
 //!
 //! cosign 3 signs a can's index as a DSSE envelope: an in-toto statement whose subject is the
 //! index digest, predicate type [`COSIGN_PREDICATE`], with a Fulcio certificate (keyless) or a

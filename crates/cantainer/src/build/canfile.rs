@@ -1,4 +1,4 @@
-//! The Canfile: a can's recipe (docs/CANFILE.md). Parsing and validation only; nothing here
+//! The Canfile: a can's recipe (docs/reference/canfile.md). Parsing and validation only; nothing here
 //! downloads or builds.
 //!
 //! A Canfile is one TOML file in two parts, split at [`MARKER`]: above it, written by a person,
@@ -169,7 +169,7 @@ pub struct Lock {
     pub tools: BTreeMap<String, BTreeMap<String, DebPin>>,
 }
 
-/// A pinned wheel (docs/CANFILE.md §4): https only, by SHA-256.
+/// A pinned wheel (docs/reference/canfile.md §4): https only, by SHA-256.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Wheel {
@@ -211,7 +211,7 @@ pub struct Pinned {
 }
 
 /// One package of an npm tree, with what `npm ci` needs to rebuild it offline: npm's own
-/// lockfile fields, spelled as npm spells them (docs/CANFILE.md §4).
+/// lockfile fields, spelled as npm spells them (docs/reference/canfile.md §4).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct NpmPackage {
@@ -774,7 +774,7 @@ fn check_relative(field: &str, p: &str, bad: &mut Vec<String>) {
     }
 }
 
-/// What the preset adds to the label, with the reason for each (docs/CANFILE.md §5).
+/// What the preset adds to the label, with the reason for each (docs/reference/canfile.md §5).
 /// A preset never widens the label: no file grants outside the can, no network, no programs.
 pub fn additions(runtime: &Runtime, name: &str) -> Vec<Addition> {
     match runtime {

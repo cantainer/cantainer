@@ -40,7 +40,7 @@ Done:
   files that run code later (0.0.4).
 - **Cans, experimental** (0.0.4): redistributable cants as OCI artifacts. `cant pack`, `cant push`
   and `cant pull` work with any OCI registry, and a **content-addressed store** keeps each file
-  once, checked when it's stored ([USING-CANS.md](USING-CANS.md), [CANS.md](CANS.md),
+  once, checked when it's stored ([USING-CANS.md](../docs/guides/using-cans.md), [CANS.md](CANS.md),
   [spec/can-format.md](../spec/can-format.md)).
 
 Planned, roughly in order:

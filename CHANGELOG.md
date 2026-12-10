@@ -432,7 +432,7 @@ Security-relevant changes are listed under **Security**.
 ## [0.0.7] - 2026-11-29
 
 ### Added
-- `cant build CANFILE` (experimental): builds a can from a recipe ([docs/CANFILE.md](docs/CANFILE.md)).
+- `cant build CANFILE` (experimental): builds a can from a recipe ([docs/CANFILE.md](docs/reference/canfile.md)).
   `--explain` shows the can, its sources, the lock's state and the full label, with what the
   preset added and why. `--lock` downloads the sources, checks them against upstream's checksum
   file, and pins their hashes in the Canfile. A build downloads only pinned files (or takes them
@@ -483,9 +483,9 @@ Security-relevant changes are listed under **Security**.
   line of its own (it used to show the loader as the binary).
 
 ### Documentation
-- [docs/USING-CANS.md](docs/USING-CANS.md): a guide to cans. The README, AGENTS, VISION,
+- [docs/USING-CANS.md](docs/guides/using-cans.md): a guide to cans. The README, AGENTS, VISION,
   ARCHITECTURE and CONTRIBUTING describe cans and watched cants.
-- [docs/MCP-RUNTIMES.md](docs/MCP-RUNTIMES.md): MCP servers and Node/Python runtimes in cans, a
+- [docs/MCP-RUNTIMES.md](design/MCP-RUNTIMES.md): MCP servers and Node/Python runtimes in cans, a
   survey of how MCP servers are packaged, and a Node MCP server packed and run as a can.
 - [spec/can-format.md](spec/can-format.md): `$CAN` in `entrypoint.args`.
 

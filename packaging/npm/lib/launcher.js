@@ -1,7 +1,7 @@
 "use strict";
 // Starts the static `cant` binary of this machine's platform package as `canx` or `cant`
 // (it dispatches on argv[0]). Node built-ins only; no shell, no downloads. Everything else,
-// sandbox included, is the binary's: see docs/ARCHITECTURE.md, "npm packages".
+// sandbox included, is the binary's: see design/ARCHITECTURE.md, "npm packages".
 
 const childProcess = require("node:child_process");
 const os = require("node:os");
@@ -33,7 +33,7 @@ function run(name, sys = {}) {
   if (platform !== "linux" || !ARCHES.includes(arch)) {
     return fail(
       `runs on Linux (x86_64, arm64) only; this is ${platform} ${arch}. On macOS, run it in ` +
-        "a Linux VM: https://github.com/cantainer/cantainer/blob/main/docs/INSTALL.md",
+        "a Linux VM: https://github.com/cantainer/cantainer/blob/main/docs/getting-started/install.md",
     );
   }
   const pkg = `@cantainer/canx-linux-${arch}`;

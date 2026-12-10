@@ -1,6 +1,6 @@
 name: ai-spike
 
-# Phase 13.1 spike (docs/AI-CANS.md, "13.1 spike results"; dev/spikes/ai): llama.cpp and a
+# Phase 13.1 spike (design/AI-CANS.md, "13.1 spike results"; dev/spikes/ai): llama.cpp and a
 # Qwen3 0.6B GGUF packed with `cant pack` and run under the current sandbox, against the same
 # binary natively, on GitHub's amd64 and arm64 runners. Manual only.
 

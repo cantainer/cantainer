@@ -5,7 +5,7 @@
 #   packaging/npm-release.sh VERSION DIST
 #
 # Used by .github/workflows/release.yml and channels.yml (the `release` environment; npm's
-# trusted publishing authenticates through GitHub's OIDC token). See docs/RELEASING.md, "npm".
+# trusted publishing authenticates through GitHub's OIDC token). See design/RELEASING.md, "npm".
 set -euo pipefail
 
 version="${1:?usage: packaging/npm-release.sh VERSION DIST}"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase 13.1 spike: every check on this machine, one results block on stdout
-# (docs/AI-CANS.md, "13.1 spike results").
+# (design/AI-CANS.md, "13.1 spike results").
 #
 #   run-matrix.sh CANT [RUNS]
 #

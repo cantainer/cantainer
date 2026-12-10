@@ -64,7 +64,7 @@ trust. Registries other than `localhost` are reached over HTTPS only. Installed 
 `~/.local/share/cantainer` (read-only for cants); a changed program or loader is refused when
 the can is opened, and blobs are checked against their digests when installed.
 
-[docs/CANS.md](docs/CANS.md) designs redistributable, signed cans. Their threats, and what the
+[design/CANS.md](design/CANS.md) designs redistributable, signed cans. Their threats, and what the
 design does about each, are in its section 10. In short:
 
 - **Malicious publisher:** the kernel enforces the manifest, the user sees it in plain language
@@ -118,7 +118,7 @@ design does about each, are in its section 10. In short:
 ## Known limitations
 
 (Functional limitations, such as `git config` in the `git` cant and programs that check
-`/proc/self/exe` inside a can, are listed in the README and docs/CANS.md.)
+`/proc/self/exe` inside a can, are listed in the README and design/CANS.md.)
 
 These are current gaps. Most are kernel limits, and some are planned work.
 

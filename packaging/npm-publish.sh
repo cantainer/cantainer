@@ -6,7 +6,7 @@
 # A version already on npm is skipped, so a re-run continues where one stopped. Prereleases
 # (VERSION with a `-`) get the `next` dist-tag instead of `latest`. Authentication is npm's
 # trusted publishing (GitHub Actions OIDC; provenance is added by npm), set up as in
-# docs/RELEASING.md, "npm". With NPM_DRY_RUN=1, `npm publish --dry-run` only.
+# design/RELEASING.md, "npm". With NPM_DRY_RUN=1, `npm publish --dry-run` only.
 set -euo pipefail
 
 version="${1:?usage: packaging/npm-publish.sh VERSION OUT}"

@@ -1,4 +1,4 @@
-//! Which signatures a can from a registry needs (`docs/CANS.md` §4): the trust policy.
+//! Which signatures a can from a registry needs (`design/CANS.md` §4): the trust policy.
 //!
 //! The policy is a list of entries, read from `$XDG_CONFIG_HOME/cantainer/policy.toml` (or
 //! `~/.config/cantainer/policy.toml`), then `/etc/cantainer/policy.toml`, then one entry built
@@ -125,7 +125,7 @@ impl Policy {
                 format!(
                     "no trust policy entry covers {repository}, so its cans aren't accepted \
                      (to accept them, add an entry to ~/.config/cantainer/policy.toml: \
-                     docs/USING-CANS.md, \"Trust policy\")"
+                     docs/guides/using-cans.md, \"Trust policy\")"
                 )
             })
     }

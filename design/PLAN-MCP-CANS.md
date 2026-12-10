@@ -88,7 +88,7 @@ copied once (shared files dedupe); the output index is deterministic (platforms 
 
 **Where:** `crates/cant-pack` (layout read/write, merge), `crates/cantainer` (CLI command, man
 page, completions), `spec/can-format.md` (an index MAY list several platforms; their configs
-MUST be identical), `docs/USING-CANS.md`, CHANGELOG.
+MUST be identical), `docs/guides/using-cans.md`, CHANGELOG.
 
 **Done when:** unit tests (merge two layouts; refuse differing manifests, names, versions,
 duplicate platforms); a can merged from an amd64 and an arm64 pack pushes to GHCR (private),
@@ -113,7 +113,7 @@ Progress:
 
 ## Phase 2: the Can file format (spec only) (done)
 
-**What:** `docs/CANFILE.md` defines one file, `Canfile` (TOML; `.gitattributes`
+**What:** `docs/reference/canfile.md` defines one file, `Canfile` (TOML; `.gitattributes`
 `Canfile linguist-language=TOML` for highlighting), in two parts:
 
 - The part above the marker, written by a person: `name`, `version`, `description`; `[build]` with
@@ -138,7 +138,7 @@ written in it as examples.
 
 Progress:
 
-- [x] Draft [CANFILE.md](CANFILE.md), both examples, three open questions (CA certificates,
+- [x] Draft [CANFILE.md](../docs/reference/canfile.md), both examples, three open questions (CA certificates,
       `VERSION-REVISION` tags, where preset label additions are shown). 2026-11-29.
 - [x] Verified by the cans CI since 2026-11-29 (`initialize`, 46 tools, both architectures; not yet with a real token against the API). Was: not verified: `github-mcp-server` running in a can. Running the downloaded release binary
       with network access was blocked by the session's safety classifier (2026-11-29); it needs
@@ -589,7 +589,7 @@ Scanner versions are pinned and their release attestations checked, like any oth
 ## Phase 8: package-manager install scripts as cants (generic; after the 0.0.21 release)
 
 Maintainer, 2026-12-05: research first, adopt as a phase if it fits. The research
-([docs/research/PM-SCRIPTS-AS-CANS.md](research/PM-SCRIPTS-AS-CANS.md), experiments in
+([design/research/PM-SCRIPTS-AS-CANS.md](research/PM-SCRIPTS-AS-CANS.md), experiments in
 `cant-ubuntu` with cant 0.0.20) found a **good match**: the existing primitives confined real
 npm 12 installs in both phases (no trojaned sibling package, no token, no network, no `.bin`,
 `.github/workflows`, systemd unit or `.pth` writes, no `/proc/<pid>/environ` reads). Shape: a
@@ -908,13 +908,13 @@ lifts CLAUDE.md's "Linux only at runtime" constraint, so the maintainer decides 
   sharing only the granted paths works and what the program can see outside them; how network
   traffic leaves the VM and whether `cant-proxy` can stay the only way out; macOS and hardware
   versions required. For B: whether a second profile can narrow a sandboxed process, and what
-  a darwin build of one Go and one Node can takes. Report in `docs/research/MACOS.md`.
+  a darwin build of one Go and one Node can takes. Report in `design/research/MACOS.md`.
 - [ ] 12.2 Decision with the maintainer (route, minimum macOS, what changes in CLAUDE.md's
   constraints), then a design and step plan here, proposed before building.
 - [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (and
   `darwin-x64` if the route supports Intel Macs).
 
-## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in docs/AI-CANS.md)
+## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)
 
 **Goal.** A model runs the way any utility does: `canx qwen3-0.6b "…"`, `git diff | canx
 code-review`, `canx whisper recording.wav`. The inference engine, weights, tokenizer, templates,

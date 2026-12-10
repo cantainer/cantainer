@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub fn template(program: &str, entry: &str, path: &Path) -> String {
     format!(
         r#"# {program}: written by `cant new {program}`. It denies everything; open up what {program} needs.
-# Reference: https://github.com/cantainer/cantainer/blob/main/docs/MANIFEST.md
+# Reference: https://github.com/cantainer/cantainer/blob/main/docs/reference/manifest.md
 # Check what a run would grant, without running it:  cant run --explain {program} ARGS...
 manifest_version = 1
 name = "{program}"

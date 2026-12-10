@@ -1,6 +1,6 @@
 # netns spike (Phase 6.1)
 
-Throwaway code for [docs/NETWORK-ALLOWLIST.md](../../../docs/NETWORK-ALLOWLIST.md) §8: run a
+Throwaway code for [design/NETWORK-ALLOWLIST.md](../../../design/NETWORK-ALLOWLIST.md) §8: run a
 program in a new user + network namespace whose only exit is a filtering HTTP CONNECT proxy.
 The listener is created inside the namespace and handed to the proxy over SCM_RIGHTS. Not part
 of `cant` and never shipped; its own Cargo workspace keeps it out of the main one. Results are

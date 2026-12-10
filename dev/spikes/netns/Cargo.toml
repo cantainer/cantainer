@@ -3,7 +3,7 @@ name = "netns-spike"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Phase 6.1 spike: a network namespace with a filtering CONNECT proxy (docs/NETWORK-ALLOWLIST.md). Not part of cant."
+description = "Phase 6.1 spike: a network namespace with a filtering CONNECT proxy (design/NETWORK-ALLOWLIST.md). Not part of cant."
 license = "MIT OR Apache-2.0"
 
 # Its own workspace: the spike stays out of the main one (checks, coverage, releases).

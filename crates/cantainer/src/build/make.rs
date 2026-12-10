@@ -397,7 +397,7 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
 }
 
 /// Pins the system libraries of each architecture's program and the `strip` builds run, as
-/// Debian packages of the Canfile's base (docs/CANFILE.md §4.4).
+/// Debian packages of the Canfile's base (docs/reference/canfile.md §4.4).
 fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), String> {
     let base = canfile::Base::parse(&lock.inputs.base)?;
     let scratch = Staged::new(env, &r.canfile.name)?;
@@ -689,7 +689,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     })
 }
 
-/// The can's `created` time (docs/CANFILE.md §6): `SOURCE_DATE_EPOCH` if set, else the
+/// The can's `created` time (docs/reference/canfile.md §6): `SOURCE_DATE_EPOCH` if set, else the
 /// Canfile's last commit time, else now. Returns whether the time is reproducible.
 fn source_date(canfile: &Path) -> (Option<String>, bool) {
     if std::env::var_os("SOURCE_DATE_EPOCH").is_some() {
@@ -740,7 +740,7 @@ fn commit_time(file: &Path) -> Option<u64> {
         .ok()
 }
 
-/// Where a can was built from (docs/CANFILE.md §3.5), for the OCI `source` and `revision`
+/// Where a can was built from (docs/reference/canfile.md §3.5), for the OCI `source` and `revision`
 /// annotations.
 #[derive(Debug, Default, PartialEq)]
 struct Provenance {

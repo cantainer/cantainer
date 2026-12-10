@@ -1,4 +1,4 @@
-//! The filtering proxy for network allow lists (Phase 6.3; docs/NETWORK-ALLOWLIST.md §6).
+//! The filtering proxy for network allow lists (Phase 6.3; design/NETWORK-ALLOWLIST.md §6).
 //!
 //! A cant with `network = { allow = [...] }` will run in a network namespace whose only way out
 //! is this proxy (Phase 6.4). It accepts `CONNECT host:port` only, checks the name against the

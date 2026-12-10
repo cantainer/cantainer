@@ -630,7 +630,7 @@ refused, and `signature = "none"` replaces `warn`. Key signatures need a transpa
 too (sigstore-verify accepts none without one, or a timestamp). The trust root is cached in
 `~/.local/share/cantainer/sigstore`. Verified at `cant pull`; `cant run` checks the recorded
 signer against the policy. cosign 3's layout is confirmed (spec §7). Details:
-[USING-CANS.md](USING-CANS.md#trust-policy), ARCHITECTURE.md.
+[USING-CANS.md](../docs/guides/using-cans.md#trust-policy), ARCHITECTURE.md.
 
 **Approval and pulls on demand (done, 2026-12-06, `cant` 0.0.25, plan Phases 11.3-11.4):** §5
 as built, with these differences: the approval keeps the rights of the newest approved can (not
@@ -639,7 +639,7 @@ the union of all), with the digests accepted so far; `--approve-if-within` has n
 `$CAN` files aren't rights. Nothing is asked inside a cant or by the `cant` a supervisor starts
 (they need a stored approval). `cant run REF` and `canx` pull on first use and pin the tag to
 the digest pulled first (`--refresh`, `--offline`); the "pull it yourself" rule is gone.
-Details: [USING-CANS.md](USING-CANS.md#approval).
+Details: [USING-CANS.md](../docs/guides/using-cans.md#approval).
 
 **Step 3, GHCR (done, 2026-11-16):** [cantainer/cans](https://github.com/cantainer/cans)'s `pack`
 workflow builds `cant`, packs `grep` and `git` on an Ubuntu 24.04 runner, pushes them to

@@ -1915,7 +1915,7 @@ fn pack(f: &Fixture, name: &str) -> String {
 
 // The can tests use GNU grep and diff rather than cat and head: on Ubuntu 26.04, cat and head
 // are uutils multi-call programs that refuse to run when /proc/self/exe isn't themselves, and a
-// can's program runs through its bundled loader (docs/CANS.md, Decision C).
+// can's program runs through its bundled loader (design/CANS.md, Decision C).
 
 #[test]
 fn a_can_runs_on_its_own_loader_and_libraries() {

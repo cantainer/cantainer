@@ -3,7 +3,7 @@ name: publish-new-crates
 # First publish of workspace crates that have never been on crates.io. crates.io allows Trusted
 # Publishing only for crates that exist, so their first version needs a token: the CRATES_TOKEN
 # secret (scoped to the new crates, short-lived; delete it afterwards). Then add Trusted
-# Publishing for each crate and re-run the failed release job. See docs/RELEASING.md.
+# Publishing for each crate and re-run the failed release job. See design/RELEASING.md.
 
 on:
   workflow_dispatch:

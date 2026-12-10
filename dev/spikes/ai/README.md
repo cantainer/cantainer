@@ -1,6 +1,6 @@
 # AI spike (Phase 13.1)
 
-Throwaway tooling for [docs/AI-CANS.md](../../../docs/AI-CANS.md): llama.cpp (CPU only) and a
+Throwaway tooling for [design/AI-CANS.md](../../../design/AI-CANS.md): llama.cpp (CPU only) and a
 small GGUF model packed with `cant pack` and run under the current sandbox, with no changes to
 `cant`. Not part of `cant` and never shipped. Results are in AI-CANS.md, "13.1 spike results".
 

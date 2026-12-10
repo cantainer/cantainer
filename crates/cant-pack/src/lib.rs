@@ -1,4 +1,4 @@
-//! Cans: redistributable cants (`docs/CANS.md`, `spec/can-format.md`).
+//! Cans: redistributable cants (`design/CANS.md`, `spec/can-format.md`).
 //!
 //! - [`tree`]: the list of a can's files and how its program starts, with the spec's
 //!   validation rules;

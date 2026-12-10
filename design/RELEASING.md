@@ -136,7 +136,7 @@ is planned (decided 2026-12-06), and `canx` would then be a thin alias.
 
 ## PyPI
 
-Three `canx` wheels per version, from the release tarballs (docs/ARCHITECTURE.md, "PyPI
+Three `canx` wheels per version, from the release tarballs (design/ARCHITECTURE.md, "PyPI
 wheels"): x86_64 and aarch64 (manylinux and musllinux tags in one file: the binary is static),
 and one for any other platform (it says why there is no binary and exits 125). The `pypi` CI
 job builds, installs and uses them on every push. Versions use PEP 440 (`0.1.0-rc.1` is `0.1.0rc1`).

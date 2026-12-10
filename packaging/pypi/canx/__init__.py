@@ -5,7 +5,7 @@ In the Linux wheels, the `canx` command is the static binary itself (installed f
 the name `cant` (`os.execv`: no Python process stays). In the fallback wheel, which pip and uv
 pick only where no Linux wheel fits, both commands are `unsupported()`.
 
-Python standard library only. See docs/ARCHITECTURE.md, "PyPI wheels".
+Python standard library only. See design/ARCHITECTURE.md, "PyPI wheels".
 """
 
 import os
@@ -14,7 +14,7 @@ import sys
 import sysconfig
 
 EXIT_CANT = 125
-_DOCS = "https://github.com/cantainer/cantainer/blob/main/docs/INSTALL.md"
+_DOCS = "https://github.com/cantainer/cantainer/blob/main/docs/getting-started/install.md"
 
 
 def _candidates(script):

@@ -1,12 +1,12 @@
 # The Canfile
 
 **Status: approved by the maintainer 2026-11-29, `canfile_version = 0` (experimental).** Nothing here is
-implemented yet; `cant build` comes in Phase 3 of [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md). The
+implemented yet; `cant build` comes in Phase 3 of [PLAN-MCP-CANS.md](https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md). The
 format is frozen as version 1 only after the recipes of Phase 5 fit it.
 
 A **Canfile** is the recipe for a can: where its program comes from, pinned by hash, and what it
 may do. `cant build` turns it into a can (the same OCI layout `cant pack` writes, see
-[spec/can-format.md](../spec/can-format.md)). One Canfile builds the can for every
+[spec/can-format.md](https://github.com/cantainer/cantainer/blob/main/spec/can-format.md)). One Canfile builds the can for every
 architecture; CI builds each on its own machine and `cant merge` joins them.
 
 ```console
@@ -86,7 +86,7 @@ Exactly one of `npm`, `pypi` and `url` is required.
 ### 3.3 The label: `[capabilities]`, `[args]`, `[env]`
 
 These tables are the manifest's own, with the same fields and rules
-([MANIFEST.md](MANIFEST.md)). They are copied into the can's manifest as written, plus the
+([MANIFEST.md](manifest.md)). They are copied into the can's manifest as written, plus the
 preset's additions listed in §5, which `cant build --explain` shows.
 
 **A preset never widens the label.** It may set environment variables and pass `HOME`; it never
@@ -125,7 +125,7 @@ A Canfile without `[test]` is refused in `cantainer/cans`.
 - **Why moving tags are safe enough:** downgrade protection compares signed times, not version
   strings (spec §9), so a rebuild is newer than the build it replaces. And a rebuild that asks
   for more than the approved label is caught by the approval prompt, which shows only the
-  difference ([CANS.md](CANS.md) §5). Until signing and approval exist, the packages stay private.
+  difference ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5). Until signing and approval exist, the packages stay private.
 
 ## 4. The generated part: `[lock]`
 
@@ -183,7 +183,7 @@ followed only inside their package, never created.
 
 A preset is fixed code in `cant build`, versioned with `canfile_version`. It decides the build
 steps, the files kept, and the label additions below. The additions are the lessons of packing
-real servers ([MCP-RUNTIMES.md](MCP-RUNTIMES.md)); each one has a reason.
+real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main/design/MCP-RUNTIMES.md)); each one has a reason.
 
 ### `node@<version>`
 

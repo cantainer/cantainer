@@ -3,7 +3,7 @@
 //! [`Digest`] is a SHA-256 identity for files, [`Store`] the interface of a content-addressed
 //! store, and [`FsStore`] its implementation on an ordinary filesystem: one immutable file per
 //! digest, verified when written and when read. Later it can be backed by composefs and
-//! fs-verity (see `docs/CANS.md`).
+//! fs-verity (see `design/CANS.md`).
 
 #![forbid(unsafe_code)]
 

@@ -1,6 +1,6 @@
 name: netns-spike
 
-# Phase 6.1 spike (docs/NETWORK-ALLOWLIST.md §10, dev/spikes/netns): user + network namespaces
+# Phase 6.1 spike (design/NETWORK-ALLOWLIST.md §10, dev/spikes/netns): user + network namespaces
 # on real Ubuntu kernels, where AppArmor restricts them since 24.04. Each runner runs the same
 # checks three times: stock, with an AppArmor profile that grants `userns` to the spike at a
 # root-owned path, and with the restriction turned off by sysctl. Plus a default Docker

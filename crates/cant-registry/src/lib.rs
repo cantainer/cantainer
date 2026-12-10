@@ -1,4 +1,4 @@
-//! Pushing cans to OCI registries and pulling them (`docs/CANS.md` §6, `spec/can-format.md`).
+//! Pushing cans to OCI registries and pulling them (`design/CANS.md` §6, `spec/can-format.md`).
 //!
 //! - [`push`] uploads a can's layout directory: blobs the registry doesn't have yet, then each
 //!   platform manifest by digest, then the can's index under the tag. Manifests are sent as the

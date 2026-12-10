@@ -1,5 +1,5 @@
 //! `cant setup apparmor`: the AppArmor profile Ubuntu (24.04 and later) requires before a
-//! program may use user namespaces, which network allow lists need (docs/NETWORK-ALLOWLIST.md
+//! program may use user namespaces, which network allow lists need (design/NETWORK-ALLOWLIST.md
 //! §3). The `.deb` installs it for `/usr/bin/cant` (packaging/apparmor/cant, the same text as
 //! [`profile`]); this command covers other root-owned paths such as `/usr/local/bin/cant`.
 //!

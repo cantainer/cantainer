@@ -86,7 +86,8 @@ crates/cant-proxy      the CONNECT proxy that enforces network allow lists
 crates/cant-store      content digests and the verified content-addressed store
 crates/cant-pack       cans: format, packing, installing
 crates/cant-registry   cans: push and pull through OCI registries
-docs/                  user guides and design documents (see the README's list)
+docs/                  the user documentation site (Zensical; `dev/docs.sh serve`)
+design/                design notes, decisions, plans and research (not published)
 spec/can-format.md     the open can format specification
 benches/startup.sh     startup benchmark
 dev/                   Lima VM config, kernel check, release script, local OCI registry,
@@ -115,7 +116,7 @@ run on Fedora and the reverse, and a macOS build. After pushing, check that CI i
 - Verify crate names, versions and APIs on crates.io and docs.rs. Don't add dependencies from
   memory.
 - New capabilities or relaxed checks need a test that shows the sandbox still denies what it
-  should, and an entry in `docs/ARCHITECTURE.md` explaining the decision and the alternatives.
+  should, and an entry in `design/ARCHITECTURE.md` explaining the decision and the alternatives.
 - When a kernel or library limitation forces a design change, say so in the PR. Don't work around
   it quietly.
 - Changes to the can format go into [spec/can-format.md](spec/can-format.md) first, which is
@@ -124,7 +125,7 @@ run on Fedora and the reverse, and a macOS build. After pushing, check that CI i
 - Keep commits small and logical, with clear messages.
 - Add a line to `CHANGELOG.md` under `## [Unreleased]` for anything users notice: features,
   fixes, behaviour changes, and anything security-relevant (under **Security**). Releases are
-  described in [docs/RELEASING.md](docs/RELEASING.md).
+  described in [design/RELEASING.md](design/RELEASING.md).
 
 ## License
 

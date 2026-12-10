@@ -1,4 +1,4 @@
-//! The `python` preset (docs/CANFILE.md §5): python-build-standalone's CPython and a PyPI
+//! The `python` preset (docs/reference/canfile.md §5): python-build-standalone's CPython and a PyPI
 //! package's tree of wheels.
 //!
 //! - **`--lock`** pins the CPython archive of every architecture (checked against the release's

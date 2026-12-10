@@ -1,4 +1,4 @@
-//! Can this system make a user + network namespace? (Phase 6.2; docs/NETWORK-ALLOWLIST.md
+//! Can this system make a user + network namespace? (Phase 6.2; design/NETWORK-ALLOWLIST.md
 //! §10.) Host allowlists need one: the can gets a network with only `lo`, and a filtering
 //! proxy outside is its only way out (Phase 6.4). Until then this only *reports*: `cant check`
 //! and `--explain` say whether host enforcement will be possible here, and if not, the step

@@ -1,5 +1,5 @@
 //! Installing a can: verify every blob into the store, then build the can's root as hard
-//! links to the stored objects (`docs/CANS.md` §2).
+//! links to the stored objects (`design/CANS.md` §2).
 //!
 //! ```text
 //! <data>/store/                     cant_store::FsStore
@@ -335,7 +335,7 @@ struct Stamps {
 /// Opens an installed can and checks it before use: the manifest and tree parse and agree,
 /// every file has its size, and every file that changed (by `stat`) since it was last hashed
 /// is hashed again. A can installed before stamps existed hashes its program and loader, as
-/// before, and then records stamps. See docs/CANS.md §2.
+/// before, and then records stamps. See design/CANS.md §2.
 pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
     let digest: Digest = format!(
         "sha256:{}",

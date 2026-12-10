@@ -1,4 +1,4 @@
-//! `cant build`: makes a can from a Canfile (docs/CANFILE.md, docs/PLAN-MCP-CANS.md Phase 3).
+//! `cant build`: makes a can from a Canfile (docs/reference/canfile.md, design/PLAN-MCP-CANS.md Phase 3).
 //!
 //! Reading and explaining a Canfile, `--lock`, and building with the `binary` preset. The
 //! `node` preset follows (Phase 3e).

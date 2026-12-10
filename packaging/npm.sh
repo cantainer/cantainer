@@ -3,7 +3,7 @@
 # `canx` and `cant` commands) and @cantainer/canx-linux-{x64,arm64} (the static binary).
 #
 #   packaging/npm.sh VERSION DIST OUT              # from DIST/cant-vVERSION-*-linux-musl.tar.gz
-#   packaging/npm.sh 0.0.0 - OUT --placeholder     # the one-time placeholders (docs/RELEASING.md)
+#   packaging/npm.sh 0.0.0 - OUT --placeholder     # the one-time placeholders (design/RELEASING.md)
 #
 # Writes OUT/cantainer-canx-VERSION.tgz, OUT/cantainer-canx-linux-x64-VERSION.tgz and
 # OUT/cantainer-canx-linux-arm64-VERSION.tgz (`npm pack`: fixed timestamps, so reproducible),

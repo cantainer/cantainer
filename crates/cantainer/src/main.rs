@@ -94,7 +94,7 @@ enum Command {
         #[arg(short = 'o', long = "output")]
         output: Option<PathBuf>,
     },
-    /// Build a can from a Canfile (docs/CANFILE.md; experimental). `--explain` shows what it
+    /// Build a can from a Canfile (docs/reference/canfile.md; experimental). `--explain` shows what it
     /// would build and the full label without building anything
     Build {
         /// The Canfile
@@ -320,7 +320,7 @@ struct RunOptions {
 
     /// For a can from a registry that isn't approved yet: run it without asking if everything
     /// it asks for is within the policy NAME, refuse otherwise (for agents and CI; see
-    /// docs/USING-CANS.md). The policy is ~/.config/cantainer/approve/NAME.toml or
+    /// docs/guides/using-cans.md). The policy is ~/.config/cantainer/approve/NAME.toml or
     /// /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is
     /// stored: each run checks again
     #[arg(long, value_name = "NAME", value_parser = policy_name)]

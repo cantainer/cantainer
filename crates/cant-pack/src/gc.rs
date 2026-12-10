@@ -1,4 +1,4 @@
-//! `cant gc`: removing what the store no longer needs (docs/CANS.md §2), and the lock and
+//! `cant gc`: removing what the store no longer needs (design/CANS.md §2), and the lock and
 //! last-use record that make that safe.
 //!
 //! Kept: every can a pin (a ref) points to, every can used within the grace period, and every

@@ -131,14 +131,14 @@ Grants for files named on the command line:
 | `fs.ro` | `[]` | Paths to read: a file, or a whole directory tree. |
 | `fs.rw` | `[]` | Paths to read and write: create, modify, rename and delete within. |
 | `exec` | `[]` | Programs this cant may execute: absolute paths, directories (everything beneath), or bare names. |
-| `chmod_by_path` | `false` | May change permissions by path (`chmod`), to modes within `0775` (no setuid, setgid, sticky or other-write). Needed by GNU ld, which marks the programs it links executable this way. It applies to any path, including files the cant can't open; see [SECURITY.md](../SECURITY.md). |
+| `chmod_by_path` | `false` | May change permissions by path (`chmod`), to modes within `0775` (no setuid, setgid, sticky or other-write). Needed by GNU ld, which marks the programs it links executable this way. It applies to any path, including files the cant can't open; see [SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md). |
 | `cants` | `[]` | Cants this cant may run with `cant run NAME` (for example an agent's shell: `cants = ["git", "rg"]`). See below. |
 
 `fs.rw` also accepts `$CWD/*`, and `fs.ensure_dirs` / `fs.ensure_files` name entries to create:
 
 | Field | Meaning |
 |---|---|
-| `fs.rw = ["$CWD/*"]` | Every existing entry directly inside the current directory is granted read-write, **except** `.git`, `.envrc`, `.vscode`, `.idea` and `.githooks`, which stay read-only (the directory itself is readable). Those are what git, direnv and editors run code from later, outside any sandbox, so a write there is a delayed escape. Symlinks are skipped. Only `fs.rw` accepts it. The built-in `cargo` and `cargo-net` use it, because they run untrusted build scripts; `git` and `agent-sh` use plain `$CWD` and rely on [`cant verify`](AGENTS.md#noticing-planted-files-cant-verify). |
+| `fs.rw = ["$CWD/*"]` | Every existing entry directly inside the current directory is granted read-write, **except** `.git`, `.envrc`, `.vscode`, `.idea` and `.githooks`, which stay read-only (the directory itself is readable). Those are what git, direnv and editors run code from later, outside any sandbox, so a write there is a delayed escape. Symlinks are skipped. Only `fs.rw` accepts it. The built-in `cargo` and `cargo-net` use it, because they run untrusted build scripts; `git` and `agent-sh` use plain `$CWD` and rely on [`cant verify`](../agents/index.md#noticing-planted-files-cant-verify). |
 | `fs.ensure_dirs = ["$CWD/target"]` | `cant` creates the directory (empty) if missing, before restricting itself, and grants it read-write. One name, directly in `$CWD`; the names above are refused. |
 | `fs.ensure_dirs = ["~/.local/share/NAME"]` | The same for a program's own data directory: one name directly in `~/.local/share`, `~/.local/state` or `~/.cache` (missing parents are created, but not granted). Those hold data; `~/.config` (autostart entries, systemd units) and `~/.local/bin` (on `PATH`) hold things that run later, so they're refused. |
 | `fs.ensure_files = ["$CWD/Cargo.lock"]` | The same for a file, created empty. |
@@ -149,7 +149,7 @@ would cover `.git/hooks` too. Inside existing subdirectories everything works. E
 after launch aren't covered. That is why cargo declares `ensure_dirs` and `ensure_files`: it
 must create `target/` and `Cargo.lock` in a fresh project. Only the top level is checked: a
 nested `.envrc`, `.vscode` or a submodule's `.git` inside a granted subdirectory is writable
-(see [SECURITY.md](../SECURITY.md)).
+(see [SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md)).
 
 **Package trees stay read-only.** Under each writable directory (from `fs.rw`, an argument or
 `--grant`) and one level down, `node_modules` and virtualenvs (`.venv` or `venv` with a
@@ -158,7 +158,7 @@ links into a store that every project shares. Caches inside `node_modules` (`.ca
 `.vite-temp`, `.vitest`) stay writable. To let a cant change such a tree, name it:
 `cant run --grant ./node_modules:rw ...`. Where user namespaces don't work, `cant` warns and the trees stay
 writable; `--explain` and `cant check` show which applies. See
-[ARCHITECTURE.md](ARCHITECTURE.md#package-manager-trees-read-only-mounts-2026-12-06-cant-0021).
+[ARCHITECTURE.md](https://github.com/cantainer/cantainer/blob/main/design/ARCHITECTURE.md#package-manager-trees-read-only-mounts-2026-12-06-cant-0021).
 
 Paths in `fs.ro`, `fs.rw` and `exec` take one of these forms:
 
@@ -212,7 +212,7 @@ host with where it came from: `only api.github.com:443, ghe.corp.com:443 (GITHUB
 
 **What is enforced:** where user + network namespaces work, only the listed **hosts**: the cant
 runs in its own network namespace with only loopback, and its one way out is a filtering
-`CONNECT` proxy that `cant` runs outside (docs/NETWORK-ALLOWLIST.md). The program gets
+`CONNECT` proxy that `cant` runs outside (design/NETWORK-ALLOWLIST.md). The program gets
 `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `NODE_USE_ENV_PROXY=1` whatever
 `[env] pass` says. The user's own proxy is chained through: an `http://` `HTTPS_PROXY`, or a
 `socks5://`/`socks5h://` `ALL_PROXY` (the SOCKS server resolves the name), with a login in the URL
@@ -261,7 +261,7 @@ listed can't run inside it; `cant` says so (`curl-net isn't available here`).
 
 Everything else is removed from the environment. Patterns that could match a dynamic-linker
 variable (`LD_*`, `L*`, `*`) are rejected. `cant` always sets `CANT_POLICY` (see
-[ARCHITECTURE.md](ARCHITECTURE.md#attenuation)).
+[ARCHITECTURE.md](https://github.com/cantainer/cantainer/blob/main/design/ARCHITECTURE.md#attenuation)).
 
 ## Protected paths
 
@@ -291,8 +291,8 @@ change it.
 
 ## Version 2: cans
 
-`manifest_version = 2` is the format of a **can**'s manifest (see [CANS.md](CANS.md) and
-[spec/can-format.md](../spec/can-format.md)). It adds:
+`manifest_version = 2` is the format of a **can**'s manifest (see [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) and
+[spec/can-format.md](https://github.com/cantainer/cantainer/blob/main/spec/can-format.md)). It adds:
 
 - **`$CAN`** in `entrypoint.path`, `fs.ro`, `exec` and `env.set`: the directory holding the can's
   own files, for example `entrypoint.path = "$CAN/usr/bin/git"` or

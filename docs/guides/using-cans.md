@@ -12,11 +12,11 @@ policy can read what a can may do before it runs, and the kernel holds it to tha
 > **Status: experimental.** A can from a registry is pulled on first use, and only if its
 > signature is the one your [trust policy](#trust-policy) asks for; then it runs only once you
 > [approved](#approval) what its manifest asks for. A signature says who published a can, not
-> that it's safe: the approval is where you decide. [SECURITY.md](../SECURITY.md) has the
+> that it's safe: the approval is where you decide. [SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md) has the
 > details.
 
-The design is in [CANS.md](CANS.md). The file format is an open specification, versioned on its
-own so that other runtimes can adopt it: [spec/can-format.md](../spec/can-format.md).
+The design is in [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md). The file format is an open specification, versioned on its
+own so that other runtimes can adopt it: [spec/can-format.md](https://github.com/cantainer/cantainer/blob/main/spec/can-format.md).
 
 ## Quickstart
 
@@ -72,7 +72,7 @@ need HTTPS.
 ### `canx`
 
 `canx` is `cant` installed under a second name (a symlink; `cant x` is the same command; from
-npm or PyPI, `cant install` makes the link, see [INSTALL.md](INSTALL.md#npm)). It runs
+npm or PyPI, `cant install` makes the link, see [INSTALL.md](../getting-started/install.md#npm)). It runs
 published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--explain`,
 `--grant`, `--allow-host`, `--allow-loopback`, `--approve-if-within`, `--offline`, `--refresh`).
 
@@ -214,7 +214,7 @@ to pull, or `write:packages` to push. In GitHub Actions, use `github.actor` and 
 
 ## Packing your own
 
-`cant pack` starts from a manifest (see [MANIFEST.md](MANIFEST.md)). It finds the program and
+`cant pack` starts from a manifest (see [MANIFEST.md](../reference/manifest.md)). It finds the program and
 follows its shared libraries the way the loader would, bundling libc and the loader too. It adds
 whatever `[pack]` lists:
 
@@ -242,7 +242,7 @@ came from (via `dpkg` or `rpm`) and its SHA-256.
 ## Building from a Canfile
 
 `cant build` makes a can from a recipe instead of from programs installed on your machine
-([CANFILE.md](CANFILE.md); experimental, Linux). A Canfile names the program's source pinned by
+([CANFILE.md](../reference/canfile.md); experimental, Linux). A Canfile names the program's source pinned by
 hash (an npm package on the official Node build, or a release archive) and the label:
 
 | Command | What it does |
@@ -321,8 +321,8 @@ network = { allow = ["api.github.com"] }      # or false (none), or true (any ho
 | `network = false` | no IP sockets at all (seccomp, Landlock) | the same |
 | `network = { allow = [...] }` | only the listed **hosts**: the can runs in its own network namespace with only loopback, and a proxy outside lets through `CONNECT api.github.com:443` and nothing else, before any DNS lookup | TCP connects only to the listed **ports**, to any host, with a warning that says why hosts aren't enforced |
 
-`cant check` says which applies here and how to fix it ([INSTALL.md](INSTALL.md#network-allow-lists-apparmor-and-docker)).
-The design and its tests are in [NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md).
+`cant check` says which applies here and how to fix it ([INSTALL.md](../getting-started/install.md#network-allow-lists-apparmor-and-docker)).
+The design and its tests are in [NETWORK-ALLOWLIST.md](https://github.com/cantainer/cantainer/blob/main/design/NETWORK-ALLOWLIST.md).
 
 Hosts only you know join a can's list for one run:
 
@@ -344,7 +344,7 @@ every host and where it came from, and a refusal says how to allow the host.
 
 - **No approval prompt yet.** A signature says who published a can. Planned next: a
   plain-language approval prompt on first run, one showing only what's new when an update asks
-  for more, and `--approve-if-within POLICY` for agents. See [CANS.md](CANS.md) §5.
+  for more, and `--approve-if-within POLICY` for agents. See [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5.
 - **`cant push` doesn't sign**; cosign does (`cosign sign`, version 3).
 - **`/proc/self/exe` is the loader.** Programs that check it refuse to run, for example Ubuntu
   26.04's coreutils (uutils `cat`, `head`, …). GNU coreutils (Ubuntu 24.04, Fedora) and static
@@ -357,7 +357,7 @@ every host and where it came from, and a refusal says how to allow the host.
   `cant pull` and `cant run` pick this machine's.
   `cant audit` (known vulnerabilities, closure age) isn't there yet.
 - **Licenses:** packing GPL or LGPL programs (which includes glibc) and publishing the cans makes
-  you a distributor. Publish the sources too. `cant` will help with this ([CANS.md](CANS.md) §8);
+  you a distributor. Publish the sources too. `cant` will help with this ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §8);
   today it doesn't.
 
 ## Official cans

@@ -1,4 +1,4 @@
-//! The `binary` preset (docs/CANFILE.md §5): a native executable from a release archive.
+//! The `binary` preset (docs/reference/canfile.md §5): a native executable from a release archive.
 
 use std::collections::BTreeMap;
 use std::path::Path;

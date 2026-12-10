@@ -1,7 +1,7 @@
 Verdict: GOOD MATCH
 
 > Research report (2026-12-05), kept as the design reference for Phase 8 of
-> docs/PLAN-MCP-CANS.md. The experiment scripts it names (`scratchpad/pmr/`) lived in the
+> design/PLAN-MCP-CANS.md. The experiment scripts it names (`scratchpad/pmr/`) lived in the
 > research session and are not in the repository.
 
 The primitives Cantainer 0.0.20 already has were enough to confine package-manager install flows in real experiments. An allow list behind the CONNECT proxy, protected paths, the env pass-list, `--grant`, seccomp `network = false` and Landlock confined both npm 12 phase 1 (fetch, scripts off) and a per-package phase 2: a malicious postinstall could not trojan a sibling package, write `.bin`, `package.json` or `.github/workflows`, read `/proc/<ppid>/environ` or `mem`, see tokens, write a systemd unit or a `.pth` file, or connect out. The gaps are real but each is small to medium. The two that matter most are one existing bug and one missing piece. The bug: hardlinked package stores can be poisoned through any cant that may write the project, today with `agent-sh`. The missing piece: per-package cants are not supervised, so a detached child survives. Shape B (the package manager as a can) fits well for the native-binary managers (pnpm 12, Bun, uv) and less well for npm and Yarn.

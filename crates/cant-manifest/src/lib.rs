@@ -2,7 +2,7 @@
 //!
 //! A manifest describes one *cant*: which executable to run, which of its arguments name files
 //! (so the launcher can grant exactly those files), and what else the cant may touch.
-//! The format is documented in `docs/MANIFEST.md`.
+//! The format is documented in `docs/reference/manifest.md`.
 //!
 //! Parsing is strict: unknown fields are rejected and every value is validated, because a
 //! permissive parser in a security tool turns typos into silent grants.

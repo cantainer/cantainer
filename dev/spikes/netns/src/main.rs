@@ -1,4 +1,4 @@
-//! Phase 6.1 spike (docs/NETWORK-ALLOWLIST.md §8): run a program in a new user + network
+//! Phase 6.1 spike (design/NETWORK-ALLOWLIST.md §8): run a program in a new user + network
 //! namespace whose only exit is a filtering HTTP CONNECT proxy outside it. The listener is
 //! created *inside* the namespace and handed out over SCM_RIGHTS, so the proxy accepts in the
 //! namespace and dials from the host's.

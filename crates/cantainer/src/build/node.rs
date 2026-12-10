@@ -1,4 +1,4 @@
-//! The `node` preset (docs/CANFILE.md §5): an npm package on the official Node build.
+//! The `node` preset (docs/reference/canfile.md §5): an npm package on the official Node build.
 //!
 //! `--lock` pins Node's archive for every architecture (checked against nodejs.org's
 //! `SHASUMS256.txt`) and resolves the package's tree with npm inside a cant that has the
@@ -239,7 +239,7 @@ pub fn sbom_packages(
 }
 
 /// What the preset drops from dependencies: source maps, TypeScript sources and Markdown
-/// (docs/CANFILE.md §5).
+/// (docs/reference/canfile.md §5).
 const DROPPED: &[&str] = &[".map", ".ts", ".mts", ".cts", ".md"];
 
 /// Drops [`DROPPED`] files from the installed tree under `node_modules`, except from the

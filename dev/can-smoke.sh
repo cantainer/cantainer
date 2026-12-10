@@ -5,7 +5,7 @@
 #   dev/can-smoke.sh pack DIR   # pack the built-in grep and git cants into DIR
 #
 # grep rather than cat: on Ubuntu 26.04 cat is a uutils multi-call program that refuses to run
-# when /proc/self/exe isn't itself, as happens through a can's loader (docs/CANS.md, Decision C).
+# when /proc/self/exe isn't itself, as happens through a can's loader (design/CANS.md, Decision C).
 #   dev/can-smoke.sh run DIR    # run the cans in DIR here
 #   dev/can-smoke.sh merge DIR A B   # merge the cans packed in A and B (two architectures) into DIR
 #

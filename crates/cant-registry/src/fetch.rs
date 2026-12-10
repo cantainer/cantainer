@@ -1,4 +1,4 @@
-//! Verified downloads for `cant build` (docs/CANFILE.md §6): every file is checked against the
+//! Verified downloads for `cant build` (docs/reference/canfile.md §6): every file is checked against the
 //! hash a Canfile's lock pins before anything uses it, and kept in a content-addressed cache.
 //!
 //! ```text

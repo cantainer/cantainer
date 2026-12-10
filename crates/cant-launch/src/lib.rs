@@ -187,7 +187,7 @@ pub struct Plan {
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
-/// (docs/NETWORK-ALLOWLIST.md §10.3: Go and Python read the upper- or lowercase variables;
+/// (design/NETWORK-ALLOWLIST.md §10.3: Go and Python read the upper- or lowercase variables;
 /// Node's `fetch` needs `NODE_USE_ENV_PROXY`).
 ///
 /// `NO_PROXY` keeps the namespace's own loopback direct, except with `loopback` (the user added

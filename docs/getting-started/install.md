@@ -2,7 +2,7 @@
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The
 package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
-binary under another name for running published cans ([USING-CANS.md](USING-CANS.md#canx)).
+binary under another name for running published cans ([USING-CANS.md](../guides/using-cans.md#canx)).
 
 | You use | Install with |
 |---|---|
@@ -17,7 +17,7 @@ binary under another name for running published cans ([USING-CANS.md](USING-CANS
 | Anything else | [static binary](#static-binary) |
 
 Every channel installs the same static binary, built and signed by the
-[release workflow](RELEASING.md), with shell completions and man pages (except cargo, npm and
+[release workflow](https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md), with shell completions and man pages (except cargo, npm and
 PyPI). On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
 network allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
 
@@ -64,7 +64,7 @@ brew uninstall cantainer                # remove
 ```
 
 **macOS:** cants need a Linux kernel, so the formula is Linux-only and `brew install` refuses on
-a Mac. Use Cantainer inside a Linux VM ([CONTRIBUTING.md](../CONTRIBUTING.md#setup) has a Lima
+a Mac. Use Cantainer inside a Linux VM ([CONTRIBUTING.md](https://github.com/cantainer/cantainer/blob/main/CONTRIBUTING.md#setup) has a Lima
 setup).
 
 ## npm
@@ -134,7 +134,7 @@ man`).
 
 Download `cant-vX.Y.Z-<arch>-unknown-linux-musl.tar.gz` from the
 [releases](https://github.com/cantainer/cantainer/releases), check it against `SHA256SUMS`
-(signed as `SHA256SUMS.asc` with the [package key](../packaging/signing-key.asc)), and put `cant`
+(signed as `SHA256SUMS.asc` with the [package key](https://github.com/cantainer/cantainer/blob/main/packaging/signing-key.asc)), and put `cant`
 on your `PATH` with `./cant install` (`~/.local/bin`, with `canx` next to it; `--dir DIR` for
 another directory; `sudo ./cant install --system` for `/usr/local/bin` and the AppArmor profile).
 It has no dependencies.
@@ -184,13 +184,13 @@ and `cant check` explains how to fix it:
   so `cant` refuses.
 - **Docker:** start the container with `--security-opt seccomp=cant-seccomp.json` (a release
   file, in the packages as `/usr/share/cantainer/cant-seccomp.json`, and in
-  [`dist/`](../dist/cant-seccomp.json)): Docker's default profile plus a user and network
+  [`dist/`](https://github.com/cantainer/cantainer/blob/main/dist/cant-seccomp.json)): Docker's default profile plus a user and network
   namespace, nothing more. Don't add `apparmor=unconfined` (it brings Ubuntu's restriction
   back), `seccomp=unconfined`, `SYS_ADMIN` or `--privileged`.
 - **Fedora, Debian** and most other distributions need nothing.
 
 The same user namespace lets `cant` mount `node_modules` and `.venv` read-only for cants that
-write a project ([SECURITY.md](../SECURITY.md#known-limitations)); where it can't, `cant` warns.
+write a project ([SECURITY.md](https://github.com/cantainer/cantainer/blob/main/SECURITY.md#known-limitations)); where it can't, `cant` warns.
 In Docker they stay writable for now: `cant-seccomp.json` allows the network namespace only.
 
 Behind a proxy (`HTTPS_PROXY=http://...`, or `ALL_PROXY=socks5h://...`, with a login if needed),

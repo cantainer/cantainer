@@ -12,7 +12,7 @@ Writes into OUT:
   commands say why there is no binary and exit 125.
 
 V is VERSION in PEP 440 form (1.2.3-rc.1 -> 1.2.3rc1). Fixed timestamps and sorted entries make
-the wheels reproducible. Python standard library only. See docs/ARCHITECTURE.md, "PyPI wheels".
+the wheels reproducible. Python standard library only. See design/ARCHITECTURE.md, "PyPI wheels".
 """
 
 import base64
@@ -90,7 +90,7 @@ def metadata(dist, version, summary):
     lines += ["License-File: " + name for name in LICENSES]
     lines += [
         "Project-URL: Homepage, " + REPO,
-        "Project-URL: Documentation, %s/blob/main/docs/INSTALL.md" % REPO,
+        "Project-URL: Documentation, %s/blob/main/docs/getting-started/install.md" % REPO,
         "Project-URL: Issues, %s/issues" % REPO,
         "Classifier: Development Status :: 3 - Alpha",
         "Classifier: Operating System :: POSIX :: Linux",

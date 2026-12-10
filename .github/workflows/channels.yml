@@ -65,7 +65,7 @@ jobs:
         run: packaging/publish-channels.sh "$VERSION" dist
 
       # --- PyPI, last: a first-upload surprise leaves every other channel done ---------------
-      # (docs/RELEASING.md, "PyPI"; `channels` retries what is missing)
+      # (design/RELEASING.md, "PyPI"; `channels` retries what is missing)
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: PyPI wheels (built from the tarballs, installed and used here)
         env:

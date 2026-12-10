@@ -621,8 +621,8 @@ unchanged.
 
 ### `cant build`: recipes for cans (2026-11-29, in progress)
 
-`cant build` turns a Canfile ([CANFILE.md](CANFILE.md)) into a can. Decisions, with the
-maintainer's approval (docs/PLAN-MCP-CANS.md, Phase 3):
+`cant build` turns a Canfile ([CANFILE.md](../docs/reference/canfile.md)) into a can. Decisions, with the
+maintainer's approval (design/PLAN-MCP-CANS.md, Phase 3):
 
 - **Declarative, presets instead of build steps.** A Canfile names pinned inputs and the label;
   a preset (`node`, `binary`, later `python`) is fixed code that knows how to stage that runtime.
@@ -676,7 +676,7 @@ in CANS.md section 11:
 
 ### Network host allowlists: a namespace and a filtering proxy (2026-12-03, `cant` 0.0.18, Phase 6)
 
-**Decided** after the 6.1 spike (docs/NETWORK-ALLOWLIST.md §10): a cant with `network = { allow
+**Decided** after the 6.1 spike (design/NETWORK-ALLOWLIST.md §10): a cant with `network = { allow
 = [...] }` will run in a user + network namespace with only loopback; a listener made inside it
 is handed out over SCM_RIGHTS to a filtering `CONNECT` proxy in the supervisor, its only way out
 (6.4). Landlock filters ports, never addresses, and seccomp can't read a `sockaddr`, so nothing

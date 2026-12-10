@@ -1,4 +1,4 @@
-//! System libraries from a pinned Debian snapshot (docs/CANFILE.md §4.4, PLAN-MCP-CANS.md 5.1).
+//! System libraries from a pinned Debian snapshot (docs/reference/canfile.md §4.4, PLAN-MCP-CANS.md 5.1).
 //!
 //! A dynamically linked program needs its loader and libraries (`libc`, `libstdc++`, …).
 //! Copying them from the build machine made the can depend on that machine, so instead:

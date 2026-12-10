@@ -72,17 +72,17 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 
 | You use | Install with |
 |---|---|
-| Debian, Ubuntu | `sudo apt-get install cantainer` after [adding the APT repository](docs/INSTALL.md#debian-and-ubuntu-apt) |
-| Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](docs/INSTALL.md#fedora-rhel-opensuse-rpm) |
+| Debian, Ubuntu | `sudo apt-get install cantainer` after [adding the APT repository](docs/getting-started/install.md#debian-and-ubuntu-apt) |
+| Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](docs/getting-started/install.md#fedora-rhel-opensuse-rpm) |
 | Homebrew (Linux, WSL) | `brew install cantainer/tap/cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` |
-| npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](docs/INSTALL.md#npm)) |
-| PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](docs/INSTALL.md#pypi)) |
-| a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](docs/INSTALL.md#container-image)) |
-| anything else | a signed [static binary](docs/INSTALL.md#static-binary) |
+| npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](docs/getting-started/install.md#npm)) |
+| PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](docs/getting-started/install.md#pypi)) |
+| a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](docs/getting-started/install.md#container-image)) |
+| anything else | a signed [static binary](docs/getting-started/install.md#static-binary) |
 
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.
-On macOS, use a Linux VM. Details: [docs/INSTALL.md](docs/INSTALL.md).
+On macOS, use a Linux VM. Details: [docs/getting-started/install.md](docs/getting-started/install.md).
 
 ## Using it
 
@@ -96,8 +96,8 @@ cant show cat > ~/.config/cantainer/cants/cat.toml   # copy one to customize
 
 `cant` comes with manifests for `cat`, `grep`, `rg`, `find`, `jq`, `sed`, `vim`, `git`, `cargo`,
 `curl` and others, and for `agent-sh`, a shell for AI agents that works in the current
-directory, has no network, and runs those tools as cants ([docs/AGENTS.md](docs/AGENTS.md)). A
-manifest is a short TOML file ([docs/MANIFEST.md](docs/MANIFEST.md)):
+directory, has no network, and runs those tools as cants ([docs/agents/index.md](docs/agents/index.md)). A
+manifest is a short TOML file ([docs/reference/manifest.md](docs/reference/manifest.md)):
 
 ```toml
 manifest_version = 1
@@ -170,7 +170,7 @@ the label names (`GRAFANA_URL`, `GITHUB_HOST`), or the URL you give `mcp-remote`
 your private network; a service on your own machine also needs `--allow-loopback`. On Ubuntu
 24.04 and later this needs the `.deb` (it loads an AppArmor profile); where it isn't available,
 `cant` limits the server to the listed ports instead and says so
-([docs/USING-CANS.md](docs/USING-CANS.md#the-network)).
+([docs/guides/using-cans.md](docs/guides/using-cans.md#the-network)).
 
 ### Getting them
 
@@ -180,15 +180,15 @@ sequential-thinking, fetch and time servers, GitHub, Grafana, Terraform, Kuberne
 Brave Search, Exa, Firecrawl, Notion, Supabase and `mcp-remote`.
 
 > **How it goes:** the first `canx REF` (or `cant run REF`) pulls the can, checks its
-> signature against your [trust policy](docs/USING-CANS.md#trust-policy), shows what it asks
-> for and asks you once, on the terminal ([approval](docs/USING-CANS.md#approval)). The official cans at `ghcr.io/cantainer` stay private until their sources are
+> signature against your [trust policy](docs/guides/using-cans.md#trust-policy), shows what it asks
+> for and asks you once, on the terminal ([approval](docs/guides/using-cans.md#approval)). The official cans at `ghcr.io/cantainer` stay private until their sources are
 > published with them. Build the same can, with the identical digest, from its recipe:
 > `cant build recipes/server-memory/Canfile` in a clone of
 > [cantainer/cans](https://github.com/cantainer/cans).
 
 Make your own with `cant pack` (any program on this machine) or `cant build` (a Canfile: Node
-and Python MCP servers, release binaries): [docs/USING-CANS.md](docs/USING-CANS.md),
-[docs/CANFILE.md](docs/CANFILE.md).
+and Python MCP servers, release binaries): [docs/guides/using-cans.md](docs/guides/using-cans.md),
+[docs/reference/canfile.md](docs/reference/canfile.md).
 
 ## How it works
 
@@ -202,21 +202,21 @@ program. No process stays behind, so exit codes, signals and the terminal behave
 Two cases keep a small supervisor: cants that may write your project (`git`, `cargo`,
 `agent-sh`), so `cant` can report changes to hooks and config afterwards (`cant diff`,
 `cant revert`), and cants with a host allow list, which run behind a proxy that lets through
-only those hosts. Details and rejected alternatives: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+only those hosts. Details and rejected alternatives: [design/ARCHITECTURE.md](design/ARCHITECTURE.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [INSTALL](docs/INSTALL.md) | every install channel; network allow lists on Ubuntu and in Docker |
-| [MANIFEST](docs/MANIFEST.md) | the manifest format |
-| [AGENTS](docs/AGENTS.md) | running AI agents' tools in cants; `agent-sh` |
-| [USING-CANS](docs/USING-CANS.md) | packing, pushing, pulling and running cans; the network |
-| [CANFILE](docs/CANFILE.md) | recipes for `cant build` |
-| [COMPARISON](docs/COMPARISON.md) | Docker, Flatpak, bubblewrap, Nix, pkgx, WASI |
+| [INSTALL](docs/getting-started/install.md) | every install channel; network allow lists on Ubuntu and in Docker |
+| [MANIFEST](docs/reference/manifest.md) | the manifest format |
+| [AGENTS](docs/agents/index.md) | running AI agents' tools in cants; `agent-sh` |
+| [USING-CANS](docs/guides/using-cans.md) | packing, pushing, pulling and running cans; the network |
+| [CANFILE](docs/reference/canfile.md) | recipes for `cant build` |
+| [COMPARISON](docs/comparisons/index.md) | Docker, Flatpak, bubblewrap, Nix, pkgx, WASI |
 | [SECURITY](SECURITY.md) | threat model and known limitations |
-| [ARCHITECTURE](docs/ARCHITECTURE.md), [CANS](docs/CANS.md), [spec](spec/can-format.md) | design decisions; the can format |
-| [VISION](docs/VISION.md) | where this is going: a Linux where every command is a cant |
+| [ARCHITECTURE](design/ARCHITECTURE.md), [CANS](design/CANS.md), [spec](spec/can-format.md) | design decisions; the can format |
+| [VISION](design/VISION.md) | where this is going: a Linux where every command is a cant |
 
 ## Contributing, security, license
 

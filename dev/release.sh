@@ -8,7 +8,7 @@
 #   git push origin main v0.0.2
 #
 # The tag starts .github/workflows/release.yml, which waits for approval before publishing.
-# See docs/RELEASING.md.
+# See design/RELEASING.md.
 set -euo pipefail
 
 new="${1:?usage: dev/release.sh X.Y.Z}"

@@ -1,4 +1,4 @@
-//! Running an allowlisted cant behind the proxy (Phase 6.4; docs/NETWORK-ALLOWLIST.md §8).
+//! Running an allowlisted cant behind the proxy (Phase 6.4; design/NETWORK-ALLOWLIST.md §8).
 //!
 //! The `cant` the user started is the supervisor. It listens on a Unix socket in a private
 //! directory and starts `cant` again with [`NETNS_ENV`] naming it. That `cant`, first thing and

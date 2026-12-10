@@ -107,7 +107,7 @@ image manifest per platform.
 ## 3. The manifest
 
 The config blob is a TOML document in the Cantainer manifest format
-([docs/MANIFEST.md](../docs/MANIFEST.md)). A can's manifest uses `manifest_version = 2`, which
+([docs/reference/manifest.md](../docs/reference/manifest.md)). A can's manifest uses `manifest_version = 2`, which
 adds to version 1:
 
 | Addition | Meaning |
@@ -130,7 +130,7 @@ include  = ["/usr/lib/git-core", "/usr/share/git-core/templates"]  # trees copie
 exclude  = ["**/*.pyc", "**/__pycache__"]
 elf_roots = ["/usr/lib/git-core"]      # ELF files here also get their DT_NEEDED closure bundled
 
-[pack.sources]                         # copyleft obligations, see docs/CANS.md §8
+[pack.sources]                         # copyleft obligations, see design/CANS.md §8
 offer = "https://example.com/acme/git-can/sources"
 ```
 
@@ -312,7 +312,7 @@ vulnerable or over-privileged version.
 | `application/vnd.cantainer.can.bundle.v1+gzip` | a bundle, gzip-compressed (format 3) |
 | `application/vnd.cantainer.can.file.v1+xz` | one file, xz-compressed (format 4) |
 | `application/vnd.cantainer.can.bundle.v1+xz` | a bundle, xz-compressed (format 4) |
-| `application/vnd.cantainer.can.sources.v1` | `artifactType` of a source-code referrer (docs/CANS.md §8) |
+| `application/vnd.cantainer.can.sources.v1` | `artifactType` of a source-code referrer (design/CANS.md §8) |
 | `application/vnd.cyclonedx+json` | SBOM |
 | `application/vnd.dev.sigstore.bundle.v0.3+json` | signature |
 

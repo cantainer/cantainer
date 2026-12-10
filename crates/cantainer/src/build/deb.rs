@@ -1,4 +1,4 @@
-//! Reading Debian packages (`.deb`), for the system libraries a can carries (docs/CANFILE.md
+//! Reading Debian packages (`.deb`), for the system libraries a can carries (docs/reference/canfile.md
 //! §4.4, PLAN-MCP-CANS.md 5.1).
 //!
 //! A `.deb` is an `ar` archive whose `data.tar.*` member holds the files. Like release archives

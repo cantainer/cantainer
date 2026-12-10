@@ -8,7 +8,7 @@
 #     aarch64-unknown-linux-musl riscv64gc-unknown-linux-gnu
 #
 # The TLS crypto of the registry client (ring) contains C and assembly, so every target needs a
-# C compiler for it (the dev container installs these; see docs/ARCHITECTURE.md):
+# C compiler for it (the dev container installs these; see design/ARCHITECTURE.md):
 #   sudo apt-get install clang llvm musl-tools gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
 #     gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
 set -euo pipefail
