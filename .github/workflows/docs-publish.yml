@@ -1,0 +1,170 @@
+name: docs-publish
+
+# Publishes one version of the documentation site (design/DOCS-SITE.md, D5):
+#
+#   build   check the ref, generate the CLI reference from the version's own cant, strict
+#           check, then scripts/docs/publish.py: mike writes only this version's directory on
+#           gh-pages, moves `latest` only forward, and checks the result before pushing
+#   deploy  upload gh-pages as it is now to GitHub Pages and check the version is served
+#
+# Started three ways:
+#   - by release.yml after a release (workflow_call), for that tag;
+#   - by a push to main that touches the docs, the CLI or the manifests: version `dev`;
+#   - by hand (workflow_dispatch), to retry a failed publish or to correct an old version from
+#     a `docs/vX.Y.Z` branch made from its tag (the run and the branch are the audit trail).
+# Nothing here rebuilds runtime artifacts, and a failure never touches a published release.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: X.Y.Z (a release) or dev
+        type: string
+        required: true
+      ref:
+        description: the tag vX.Y.Z, main, or a docs/vX.Y.Z correction branch
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: X.Y.Z (a release) or dev
+        type: string
+        required: true
+      ref:
+        description: the tag vX.Y.Z, main, or a docs/vX.Y.Z correction branch
+        type: string
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - overrides/**
+      - mkdocs.yml
+      - requirements-docs.*
+      - requirements-mike.txt
+      - scripts/docs/**
+      - dev/docs.sh
+      - crates/cantainer/src/**
+      - .github/workflows/docs-publish.yml
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version || 'dev' }}
+  REF: ${{ inputs.ref || 'main' }}
+  # Fingerprint of packaging/signing-key.asc, which signs every release's SHA256SUMS.
+  SIGNING_KEY_FPR: 93B111A25A4873A32AFAEF6DDEC03DB83F0D540B
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # One publisher at a time; a second waits rather than racing for gh-pages.
+    concurrency:
+      group: docs-pages-build
+      cancel-in-progress: false
+    permissions:
+      contents: write   # push gh-pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          fetch-depth: 0
+      - name: The ref matches the version
+        run: |
+          case "$VERSION" in
+            dev)
+              [ "$REF" = main ] || { echo "::error::dev is published from main only, not $REF"; exit 1; } ;;
+            *)
+              git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null \
+                || { echo "::error::no tag v$VERSION"; exit 1; }
+              git merge-base --is-ancestor "v$VERSION" HEAD \
+                || { echo "::error::$REF doesn't start from v$VERSION"; exit 1; }
+              [ "$REF" = "v$VERSION" ] || [ "$REF" = "docs/v$VERSION" ] \
+                || { echo "::error::a release's docs come from v$VERSION or docs/v$VERSION, not $REF"; exit 1; } ;;
+          esac
+      - name: The release's own cant, checked against its signed SHA256SUMS
+        if: env.VERSION != 'dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d="$RUNNER_TEMP/cant"; mkdir -p "$d"; cd "$d"
+          tarball="cant-v$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$tarball" --pattern SHA256SUMS --pattern SHA256SUMS.asc
+          gpg --batch --import "$GITHUB_WORKSPACE/packaging/signing-key.asc"
+          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | grep -q "VALIDSIG $SIGNING_KEY_FPR"
+          sha256sum --check --ignore-missing SHA256SUMS
+          tar -xzf "$tarball"
+          echo "CANT_BIN=$d/cant-v$VERSION-x86_64-unknown-linux-musl/cant" >> "$GITHUB_ENV"
+      - if: env.VERSION == 'dev'
+        run: rustup show   # dev/docs.sh builds cant from this commit
+      - if: env.VERSION == 'dev'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: Programs the examples name
+        run: command -v vim || dev/apt-install.sh vim
+      - name: Build and check (dev/docs.sh check)
+        env:
+          CANT_DOCS_VERSION: ${{ env.VERSION }}
+        run: dev/docs.sh check
+      - name: Publish to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin +gh-pages:gh-pages || echo "no gh-pages branch yet"
+          PATH="$PWD/.venv-docs/bin:$PATH" python3 scripts/docs/publish.py "$VERSION" --push
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docs-pages-deploy
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Is GitHub Pages turned on?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type > build_type 2>/dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::GitHub Pages isn't turned on for this repository: gh-pages is up to date, nothing deployed (design/RELEASING.md, \"Documentation\")"
+            echo "on=false" >> "$GITHUB_OUTPUT"
+          fi
+      # gh-pages as it is now, not as this run left it: of two runs, the later deploy serves
+      # everything both published.
+      - if: steps.pages.outputs.on == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          persist-credentials: false
+      - if: steps.pages.outputs.on == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: .
+      - if: steps.pages.outputs.on == 'true'
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: The version is served
+        if: steps.pages.outputs.on == 'true'
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for i in $(seq 20); do
+            if curl -fsS "$URL$VERSION/" | grep -q "<meta name=\"cantainer-docs-version\" content=\"$VERSION\">"; then
+              curl -fsS "${URL}versions.json" | jq -e --arg v "$VERSION" 'map(.version) | index($v)' >/dev/null
+              echo "$URL$VERSION/ is live"; exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::$URL$VERSION/ doesn't serve version $VERSION"; exit 1

@@ -205,3 +205,26 @@ packaging/tarball.sh 0.0.0 x86_64-unknown-linux-musl target/x86_64-unknown-linux
 packaging/tarball.sh 0.0.0 aarch64-unknown-linux-musl target/x86_64-unknown-linux-musl/release/cant /tmp/dist  # stand-in
 packaging/packages.sh 0.0.0 /tmp/dist
 ```
+
+## Documentation
+
+Every release publishes its documentation site, `https://cantainer.github.io/cantainer/X.Y.Z/`,
+through the `docs` job at the end of `release.yml`, which calls `docs-publish.yml` for the tag
+(design/DOCS-SITE.md). The release notes link to it. Pushes to `main` that touch the docs publish
+`dev`. `latest` moves only to a stable version at least as high as every published one, so a
+prerelease or an older version never takes it; the site's root redirects to `latest`.
+
+**Setup, once (maintainer):** Settings → Pages → Source: **GitHub Actions**. Then Settings →
+Environments → `github-pages` → Deployment branches and tags: keep `main` and add the tag rule
+`v*`, since release docs deploy from the tag's run. Until Pages is on, `docs-publish` still
+updates the `gh-pages` branch and its deploy job ends with a warning instead of deploying.
+
+**If the docs job fails,** the release itself is complete; nothing is rolled back. Fix the cause
+and re-run the failed `docs` job, or run **docs-publish** by hand with `version` = X.Y.Z and
+`ref` = vX.Y.Z. A run publishes only that version's directory, so repeating it is safe.
+
+**Correcting an old version:** make a branch `docs/vX.Y.Z` from the tag `vX.Y.Z`, commit the fix
+to it, and run **docs-publish** with `version` = X.Y.Z and `ref` = `docs/vX.Y.Z`. The workflow
+refuses a branch that doesn't start from the tag. The branch, the run and the `gh-pages` commit
+record the change; ordinary deploys never rewrite old versions.
+

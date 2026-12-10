@@ -1,5 +1,10 @@
 {% extends "base.html" %}
 
+{#- Which version this page was built for; scripts/docs/publish.py checks it after deploying. -#}
+{% block extrahead %}
+  <meta name="cantainer-docs-version" content="{{ config.extra.cant_version }}">
+{% endblock %}
+
 {#- Unreleased documentation, built from main. Release builds set extra.cant_version. -#}
 {% block announce %}
   {%- if config.extra.cant_version == "dev" -%}

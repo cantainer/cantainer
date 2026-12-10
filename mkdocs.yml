@@ -58,8 +58,9 @@ extra_css:
   - stylesheets/extra.css
 
 extra:
-  # "dev" on main; the release version (set by scripts/docs/publish.py) in a release build.
-  cant_version: dev
+  # "dev" on main; a release build gets its version from scripts/docs/publish.py, through the
+  # environment, so publishing never needs an edited (dirty) tree.
+  cant_version: !ENV [CANT_DOCS_VERSION, dev]
   version:
     provider: mike
     default: latest

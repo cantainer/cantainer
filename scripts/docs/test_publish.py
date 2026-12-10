@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Tests for scripts/docs/publish.py.
+
+    python3 scripts/docs/test_publish.py              # the alias rules only (any machine)
+    DOCS_LIFECYCLE=1 python3 scripts/docs/test_publish.py
+        # also the publishing lifecycle, with the real site, mike and zensical (on PATH),
+        # in scratch git repositories: two releases, a dev update, a backfill, a prerelease,
+        # a repeat, a dirty tree, a failed build, and two publishers racing.
+
+Python standard library only.
+"""
+import importlib.util
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+spec = importlib.util.spec_from_file_location("publish", HERE / "publish.py")
+publish = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(publish)
+
+
+def v(version, *aliases):
+    return {"version": version, "title": version, "aliases": list(aliases)}
+
+
+class Plan(unittest.TestCase):
+    def test_first_dev(self):
+        self.assertEqual(publish.plan("dev", []), ([], "dev"))
+
+    def test_first_release_becomes_latest(self):
+        self.assertEqual(publish.plan("0.0.28", [v("dev")]), (["latest"], "latest"))
+
+    def test_newer_release_moves_latest(self):
+        self.assertEqual(publish.plan("0.0.29", [v("dev"), v("0.0.28", "latest")]),
+                         (["latest"], "latest"))
+
+    def test_backfill_keeps_latest(self):
+        self.assertEqual(publish.plan("0.0.27", [v("0.0.29", "latest"), v("0.0.28")]),
+                         ([], "latest"))
+
+    def test_versions_compare_as_numbers(self):
+        self.assertEqual(publish.plan("0.0.10", [v("0.0.9", "latest")]), (["latest"], "latest"))
+        self.assertEqual(publish.plan("0.0.9", [v("0.0.10", "latest")]), ([], "latest"))
+
+    def test_prerelease_never_takes_latest(self):
+        self.assertEqual(publish.plan("0.1.0-rc.1", [v("0.0.28", "latest")]), ([], "latest"))
+        self.assertEqual(publish.plan("0.1.0-rc.1", []), ([], "0.1.0-rc.1"))
+        self.assertEqual(publish.plan("0.1.0-rc.1", [v("dev")]), ([], "dev"))
+
+    def test_republishing_latest_keeps_it(self):
+        self.assertEqual(publish.plan("0.0.29", [v("0.0.29", "latest"), v("0.0.28")]),
+                         (["latest"], "latest"))
+
+    def test_dev_never_takes_latest(self):
+        self.assertEqual(publish.plan("dev", [v("0.0.28", "latest")]), ([], "latest"))
+
+    def test_bad_versions_are_refused(self):
+        for bad in ["latest", "v0.0.28", "0.0", "0.0.28/../x", ""]:
+            with self.assertRaises(ValueError, msg=bad):
+                publish.plan(bad, [])
+
+
+def run(*cmd, cwd, env=None, check=True):
+    out = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=True)
+    if check and out.returncode != 0:
+        raise AssertionError(f"{' '.join(cmd)} failed:\n{out.stdout}\n{out.stderr}")
+    return out
+
+
+@unittest.skipUnless(os.environ.get("DOCS_LIFECYCLE"), "set DOCS_LIFECYCLE=1 (needs mike)")
+class Lifecycle(unittest.TestCase):
+    """Publishing for real into scratch repositories, as docs-publish.yml does."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.remote = self.tmp / "remote.git"
+        run("git", "init", "-q", "--bare", str(self.remote), cwd=self.tmp)
+        self.repo = self.clone("repo")
+        for name in ["mkdocs.yml", "docs", "overrides", "CHANGELOG.md"]:
+            src = ROOT / name
+            (shutil.copytree if src.is_dir() else shutil.copy)(src, self.repo / name)
+        (self.repo / ".gitignore").write_text("/site/\n/.cache/\n")
+        self.commit(self.repo, "site")
+        run("git", "push", "-q", "origin", "HEAD:main", cwd=self.repo)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def clone(self, name):
+        path = self.tmp / name
+        run("git", "clone", "-q", str(self.remote), str(path), cwd=self.tmp)
+        run("git", "config", "user.name", "docs test", cwd=path)
+        run("git", "config", "user.email", "docs@example.invalid", cwd=path)
+        return path
+
+    def commit(self, repo, message):
+        run("git", "add", "-A", cwd=repo)
+        run("git", "commit", "-q", "-m", message, cwd=repo)
+
+    def publish(self, version, repo=None, check=True):
+        repo = repo or self.repo
+        run("git", "fetch", "-q", "origin", "+gh-pages:gh-pages", cwd=repo, check=False)
+        return run(sys.executable, str(HERE / "publish.py"), version, "--push", cwd=repo,
+                   check=check)
+
+    def remote_json(self):
+        out = run("git", "show", "gh-pages:versions.json", cwd=self.remote)
+        return {e["version"]: e["aliases"] for e in json.loads(out.stdout)}
+
+    def tree(self, path):
+        return run("git", "rev-parse", f"gh-pages:{path}", cwd=self.remote).stdout.strip()
+
+    def root_target(self):
+        html = run("git", "show", "gh-pages:index.html", cwd=self.remote).stdout
+        return html.split('url=')[1].split('"')[0].strip("/")
+
+    def test_lifecycle(self):
+        self.publish("dev")
+        self.assertEqual(self.remote_json(), {"dev": []})
+        self.assertEqual(self.root_target(), "dev")
+
+        self.publish("0.0.28")
+        self.assertEqual(self.remote_json(), {"dev": [], "0.0.28": ["latest"]})
+        self.assertEqual(self.root_target(), "latest")
+        first = self.tree("0.0.28")
+
+        # The next release keeps the first one, byte for byte, and takes latest.
+        (self.repo / "docs" / "index.md").write_text(
+            (self.repo / "docs" / "index.md").read_text() + "\nNew in 0.0.29.\n")
+        self.commit(self.repo, "0.0.29 docs")
+        self.publish("0.0.29")
+        self.assertEqual(self.remote_json()["0.0.29"], ["latest"])
+        self.assertEqual(self.remote_json()["0.0.28"], [])
+        self.assertEqual(self.tree("0.0.28"), first)
+
+        # A dev update touches only dev.
+        before = {x: self.tree(x) for x in ["0.0.28", "0.0.29"]}
+        self.publish("dev")
+        self.assertEqual({x: self.tree(x) for x in ["0.0.28", "0.0.29"]}, before)
+
+        # A backfill of an older release doesn't move latest.
+        self.publish("0.0.27")
+        self.assertEqual(self.remote_json()["0.0.29"], ["latest"])
+        self.assertEqual(self.remote_json()["0.0.27"], [])
+
+        # A prerelease gets no alias.
+        self.publish("0.1.0-rc.1")
+        self.assertEqual(self.remote_json()["0.1.0-rc.1"], [])
+        self.assertEqual(self.remote_json()["0.0.29"], ["latest"])
+
+        # Repeating a publish changes nothing but the version itself.
+        others = {x: self.tree(x) for x in ["0.0.27", "0.0.28", "0.1.0-rc.1"]}
+        self.publish("0.0.29")
+        self.assertEqual({x: self.tree(x) for x in others}, others)
+        self.assertEqual(self.remote_json()["0.0.29"], ["latest"])
+
+        # A dirty tree is refused, and nothing is pushed.
+        head = self.tree("")
+        (self.repo / "docs" / "index.md").write_text("uncommitted\n")
+        out = self.publish("0.0.30", check=False)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("has changes", out.stderr)
+        self.assertEqual(self.tree(""), head)
+        run("git", "checkout", "-q", "--", ".", cwd=self.repo)
+
+        # A build that fails pushes nothing.
+        (self.repo / "mkdocs.yml").write_text("site_name: [unclosed\n")
+        self.commit(self.repo, "broken config")
+        out = self.publish("0.0.30", check=False)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertEqual(self.tree(""), head)
+        run("git", "revert", "--no-edit", "HEAD", cwd=self.repo)
+
+        # Two publishers racing: the second push is refused (not a fast-forward), so it can't
+        # overwrite the first; docs-publish.yml also runs one at a time (concurrency group).
+        other = self.clone("other")
+        run("git", "fetch", "-q", "origin", "+gh-pages:gh-pages", cwd=other)
+        self.publish("0.0.30")
+        out = self.publish_without_fetch("0.0.31", other)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("0.0.30", self.remote_json())
+        self.assertNotIn("0.0.31", self.remote_json())
+
+    def publish_without_fetch(self, version, repo):
+        return run(sys.executable, str(HERE / "publish.py"), version, "--push", cwd=repo,
+                   check=False)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -538,7 +538,7 @@ versions; `docs/` is the site only, design notes in `design/`; one snapshot per 
   outdated banner (D5).
 - [x] D3 generated reference and docs CI (2026-12-11): `scripts/docs/cli.py` (pages + `cli.json` from the binary's --help, never committed), `check-examples.py` (`cant inspect` on marked manifests), old-path check, `docs-ci.yml` (weekly external links with lychee)
 - [x] D4 content: pages written 2026-12-11 (getting started, concepts, guides, MCP, canx, reference, security, architecture, comparisons, FAQ, development, releases; README and SECURITY.md shrunk); `dev/docs.sh tutorial` runs both tutorials' commands in docs-ci
-- [ ] D5 versioned publishing and the release hook
+- [x] D5 versioned publishing and the release hook (2026-12-11): `scripts/docs/publish.py` (aliases, clean tree, version check before push), `test_publish.py` (rules + lifecycle in scratch repos, in docs-ci), `docs-publish.yml` (release binary checked against signed SHA256SUMS; deploys gh-pages head; warns while Pages is off), `release.yml` `docs` job, verify-time docs check, release-notes link; RELEASING.md "Documentation". Waiting on the maintainer: Pages source = Actions, `v*` tags on the `github-pages` environment
 - [ ] D6 discoverability
 - [ ] D7 final check
 

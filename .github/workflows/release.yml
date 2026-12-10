@@ -5,6 +5,8 @@ name: release
 #   verify  ─┐
 #   build   ─┴─> publish (environment `release`: waits for approval)
 #                  crates.io -> GitHub release -> image -> APT/RPM repos -> Homebrew tap -> AUR
+#                  -> npm -> PyPI
+#                ─> docs (docs-publish.yml: this version's documentation site)
 #
 # Every publish step can be re-run: anything already published is skipped or replaced. A re-run
 # uses this file as it was at the tag; to redo the package channels for an existing release with
@@ -61,6 +63,9 @@ jobs:
         run: dev/apt-install.sh vim curl jq tree ripgrep
       - run: cargo test --workspace --locked
       - run: cargo publish --dry-run --workspace --locked
+      # The documentation this release will publish builds strictly, before anyone approves it.
+      - name: Documentation (dev/docs.sh check)
+        run: dev/docs.sh check
 
   build:
     needs: verify
@@ -184,6 +189,8 @@ jobs:
       - name: GitHub release
         run: |
           dev/changelog-section.sh "$VERSION" > notes.md
+          printf '\nDocumentation for this release: https://cantainer.github.io/cantainer/%s/\n' \
+            "$VERSION" >> notes.md
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
@@ -235,3 +242,18 @@ jobs:
         with:
           packages-dir: ${{ runner.temp }}/pypi/
           skip-existing: true
+
+  # The documentation of this release (docs-publish.yml), after everything else is published.
+  # Called directly: a release made with GITHUB_TOKEN starts no other workflow by itself. A
+  # failure here is its own job: re-run it, or run docs-publish by hand with this version and
+  # tag; nothing else is rebuilt or rolled back (design/RELEASING.md, "Documentation").
+  docs:
+    needs: [verify, publish]
+    permissions:
+      contents: write   # gh-pages
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs-publish.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+      ref: ${{ github.ref_name }}
