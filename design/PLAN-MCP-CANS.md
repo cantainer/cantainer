@@ -525,22 +525,22 @@ to allow `unshare(USER|NET)` for allowlisted children is decided after the spike
 - The README table: every published can with its label in one line (Phase 5's done
   criterion).
 
-**6.9 User documentation site** (maintainer, 2026-12-03: "phase 6 or later"). Customer-facing
-docs built with MkDocs and published on GitHub Pages, so users stop learning Cantainer from the
-README and design notes. Propose a plan first; to settle then:
-- Content: install (per channel, with the Ubuntu AppArmor note), quickstart, running cants,
-  manifests (from MANIFEST.md), cans and `cant build` (CANFILE.md), MCP servers in a can,
-  network allow lists (what is enforced where, Docker), agents (AGENTS.md), CLI reference
-  generated from clap (the man pages' source), troubleshooting (`cant check` messages), FAQ.
-  Design notes (ARCHITECTURE.md, NETWORK-ALLOWLIST.md, plans) stay in the repository, linked.
-- One source: the site's pages are the user docs; the README shrinks to pitch, install and
-  links, so the two don't drift.
-- Tooling: MkDocs with Material, a pinned `requirements.txt`, `mkdocs build --strict` in CI
-  (broken links fail), deploy from `main` with the Pages Actions workflow.
-- Where: Pages already serves `cantainer/packages` at cantainer.github.io/packages (APT/RPM
-  repos); the site would be cantainer.github.io/cantainer from this repository, or the org
-  page cantainer.github.io (a `cantainer.github.io` repository), or a custom domain: the
-  maintainer's choice. Versioned docs (`mike`) only once there is a stable release.
+**6.9 User documentation site** (maintainer, 2026-12-03: "phase 6 or later"; brief and plan
+approved 2026-12-11, before 13.1). The plan, with stages D1-D7: [DOCS-SITE.md](DOCS-SITE.md).
+Zensical (reads `mkdocs.yml`; Material for MkDocs is in maintenance) with its `mike` fork for
+versions; `docs/` is the site only, design notes in `design/`; one snapshot per release from
+0.0.28, `latest` and `dev` aliases; `docs-ci.yml` and `docs-publish.yml`, called by
+`release.yml`.
+- [x] D2 the move (2026-12-11, 54680e5)
+- [x] D1 tooling and skeleton (2026-12-11): pinned tools, theme, `dev/docs.sh`, strict build
+  (fails on missing pages and anchors); versions, aliases and the default redirect checked
+  with mike in a scratch repository. Still to see in a browser: the version selector and the
+  outdated banner (D5).
+- [ ] D3 generated reference and docs CI
+- [ ] D4 content
+- [ ] D5 versioned publishing and the release hook
+- [ ] D6 discoverability
+- [ ] D7 final check
 
 Done when: a can with `network.allow = ["api.github.com"]` reaches only that host on Ubuntu (with
 the `.deb`), Fedora and Debian, shows "unrestricted network" where it can't be enforced, and the

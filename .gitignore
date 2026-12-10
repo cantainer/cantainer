@@ -26,3 +26,8 @@ rustc-ice-*.txt
 #.idea/
 __pycache__/
 .coverage
+
+# Documentation site (dev/docs.sh)
+.venv-docs/
+/site/
+/.cache/

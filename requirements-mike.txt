@@ -1,0 +1,4 @@
+# Zensical's fork of mike (versioned deployments), pinned by commit. Install with --no-deps
+# after requirements-docs.txt, which pins its dependencies with hashes.
+# https://zensical.org/docs/compatibility/mkdocs/mike/
+mike @ git+https://github.com/squidfunk/mike.git@2d4ad799442f4592db8ad53b179bfb33db8c69ac

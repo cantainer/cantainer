@@ -1,0 +1,109 @@
+# The user documentation site, built with Zensical (it reads this file). Preview and check it
+# with dev/docs.sh; the design notes in design/ are not published. Step 6.9 in
+# design/PLAN-MCP-CANS.md.
+site_name: Cantainer
+site_url: https://cantainer.github.io/cantainer/
+site_description: >-
+  Cantainer runs each Linux executable with only the files, network and programs it declares,
+  enforced by the kernel with Landlock and seccomp. No daemon, no root.
+site_author: The Cantainer authors
+copyright: Cantainer is dual-licensed under MIT and Apache-2.0.
+repo_url: https://github.com/cantainer/cantainer
+repo_name: cantainer/cantainer
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  custom_dir: overrides
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  icon:
+    repo: fontawesome/brands/github
+  font: false
+  features:
+    - announce.dismiss
+    - content.action.edit
+    - content.action.view
+    - content.code.copy
+    - navigation.footer
+    - navigation.indexes
+    - navigation.path
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Automatic mode
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  # "dev" on main; the release version (set by scripts/docs/publish.py) in a release build.
+  cant_version: dev
+  version:
+    provider: mike
+    default: latest
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/cantainer/cantainer
+      name: Cantainer on GitHub
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets:
+      base_path: [".", "docs"]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Install: getting-started/install.md
+  - Guides:
+      - Using cans: guides/using-cans.md
+  - Agents: agents/index.md
+  - Reference:
+      - Manifest: reference/manifest.md
+      - Canfile: reference/canfile.md
+  - Comparisons: comparisons/index.md

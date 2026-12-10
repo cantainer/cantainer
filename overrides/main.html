@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{#- Unreleased documentation, built from main. Release builds set extra.cant_version. -#}
+{% block announce %}
+  {%- if config.extra.cant_version == "dev" -%}
+    This documentation is for the unreleased <code>main</code> branch.
+    <a href="{{ '../' ~ base_url }}">Read the documentation of the latest release.</a>
+  {%- endif -%}
+{% endblock %}
+
+{#- Shown by the theme on any version that isn't the default (latest) one. -#}
+{% block outdated %}
+  This is the documentation of an older version of Cantainer.
+  <a href="{{ '../' ~ base_url }}"><strong>Read the latest.</strong></a>
+{% endblock %}
