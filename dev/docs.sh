@@ -5,6 +5,7 @@
 #   dev/docs.sh serve    # generate the reference, preview at http://127.0.0.1:8000
 #   dev/docs.sh build    # generate the reference, strict build into site/ (any warning fails)
 #   dev/docs.sh check    # build, then check the manifest examples and old paths
+#   dev/docs.sh tutorial # run the getting-started tutorials' commands (Linux with Landlock)
 #
 # The CLI reference (docs/reference/cli/, not committed) is generated from a cant binary:
 # $CANT_BIN if set (a release build uses that release's binary), else `cargo build -p
@@ -76,5 +77,6 @@ case "${1:-}" in
     "$venv/bin/python" scripts/docs/check-examples.py "$cant" docs
     old_paths
     ;;
-  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+  tutorial) scripts/docs/check-tutorial.sh "$(cant_bin)" ;;
+  *) sed -n '2,14p' "$0" >&2; exit 2 ;;
 esac

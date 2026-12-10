@@ -18,6 +18,9 @@ on:
       - dev/docs.sh
       - crates/cantainer/src/**
       - crates/cant-manifest/**
+      - crates/cant-policy/**
+      - crates/cant-launch/**
+      - crates/cant-pack/**
       - spec/**
       - README.md
       - CHANGELOG.md
@@ -53,6 +56,8 @@ jobs:
         run: command -v vim || dev/apt-install.sh vim
       - name: Build and check (dev/docs.sh check)
         run: dev/docs.sh check
+      - name: The tutorials' commands behave as documented (dev/docs.sh tutorial)
+        run: dev/docs.sh tutorial
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-site-preview
