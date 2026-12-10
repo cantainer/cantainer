@@ -1,0 +1,2272 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  
+    <meta name="description" content="Reference for the cant manifest: entrypoint, arguments and the powerbox, filesystem, network, Unix socket and exec capabilities, environment, protected paths and validation.">
+  
+  
+    <meta name="author" content="The Cantainer authors">
+  
+  <link rel="canonical" href="https://cantainer.github.io/cantainer/latest/reference/manifest/">
+  
+  
+    <link rel="prev" href="../cli/">
+  
+  
+    <link rel="next" href="../canfile/">
+  
+  <link rel="icon" href="../../assets/logo.svg">
+  <link rel="describedby" href="../../llms.txt">
+  <meta name="generator" content="zensical-0.1.6">
+
+    
+      
+        <title>Manifest - Cantainer</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    <meta name="cantainer-docs-version" content="0.0.28">
+  
+  
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Cantainer">
+  <meta property="og:title" content="Manifest - Cantainer">
+  <meta property="og:description" content="Reference for the cant manifest: entrypoint, arguments and the powerbox, filesystem, network, Unix socket and exec capabilities, environment, protected paths and validation.">
+  <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/reference/manifest/">
+  <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
+  <meta property="og:image:alt" content="Cantainer. By default, you can't.">
+  <meta name="twitter:card" content="summary_large_image">
+  
+    <meta name="google-site-verification" content="i77BcKjpKR5vvDr7QvJiDaJN9hOBn8oI8Q4DK7Lju7s">
+  
+  
+    <meta name="msvalidate.01" content="F77EA53BF6FA441C93AB434E7601EEE0">
+  
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+  This is the documentation of an older version of Cantainer.
+  <a href="https://cantainer.github.io/cantainer/latest/"><strong>Read the latest.</strong></a>
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../..",location),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Cantainer" class="md-header__button md-logo" aria-label="Cantainer" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="Cantainer">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Cantainer
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Manifest
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Automatic mode"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Automatic mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/cantainer/cantainer" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cantainer/cantainer
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Cantainer" class="md-nav__button md-logo" aria-label="Cantainer" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="Cantainer">
+
+    </a>
+    Cantainer
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cantainer/cantainer" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cantainer/cantainer
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Getting started
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Requirements
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/first-cant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your first cant
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/first-can/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your first can
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/update-uninstall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updating and uninstalling
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../concepts/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Concepts
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Permissions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/cans-and-trust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Cans and trust
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/write-a-manifest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sandboxing a command-line tool
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/pipelines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Pipes, exit codes and the terminal
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/using-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/ci-and-containers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CI and containers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MCP servers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI agents
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../canx/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  canx, npm and PyPI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../cli/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Manifest
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Manifest
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#example" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Example
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#top-level" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Top level
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entrypoint" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[entrypoint]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#args-the-powerbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[args]</code>: the powerbox
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[capabilities]</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[capabilities]">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#network-allow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>network = { allow = [...] }</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cants-running-other-cants" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>cants</code>: running other cants
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[env]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protected-paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Protected paths
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-2-cans" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Version 2: cans
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validation-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Validation errors
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../canfile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Canfile
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../can-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Can format
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Environment, files, exit codes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../comparisons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  FAQ
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Releases and roadmap
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#example" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Example
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#top-level" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Top level
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#entrypoint" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[entrypoint]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#args-the-powerbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[args]</code>: the powerbox
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[capabilities]</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[capabilities]">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#network-allow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>network = { allow = [...] }</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cants-running-other-cants" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>cants</code>: running other cants
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>[env]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protected-paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Protected paths
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#version-2-cans" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Version 2: cans
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validation-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Validation errors
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../cli/" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+    <a href="https://github.com/cantainer/cantainer/edit/main/docs/reference/manifest.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-pen" viewBox="0 0 24 24"><path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/></svg>
+      </span>
+      <span class="md-visually-hidden">Edit this page</span>
+    </a>
+  
+  
+    
+      
+    
+    <a href="https://github.com/cantainer/cantainer/raw/main/docs/reference/manifest.md" title="View source of this page" class="md-content__button md-icon">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-code-2" viewBox="0 0 24 24"><path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5M5 16l-3 3 3 3M9 22l3-3-3-3"/></svg>
+      </span>
+      <span class="md-visually-hidden">View source of this page</span>
+    </a>
+  
+
+
+<h1 id="manifest-format">Manifest format<a class="headerlink" href="#manifest-format" title="Permanent link">&para;</a></h1>
+<p>A manifest describes one cant: which executable runs, which of its command-line arguments are
+files, and what else it may touch. Manifests are TOML. Parsing is strict: unknown fields, wrong
+types and invalid values are errors, and <code>cant</code> reports all of them at once.</p>
+<p><code>cant run NAME</code> looks for <code>NAME.toml</code> in <code>~/.config/cantainer/cants/</code> (or
+<code>$XDG_CONFIG_HOME/cantainer/cants/</code>), then in <code>/etc/cantainer/cants/</code>, then among the manifests
+built into <code>cant</code> (<code>cant list</code> shows them all and where each comes from). The current directory
+is never searched. <code>cant run path/to/x.toml</code> uses that file directly. The file name should match
+<code>name</code>.</p>
+<p>To change a built-in manifest, copy it and edit the copy; it takes precedence:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>~/.config/cantainer/cants
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>cant<span class="w"> </span>show<span class="w"> </span>git<span class="w"> </span>&gt;<span class="w"> </span>~/.config/cantainer/cants/git.toml
+</code></pre></div>
+<p>For a program without a manifest, <code>cant new PROGRAM</code> writes a commented starting point to
+<code>~/.config/cantainer/cants/PROGRAM.toml</code>. It denies everything; open up what the program needs
+and check the result with <code>cant run --explain PROGRAM ARGS...</code>.</p>
+<p>Cants can read <code>~/.config/cantainer</code> but never write it, so a cant can't change its own or
+another cant's manifest.</p>
+<h2 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h2>
+<!-- check: manifest -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">manifest_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"vim"</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"0.1.0"</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Edit the files named on the command line, and only those"</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="k">[entrypoint]</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"vim"</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-n"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-i"</span><span class="p">,</span><span class="w"> </span><span class="s2">"NONE"</span><span class="p">]</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="k">[args]</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">operands</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"rw"</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="k">[args.options]</span>
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="s2">"-c"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"value"</span>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="s2">"-S"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"r"</span>
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="k">[capabilities]</span>
+<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
+<a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="n">unix_sockets</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
+<a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="n">fs</span><span class="p">.</span><span class="n">ro</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"/usr/share/vim"</span><span class="p">,</span><span class="w"> </span><span class="s2">"/etc/vim"</span><span class="p">,</span><span class="w"> </span><span class="s2">"~/.vimrc"</span><span class="p">,</span><span class="w"> </span><span class="s2">"~/.vim"</span><span class="p">]</span>
+<a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="n">fs</span><span class="p">.</span><span class="n">rw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[]</span>
+<a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="n">exec</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[]</span>
+<a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a>
+<a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="k">[env]</span>
+<a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="n">pass</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"TERM"</span><span class="p">,</span><span class="w"> </span><span class="s2">"LANG"</span><span class="p">,</span><span class="w"> </span><span class="s2">"LC_*"</span><span class="p">,</span><span class="w"> </span><span class="s2">"HOME"</span><span class="p">]</span>
+</code></pre></div>
+<h2 id="top-level">Top level<a class="headerlink" href="#top-level" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>manifest_version</code></td>
+<td>yes</td>
+<td>Must be <code>1</code>.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>yes</td>
+<td>1–64 characters of <code>[a-z0-9._-]</code>, starting with a letter or digit.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>yes</td>
+<td>1–64 characters of <code>[A-Za-z0-9.+-]</code>.</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>no</td>
+<td>One line, at most 512 bytes.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="entrypoint"><code>[entrypoint]</code><a class="headerlink" href="#entrypoint" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>path</code></td>
+<td>yes</td>
+<td>An absolute path, <code>~/...</code> (a tool installed in your home, such as <code>~/.cargo/bin/cargo</code>), or a bare program name. Bare names are looked up in a fixed list of system directories (<code>/usr/local/bin</code>, <code>/usr/bin</code>, <code>/bin</code>, <code>/usr/local/sbin</code>, <code>/usr/sbin</code>, <code>/sbin</code>), <strong>never</strong> in the caller's <code>$PATH</code>.</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>no</td>
+<td>Arguments always placed before the user's arguments. In a can (<code>manifest_version = 2</code>), an argument that is exactly <code>$CAN</code> or starts with <code>$CAN/</code> becomes that path inside the can, so an interpreter can be given its script: <code>args = ["$CAN/app/server.js"]</code>. Nothing else is expanded (<code>~</code>, <code>$CWD</code> and <code>--opt=$CAN/x</code> stay literal).</td>
+</tr>
+</tbody>
+</table>
+<p>The program must be a native ELF executable. Scripts (<code>#!</code>) are not supported yet.
+<code>argv[0]</code> is the name as found (<code>vim</code>), even when the file is a symlink (<code>vim.basic</code>).</p>
+<h2 id="args-the-powerbox"><code>[args]</code>: the powerbox<a class="headerlink" href="#args-the-powerbox" title="Permanent link">&para;</a></h2>
+<p>The command line is the permission. This table tells <code>cant</code> which arguments name files, so it can
+grant exactly those files and nothing else.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>operands</code></td>
+<td><code>"none"</code></td>
+<td>How non-option arguments are treated: <code>"none"</code> (not files), <code>"r"</code> (files or directories to read), <code>"rw"</code> (to read and write) or <code>"url"</code> (an <code>http(s)://</code> URL adds its host to the allow list; see below).</td>
+</tr>
+<tr>
+<td><code>options</code></td>
+<td><code>{}</code></td>
+<td>Options that take a value, keyed by spelling (<code>"-o"</code>, <code>"--output"</code>). The value is <code>"value"</code> (not a file), <code>"r"</code>, <code>"rw"</code> or <code>"url"</code>.</td>
+</tr>
+<tr>
+<td><code>value_operands</code></td>
+<td><code>0</code></td>
+<td>The first N operands (at most 4) are values, not files: the pattern in <code>grep PATTERN FILE</code>, the filter in <code>jq FILTER FILE</code>.</td>
+</tr>
+<tr>
+<td><code>value_operands_unless</code></td>
+<td><code>[]</code></td>
+<td>Options that supply that value instead (<code>grep -e PATTERN FILE</code>). If any of them appears, every operand is a file. Each must be listed in <code>options</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>For example, grep:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">[args]</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">operands</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"r"</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">value_operands</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">value_operands_unless</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-e"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--regexp"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-f"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--file"</span><span class="p">]</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="k">[args.options]</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="s2">"-e"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"value"</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="s2">"--regexp"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"value"</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="s2">"-f"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"r"</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="s2">"--file"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"r"</span>
+</code></pre></div>
+<p>Parsing follows getopt conventions:</p>
+<ul>
+<li><code>--</code> ends the options. Everything after it is an operand.</li>
+<li><code>-</code> alone means stdin or stdout and is never a file grant.</li>
+<li><code>--name=value</code> and <code>--name value</code> both work for listed long options.</li>
+<li><code>-o value</code> and <code>-ovalue</code> both work for listed short options, including inside clusters (<code>-sSo out</code>).</li>
+<li>Abbreviated long options (<code>--reg</code> for <code>--regexp</code>) aren't recognised. They fail closed: a
+  file is then not granted, never granted wrongly.</li>
+<li>Options that aren't listed are treated as flags without a value. If such an option actually takes
+  a value, that value is treated as an operand. This can only <em>add</em> a grant for something you
+  typed. It never hides one.</li>
+</ul>
+<p>Grants for files named on the command line:</p>
+<ul>
+<li>A file or directory that exists is granted at its <strong>canonical path</strong> (symlinks resolved). A
+  directory grant covers everything beneath it.</li>
+<li>A readable file that doesn't exist is not granted. The program reports the missing file itself.</li>
+<li>A writable file that doesn't exist (<code>vim new.txt</code>) is <strong>created empty</strong> before the sandbox
+  starts, so the kernel has a file to grant. A dangling symlink at that name is refused.</li>
+<li>A path that is, is inside, or contains a <a href="#protected-paths">protected path</a> is refused before
+  launch, even if it doesn't exist.</li>
+</ul>
+<h2 id="capabilities"><code>[capabilities]</code><a class="headerlink" href="#capabilities" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>network</code></td>
+<td><code>false</code></td>
+<td>May open IP and other non-Unix sockets (TCP, UDP, raw, netlink…): <code>false</code>, <code>true</code> (any host), or <code>{ allow = ["host:port", ...] }</code> (see below).</td>
+</tr>
+<tr>
+<td><code>unix_sockets</code></td>
+<td><code>false</code></td>
+<td>May open Unix domain sockets, and so reach local services such as D-Bus, <code>docker.sock</code> or ssh-agent.</td>
+</tr>
+<tr>
+<td><code>fs.ro</code></td>
+<td><code>[]</code></td>
+<td>Paths to read: a file, or a whole directory tree.</td>
+</tr>
+<tr>
+<td><code>fs.rw</code></td>
+<td><code>[]</code></td>
+<td>Paths to read and write: create, modify, rename and delete within.</td>
+</tr>
+<tr>
+<td><code>exec</code></td>
+<td><code>[]</code></td>
+<td>Programs this cant may execute: absolute paths, directories (everything beneath), or bare names.</td>
+</tr>
+<tr>
+<td><code>chmod_by_path</code></td>
+<td><code>false</code></td>
+<td>May change permissions by path (<code>chmod</code>), to modes within <code>0775</code> (no setuid, setgid, sticky or other-write). Needed by GNU ld, which marks the programs it links executable this way. It applies to any path, including files the cant can't open; see <a href="../../security/">Security</a>.</td>
+</tr>
+<tr>
+<td><code>cants</code></td>
+<td><code>[]</code></td>
+<td>Cants this cant may run with <code>cant run NAME</code> (for example an agent's shell: <code>cants = ["git", "rg"]</code>). See below.</td>
+</tr>
+</tbody>
+</table>
+<p><code>fs.rw</code> also accepts <code>$CWD/*</code>, and <code>fs.ensure_dirs</code> / <code>fs.ensure_files</code> name entries to create:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fs.rw = ["$CWD/*"]</code></td>
+<td>Every existing entry directly inside the current directory is granted read-write, <strong>except</strong> <code>.git</code>, <code>.envrc</code>, <code>.vscode</code>, <code>.idea</code> and <code>.githooks</code>, which stay read-only (the directory itself is readable). Those are what git, direnv and editors run code from later, outside any sandbox, so a write there is a delayed escape. Symlinks are skipped. Only <code>fs.rw</code> accepts it. The built-in <code>cargo</code> and <code>cargo-net</code> use it, because they run untrusted build scripts; <code>git</code> and <code>agent-sh</code> use plain <code>$CWD</code> and rely on <a href="../../agents/#noticing-planted-files-sessions"><code>cant verify</code></a>.</td>
+</tr>
+<tr>
+<td><code>fs.ensure_dirs = ["$CWD/target"]</code></td>
+<td><code>cant</code> creates the directory (empty) if missing, before restricting itself, and grants it read-write. One name, directly in <code>$CWD</code>; the names above are refused.</td>
+</tr>
+<tr>
+<td><code>fs.ensure_dirs = ["~/.local/share/NAME"]</code></td>
+<td>The same for a program's own data directory: one name directly in <code>~/.local/share</code>, <code>~/.local/state</code> or <code>~/.cache</code> (missing parents are created, but not granted). Those hold data; <code>~/.config</code> (autostart entries, systemd units) and <code>~/.local/bin</code> (on <code>PATH</code>) hold things that run later, so they're refused.</td>
+</tr>
+<tr>
+<td><code>fs.ensure_files = ["$CWD/Cargo.lock"]</code></td>
+<td>The same for a file, created empty.</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>$CWD/*</code> a cant <strong>can't create, rename or delete entries directly in the project
+directory</strong>, because Landlock attaches those rights to the directory itself, and granting them
+would cover <code>.git/hooks</code> too. Inside existing subdirectories everything works. Entries created
+after launch aren't covered. That is why cargo declares <code>ensure_dirs</code> and <code>ensure_files</code>: it
+must create <code>target/</code> and <code>Cargo.lock</code> in a fresh project. Only the top level is checked: a
+nested <code>.envrc</code>, <code>.vscode</code> or a submodule's <code>.git</code> inside a granted subdirectory is writable
+(see <a href="../../security/">Security</a>).</p>
+<p><strong>Package trees stay read-only.</strong> Under each writable directory (from <code>fs.rw</code>, an argument or
+<code>--grant</code>) and one level down, <code>node_modules</code> and virtualenvs (<code>.venv</code> or <code>venv</code> with a
+<code>pyvenv.cfg</code>) are mounted read-only for the cant, because pnpm, Bun and uv fill them with hard
+links into a store that every project shares. Caches inside <code>node_modules</code> (<code>.cache</code>, <code>.vite</code>,
+<code>.vite-temp</code>, <code>.vitest</code>) stay writable. To let a cant change such a tree, name it:
+<code>cant run --grant ./node_modules:rw ...</code>. Where user namespaces don't work, <code>cant</code> warns and the trees stay
+writable; <code>--explain</code> and <code>cant check</code> show which applies. See
+<a href="https://github.com/cantainer/cantainer/blob/main/design/ARCHITECTURE.md#package-manager-trees-read-only-mounts-2026-12-06-cant-0021">ARCHITECTURE.md</a>.</p>
+<p>Paths in <code>fs.ro</code>, <code>fs.rw</code> and <code>exec</code> take one of these forms:</p>
+<ul>
+<li><code>/absolute/path</code></li>
+<li><code>~</code> or <code>~/relative</code>: your home directory</li>
+<li><code>$CWD</code> or <code>$CWD/relative</code>: the directory <code>cant</code> runs in</li>
+</ul>
+<p>Relative paths, <code>~user</code>, other variables and <code>.</code>/<code>..</code> components are rejected. Paths that don't
+exist are skipped; <code>--explain</code> lists them.</p>
+<p>The program's own executable, its ELF interpreter and its shared libraries are granted
+automatically. So is a small runtime base: the loader cache, locale, time zone and terminfo
+data, the host's public CA trust store (<code>/etc/ssl/certs</code>, <code>/etc/pki/tls/certs</code> and the
+directories their entries point into, never <code>/etc/ssl/private</code>), the CPU count and topology
+(<code>/sys/devices/system/cpu/{online,possible,present}</code> and each <code>cpuN/topology</code>; not
+<code>/proc/stat</code> or <code>/proc/cpuinfo</code>), plus <code>/dev/null</code>, <code>/dev/tty</code>, <code>/dev/zero</code>, <code>/dev/full</code>,
+<code>/dev/random</code> and <code>/dev/urandom</code>.</p>
+<h3 id="network-allow"><code>network = { allow = [...] }</code><a class="headerlink" href="#network-allow" title="Permanent link">&para;</a></h3>
+<p>An allow list names the hosts a cant may reach: <code>["api.github.com"]</code>, <code>["api.github.com:443",
+"*.example.com:8443"]</code>. An entry is <code>host</code> or <code>host:port</code> (a bare host means port 443); the
+host is a lowercase DNS name (<code>a-z</code>, <code>0-9</code>, <code>-</code>, <code>.</code>; Punycode for international names), or
+<code>*.name</code> for any name <em>below</em> <code>name</code> (not <code>name</code> itself; <code>*</code>, <code>*.com</code> and any wildcard over a
+public suffix such as <code>*.co.uk</code> or <code>*.github.io</code> are refused, per the Public Suffix List). IP
+addresses, trailing dots, <code>_</code>, <code>%</code>, <code>@</code>, brackets and names a resolver reads as numbers
+(<code>127.1</code>, <code>0x7f.1</code>) are refused, so a list can't say more than it seems to. An empty list
+(<code>allow = []</code>) allows only the hosts the user adds when running it (below), and nothing
+without them (<code>--explain</code>: <code>no host yet (add one with --allow-host)</code>); for no network at all,
+write <code>network = false</code>.</p>
+<p><strong>Hosts the user names.</strong> Some servers reach hosts only their user knows: their Grafana, their
+Kubernetes API server, a remote MCP server. Three ways add them, each only for that run:</p>
+<ul>
+<li><code>cant run --allow-host HOST[:PORT] X</code> (repeatable), like <code>--grant</code> for files.</li>
+<li><code>allow_env = ["GRAFANA_URL", "GITHUB_HOST"]</code> next to <code>allow</code>: when such a variable is set,
+  the host in its value (a URL or <code>host[:port]</code>) is allowed. Each must reach the program
+  (<code>[env] pass</code> or <code>set</code>), so the program uses the host it was allowed.</li>
+<li><code>[args] operands = "url"</code> (or an option of kind <code>"url"</code>): an <code>http://</code> or <code>https://</code> URL on
+  the command line allows its host and port: <code>cant run mcp-remote.can https://mcp.example.com/mcp</code>
+  allows <code>mcp.example.com:443</code>. The command line is the permission, as for files.</li>
+</ul>
+<p>Unlike the manifest's entries, these may be IP addresses (<code>10.0.0.5:6443</code>, <code>[fd00::1]:443</code>)
+and may resolve to private addresses (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7).
+Loopback and this machine's own addresses only with <code>cant run --allow-loopback</code>. When the user
+names a loopback host (<code>localhost:3000</code>, <code>127.0.0.1:9090</code>), the cant's <code>NO_PROXY</code> is empty and
+its port is forwarded inside the cant's namespace, so clients that never proxy loopback (Go)
+reach it too; link-local
+(cloud metadata), multicast and the other special-purpose blocks never. <code>--explain</code> lists each
+host with where it came from: <code>only api.github.com:443, ghe.corp.com:443 (GITHUB_HOST),
+10.0.0.5:6443 (--allow-host)</code>.</p>
+<p><strong>What is enforced:</strong> where user + network namespaces work, only the listed <strong>hosts</strong>: the cant
+runs in its own network namespace with only loopback, and its one way out is a filtering
+<code>CONNECT</code> proxy that <code>cant</code> runs outside (design/NETWORK-ALLOWLIST.md). The program gets
+<code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code> (both cases) and <code>NODE_USE_ENV_PROXY=1</code> whatever
+<code>[env] pass</code> says. The user's own proxy is chained through: an <code>http://</code> <code>HTTPS_PROXY</code>, or a
+<code>socks5://</code>/<code>socks5h://</code> <code>ALL_PROXY</code> (the SOCKS server resolves the name), with a login in the URL
+if needed; hosts the user's <code>NO_PROXY</code> matches are dialed directly, after the same allow-list
+check. A program that
+ignores the proxy can't connect at all. Refused connections are reported on stderr
+(<code>cant: gh may not reach other.com:443 (not in its allow list; to allow it: cant run
+--allow-host other.com ...)</code>). Where the namespace can't be
+made, TCP connections to the list's <strong>ports</strong> only, to any host (Landlock, kernel ABI ≥ 4), with
+a warning naming the reason. <code>--explain</code> says which applies (<code>host limits:</code>); <code>cant check</code>
+reports it too, with the fix. An allow list can't be combined with <code>unix_sockets = true</code>. On
+Ubuntu 24.04+, the <code>.deb</code> loads the AppArmor profile <code>/usr/bin/cant</code> needs; for another
+root-only path, <code>sudo PATH setup apparmor</code>. In a container, <code>docker run --security-opt
+seccomp=cant-seccomp.json</code> (a release file, and <code>/usr/share/cantainer/cant-seccomp.json</code> in the
+packages) lets it be made; don't add <code>apparmor=unconfined</code>, which brings Ubuntu's restriction
+back.</p>
+<p>For nested cants, the inner cant gets only the entries both allow (a name under an allowed
+wildcard, the deeper of two wildcards, equal ports).</p>
+<p>A cant with <code>network = true</code> (or an allow list) also gets what name resolution reads: <code>/etc/resolv.conf</code>,
+<code>/etc/hosts</code>, <code>/etc/nsswitch.conf</code>, <code>/etc/host.conf</code> and <code>/etc/gai.conf</code>.
+Libraries of <code>exec</code> targets are resolved for files, but not for directories: a cant that runs
+programs from a directory must grant their libraries (the <code>cargo</code> manifest grants <code>/usr/lib</code>).
+It does get execute access to the system's dynamic loaders.</p>
+<h3 id="cants-running-other-cants"><code>cants</code>: running other cants<a class="headerlink" href="#cants-running-other-cants" title="Permanent link">&para;</a></h3>
+<p>Rights only shrink: a <code>cant run git</code> inside another cant gets the intersection of git's
+manifest and the enclosing cant's rights. So a cant that runs git must already hold what git
+needs. <code>cants = ["git"]</code> adds exactly that: git's grants (built as <code>cant run git</code> would build
+them, without command-line files), its program and libraries, its network and socket rights, its
+environment patterns, plus the <code>cant</code> executable and the manifest directories. <code>--explain</code>
+labels these grants <code>cant git</code>. A listed cant whose program isn't installed is skipped.</p>
+<p>Files later named on the nested cant's command line must still be within the enclosing cant's
+own grants, which is why the built-in <code>agent-sh</code> has <code>fs.rw = ["$CWD"]</code>. A cant that isn't
+listed can't run inside it; <code>cant</code> says so (<code>curl-net isn't available here</code>).</p>
+<h2 id="env"><code>[env]</code><a class="headerlink" href="#env" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pass</code></td>
+<td><code>[]</code></td>
+<td>Environment variables that pass through. A trailing <code>*</code> matches a prefix (<code>LC_*</code>).</td>
+</tr>
+<tr>
+<td><code>set</code></td>
+<td><code>{}</code></td>
+<td>Variables set to fixed values, replacing the caller's: <code>set = { CARGO_NET_OFFLINE = "true", TMPDIR = "$CWD/target/tmp" }</code>. A value that is <code>$CWD</code>, <code>$CWD/...</code>, <code>~</code> or <code>~/...</code> is expanded. <code>LD_*</code> and <code>CANT_POLICY</code> can't be set.</td>
+</tr>
+</tbody>
+</table>
+<p>Everything else is removed from the environment. Patterns that could match a dynamic-linker
+variable (<code>LD_*</code>, <code>L*</code>, <code>*</code>) are rejected. <code>cant</code> always sets <code>CANT_POLICY</code> (see
+<a href="https://github.com/cantainer/cantainer/blob/main/design/ARCHITECTURE.md#attenuation">ARCHITECTURE.md</a>).</p>
+<h2 id="protected-paths">Protected paths<a class="headerlink" href="#protected-paths" title="Permanent link">&para;</a></h2>
+<p>Some paths can't be reached by any manifest grant or command-line file, because Landlock rules
+can only add access and a grant on <code>~</code> would expose everything inside it:</p>
+<ul>
+<li><strong>No access:</strong> <code>~/.ssh</code>, <code>~/.gnupg</code>, <code>~/.aws</code>, <code>~/.azure</code>, <code>~/.config/gcloud</code>, <code>~/.kube</code>,
+  <code>~/.docker</code>, <code>~/.netrc</code>, <code>~/.git-credentials</code>, <code>~/.config/git/credentials</code>, <code>~/.config/gh</code>,
+  <code>~/.password-store</code>, <code>~/.local/share/keyrings</code>, <code>~/.pki</code>, <code>~/.mozilla</code>, browser profiles,
+  <code>~/.cargo/credentials(.toml)</code>, <code>~/.npmrc</code>, <code>~/.pypirc</code>, <code>~/.gem/credentials</code>, shell histories.</li>
+<li><strong>Read-only:</strong> <code>~/.config/cantainer</code>, shell startup files (<code>~/.bashrc</code>, <code>~/.profile</code>,
+  <code>~/.zshrc</code>, …), <code>~/.config/fish</code>, <code>~/.config/autostart</code>, <code>~/.config/systemd</code>,
+  <code>~/.config/environment.d</code>, <code>~/.gitconfig</code>, <code>~/.config/git</code>, <code>~/.local/bin</code>, <code>~/bin</code>,
+  <code>~/.vimrc</code>, <code>~/.config/nvim</code>, <code>~/.cargo/config.toml</code>, <code>~/.local/state/cantainer</code> (the
+  records of what watched cants changed) and <code>~/.local/share/cantainer</code> (installed cans). Writing any of them would run code outside the sandbox later or
+  hide that it happened.</li>
+</ul>
+<p>Paths under <code>~/.config</code>, <code>~/.local/share</code> and <code>~/.local/state</code> are protected there and also
+where <code>XDG_CONFIG_HOME</code>, <code>XDG_DATA_HOME</code> or <code>XDG_STATE_HOME</code> (absolute paths) move them:
+with <code>XDG_CONFIG_HOME=/data/cfg</code>, <code>/data/cfg/cantainer</code> and <code>/data/cfg/gh</code> are protected as
+well.</p>
+<p>A grant that <em>contains</em> one of these is refused too. For example, the <code>git</code> example grants
+<code>$CWD</code>, so running it from your home directory is refused. To reach a protected path deliberately,
+name it with <code>cant run --grant PATH[:ACCESS] ...</code>. The list is built into <code>cant</code>; manifests can't
+change it.</p>
+<h2 id="version-2-cans">Version 2: cans<a class="headerlink" href="#version-2-cans" title="Permanent link">&para;</a></h2>
+<p><code>manifest_version = 2</code> is the format of a <strong>can</strong>'s manifest (see <a href="https://github.com/cantainer/cantainer/blob/main/design/CANS.md">CANS.md</a> and
+<a href="https://github.com/cantainer/cantainer/blob/main/spec/can-format.md">spec/can-format.md</a>). It adds:</p>
+<ul>
+<li><strong><code>$CAN</code></strong> in <code>entrypoint.path</code>, <code>fs.ro</code>, <code>exec</code> and <code>env.set</code>: the directory holding the can's
+  own files, for example <code>entrypoint.path = "$CAN/usr/bin/git"</code> or
+  <code>set = { GIT_EXEC_PATH = "$CAN/usr/lib/git-core" }</code>. A can's files are always readable and
+  executable by it and never writable, so <code>$CAN</code> is refused in <code>fs.rw</code>. Outside a can, <code>$CAN</code> is
+  an error.</li>
+<li><strong><code>[pack]</code></strong>, read by <code>cant pack</code>:</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>include</code></td>
+<td>Absolute paths (files or trees) copied into the can at the same path.</td>
+</tr>
+<tr>
+<td><code>exclude</code></td>
+<td>Glob patterns (<code>*</code>, <code>**</code>) of paths under <code>include</code> to leave out.</td>
+</tr>
+<tr>
+<td><code>elf_roots</code></td>
+<td>Absolute paths whose ELF files also get their shared libraries packed.</td>
+</tr>
+</tbody>
+</table>
+<p>A version 1 manifest using either is refused with a message saying so.</p>
+<h2 id="validation-errors">Validation errors<a class="headerlink" href="#validation-errors" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>$ cant run ./bad.toml
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>cant: ./bad.toml: invalid manifest:
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>  - entrypoint.path: `bin/x` is relative; use an absolute path, `~/...` or `$CWD/...`
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>  - capabilities.fs.ro[1]: `~bob/x`: only `~` and `~/...` are supported, not `~user`
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>  - env.pass[0]: `LD_PRELOAD` would pass dynamic-linker variables (LD_*), which is not allowed
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../cli/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Command line">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Command line
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../canfile/" class="md-footer__link md-footer__link--next" aria-label="Next: Canfile">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Canfile
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Cantainer is dual-licensed under MIT and Apache-2.0.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://github.com/cantainer/cantainer" target="_blank" rel="noopener" title="Cantainer on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["announce.dismiss","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.suggest","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>

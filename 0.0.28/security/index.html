@@ -1,0 +1,1948 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  
+    <meta name="description" content="Cantainer&#x27;s threat model: what Landlock, seccomp and cant enforce, what depends on configuration and kernel version, how it fails, and its known limitations.">
+  
+  
+    <meta name="author" content="The Cantainer authors">
+  
+  <link rel="canonical" href="https://cantainer.github.io/cantainer/latest/security/">
+  
+  
+    <link rel="prev" href="../reference/environment/">
+  
+  
+    <link rel="next" href="../architecture/">
+  
+  <link rel="icon" href="../assets/logo.svg">
+  <link rel="describedby" href="../llms.txt">
+  <meta name="generator" content="zensical-0.1.6">
+
+    
+      
+        <title>Security - Cantainer</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    <meta name="cantainer-docs-version" content="0.0.28">
+  
+  
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Cantainer">
+  <meta property="og:title" content="Security - Cantainer">
+  <meta property="og:description" content="Cantainer&#x27;s threat model: what Landlock, seccomp and cant enforce, what depends on configuration and kernel version, how it fails, and its known limitations.">
+  <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/security/">
+  <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
+  <meta property="og:image:alt" content="Cantainer. By default, you can't.">
+  <meta name="twitter:card" content="summary_large_image">
+  
+    <meta name="google-site-verification" content="i77BcKjpKR5vvDr7QvJiDaJN9hOBn8oI8Q4DK7Lju7s">
+  
+  
+    <meta name="msvalidate.01" content="F77EA53BF6FA441C93AB434E7601EEE0">
+  
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+  This is the documentation of an older version of Cantainer.
+  <a href="https://cantainer.github.io/cantainer/latest/"><strong>Read the latest.</strong></a>
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("..",location),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="Cantainer" class="md-header__button md-logo" aria-label="Cantainer" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Cantainer">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Cantainer
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Security
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Automatic mode"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Automatic mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/cantainer/cantainer" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cantainer/cantainer
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="Cantainer" class="md-nav__button md-logo" aria-label="Cantainer" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Cantainer">
+
+    </a>
+    Cantainer
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cantainer/cantainer" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cantainer/cantainer
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Getting started
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Requirements
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/first-cant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your first cant
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/first-can/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your first can
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/update-uninstall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updating and uninstalling
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../concepts/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Concepts
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Permissions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../concepts/cans-and-trust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Cans and trust
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/write-a-manifest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sandboxing a command-line tool
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/pipelines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Pipes, exit codes and the terminal
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/using-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/ci-and-containers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CI and containers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MCP servers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI agents
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../canx/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  canx, npm and PyPI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../reference/cli/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/manifest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Manifest
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/canfile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Canfile
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/can-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Can format
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Environment, files, exit codes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#who-enforces-what" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Who enforces what
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it fails
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#threat-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Threat model
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cans-signatures-approval-and-the-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Cans: signatures, approval and the network
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Known limitations
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reporting-a-vulnerability" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reporting a vulnerability
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../comparisons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  FAQ
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Releases and roadmap
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#who-enforces-what" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Who enforces what
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-it-fails" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it fails
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#threat-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Threat model
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cans-signatures-approval-and-the-network" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Cans: signatures, approval and the network
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Known limitations
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reporting-a-vulnerability" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reporting a vulnerability
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+    <a href="https://github.com/cantainer/cantainer/edit/main/docs/security/index.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-pen" viewBox="0 0 24 24"><path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/></svg>
+      </span>
+      <span class="md-visually-hidden">Edit this page</span>
+    </a>
+  
+  
+    
+      
+    
+    <a href="https://github.com/cantainer/cantainer/raw/main/docs/security/index.md" title="View source of this page" class="md-content__button md-icon">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-code-2" viewBox="0 0 24 24"><path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5M5 16l-3 3 3 3M9 22l3-3-3-3"/></svg>
+      </span>
+      <span class="md-visually-hidden">View source of this page</span>
+    </a>
+  
+
+
+<h1 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h1>
+<div class="admonition warning">
+<p class="admonition-title">Experimental and unaudited</p>
+<p>Cantainer has not had a security audit. Don't rely on it as your only defence for anything
+that matters. Report vulnerabilities privately (below).</p>
+</div>
+<h2 id="who-enforces-what">Who enforces what<a class="headerlink" href="#who-enforces-what" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Enforces</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>The Linux kernel: Landlock</strong></td>
+<td>which paths a cant may read, write or execute; TCP ports (ABI 4+); signals and abstract sockets to other processes (ABI 6+); Unix socket paths (ABI 9+)</td>
+<td>Inherited by every process the cant starts; nothing inside can lift it.</td>
+</tr>
+<tr>
+<td><strong>The Linux kernel: seccomp</strong></td>
+<td>no IP sockets without network rights, no Unix sockets without socket rights, no <code>ptrace</code>, <code>io_uring</code>, <code>bpf</code>, namespace creation, <code>TIOCSTI</code> and other rarely needed interfaces</td>
+<td>A deny list: system calls not listed are allowed. x86_64, aarch64 and riscv64.</td>
+</tr>
+<tr>
+<td><strong>The Linux kernel: namespaces</strong></td>
+<td>host allow lists (a private network whose only way out is <code>cant</code>'s proxy); read-only <code>node_modules</code> and <code>.venv</code> for cants that write the project</td>
+<td>Only where unprivileged user namespaces work.</td>
+</tr>
+<tr>
+<td><strong><code>cant</code> itself</strong></td>
+<td>building the policy (the program's libraries, the powerbox, protected paths, attenuation); the host check in its proxy; signature verification and the trust policy; approval; the store's digests</td>
+<td>Runs before the sandbox starts, as you.</td>
+</tr>
+<tr>
+<td><strong>Your configuration</strong></td>
+<td>what manifests, trust policy entries and approvals allow</td>
+<td>A manifest that grants <code>network = true</code> is honoured.</td>
+</tr>
+<tr>
+<td><strong>Nothing</strong></td>
+<td>see <a href="#known-limitations">Known limitations</a></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<h2 id="how-it-fails">How it fails<a class="headerlink" href="#how-it-fails" title="Permanent link">&para;</a></h2>
+<p><code>cant</code> fails closed where weakening would be silent, and degrades only with a warning:</p>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kernel below Landlock ABI 3</td>
+<td><code>cant</code> refuses to run anything.</td>
+</tr>
+<tr>
+<td>An argument <code>cant</code> can't interpret</td>
+<td>The file isn't granted.</td>
+</tr>
+<tr>
+<td>A protected path in a manifest or an argument</td>
+<td>Refused, with the <code>--grant</code> that would allow it.</td>
+</tr>
+<tr>
+<td>A registry can without a matching trust policy entry, or with a bad signature</td>
+<td>Refused; there is no flag to skip the check.</td>
+</tr>
+<tr>
+<td>A registry can that isn't approved, without a terminal</td>
+<td>Refused (exit 125), saying to run <code>cant approve</code>.</td>
+</tr>
+<tr>
+<td>A host allow list where user namespaces don't work</td>
+<td><code>cant run</code>: limited to the list's ports, with a warning on every run. <code>canx</code>: refused unless <code>--allow-ports-only</code>.</td>
+</tr>
+<tr>
+<td>Read-only package trees where user namespaces don't work</td>
+<td>They stay writable, with a warning.</td>
+</tr>
+<tr>
+<td>Kernel without Landlock ABI 6 or 9</td>
+<td>Signal, abstract-socket and socket-path scoping are missing; <code>cant check</code> shows the ABI.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="threat-model">Threat model<a class="headerlink" href="#threat-model" title="Permanent link">&para;</a></h2>
+<p><strong>What a cant is meant to stop.</strong> A program you choose to run, and anything it starts, that is
+buggy, compromised or malicious (a tool driven by an AI agent, a dependency's build script, a
+download you don't fully trust) from:</p>
+<ul>
+<li>reading or writing files outside what its manifest and your command line grant;</li>
+<li>reading credentials such as <code>~/.ssh</code>, <code>~/.aws</code> and <code>~/.gnupg</code>, even if a manifest is careless;</li>
+<li>opening network connections when <code>network = false</code>;</li>
+<li>connecting to local services over Unix sockets when <code>unix_sockets = false</code>;</li>
+<li>gaining rights by running other programs, including <code>cant</code> itself;</li>
+<li>using a set of kernel interfaces with a history of exploits (<code>io_uring</code>, <code>bpf</code>, user namespaces,
+  <code>ptrace</code> and others; see <a href="https://github.com/cantainer/cantainer/blob/main/design/ARCHITECTURE.md">ARCHITECTURE.md</a>);</li>
+<li>injecting keystrokes into your terminal (<code>TIOCSTI</code>).</li>
+</ul>
+<p><strong>What it trusts.</strong></p>
+<ul>
+<li><strong>The kernel.</strong> Landlock and seccomp are only as strong as the kernel that enforces them. A
+  kernel exploit escapes the sandbox.</li>
+<li><strong>The manifest.</strong> A manifest that grants <code>network = true</code> and <code>fs.rw = ["~/src"]</code> is honoured.
+  Read manifests before you install them. Protected paths are the exception: no manifest can
+  reach them, wherever the XDG variables put them.</li>
+<li><strong>You, at launch.</strong> Files you name on the command line are granted. That is the design.</li>
+<li><strong><code>cant</code> itself and the files it reads before restricting itself.</strong></li>
+</ul>
+<h2 id="cans-signatures-approval-and-the-network">Cans: signatures, approval and the network<a class="headerlink" href="#cans-signatures-approval-and-the-network" title="Permanent link">&para;</a></h2>
+<p><code>cant pack</code>, <code>cant run ./x.can</code>, <code>cant push</code> and <code>cant pull</code> work, and <code>cant run REF</code> / <code>canx</code>
+pull a can on first use. <strong><code>cant pull</code> checks
+signatures</strong> (cosign 3's Sigstore bundles) against a trust policy: the first entry of
+<code>~/.config/cantainer/policy.toml</code>, <code>/etc/cantainer/policy.toml</code> or the built-in one
+(<code>ghcr.io/cantainer/*</code>, signed by cantainer/cans's build workflow on <code>main</code>) that covers the
+repository names the signer it needs (a keyless identity and issuer, or a key), or accepts
+unsigned cans. Nothing covers a repository by default; there is no flag to skip the check, and
+cants can't write the policy files. Every accepted signature has a transparency log entry
+(Rekor), checked with Sigstore's TUF-distributed keys. The result is recorded, and every
+<code>cant run REF</code> checks it against the policy as it is then. Registry credentials
+(<code>CANT_REGISTRY_*</code>) are never passed to a cant.</p>
+<p>What a signature proves: that the can (its index digest, so every platform's files) is the one
+the named signer published, in the named workflow. Not that it's safe: that is what the
+<strong>approval</strong> is for. A registry can runs only once you approved the rights its manifest asks
+for (asked on <code>/dev/tty</code>, never stdin; refused without a terminal or inside a cant), per
+repository and signer; an update with new rights, another signer or an older signature is
+asked about or refused again. <code>--approve-if-within NAME</code> approves a run only if every right
+is within the policy NAME, and stores nothing; the policy is read only from
+<code>~/.config/cantainer/approve/</code> or <code>/etc/cantainer/approve/</code>, never from a file named on the
+command line. What approval doesn't do: judge whether a right is
+used well. A server you allow to reach <code>api.github.com</code> with your token can do anything that
+token allows there. Local <code>./x.can</code> cans aren't signed at all: only run those you made or
+trust. Registries other than <code>localhost</code> are reached over HTTPS only. Installed cans live in
+<code>~/.local/share/cantainer</code> (read-only for cants); a changed program or loader is refused when
+the can is opened, and blobs are checked against their digests when installed.</p>
+<p><a href="https://github.com/cantainer/cantainer/blob/main/design/CANS.md">design/CANS.md</a> designs redistributable, signed cans. Their threats, and what the
+design does about each, are in its section 10. In short:</p>
+<ul>
+<li><strong>Malicious publisher:</strong> the kernel enforces the manifest, the user sees it in plain language
+  before the first run, and protected paths can't be granted by any manifest. A user can still
+  approve a can that asks for too much; a network capability plus a token in its environment
+  means the token can go anywhere the network label allows.</li>
+<li><strong>Registry compromise and downgrades:</strong> digests inside a signed manifest, identity-based
+  signature policy, and refusal of older signed versions. A compromised <strong>signer</strong> can still
+  ship a malicious update that asks for no new rights.</li>
+<li><strong>Approval fatigue:</strong> short labels, diff-only updates, default no, no "allow all", and
+  <code>--approve-if-within</code> policies so that agents and CI don't depend on clicking.</li>
+<li><strong>Local store tampering:</strong> cants can't write the store, and files are verified when written.
+  Software running as you can still edit it until the store moves to fs-verity or composefs.</li>
+<li><strong>Network host limits need user namespaces.</strong> Landlock filters ports, not addresses, so a
+  <code>network = { allow = [...] }</code> cant runs in its own user + network namespace with only
+  loopback, behind a filtering <code>CONNECT</code> proxy run by <code>cant</code> outside it (<code>cant-proxy</code>). Where
+  the namespace can't be made (Ubuntu's AppArmor restriction, Docker's default seccomp
+  profile), the list limits TCP connects to its <strong>ports</strong> only (kernel Landlock ABI ≥ 4), to any
+  host, UDP is not limited, and <code>cant</code> warns on every run. The proxy trusts the name in
+  <code>CONNECT</code>, not the TLS SNI or <code>Host</code> header inside the tunnel: an allowed host that relays
+  (a CDN front, an open proxy) is as far as a cant can reach. An allow list can't be combined
+  with <code>unix_sockets = true</code> (local services such as systemd-resolved reach the network).</li>
+<li><strong>Hosts the user names</strong> (<code>--allow-host</code>, URL arguments, <code>allow_env</code> variables) may resolve to
+  private addresses or be IP addresses, since corporate services live there; whoever controls
+  such a name's DNS can point it at another private host on that port. Loopback and this
+  machine's own addresses need <code>--allow-loopback</code>: services on loopback often trust any local
+  caller. Link-local (cloud metadata, 169.254.169.254) is refused even then. A manifest's own
+  entries never reach private addresses. A loopback host the user allows is reachable by its
+  port from inside the cant's namespace (forwarded by <code>cant</code>), so any program in that cant can
+  connect to it, not only proxy-aware clients.</li>
+<li><strong><code>canx</code> fails closed</strong> where <code>cant run</code> degrades: a can whose allow list can't be enforced
+  (no user namespaces) is refused unless the user passes <code>--allow-ports-only</code>. Short names
+  resolve only in <code>ghcr.io/cantainer</code>, fixed in the binary.</li>
+<li><strong>The user's proxy</strong> (<code>HTTPS_PROXY</code>, <code>ALL_PROXY</code>) is used for allowed hosts only; <code>NO_PROXY</code>
+  makes <code>cant</code> dial a host directly but never allows one. A login in the proxy URL stays with
+  <code>cant</code>: the program gets <code>cant</code>'s own proxy URL, and messages show the URL without the
+  password.</li>
+<li><strong>The AppArmor profile</strong> (<code>/etc/apparmor.d/cant</code>, from the <code>.deb</code>, or <code>cant setup
+  apparmor</code>) is <code>flags=(unconfined)</code> plus <code>userns</code>, attached to the <code>cant</code> binary's path only:
+  it lets <code>cant</code> create the user namespace Ubuntu otherwise refuses, and confines nothing (cant
+  confines what it runs with Landlock and seccomp). <code>cant setup apparmor</code> refuses a binary that
+  anyone but root could replace (the file or any directory above it not root-owned, or
+  writable by group or others), since whoever replaces it would get <code>userns</code>. <code>cant install
+  --system</code> applies the same check to its target directory before copying, and only then loads
+  the profile; it reads the version of a <code>cant</code> already there from a marker in the file and
+  never runs it, so an install as root executes nothing it finds.
+  <code>cant-seccomp.json</code> is Docker's default profile plus <code>unshare</code> with only
+  <code>CLONE_NEWUSER|CLONE_NEWNET</code>.</li>
+</ul>
+<h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
+<p>(Functional limitations, such as <code>git config</code> in the <code>git</code> cant and programs that check
+<code>/proc/self/exe</code> inside a can, are listed in <a href="../guides/using-cans/#limitations-today">Using cans</a>.)</p>
+<p>These are current gaps. Most are kernel limits, and some are planned work.</p>
+<ul>
+<li>
+<p><strong><code>cant gc --now</code> and running programs.</strong> gc removes a can no pin keeps once it went unused
+  for 14 days, or at once with <code>--now</code>. A program still running from that can keeps the files
+  it has open, but loading another library or program from the can later fails. Nothing is
+  weakened (the program just can't find files), but a long-running MCP server started from a
+  <code>./x.can</code> can break; <code>cant gc</code> without <code>--now</code> waits the 14 days.</p>
+</li>
+<li>
+<p><strong>Hardlinked package stores (fixed in 0.0.21 where user namespaces work).</strong> Landlock checks
+  the path a file is opened by, not the file itself, and can't take single files out of a
+  writable directory. pnpm, Bun and uv (and Yarn with <code>nmMode: hardlinks-*</code>) fill
+  <code>node_modules</code> or <code>.venv</code> with hard links to one shared store in your home directory, so a
+  cant that may write the project (<code>agent-sh</code>, <code>git</code>, <code>cargo</code>, a filesystem MCP server given
+  the project) could change a stored package for every other project that uses it. From
+  0.0.21, <code>cant</code> mounts those trees read-only for such cants, in a private mount namespace
+  (tool caches such as <code>node_modules/.cache</code> stay writable); where user namespaces don't work
+  it warns and the trees stay writable (<code>cant check</code> says which applies). Hard links elsewhere
+  (<code>git clone --local</code> objects, links you made) aren't covered.</p>
+</li>
+<li><strong>No sandbox below Landlock ABI 3</strong> (Linux 6.2). <code>cant</code> refuses to run there. <code>cant check</code>
+  tells you what your kernel supports.</li>
+<li><strong>Every cant can read the host's public CA trust store</strong> (<code>/etc/ssl/certs</code>,
+  <code>/etc/pki/tls/certs</code> and where their entries point), so TLS works without a grant in each
+  label. It holds only public certificates; <code>/etc/ssl/private</code> and <code>/etc/pki/tls/private</code> are
+  not granted. A cant can therefore see which CAs the host trusts, including a company's own.</li>
+<li><strong>Every cant can read the CPU count and topology</strong>
+  (<code>/sys/devices/system/cpu/{online,possible,present}</code> and each <code>cpuN/topology</code>), so programs
+  choose their thread count as they would outside. A program learns about as much from
+  <code>sched_getaffinity</code>. Caches, frequency limits, the <code>vulnerabilities</code> reports, <code>/proc/stat</code>
+  (its per-interrupt counts are a known keystroke-timing side channel) and <code>/proc/cpuinfo</code> are
+  not granted.</li>
+<li><strong>Metadata reads aren't hidden.</strong> A cant can <code>stat()</code> any path, so it learns that
+  <code>~/.ssh/id_rsa</code> exists, its size and its timestamps, though not its contents. It can't list
+  directories it has no read grant for.</li>
+<li><strong>Signals</strong> to other processes of the same user are only blocked on kernels with Landlock ABI 6
+  or later (Linux 6.12).</li>
+<li><strong>Abstract Unix sockets</strong> are only blocked by Landlock ABI 6+ scoping. With
+  <code>unix_sockets = false</code> seccomp blocks Unix socket creation altogether, so this matters only
+  for cants granted Unix sockets.</li>
+<li><strong>Pathname Unix sockets:</strong> a cant with <code>unix_sockets = true</code> can connect to any Unix socket
+  whose path it can reach, unless the kernel has Landlock ABI 9.</li>
+<li><strong>Inherited file descriptors.</strong> Files and sockets that are already open when <code>cant</code> starts
+  (stdin, stdout, stderr, anything else the caller passes) stay usable. Landlock checks access
+  when a file is opened, not when it is used.</li>
+<li><strong>Hard links.</strong> A pre-existing hard link to a protected file, placed in a granted directory, is
+  reachable, because Landlock grants are per inode. A cant can't create such links itself.</li>
+<li><strong>Time-of-check races.</strong> <code>cant</code> canonicalizes paths, then opens them to build the Landlock
+  rules. A process of the same user that swaps directories in between could redirect a grant. If
+  such a process exists, it already has your rights.</li>
+<li><strong>Manifests you install are trusted.</strong> <code>cant run NAME</code> uses <code>~/.config/cantainer/cants</code>, then
+  <code>/etc/cantainer/cants</code>, then the built-in manifests. Anything that can write those directories
+  outside a cant (you, root) decides what a name may do. Cants themselves can't write them.</li>
+<li><strong><code>chmod_by_path</code> reaches files the cant can't open.</strong> Cants that declare it (<code>cargo</code>,
+  <code>cargo-net</code>, and <code>agent-sh</code> through them) can change permissions of any path to modes within
+  <code>0775</code>, for example make <code>~/.ssh/id_rsa</code> readable by your group or by others. They still can't
+  read, write or create such files, or make anything setuid or world-writable. Landlock doesn't
+  control permission changes, and seccomp can't see paths.</li>
+<li><strong>The dynamic loader runs any readable ELF file.</strong> A cant running a dynamically linked
+  program (or allowed to execute a directory) may execute the system's dynamic loader, and
+  <code>ld.so ./file</code> runs any ELF file the cant can read, even one it has no execute grant for.
+  Landlock checks execute rights when a file is executed, not when it is mapped. The program
+  still has only the cant's rights.</li>
+<li><strong><code>dlopen</code>ed libraries</strong> aren't discovered automatically. Plugins fail to load unless the
+  manifest grants them; this fails closed.</li>
+<li><strong>seccomp is a deny list.</strong> System calls not listed are allowed, and Landlock is the primary
+  filesystem control. Architectures other than x86_64, aarch64 and riscv64 are unsupported.</li>
+<li><strong>Delayed execution is detected, not prevented, for <code>git</code> and <code>agent-sh</code>.</strong> They can write
+  <code>.git</code>, <code>.envrc</code> and <code>.vscode</code> in the project, so they can plant <code>core.fsmonitor</code>, a hook or
+  a task that runs later, outside any cant, with your rights. Watched cants run under a
+  supervisor that compares those files before and after the run (including what detached
+  processes did, up to two seconds after exit, after which they are stopped) and reports a
+  session to review and revert. Nothing is reverted automatically. Limits: there is a window
+  (a prompt or IDE running <code>git status</code> during the run executes a planted <code>core.fsmonitor</code>);
+  only a fixed list of files is watched, three directory levels deep; a cant can kill the
+  supervisor on kernels before 6.12 (Landlock signal scoping), which postpones the check to the
+  next <code>cant run</code> or <code>cant verify</code> in that directory; and settings <code>cant</code> doesn't recognise are
+  reported, not understood. <code>cargo</code> and <code>cargo-net</code> prevent it for the top-level names
+  (<code>$CWD/*</code>). Review what an agent changed before running a <code>Makefile</code>, <code>package.json</code> script,
+  <code>build.rs</code> or test outside a cant.</li>
+<li><strong><code>CANT_POLICY</code> is informational.</strong> A cant can forge it to change what a nested <code>cant</code> prints,
+  but not what the kernel enforces.</li>
+<li><strong>Approval separates you from a sandboxed program, not from software running as you.</strong> Trust
+  policy, approvals and approval policies live in <code>~/.config/cantainer</code>, which no cant can
+  write. A program running as you outside any cant (an agent with a plain shell, for example)
+  can run <code>cant approve</code>, edit those files, or set <code>XDG_CONFIG_HOME</code> to read others. A cant can
+  set <code>XDG_CONFIG_HOME</code> for a <code>cant</code> it starts, but that run stays inside the cant's own rights.</li>
+</ul>
+<h2 id="reporting-a-vulnerability">Reporting a vulnerability<a class="headerlink" href="#reporting-a-vulnerability" title="Permanent link">&para;</a></h2>
+<p>Please report vulnerabilities privately through GitHub's
+<a href="https://github.com/cantainer/cantainer/security/advisories/new">security advisories</a>. Don't open
+a public issue. We'll acknowledge the report, work on a fix with you, and credit you unless you
+prefer otherwise.</p>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../reference/environment/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Environment, files, exit codes">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Environment, files, exit codes
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../architecture/" class="md-footer__link md-footer__link--next" aria-label="Next: Architecture">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Architecture
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Cantainer is dual-licensed under MIT and Apache-2.0.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://github.com/cantainer/cantainer" target="_blank" rel="noopener" title="Cantainer on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["announce.dismiss","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.suggest","toc.follow"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>

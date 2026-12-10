@@ -1,0 +1,2531 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  
+    <meta name="description" content="Reference for the Canfile, the recipe cant build makes a reproducible can from: sources pinned by hash, Node, Python and binary presets, the label, tests and the lock.">
+  
+  
+    <meta name="author" content="The Cantainer authors">
+  
+  <link rel="canonical" href="https://cantainer.github.io/cantainer/latest/reference/canfile/">
+  
+  
+    <link rel="prev" href="../manifest/">
+  
+  
+    <link rel="next" href="../can-format/">
+  
+  <link rel="icon" href="../../assets/logo.svg">
+  <link rel="describedby" href="../../llms.txt">
+  <meta name="generator" content="zensical-0.1.6">
+
+    
+      
+        <title>Canfile - Cantainer</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    <meta name="cantainer-docs-version" content="0.0.28">
+  
+  
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Cantainer">
+  <meta property="og:title" content="Canfile - Cantainer">
+  <meta property="og:description" content="Reference for the Canfile, the recipe cant build makes a reproducible can from: sources pinned by hash, Node, Python and binary presets, the label, tests and the lock.">
+  <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/reference/canfile/">
+  <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
+  <meta property="og:image:alt" content="Cantainer. By default, you can't.">
+  <meta name="twitter:card" content="summary_large_image">
+  
+    <meta name="google-site-verification" content="i77BcKjpKR5vvDr7QvJiDaJN9hOBn8oI8Q4DK7Lju7s">
+  
+  
+    <meta name="msvalidate.01" content="F77EA53BF6FA441C93AB434E7601EEE0">
+  
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+  This is the documentation of an older version of Cantainer.
+  <a href="https://cantainer.github.io/cantainer/latest/"><strong>Read the latest.</strong></a>
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../..",location),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Cantainer" class="md-header__button md-logo" aria-label="Cantainer" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="Cantainer">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Cantainer
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Canfile
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Automatic mode"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Automatic mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/cantainer/cantainer" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cantainer/cantainer
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Cantainer" class="md-nav__button md-logo" aria-label="Cantainer" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="Cantainer">
+
+    </a>
+    Cantainer
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cantainer/cantainer" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    cantainer/cantainer
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Getting started
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/requirements/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Requirements
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/first-cant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your first cant
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/first-can/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your first can
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/update-uninstall/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Updating and uninstalling
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../concepts/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Concepts
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Concepts
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Permissions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/cans-and-trust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Cans and trust
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/write-a-manifest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sandboxing a command-line tool
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/pipelines/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Pipes, exit codes and the terminal
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/using-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/ci-and-containers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CI and containers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MCP servers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI agents
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../canx/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  canx, npm and PyPI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../cli/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_8">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../manifest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Manifest
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Canfile
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Canfile
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-why-not-a-dockerfile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Why not a Dockerfile
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-the-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. The file
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-human-part" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. The human part
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. The human part">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#31-top-level" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.1 Top level
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#32-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.2 <code>[build]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#33-the-label-capabilities-args-env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.3 The label: <code>[capabilities]</code>, <code>[args]</code>, <code>[env]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#34-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.4 <code>[test]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#35-versions-and-tags-docker-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.5 Versions and tags (Docker conventions)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-the-generated-part-lock" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. The generated part: <code>[lock]</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. The generated part: [lock]">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#44-system-libraries-decided-2026-11-29-plan-mcp-cansmd-51" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.4 System libraries (decided 2026-11-29, PLAN-MCP-CANS.md 5.1)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-presets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Presets
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Presets">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#nodeversion" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>node@&lt;version&gt;</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#binary" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>binary</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pythonversionbuild-2026-11-30-cant-0012" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>python@&lt;version&gt;+&lt;build&gt;</code> (2026-11-30, <code>cant</code> 0.0.12)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-what-cant-build-guarantees" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        6. What <code>cant build</code> guarantees
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        7. Examples
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Examples">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#server-memory-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>server-memory</code> (Node)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#github-mcp-server-go-static" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>github-mcp-server</code> (Go, static)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-decisions-2026-11-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        8. Decisions (2026-11-29)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../can-format/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Can format
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Environment, files, exit codes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Security
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../comparisons/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Comparisons
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  FAQ
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../releases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Releases and roadmap
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-why-not-a-dockerfile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Why not a Dockerfile
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-the-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. The file
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-human-part" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. The human part
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="3. The human part">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#31-top-level" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.1 Top level
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#32-build" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.2 <code>[build]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#33-the-label-capabilities-args-env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.3 The label: <code>[capabilities]</code>, <code>[args]</code>, <code>[env]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#34-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.4 <code>[test]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#35-versions-and-tags-docker-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.5 Versions and tags (Docker conventions)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-the-generated-part-lock" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. The generated part: <code>[lock]</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. The generated part: [lock]">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#44-system-libraries-decided-2026-11-29-plan-mcp-cansmd-51" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4.4 System libraries (decided 2026-11-29, PLAN-MCP-CANS.md 5.1)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-presets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Presets
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Presets">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#nodeversion" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>node@&lt;version&gt;</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#binary" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>binary</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pythonversionbuild-2026-11-30-cant-0012" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>python@&lt;version&gt;+&lt;build&gt;</code> (2026-11-30, <code>cant</code> 0.0.12)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-what-cant-build-guarantees" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        6. What <code>cant build</code> guarantees
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-examples" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        7. Examples
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Examples">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#server-memory-node" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>server-memory</code> (Node)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#github-mcp-server-go-static" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>github-mcp-server</code> (Go, static)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-decisions-2026-11-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        8. Decisions (2026-11-29)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../cli/" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+    <a href="https://github.com/cantainer/cantainer/edit/main/docs/reference/canfile.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-pen" viewBox="0 0 24 24"><path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/></svg>
+      </span>
+      <span class="md-visually-hidden">Edit this page</span>
+    </a>
+  
+  
+    
+      
+    
+    <a href="https://github.com/cantainer/cantainer/raw/main/docs/reference/canfile.md" title="View source of this page" class="md-content__button md-icon">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-code-2" viewBox="0 0 24 24"><path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5M5 16l-3 3 3 3M9 22l3-3-3-3"/></svg>
+      </span>
+      <span class="md-visually-hidden">View source of this page</span>
+    </a>
+  
+
+
+<h1 id="the-canfile">The Canfile<a class="headerlink" href="#the-canfile" title="Permanent link">&para;</a></h1>
+<p><strong>Status: approved by the maintainer 2026-11-29, <code>canfile_version = 0</code> (experimental).</strong> Nothing here is
+implemented yet; <code>cant build</code> comes in Phase 3 of <a href="https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md">PLAN-MCP-CANS.md</a>. The
+format is frozen as version 1 only after the recipes of Phase 5 fit it.</p>
+<p>A <strong>Canfile</strong> is the recipe for a can: where its program comes from, pinned by hash, and what it
+may do. <code>cant build</code> turns it into a can (the same OCI layout <code>cant pack</code> writes, see
+<a href="https://github.com/cantainer/cantainer/blob/main/spec/can-format.md">spec/can-format.md</a>). One Canfile builds the can for every
+architecture; CI builds each on its own machine and <code>cant merge</code> joins them.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>cant<span class="w"> </span>build<span class="w"> </span>recipes/server-memory/Canfile<span class="w">          </span><span class="c1"># build for this machine</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">$ </span>cant<span class="w"> </span>build<span class="w"> </span>--lock<span class="w"> </span>recipes/server-memory/Canfile<span class="w">   </span><span class="c1"># resolve, download, hash, rewrite the lock</span>
+</code></pre></div>
+<h2 id="1-why-not-a-dockerfile">1. Why not a Dockerfile<a class="headerlink" href="#1-why-not-a-dockerfile" title="Permanent link">&para;</a></h2>
+<p>A Canfile is <strong>declarative</strong>. It says what to fetch and what the result may do; how to build it
+is fixed by a <strong>preset</strong> for its runtime. That is what makes the result checkable:</p>
+<ul>
+<li><strong>Every input is pinned by hash</strong> in the file's lock section. A Dockerfile's <code>FROM node:24</code>
+  and <code>npm install</code> resolve to something new every week.</li>
+<li><strong>No build steps.</strong> There is no <code>RUN</code>, so there is nothing to audit but the inputs and the
+  label. <code>cant build</code> downloads every input itself and checks its hash; npm and pip then run
+  inside a cant <strong>with no network at all</strong>, from those files.</li>
+<li><strong>The label is the policy.</strong> <code>[capabilities]</code>, <code>[args]</code> and <code>[env]</code> are copied into the can's
+  manifest unchanged, and the kernel enforces exactly that. A reviewer reads the top of one file.</li>
+<li><strong>Reproducible.</strong> The same Canfile gives the same can digest (timestamps come from
+  <code>SOURCE_DATE_EPOCH</code>, set from the Canfile's last commit).</li>
+<li><strong>No patches.</strong> A Canfile can't change upstream code. If a program only works in a can after
+  editing it, the fix belongs upstream; a patched can would be a fork nobody else can verify.</li>
+</ul>
+<p>Docker remains the tool for arbitrary builds, services with their own network, and programs that
+aren't native Linux executables. A can is one tool with a label.</p>
+<h2 id="2-the-file">2. The file<a class="headerlink" href="#2-the-file" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Name:</strong> <code>Canfile</code>, no extension. The content is TOML 1.0. For highlighting on GitHub, add
+  <code>Canfile linguist-language=TOML</code> to <code>.gitattributes</code>.</li>
+<li><strong>Location in <code>cantainer/cans</code>:</strong> <code>recipes/&lt;name&gt;/Canfile</code>, one can per directory. Nothing
+  else belongs in the directory.</li>
+<li><strong>Two parts.</strong> Everything above the marker line is written by a person. Everything below it
+  is generated by <code>cant build --lock</code> and must not be edited by hand:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a># --- generated by `cant build --lock`; do not edit below this line ---
+</code></pre></div>
+<p><code>cant build --lock</code> rewrites only what is below the marker (it never reformats the human part).
+  <code>cant build</code> refuses a Canfile whose lock doesn't match its human part (a changed version or
+  package without a new lock).</p>
+<p>A Canfile is read strictly: unknown tables and fields are errors, as in a manifest.</p>
+<h2 id="3-the-human-part">3. The human part<a class="headerlink" href="#3-the-human-part" title="Permanent link">&para;</a></h2>
+<h3 id="31-top-level">3.1 Top level<a class="headerlink" href="#31-top-level" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>canfile_version</code></td>
+<td>yes</td>
+<td><code>0</code> while the format is experimental.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>yes</td>
+<td>The can's name (manifest rules: lowercase letters, digits, <code>.</code>, <code>_</code>, <code>-</code>). Usually the upstream program's name.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>yes</td>
+<td>The upstream version being packed, exactly: <code>"2.2.1"</code>. It becomes the can's <code>org.opencontainers.image.version</code>. A Canfile change without a new upstream version (a corrected label, a newer runtime) is a rebuild of the same version (§3.5).</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>yes</td>
+<td>One line.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="32-build">3.2 <code>[build]</code><a class="headerlink" href="#32-build" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>runtime</code></td>
+<td>yes</td>
+<td>The preset (§5) and, for interpreters, the runtime's version: <code>"node@24.22.3"</code>, <code>"python@3.12.16+20261124"</code> (the CPython version and python-build-standalone's build), <code>"binary"</code>.</td>
+</tr>
+<tr>
+<td><code>npm</code></td>
+<td>one source</td>
+<td>An npm package and exact version: <code>"@modelcontextprotocol/server-memory@2.2.1"</code>. Needs <code>runtime = "node@…"</code>.</td>
+</tr>
+<tr>
+<td><code>pypi</code></td>
+<td>one source</td>
+<td>A PyPI package and exact version: <code>"mcp-server-fetch==2026.11.27"</code>. Needs <code>runtime = "python@…"</code>.</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>one source</td>
+<td>A release archive (<code>.tar.gz</code>, <code>.tar.xz</code>, <code>.zip</code>) or a single file, with <code>{version}</code> and <code>{arch}</code> placeholders. Needs <code>runtime = "binary"</code>.</td>
+</tr>
+<tr>
+<td><code>arch</code></td>
+<td>with <code>url</code></td>
+<td>How upstream names the architectures: <code>{ amd64 = "x86_64", arm64 = "arm64" }</code>. Only the architectures listed here are built.</td>
+</tr>
+<tr>
+<td><code>checksums</code></td>
+<td>no, with <code>url</code></td>
+<td>Upstream's checksum file (<code>{version}</code> allowed). <code>--lock</code> refuses an archive that doesn't match it.</td>
+</tr>
+<tr>
+<td><code>run</code></td>
+<td>yes</td>
+<td>What to start, relative to the package (<code>"dist/index.js"</code>) or the archive (<code>"github-mcp-server"</code>); for the python preset, the module to run with <code>python -m</code> (<code>"mcp_server_fetch"</code>).</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>no</td>
+<td>Fixed arguments after <code>run</code>: <code>["stdio"]</code>. They become <code>entrypoint.args</code> (shown in the label).</td>
+</tr>
+<tr>
+<td><code>license</code></td>
+<td>no</td>
+<td>Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file.</td>
+</tr>
+<tr>
+<td><code>include</code></td>
+<td>no</td>
+<td>Extra paths from the package or archive to ship, beyond what the preset keeps.</td>
+</tr>
+<tr>
+<td><code>exclude</code></td>
+<td>no</td>
+<td>Extra glob patterns to drop, on top of the preset's.</td>
+</tr>
+<tr>
+<td><code>base</code></td>
+<td>no</td>
+<td>Where the program's system libraries (loader, <code>libc</code>, <code>libstdc++</code>, …) come from: a Debian suite at a snapshot time, <code>"debian:trixie@20261101T000000Z"</code>. Default: the one <code>cant</code> names (<code>DEFAULT_BASE</code>), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4.</td>
+</tr>
+</tbody>
+</table>
+<p>Exactly one of <code>npm</code>, <code>pypi</code> and <code>url</code> is required.</p>
+<h3 id="33-the-label-capabilities-args-env">3.3 The label: <code>[capabilities]</code>, <code>[args]</code>, <code>[env]</code><a class="headerlink" href="#33-the-label-capabilities-args-env" title="Permanent link">&para;</a></h3>
+<p>These tables are the manifest's own, with the same fields and rules
+(<a href="../manifest/">the manifest reference</a>). They are copied into the can's manifest as written, plus the
+preset's additions listed in §5, which <code>cant build --explain</code> shows.</p>
+<p><strong>A preset never widens the label.</strong> It may set environment variables and pass <code>HOME</code>; it never
+adds file grants outside the can, network access, programs or sockets. Anything like that has to
+be written in the Canfile, where a reviewer sees it.</p>
+<p>Paths inside the can are written <code>$CAN/…</code> as in a manifest. <code>cant build</code> stages every can under
+<code>/opt/can/&lt;name&gt;/</code>, so the package is at <code>$CAN/opt/can/&lt;name&gt;/</code>.</p>
+<h3 id="34-test">3.4 <code>[test]</code><a class="headerlink" href="#34-test" title="Permanent link">&para;</a></h3>
+<p>What CI runs after pulling the built can into an empty store, on every architecture.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mcp = true</code></td>
+<td>Start the can, send MCP <code>initialize</code> and <code>tools/list</code> over stdio, and require an answer to both with at least one tool.</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td>With <code>mcp</code>: arguments to start the can with, in a new empty directory, so <code>["."]</code> gives a server that needs a directory (server-filesystem) that empty one and nothing else. Added 2026-11-29 (<code>cant</code> 0.0.11) for server-filesystem, which exits without one.</td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td>Variables for the test run only (never in the can): <code>{ GITHUB_PERSONAL_ACCESS_TOKEN = "test" }</code>.</td>
+</tr>
+<tr>
+<td><code>run</code></td>
+<td>Instead of <code>mcp</code>: arguments to run with, which must exit 0: <code>["--version"]</code>.</td>
+</tr>
+<tr>
+<td><code>grant</code></td>
+<td><code>--grant</code> options for the test run, as a user would give them: <code>["~/.kube/config"]</code>. A protected path (<code>~/.ssh</code>, <code>~/.kube</code>, …) is never granted by the manifest alone; the label names it, and the user grants it on the command line. Added 2026-12-01 (<code>cant</code> 0.0.17) for kubernetes-mcp-server.</td>
+</tr>
+<tr>
+<td><code>home</code></td>
+<td>Files for a throwaway home directory the test runs with (<code>HOME</code> points at it): relative path to contents, <code>{ ".kube/config" = "..." }</code>, for a server that won't start without its configuration. Paths must stay inside the directory. Never in the can. Added 2026-12-01 (<code>cant</code> 0.0.17) for kubernetes-mcp-server.</td>
+</tr>
+</tbody>
+</table>
+<p>A Canfile without <code>[test]</code> is refused in <code>cantainer/cans</code>.</p>
+<h3 id="35-versions-and-tags-docker-conventions">3.5 Versions and tags (Docker conventions)<a class="headerlink" href="#35-versions-and-tags-docker-conventions" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>The version is upstream's.</strong> No can-specific suffix.</li>
+<li><strong>Tags move, as with Docker Official Images:</strong> a build of <code>2.2.1</code> is pushed as <code>2.2.1</code>, <code>2.2</code>,
+  <code>2</code> and <code>latest</code> (the last three only if no newer upstream version is already published). A
+  rebuild of the same version, for example with a corrected label, replaces those tags.</li>
+<li><strong>Every build is traceable:</strong> <code>org.opencontainers.image.source</code> is the recipe's repository
+  (<code>https://github.com/cantainer/cans</code>) and <code>org.opencontainers.image.revision</code> the git commit of
+  the Canfile that built it.</li>
+<li><strong>Pin by digest.</strong> Docs and MCP configuration examples use <code>NAME@sha256:…</code> or an exact
+  version, never <code>latest</code>.</li>
+<li><strong>Why moving tags are safe enough:</strong> downgrade protection compares signed times, not version
+  strings (spec §9), so a rebuild is newer than the build it replaces. And a rebuild that asks
+  for more than the approved label is caught by the approval prompt, which shows only the
+  difference (<a href="https://github.com/cantainer/cantainer/blob/main/design/CANS.md">CANS.md</a> §5). Until signing and approval exist, the packages stay private.</li>
+</ul>
+<h2 id="4-the-generated-part-lock">4. The generated part: <code>[lock]</code><a class="headerlink" href="#4-the-generated-part-lock" title="Permanent link">&para;</a></h2>
+<p>Written by <code>cant build --lock</code>, which resolves the sources, downloads them, checks them (against
+<code>checksums</code>, npm's <code>integrity</code>, PyPI's hashes) and records:</p>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[lock.inputs]</code></td>
+<td>What the lock was made from: <code>version</code>, <code>runtime</code>, <code>source</code> and <code>license</code>, as written above the marker. <code>cant build</code> refuses a lock whose inputs differ from the human part (a <em>stale</em> lock) and <code>--explain</code> says what changed.</td>
+</tr>
+<tr>
+<td><code>[lock.runtime.&lt;arch&gt;]</code></td>
+<td><code>url</code> and <code>sha256</code> of the runtime's official archive, per architecture (not for <code>binary</code>).</td>
+</tr>
+<tr>
+<td><code>[lock.source.&lt;arch&gt;]</code></td>
+<td><code>url</code> and <code>sha256</code> of the <code>url</code> source, per architecture.</td>
+</tr>
+<tr>
+<td><code>[lock.license]</code></td>
+<td><code>url</code> and <code>sha256</code> of the <code>license</code> file, when one is given.</td>
+</tr>
+<tr>
+<td><code>[lock.npm."&lt;path&gt;"]</code></td>
+<td>One table per package in the tree, keyed by its <code>node_modules/…</code> path: <code>version</code>, <code>resolved</code> (https only), <code>integrity</code> (sha512 only), <code>license</code>, and what <code>npm ci</code> needs to rebuild the tree, spelled as npm spells them: <code>dependencies</code>, <code>optionalDependencies</code>, <code>peerDependencies</code>, <code>peerDependenciesMeta</code>, <code>optional</code>, <code>peer</code>, <code>os</code>, <code>cpu</code>, <code>bin</code>. Dependency maps are written as sub-tables (<code>[lock.npm."node_modules/x".dependencies]</code>). Keys outside <code>node_modules</code>, links and non-https sources are refused.</td>
+</tr>
+<tr>
+<td><code>[lock.pypi.&lt;arch&gt;."&lt;name&gt;"]</code></td>
+<td>One table per wheel of the tree, per architecture (native wheels differ): <code>version</code>, <code>url</code> (https only), <code>sha256</code>, <code>license</code> (the package's SPDX expression, when it gives one). Wheels only, never source distributions.</td>
+</tr>
+<tr>
+<td><code>[lock.libs.&lt;arch&gt;.&lt;package&gt;]</code></td>
+<td>The Debian packages of the program's system libraries: <code>version</code>, <code>url</code> (on snapshot.debian.org), <code>sha256</code>. None for a static program. See §4.4.</td>
+</tr>
+<tr>
+<td><code>[lock.tools.&lt;arch&gt;.&lt;package&gt;]</code></td>
+<td>The same for the tools a build runs: <code>binutils-&lt;triplet&gt;</code> (<code>strip</code>) and its libraries.</td>
+</tr>
+</tbody>
+</table>
+<p><code>[lock.inputs]</code> also records the <code>base</code>; a lock made before system libraries were pinned has
+none, reads as stale, and must be remade.</p>
+<p><strong>Checked 2026-11-29:</strong> <code>npm ci</code> accepts a <code>package-lock.json</code> rebuilt from <code>[lock.npm]</code>, and
+installs the same tree as from npm's own lock, provided the dependency edges are kept (with only
+<code>version</code>, <code>resolved</code> and <code>integrity</code>, npm installed 1 of 7 packages, the rest counting as
+unused).</p>
+<h3 id="44-system-libraries-decided-2026-11-29-plan-mcp-cansmd-51">4.4 System libraries (decided 2026-11-29, PLAN-MCP-CANS.md 5.1)<a class="headerlink" href="#44-system-libraries-decided-2026-11-29-plan-mcp-cansmd-51" title="Permanent link">&para;</a></h3>
+<p>A dynamically linked program (Node, most release binaries) needs its loader and libraries. They
+come from <strong>pinned Debian packages</strong>, never from the machine that builds the can, so a can is the
+same wherever it's built:</p>
+<ol>
+<li><strong><code>--lock</code></strong> reads the snapshot's <code>InRelease</code>, then <code>Packages</code> and <code>Contents</code> for each
+   architecture (each checked against the SHA-256 <code>InRelease</code> lists). It unpacks each
+   architecture's program and resolves its closure in a sysroot that grows one package at a
+   time: every library name still missing is looked up in <code>Contents</code>, its package is unpacked,
+   until nothing is missing. Those packages are <code>[lock.libs.&lt;arch&gt;]</code>. The program must be an ELF
+   file for that architecture, so a wrong file is refused here already.</li>
+<li><strong>A build</strong> downloads exactly the locked packages (each checked against its SHA-256), unpacks
+   them into a sysroot laid out like Debian's merged <code>/usr</code>, and <code>cant pack</code> takes the loader and
+   libraries from there only. A library missing from the sysroot is an error, never looked up on
+   the host. Each package's <code>usr/share/doc/&lt;package&gt;/copyright</code> ships in the can, and the SBOM
+   claims every library file as <code>pkg:deb/debian/&lt;package&gt;@&lt;version&gt;?arch=…&amp;distro=debian-&lt;suite&gt;</code>.</li>
+<li><strong><code>strip</code></strong> is pinned the same way (<code>binutils</code> 2.44 from the snapshot, <code>[lock.tools]</code>) and
+   runs through the snapshot's own loader inside a cant that may read only those packages and
+   write only the staging directory.</li>
+<li><strong>Sharing:</strong> cans don't layer. Every file is its own blob, so cans that use the same base
+   carry identical library files, stored and downloaded once.</li>
+</ol>
+<p>Trust: the snapshot is read over HTTPS and the indexes are checked against <code>InRelease</code>, whose
+PGP signature isn't verified yet (backlog); builds check every package against the SHA-256 in the
+lock. <code>.deb</code> files are untrusted input like any archive: only regular files are written, links are
+followed only inside their package, never created.</p>
+<h2 id="5-presets">5. Presets<a class="headerlink" href="#5-presets" title="Permanent link">&para;</a></h2>
+<p>A preset is fixed code in <code>cant build</code>, versioned with <code>canfile_version</code>. It decides the build
+steps, the files kept, and the label additions below. The additions are the lessons of packing
+real servers (<a href="https://github.com/cantainer/cantainer/blob/main/design/MCP-RUNTIMES.md">MCP-RUNTIMES.md</a>); each one has a reason.</p>
+<h3 id="nodeversion"><code>node@&lt;version&gt;</code><a class="headerlink" href="#nodeversion" title="Permanent link">&para;</a></h3>
+<ol>
+<li>The official Linux tarball from <code>nodejs.org</code> for each architecture, checked against
+   <code>SHASUMS256.txt</code>. Only <code>bin/node</code> is kept, at <code>/opt/can/&lt;name&gt;/bin/node</code>, stripped
+   (<code>--strip-all</code>, with the pinned <code>strip</code>), with its system libraries from the base (§4.4). The same archive's <code>npm</code> runs the install steps; it isn't in the can.</li>
+<li><code>--lock</code> resolves the tree with <code>npm install --package-lock-only --ignore-scripts</code> inside a
+   cant with the network (and the resolver files), but without <code>~</code>.</li>
+<li>A build downloads every package in <code>[lock.npm]</code>, checks its <code>integrity</code>, links each into the
+   staging root as a <code>.tgz</code>, rewrites the lock's <code>resolved</code> entries to those files, and runs
+   <code>npm ci --offline --ignore-scripts</code> inside a cant with <strong>no network</strong>, writing only the
+   staging directory (<code>chmod_by_path</code>, for the executable bit npm sets on <code>bin</code> scripts).
+   Install scripts never run. npm's own files (<code>package*.json</code>, <code>node_modules/.package-lock.json</code>,
+   which name the build machine's paths) and <code>node_modules/.bin</code> links are removed.</li>
+<li>Dropped from the dependencies: <code>*.map</code>, <code>*.ts</code>, <code>*.mts</code>, <code>*.cts</code>, <code>*.md</code> (about 10 of 16 MB
+   in <code>server-memory</code>). The server's own package keeps everything upstream shipped except its
+   source maps (<code>*.map</code>): a server may read its own Markdown at runtime (<code>exa-mcp-server</code> reads
+   <code>skills/*/SKILL.md</code>; found 2026-11-30). Packages nested in its <code>node_modules</code> are
+   dependencies. <code>LICENSE*</code> files are always kept.</li>
+<li>Entrypoint: <code>node</code> with <code>args = ["$CAN/opt/can/&lt;name&gt;/app/node_modules/&lt;package&gt;/&lt;run&gt;", …]</code>.</li>
+<li>Label additions: <code>env.set.OPENSSL_CONF = "/dev/null"</code> (Node reads the host's
+   <code>/etc/ssl/openssl.cnf</code> at startup and exits when it's denied), <code>env.pass = ["HOME"]</code>
+   (<code>os.homedir()</code> otherwise reads <code>/etc/passwd</code>, which is denied).</li>
+</ol>
+<h3 id="binary"><code>binary</code><a class="headerlink" href="#binary" title="Permanent link">&para;</a></h3>
+<ol>
+<li>The <code>url</code> source for each architecture, checked against the lock (and <code>checksums</code>). The file
+   name says what it is: a tar archive (<code>.tar</code>, or compressed: <code>.tar.gz</code>/<code>.tgz</code>,
+   <code>.tar.xz</code>/<code>.txz</code>, <code>.tar.bz2</code>/<code>.tbz2</code>/<code>.tbz</code>, <code>.tar.zst</code>/<code>.tzst</code>), a zip archive (<code>.zip</code>;
+   members stored or compressed with deflate, bzip2, LZMA, xz or zstd, each checked against its
+   CRC-32), one compressed program (<code>.gz</code>, <code>.xz</code>, <code>.bz2</code>, <code>.zst</code>), or anything else: the
+   program itself. Archives are unpacked with the same rules whatever their format: regular
+   files only, no links, nothing outside the destination, at most 4 GiB and 100,000 files, and
+   every member exactly the size it claims. (Formats other than <code>.tar.gz</code>, <code>.tar.xz</code> and plain
+   files: 2026-12-01, <code>cant</code> 0.0.17.)</li>
+<li><code>run</code> must be an ELF executable for that architecture. A static one runs directly; a dynamic
+   one gets its library closure from the base's pinned packages (§4.4).</li>
+<li>Stripped (<code>--strip-all</code> for executables, <code>--strip-unneeded</code> for libraries), unless the
+   archive is already stripped.</li>
+<li>The archive's license file (<code>LICENSE*</code>, <code>COPYING*</code>) is kept; if there is none, <code>license</code> is
+   required.</li>
+<li>Label additions: none.</li>
+</ol>
+<h3 id="pythonversionbuild-2026-11-30-cant-0012"><code>python@&lt;version&gt;+&lt;build&gt;</code> (2026-11-30, <code>cant</code> 0.0.12)<a class="headerlink" href="#pythonversionbuild-2026-11-30-cant-0012" title="Permanent link">&para;</a></h3>
+<ol>
+<li>CPython from <a href="https://github.com/astral-sh/python-build-standalone">python-build-standalone</a>
+   (<code>install_only_stripped</code>) for each architecture, checked against the release's <code>SHA256SUMS</code>.
+   Kept at <code>/opt/can/&lt;name&gt;/python</code>: the interpreter and the standard library, without Tcl/Tk and
+   the GUI modules, the test suite, headers, the shared <code>libpython</code> (the interpreter has it built
+   in) and pip.</li>
+<li><code>--lock</code> resolves the tree with <code>pip install --dry-run --report</code>, once per architecture with
+   pip's <code>--platform</code> (manylinux up to the base's glibc), so each gets its own native wheels.
+   pip runs inside a cant with the network (and the resolver files) but without <code>~</code>. Wheels
+   only: a package with only a source distribution is refused, since building it runs its code.</li>
+<li>A build downloads every wheel of this architecture, checks its SHA-256, and runs
+   <code>pip install --no-index --no-deps</code> inside a cant with <strong>no network</strong>, into the interpreter's
+   own <code>site-packages</code>. pip's scripts (<code>bin/</code>) are dropped. Everything is compiled to <code>.pyc</code>
+   (<code>compileall --invalidation-mode unchecked-hash</code>, with can paths), so builds are reproducible
+   and the can never writes bytecode.</li>
+<li>System libraries (§4.4) are pinned for the interpreter <strong>and every native extension</strong>,
+   CPython's and the wheels', and the can carries each extension's closure.</li>
+<li>Entrypoint: <code>python3.X</code> with <code>args = ["-s", "-P", "-B", "-m", "&lt;run&gt;", …]</code>: no user site, no
+   script directory on the path, no bytecode written. Not <code>-I</code>: <code>cant</code> passes none of your
+   <code>PYTHON*</code> variables into a can anyway, and <code>-I</code> would ignore <code>PYTHONHOME</code>.</li>
+<li>Label additions: <code>env.set.PYTHONHOME = "$CAN/opt/can/&lt;name&gt;/python"</code> (CPython finds its
+   standard library from its own path, which a can's loader hides), <code>env.pass = ["HOME"]</code>
+   (<code>os.path.expanduser</code> otherwise reads <code>/etc/passwd</code>, which is denied).</li>
+<li>The SBOM names CPython, and every wheel claims exactly the files its <code>RECORD</code> lists.</li>
+</ol>
+<h2 id="6-what-cant-build-guarantees">6. What <code>cant build</code> guarantees<a class="headerlink" href="#6-what-cant-build-guarantees" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Inputs:</strong> every byte that goes into the can was downloaded from a URL in the lock and
+  matched its hash, or comes from the runtime's own official archive matched the same way.</li>
+<li><strong>Isolation:</strong> <code>cant build</code> downloads the lock's URLs itself and checks every hash; npm and
+  pip run inside a cant with no network, writing only to the staging directory, with no access
+  to <code>~</code> (credentials, SSH keys) of whoever builds it. Only <code>--lock</code>, which resolves a new
+  dependency tree, gives npm or pip network access (still inside a cant, still without <code>~</code>);
+  its output is the lock section a reviewer sees in the PR. (Corrected 2026-11-29: an earlier
+  draft promised "network only to the lock's hosts", which <code>cant</code> can't enforce, because Landlock
+  filters ports, not hosts.)</li>
+<li><strong>Reproducibility:</strong> <code>SOURCE_DATE_EPOCH</code> is the Canfile's last commit time; file order, modes
+  and SBOM fields are deterministic. Two builds of the same Canfile on the same architecture give
+  the same digest: checked 2026-11-29 for <code>server-memory</code> on Ubuntu 26.04, including from an
+  empty cache. <strong>Across distributions too</strong> since system libraries and <code>strip</code> are pinned
+  (§4.4): checked 2026-11-29, <code>server-memory</code> built on Ubuntu 26.04 and Fedora 42 from one lock
+  has byte-identical files and tree. The SBOM names the <code>cant</code> version that built the can, so a
+  different <code>cant</code> changes that one blob. A Canfile outside git (no commit time), or with
+  uncommitted changes, builds but <code>cant build</code> says it isn't reproducible.</li>
+<li><strong>Provenance:</strong> the SBOM lists every package with its <code>purl</code> and license, and for a stripped
+  file the upstream file's digest (CycloneDX <code>pedigree</code>), so the can traces back to
+  <code>nodejs.org</code>'s published checksums.</li>
+<li><strong>The label</strong> is the human part's <code>[capabilities]</code>, <code>[args]</code> and <code>[env]</code> plus the preset's
+  documented additions, nothing else.</li>
+</ul>
+<h2 id="7-examples">7. Examples<a class="headerlink" href="#7-examples" title="Permanent link">&para;</a></h2>
+<h3 id="server-memory-node"><code>server-memory</code> (Node)<a class="headerlink" href="#server-memory-node" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"server-memory"</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"2.2.1"</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"MCP knowledge-graph memory server (stdio)"</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="k">[build]</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"node@24.22.3"</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">npm</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"@modelcontextprotocol/server-memory@2.2.1"</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"dist/index.js"</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="c1"># The npm package ships no LICENSE; the repository's is MIT.</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">license</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://raw.githubusercontent.com/modelcontextprotocol/servers/&lt;commit&gt;/LICENSE"</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="k">[capabilities]</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="n">fs</span><span class="p">.</span><span class="n">ensure_dirs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"~/.local/share/mcp-memory"</span><span class="p">]</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="k">[env]</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="n">set</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">MEMORY_FILE_PATH</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"~/.local/share/mcp-memory/memory.jsonl"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>
+<a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="k">[test]</span>
+<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>
+<a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
+<a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a><span class="k">[lock.runtime.amd64]</span>
+<a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz"</span>
+<a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a><span class="k">[lock.runtime.arm64]</span>
+<a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz"</span>
+<a id="__codelineno-2-29" name="__codelineno-2-29" href="#__codelineno-2-29"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-2-30" name="__codelineno-2-30" href="#__codelineno-2-30"></a><span class="k">[lock.license]</span>
+<a id="__codelineno-2-31" name="__codelineno-2-31" href="#__codelineno-2-31"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://raw.githubusercontent.com/modelcontextprotocol/servers/&lt;commit&gt;/LICENSE"</span>
+<a id="__codelineno-2-32" name="__codelineno-2-32" href="#__codelineno-2-32"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-2-33" name="__codelineno-2-33" href="#__codelineno-2-33"></a><span class="k">[lock.npm]</span>
+<a id="__codelineno-2-34" name="__codelineno-2-34" href="#__codelineno-2-34"></a><span class="s2">"node_modules/@modelcontextprotocol/server-memory"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"2.2.1"</span><span class="p">,</span><span class="w"> </span><span class="n">resolved</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://registry.npmjs.org/@modelcontextprotocol/server-memory/-/server-memory-2.2.1.tgz"</span><span class="p">,</span><span class="w"> </span><span class="n">integrity</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"sha512-…"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-2-35" name="__codelineno-2-35" href="#__codelineno-2-35"></a><span class="s2">"node_modules/zod"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"4.2.1"</span><span class="p">,</span><span class="w"> </span><span class="n">resolved</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://registry.npmjs.org/zod/-/zod-4.2.1.tgz"</span><span class="p">,</span><span class="w"> </span><span class="n">integrity</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"sha512-…"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-2-36" name="__codelineno-2-36" href="#__codelineno-2-36"></a><span class="c1"># … one line per package (7 in all for this server)</span>
+</code></pre></div>
+<p>The can's manifest then says, in full: run <code>node</code> on the server's <code>dist/index.js</code>; no network;
+read and write <code>~/.local/share/mcp-memory</code>; <code>MEMORY_FILE_PATH</code> and <code>OPENSSL_CONF</code> set; <code>HOME</code>
+passed. With <code>cant</code> 0.0.9 or later the recipe uses <code>fs.ensure_dirs = ["~/.local/share/mcp-memory"]</code>,
+so the directory is created on first run; before that it had to exist already.</p>
+<h3 id="github-mcp-server-go-static"><code>github-mcp-server</code> (Go, static)<a class="headerlink" href="#github-mcp-server-go-static" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github-mcp-server"</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"2.3.0"</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GitHub's MCP server (stdio)"</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="k">[build]</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"binary"</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">arch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">amd64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"x86_64"</span><span class="p">,</span><span class="w"> </span><span class="n">arm64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"arm64"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">checksums</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt"</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github-mcp-server"</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"stdio"</span><span class="p">]</span>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="k">[capabilities]</span>
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="w">   </span><span class="c1"># unrestricted until host limits exist (CANS.md, Decision A)</span>
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="c1"># No grant for CA certificates: the host's trust store is in every cant's runtime base (§8).</span>
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>
+<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="k">[env]</span>
+<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="n">pass</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"GITHUB_PERSONAL_ACCESS_TOKEN"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_HOST"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_TOOLSETS"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_MCP_*"</span><span class="p">]</span>
+<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>
+<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="k">[test]</span>
+<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="n">env</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"test"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a>
+<a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
+<a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a><span class="k">[lock.source.amd64]</span>
+<a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_x86_64.tar.gz"</span>
+<a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="k">[lock.source.arm64]</span>
+<a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_arm64.tar.gz"</span>
+<a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+</code></pre></div>
+<p>What is known (2026-11-29, from the release archive, not from running it): the archive holds
+<code>github-mcp-server</code> (a static Go executable, 28 MB on arm64), <code>LICENSE</code> (MIT) and <code>README.md</code>;
+the binary reads <code>GITHUB_PERSONAL_ACCESS_TOKEN</code> and <code>GITHUB_MCP_*</code> variables. <strong>Not yet
+verified:</strong> that it starts in a can, which files it reads (CA certificates, a config file in
+<code>~</code>), and whether <code>tools/list</code> answers with a dummy token and no network. Phase 5 runs it.</p>
+<h2 id="8-decisions-2026-11-29">8. Decisions (2026-11-29)<a class="headerlink" href="#8-decisions-2026-11-29" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>CA certificates:</strong> the host's public trust store becomes part of the runtime base every
+   cant may read, like locale and time-zone data (a <code>cant-launch</code> change with a SECURITY.md
+   note). Rejected: a grant in every label (noise in every network can) and a CA list bundled in
+   each can (goes stale, and ignores the company CAs a host trusts).</li>
+<li><strong>Versions and tags:</strong> Docker conventions (§3.5). Rejected: <code>VERSION-REVISION</code> tags.</li>
+<li><strong>Preset additions are shown</strong> by <code>cant build --explain</code> and <code>cant inspect</code>, under "added by
+   the node preset" (or <code>binary</code>, <code>python</code>).</li>
+</ol>
+
+
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../manifest/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Manifest">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Manifest
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../can-format/" class="md-footer__link md-footer__link--next" aria-label="Next: Can format">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Can format
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Cantainer is dual-licensed under MIT and Apache-2.0.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+    <a href="https://github.com/cantainer/cantainer" target="_blank" rel="noopener" title="Cantainer on GitHub" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["announce.dismiss","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.suggest","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>
