@@ -64,7 +64,7 @@ extra:
   site_root: https://cantainer.github.io/cantainer/
   # Search console ownership checks (design/RELEASING.md, "Documentation"); empty until set.
   google_site_verification: i77BcKjpKR5vvDr7QvJiDaJN9hOBn8oI8Q4DK7Lju7s
-  bing_site_verification: ""
+  bing_site_verification: F77EA53BF6FA441C93AB434E7601EEE0
   # "dev" on main; a release build gets its version from scripts/docs/publish.py, through the
   # environment, so publishing never needs an edited (dirty) tree.
   cant_version: !ENV [CANT_DOCS_VERSION, dev]
