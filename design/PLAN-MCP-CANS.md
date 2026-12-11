@@ -1000,6 +1000,186 @@ replacing weights at run time; Python in the core; a separate AI repository or a
 GPU access by opening host devices wholesale or loosening the sandbox; treating model output as
 authorization.
 
+## Phase 14: Can Hub, a catalog of cans at no cost (maintainer, 2026-12-11)
+
+**Goal.** People and agents can discover, inspect, approve and run a published can within
+seconds: `canx search postgres`, `canx info server-memory`, `canx server-memory`. A contributor
+publishes a new can by opening a PR with a Canfile. Anyone can run a catalog of their own: a
+static JSON file anywhere, cans in their own OCI registry. The official ecosystem costs $0 to
+host and run, within GitHub's allowances for public repositories: no website, backend,
+database, paid service or self-hosted registry. Can Hub is an open catalog format plus
+discovery commands, not a marketplace.
+
+**What exists to reuse (read 2026-12-11).**
+- `cantainer/cans` (public): 16 recipes in `recipes/<name>/Canfile`. `build.yml`, `can.yml` and
+  `pack.yml` build, test (also through `canx`), sign (cosign keyless) and push to
+  `ghcr.io/cantainer/<name>`. The GHCR packages are **private until Phase 10.3** (licensing).
+- A Canfile already gives the name, version, description, license (`[build] license`,
+  `[lock.license]`), the upstream source (`npm`/`pypi`/`url` in `[build]`, `[lock.inputs]
+  source`), the capabilities and the test. A pushed can adds the digest, the architectures, a
+  CycloneDX SBOM layer (`cant-pack` layout) and its signature.
+- `cant pull` verifies Sigstore bundles against `policy.toml` (built-in rule: `ghcr.io/cantainer/*`
+  signed by the cans `build.yml` on main), and records the signer. `cant run`/`canx` require
+  approval of the rights (Phase 11.3). `cant inspect REF` shows the pin, signer, verdict and
+  the rights in plain words (10.2).
+- `canx` (`crates/cantainer/src/canx.rs`): a short name is a can in `DEFAULT_NAMESPACE`
+  (`ghcr.io/cantainer`), hardcoded "so a short name can't be pointed at another registry". Any
+  other registry needs a full reference.
+- The docs site (Zensical, versioned with mike, on GitHub Pages) already makes a sitemap,
+  canonical URLs, `llms.txt`/`llms-full.txt`, and submits to IndexNow when a release takes
+  `latest`.
+- No command prints JSON yet.
+
+**Principles (from the brief, and how they meet this design).**
+- **A catalog is untrusted metadata.** It helps people find things. It never grants rights,
+  never establishes trust in a publisher, and never changes what a name resolves to. Trust
+  comes only from what exists today: the can's signature checked against `policy.toml`, the
+  digest pin, and the approval prompt. What a catalog says about a can's rights, signer or
+  digest is shown as *claimed* until the can is pulled, then checked against the verified can.
+  A mismatch is reported and the catalog entry is marked as wrong.
+- **Short names stay in one namespace.** `canx NAME` keeps meaning `ghcr.io/cantainer/NAME`. A
+  third-party catalog's cans are run by their full reference (or as `SOURCE/NAME`, decided in
+  14.1), never as a bare short name. A catalog can't shadow an official name, and adding a
+  source doesn't make its registry trusted: that still takes a `policy.toml` rule, which the
+  user writes (dependency confusion and impersonation).
+- **Generated, not hand-written.** The README table, `index.json` and the can pages are all
+  generated from the Canfiles and the verified pushed cans, in CI.
+- **Minimal.** Python standard library or Rust code already in the workspace. No new services,
+  and dependencies only if 14.1 shows they are needed.
+
+**Prerequisite.** Phase 10.3 (licensing: sources of GPL/LGPL parts as referrers, licenses in
+the SBOM). That step is what makes the GHCR packages public. The catalog lists only cans anyone
+can pull, so it goes live with or after 10.3. Steps 14.1-14.3 can be built before then and
+tested against a private catalog.
+
+**Steps** (propose each before building it; each with tests, `dev/check.sh`, CI green and docs):
+- [ ] 14.1 **Research and design** → `design/CAN-HUB.md`, the format in `spec/catalog-format.md`.
+  - **Catalog format v1** (`catalog_version = 1`): the publisher's name and its registry
+    namespace, then one entry per can with:
+    - name, description, version and tags;
+    - digest for each tag, and architectures;
+    - category and keywords;
+    - upstream project and license (SPDX);
+    - rights summary (network, hosts, files, exec), derived from the can's config;
+    - signer identity as the publisher claims it;
+    - SBOM reference;
+    - availability, and when the entry was generated.
+
+    Limits: a size cap, length caps on fields, and a required order. Unknown fields are
+    ignored; an unknown major version is refused.
+  - **Where `index.json` lives.** One option is a GitHub Pages URL of `cantainer/cans`, fetched
+    over HTTPS with ETag. The other is an OCI artifact (`ghcr.io/cantainer/catalog`) pulled and
+    signature-checked with the code that exists. Recommendation: HTTPS for sources, because any
+    publisher can host a file. The official index is also signed (a cosign bundle next to it),
+    so `canx` can say the index came from the cans CI. The signature never makes the index
+    trusted.
+  - **Name clashes with `canx NAME`.** `search`, `list`, `info` and `source` are also possible
+    can names. Proposal:
+    - these words, plus `help`, `run`, `x` and `update`, become reserved names in the official
+      namespace; the cans CI refuses them, and no current recipe uses them;
+    - `canx -- NAME` runs a can whatever its name;
+    - the same commands are under `cant` (`cant search`, …) for scripts.
+
+    Verify the cost of each alternative before deciding.
+  - **Metadata the Canfile lacks:** category, keywords, upstream homepage. Either optional
+    `[about]` fields in the Canfile (before Phase 9 freezes the format) or a `catalog.toml` in
+    `cans`. Recommendation: `[about]` in the Canfile, so a PR stays one file.
+  - **Where the can pages live.** The docs are versioned per cant release, but the catalog
+    changes whenever a can is published. Options:
+    - an unversioned `/cantainer/cans/` section written as root files by
+      `scripts/docs/publish.py`;
+    - pages generated from the index at every docs build.
+
+    Recommendation: the unversioned section, regenerated by a `repository_dispatch` from the
+    cans CI, with canonical URLs, the sitemap, `llms.txt` and IndexNow.
+  - **Threat model** (in CAN-HUB.md):
+    - catalog poisoning: wrong digests, rights or signers;
+    - typosquatting near official names: an edit-distance check in the cans CI;
+    - a third-party name that matches an official one;
+    - terminal escape sequences in descriptions: printed text is sanitised;
+    - huge or slow catalogs;
+    - HTTP downgrade: sources are HTTPS only;
+    - a stale cache;
+    - a compromised source used to steer agents.
+  - **External ecosystems**, each checked against its own current documentation:
+    - Artifact Hub: does an OCI artifact kind fit cans, and how does `artifacthub-repo.yml`
+      work?
+    - the official MCP Registry: does its `server.json` accept OCI packages that aren't Docker
+      images, and is there namespace verification for `io.github.cantainer/*`?
+    - Glama;
+    - the MCP clients' own directories.
+
+    Record what is eligible and what each would need.
+- [ ] 14.2 **The official catalog in `cantainer/cans`.**
+  - `cant inspect --json` (and `--json` where 14.3 needs it): the verified facts about a can, in
+    a stable, documented shape.
+  - After a successful push, a CI job:
+    - pulls each can with signature verification;
+    - builds `index.json` from the Canfiles plus `cant inspect --json`, so rights, digests and
+      the signer come from the verified can and not from the Canfile;
+    - signs it;
+    - publishes it;
+    - regenerates the README catalog table.
+
+    It runs from main only, with one writer at a time. Fork PRs never get publishing
+    permissions.
+  - Tests: the generator on fixture cans; a can whose Canfile and pushed rights differ is
+    refused.
+- [ ] 14.3 **Discovery in the CLI** (`cant`, and `canx` as the short form):
+  - commands: `canx search QUERY`, `canx list`, `canx info NAME`, `canx source add URL [--name
+    N]`, `canx source list`, `canx source remove N`;
+  - the official source is built in and can't be removed or replaced;
+  - the cache lives in `~/.cache/cantainer/catalogs/`. `--offline` uses only the cache;
+    otherwise the cache is refreshed when older than a set age, and the cache's age is always
+    shown;
+  - filters: `--category`, `--no-network`, `--network hosts|any`, `--arch`, `--source`;
+  - `--json` on all of them, with a documented schema for agents;
+  - `canx info` shows the catalog's claims, labelled as claimed. `--verify` pulls the can
+    without running it and shows the verified rights, using `cant inspect`'s label and marking
+    any differences;
+  - running a can is unchanged: its pin, signature check and approval prompt;
+  - tests: the parser, with hostile input (size, escapes, versions), the cache, offline mode,
+    the filters, names that clash, and a poisoned entry detected on `--verify`;
+  - coverage reported before and after.
+- [ ] 14.4 **Can pages on the docs site.**
+  - One page per can: what it is, the rights in plain words, how to run it (`canx`, plus a
+    config snippet for MCP clients), versions, digest, signer, license, upstream and SBOM.
+  - An index page with categories.
+  - Canonical URLs, descriptions of at most 160 characters, sitemap, `llms.txt`, and IndexNow
+    when the catalog changes.
+  - Docs pages link to the catalog: `docs/mcp/`, `canx.md` and the comparisons.
+- [ ] 14.5 **Contributing a can.** In `cantainer/cans`:
+  - a PR template, `CONTRIBUTING.md` with acceptance criteria, and example Canfiles;
+  - a PR workflow that validates the recipe: the Canfile schema, reserved names and lookalikes,
+    the license, a build without secrets, the `[test]` checks, and the rights diff shown in the
+    PR;
+  - merging is the maintainer's review, and publishing happens on main.
+- [ ] 14.6 **Third-party catalogs.**
+  - A publisher guide: a static `index.json`, cans in any OCI registry, signing, and the
+    `policy.toml` rule users add.
+  - A reusable workflow, or `cant catalog build`, so a publisher can generate the same index.
+  - Tested end to end with a second catalog in a test repository; the maintainer chooses where.
+- [ ] 14.7 **Submissions to external directories** chosen in 14.1. Each needs the maintainer's
+  OK before any external PR or listing.
+- [ ] 14.8 **Release and migration.** Nothing breaks: `canx NAME` and full references work as
+  before. Reserved names are documented. The CHANGELOG, `docs/canx.md` and the reference pages
+  are updated, plus a migration note for anyone whose can uses a reserved name.
+
+**Decisions for the maintainer (at 14.1's review).**
+1. Where the index lives: HTTPS on Pages, or an OCI artifact, or both.
+2. Reserved names, or a different way to tell commands apart from cans.
+3. `[about]` in the Canfile, or a separate catalog file.
+4. Can pages unversioned under `/cantainer/cans/`, or inside the versioned docs.
+5. How third-party cans are named on the command line: a full reference only, or `SOURCE/NAME`.
+6. Where Phase 14 sits relative to Phases 7, 8, 12 and 13, given that it waits on 10.3 to go
+   public.
+
+**Rejected up front (brief).**
+- Any hosted backend, database, search service or self-hosted registry.
+- Trust or rights derived from catalog contents.
+- Third-party names that shadow official short names.
+- A separate website outside the docs site.
+
 ## Backlog touched by this plan
 
 - **`--approve-if-within` from protected locations only**: done in 11.4b (0.0.26).
