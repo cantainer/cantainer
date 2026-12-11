@@ -35,7 +35,9 @@ python() {
 setup() {
   if [ ! -x "$venv/bin/zensical" ] || [ requirements-docs.txt -nt "$venv/.stamp" ] ||
      [ requirements-mike.txt -nt "$venv/.stamp" ]; then
-    "$(python)" -m venv "$venv"
+    local py
+    py=$(python) || exit 1   # its exit only leaves the $(...) subshell
+    "$py" -m venv "$venv"
     "$venv/bin/pip" install --quiet --require-hashes -r requirements-docs.txt
     "$venv/bin/pip" install --quiet --no-deps -r requirements-mike.txt
     touch "$venv/.stamp"

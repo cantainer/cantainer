@@ -243,6 +243,15 @@ sitemap reaches search engines through their consoles instead:
 2. [Bing Webmaster Tools](https://www.bing.com/webmasters): import from Google Search Console,
    or add the site with the meta tag method (`extra.bing_site_verification`) and submit the
    same sitemap.
+3. **IndexNow** (Bing, Yandex, Seznam, Naver and the other engines that take part; not
+   Google): when a release takes `latest`, `docs-publish.yml`'s deploy job runs
+   `scripts/docs/indexnow.py`, which submits the root sitemap's `/latest/` URLs to
+   `api.indexnow.org`. The key is `extra.indexnow_key` in `mkdocs.yml` (not a secret: the site
+   serves it as `<site_root><key>.txt`, which `publish.py` writes, so it covers every URL under
+   `/cantainer/`). A refusal is a warning in the run, never a failure. To submit by hand after
+   a correction: `python3 scripts/docs/indexnow.py --sitemap <gh-pages checkout>/sitemap.xml`
+   (`--dry-run` prints the request). To change the key, replace `extra.indexnow_key` and
+   publish. Submissions show up in Bing Webmaster Tools under IndexNow.
 
 The robots policy (search engines, AI search assistants and AI training crawlers all allowed)
 is in `scripts/docs/publish.py` (`ROBOTS`), with how to exclude training crawlers.

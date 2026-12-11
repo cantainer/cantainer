@@ -18,6 +18,8 @@ VERSION is `dev` (built from main) or a release version such as 0.0.28 or 0.1.0-
   canonical ones; nothing before the first release), and robots.txt (ROBOTS below). A crawler
   reads robots.txt only at a domain's root, so it takes effect with a custom domain; until
   then, submit the sitemap in the search consoles (design/RELEASING.md, "Documentation").
+  With extra.indexnow_key set, the root also serves <key>.txt, the IndexNow key file
+  (scripts/docs/indexnow.py).
 
 Needs git, and mike and zensical on PATH (dev/docs.sh setup). Python standard library only.
 """
@@ -79,9 +81,19 @@ def verification_tags():
     return tags
 
 
+def indexnow_key():
+    """extra.indexnow_key from mkdocs.yml, or None."""
+    with open("mkdocs.yml", encoding="utf-8") as f:
+        m = re.search(r"^\s*indexnow_key:\s*\"?([0-9a-f]{8,128})\"?\s*$", f.read(), re.M)
+    return m.group(1) if m else None
+
+
 def root_files(branch, root, latest_version):
     """{name: text} for the site's root, from the version `latest` points to."""
     files = {"robots.txt": ROBOTS.format(root=root)}
+    key = indexnow_key()
+    if key:
+        files[f"{key}.txt"] = key + "\n"
     # The root page is mike's redirect; the consoles check it for their ownership tags.
     page = git("show", f"{branch}:index.html", check=False)
     tags = verification_tags()
@@ -109,7 +121,7 @@ def commit_root_files(branch, files):
                     f.write(text)
             git("-C", wt, "add", *files)
             if git("-C", wt, "diff", "--cached", "--quiet", check=False).returncode != 0:
-                git("-C", wt, "commit", "--quiet", "-m", "Site root: robots.txt, sitemap.xml, llms.txt")
+                git("-C", wt, "commit", "--quiet", "-m", "Site root: robots.txt, sitemap.xml, llms.txt, IndexNow key")
         finally:
             git("worktree", "remove", "--force", wt)
 

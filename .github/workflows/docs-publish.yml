@@ -168,3 +168,29 @@ jobs:
             sleep 15
           done
           echo "::error::$URL$VERSION/ doesn't serve version $VERSION"; exit 1
+      # A release that took `latest` changed the canonical pages: tell the IndexNow engines
+      # (Bing and others; Google reads the sitemap). Only warns on failure.
+      - name: Does this version hold latest?
+        id: latest
+        if: steps.pages.outputs.on == 'true' && env.VERSION != 'dev'
+        run: |
+          held=$(jq -r 'map(select(.aliases | index("latest"))) | .[0].version // ""' versions.json)
+          echo "held=$([ "$held" = "$VERSION" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.latest.outputs.held == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            mkdocs.yml
+            scripts/docs
+          sparse-checkout-cone-mode: false
+      - name: IndexNow
+        if: steps.latest.outputs.held == 'true'
+        run: |
+          if [ -f src/scripts/docs/indexnow.py ]; then
+            python3 src/scripts/docs/indexnow.py --config src/mkdocs.yml --sitemap sitemap.xml
+          else
+            echo "$REF has no scripts/docs/indexnow.py; nothing submitted"
+          fi

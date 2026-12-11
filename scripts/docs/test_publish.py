@@ -131,6 +131,9 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.remote_json(), {"dev": []})
         self.assertEqual(self.root_target(), "dev")
         self.assertIn("Allow: /", self.show("robots.txt"))
+        key = publish.indexnow_key()
+        if key:  # the IndexNow key file, at the root so it covers every version
+            self.assertEqual(self.show(f"{key}.txt"), key + "\n")
         # The search consoles' ownership tag is on the root page too (mike's redirect).
         if "google_site_verification: i" in (self.repo / "mkdocs.yml").read_text():
             self.assertIn('<meta name="google-site-verification"', self.show("index.html"))

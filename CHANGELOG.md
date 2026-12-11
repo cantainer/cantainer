@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- The documentation site tells IndexNow search engines (Bing and others) when a release
+  updates its pages.
+
 ## [0.0.28] - 2026-12-10
 
 ### Added
