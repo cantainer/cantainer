@@ -1,8 +1,6 @@
 ---
 description: >-
-  What a cant may do and how each right is granted: files and the powerbox, protected paths,
-  the network and host allow lists, Unix sockets, running other programs, environment
-  variables, and the runtime base every cant gets.
+  What a cant may do and how each right is granted: files and the powerbox, protected paths, network and host allow lists, sockets, exec and environment.
 ---
 
 # Permissions

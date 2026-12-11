@@ -1,6 +1,6 @@
 ---
 description: >-
-  Reference for the cant manifest: entrypoint, arguments and the powerbox, filesystem, network, Unix socket and exec capabilities, environment, protected paths and validation.
+  Reference for the cant manifest: entrypoint, arguments and the powerbox, files, network, Unix sockets, exec, environment and validation.
 ---
 
 # Manifest format

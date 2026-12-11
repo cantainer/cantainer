@@ -1,6 +1,6 @@
 ---
 description: >-
-  Pack, push, pull and run cans: distribute executables as OCI artifacts with their libraries and permissions, signed with Sigstore, checked against a trust policy and approved before they run.
+  Pack, push, pull and run cans: executables shipped as OCI artifacts with their libraries and permissions, signed, checked and approved before they run.
 ---
 
 # Using cans

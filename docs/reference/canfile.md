@@ -1,6 +1,6 @@
 ---
 description: >-
-  Reference for the Canfile, the recipe cant build makes a reproducible can from: sources pinned by hash, Node, Python and binary presets, the label, tests and the lock.
+  Reference for the Canfile, the recipe cant build turns into a reproducible can: pinned sources, Node, Python and binary presets, label, tests, lock.
 ---
 
 # The Canfile

@@ -4,8 +4,7 @@
 site_name: Cantainer
 site_url: https://cantainer.github.io/cantainer/
 site_description: >-
-  Cantainer runs each Linux executable with only the files, network and programs it declares,
-  enforced by the kernel with Landlock and seccomp. No daemon, no root.
+  Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 site_author: The Cantainer authors
 copyright: Cantainer is dual-licensed under MIT and Apache-2.0.
 repo_url: https://github.com/cantainer/cantainer

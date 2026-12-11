@@ -84,10 +84,28 @@ def cell(text):
     return text.replace("|", "\\|")
 
 
+def meta_description(command, about, low=25, high=160):
+    """The page's meta description, low-high characters: the help text without backticks,
+    cut after its last whole sentence (or clause) that fits, or to whole words; a text too
+    short gets the command's name in front."""
+    text = " ".join(about.replace("`", "").split())
+    if len(text) < low:
+        text = f"{command}: {text}"
+    if len(text) <= high:
+        return text
+    ends = [m.end() for m in re.finditer(r"[.:;](?=\s)", text[: high + 1])
+            if not re.search(r"\b(e\.g|i\.e|etc)\.$", text[: m.end()])]
+    ends = [e for e in ends if e >= low]
+    if ends:
+        return text[: ends[-1]].rstrip(":;") + ("" if text[ends[-1] - 1] == "." else ".")
+    return text[: high - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
 def page(node, version):
+    description = meta_description(node["command"], node["about"] or node["command"])
     out = [
         "---",
-        f"description: {json.dumps(node['about'] or node['command'])}",
+        f"description: {json.dumps(description)}",
         "---",
         "",
         f"# `{node['command']}`",

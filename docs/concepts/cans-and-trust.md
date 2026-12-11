@@ -1,8 +1,6 @@
 ---
 description: >-
-  Cans: programs packed with their libraries and permissions as OCI artifacts, stored by
-  content digest, signed with Sigstore, accepted by a trust policy, and run only once their
-  label is approved.
+  Cans are programs packed with their libraries and permissions as OCI artifacts, signed with Sigstore and run only once their label is approved.
 ---
 
 # Cans and trust

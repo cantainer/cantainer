@@ -1,7 +1,6 @@
 ---
 description: >-
-  Cantainer's architecture: the crates, how a run is set up, how a can is pulled and verified,
-  the content-addressed store, and the supervisor and proxy for watched and networked cants.
+  Cantainer's architecture: the crates, how a run is set up, how cans are pulled and verified, the content-addressed store, the supervisor and proxy.
 ---
 
 # Architecture

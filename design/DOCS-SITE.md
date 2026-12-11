@@ -237,7 +237,11 @@ This is the largest stage. Each page is written against the code and tests, not 
 
 ### D6: discoverability
 - **Page metadata:** each page has a `description` in its front matter, which becomes the meta
-  description. Open Graph tags and `banner.png` go in `overrides/main.html`, with JSON-LD for
+  description: 25-160 characters (Bing's site scan flags others; search engines show about
+  160), checked by `dev/docs.sh check` (scripts/docs/check-descriptions.py). The CLI
+  reference's come from the help text, cut to its first sentence by scripts/docs/cli.py. The
+  site's root is a redirect page of our own (publish.py) with a canonical link to `latest/`;
+  Bing reports it as "an alternate version", which is intended. Open Graph tags and `banner.png` go in `overrides/main.html`, with JSON-LD for
   `SoftwareApplication` (Linux, MIT/Apache-2.0, the repository and download URLs) and
   `Organization`.
 - **Indexing:**

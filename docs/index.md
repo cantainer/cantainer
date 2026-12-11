@@ -1,9 +1,7 @@
 ---
 title: Run Linux executables with least privilege
 description: >-
-  Cantainer is an open-source Linux runtime that runs each executable with only the files,
-  network and programs it declares, enforced by the kernel. For sandboxing command-line tools,
-  MCP servers and AI agents' tools. No daemon, no root.
+  Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by the kernel. No daemon, no root.
 ---
 
 # Cantainer

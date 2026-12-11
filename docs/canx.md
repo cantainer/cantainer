@@ -1,7 +1,6 @@
 ---
 description: >-
-  canx runs published cans by name, like npx or uvx but signed, pinned and confined. How it
-  differs from cant run, npx and uvx, and how to install it from npm or PyPI.
+  canx runs published cans by name, like npx or uvx but signed, pinned and confined. How it differs and how to install it from npm or PyPI.
 ---
 
 # canx, npm and PyPI

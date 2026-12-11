@@ -1,8 +1,6 @@
 ---
 description: >-
-  How to sandbox MCP servers without Docker: run each server as a can with only the files,
-  hosts and secrets it declares, enforced by the Linux kernel. Setup for Claude Code and other
-  MCP clients.
+  Sandbox MCP servers without Docker: run each server as a can with only the files, hosts and secrets it declares. Setup for Claude Code and other clients.
 ---
 
 # MCP servers in a can

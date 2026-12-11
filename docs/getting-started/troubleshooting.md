@@ -1,7 +1,6 @@
 ---
 description: >-
-  What cant check and cant's refusals mean, and how to fix the common ones: Landlock missing,
-  user namespaces restricted on Ubuntu or in Docker, permission denied inside a cant.
+  What cant check and cant's refusals mean and how to fix them: Landlock missing, user namespaces restricted, permission denied inside a cant.
 ---
 
 # Troubleshooting
