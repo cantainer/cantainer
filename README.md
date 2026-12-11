@@ -9,6 +9,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/cantainer.svg)](#license)
 [![Linux ≥ 6.2](https://img.shields.io/badge/linux-%E2%89%A5%206.2-blue)](#install)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
+[![Docs](https://img.shields.io/badge/docs-cantainer.github.io-a3e635)](https://cantainer.github.io/cantainer/)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-red)](SECURITY.md)
 
 **By default, you can't.**
@@ -64,17 +65,17 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 
 | You use | Install with |
 |---|---|
-| Debian, Ubuntu | `sudo apt-get install cantainer` after [adding the APT repository](docs/getting-started/install.md#debian-and-ubuntu-apt) |
-| Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](docs/getting-started/install.md#fedora-rhel-opensuse-rpm) |
+| Debian, Ubuntu | `sudo apt-get install cantainer` after [adding the APT repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#debian-and-ubuntu-apt) |
+| Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#fedora-rhel-opensuse-rpm) |
 | Homebrew (Linux, WSL) | `brew install cantainer/tap/cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` |
-| npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](docs/getting-started/install.md#npm)) |
-| PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](docs/getting-started/install.md#pypi)) |
-| a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](docs/getting-started/install.md#container-image)) |
-| anything else | a signed [static binary](docs/getting-started/install.md#static-binary) |
+| npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](https://cantainer.github.io/cantainer/latest/getting-started/install/#npm)) |
+| PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](https://cantainer.github.io/cantainer/latest/getting-started/install/#pypi)) |
+| a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](https://cantainer.github.io/cantainer/latest/getting-started/install/#container-image)) |
+| anything else | a signed [static binary](https://cantainer.github.io/cantainer/latest/getting-started/install/#static-binary) |
 
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.
-On macOS, use a Linux VM. Details: [docs/getting-started/install.md](docs/getting-started/install.md).
+On macOS, use a Linux VM. Details: [Install](https://cantainer.github.io/cantainer/latest/getting-started/install/).
 
 ## MCP servers in a can
 
@@ -88,22 +89,22 @@ and the kernel holds it to that: GitHub's server reaches only `api.github.com` a
 hosts, so your token can't go anywhere else. Recipes for sixteen servers are in
 [cantainer/cans](https://github.com/cantainer/cans); the published cans are private for now, and
 `cant build` makes the identical can from a recipe.
-[MCP servers in a can](docs/mcp/index.md) shows how to use them with Claude Code and other
+[MCP servers in a can](https://cantainer.github.io/cantainer/latest/mcp/) shows how to use them with Claude Code and other
 clients.
 
 ## Documentation
 
-The [documentation](docs/index.md) covers everything else:
+The [documentation](https://cantainer.github.io/cantainer/latest/) covers everything else:
 
-- [Your first cant](docs/getting-started/first-cant.md), a ten-minute tutorial, and
-  [your first can](docs/getting-started/first-can.md)
-- [How it works](docs/concepts/index.md) and [permissions](docs/concepts/permissions.md)
-- [Sandboxing a command-line tool](docs/guides/write-a-manifest.md),
-  [using cans](docs/guides/using-cans.md), [AI agents](docs/agents/index.md)
-- Reference: [the manifest](docs/reference/manifest.md), [the Canfile](docs/reference/canfile.md),
+- [Your first cant](https://cantainer.github.io/cantainer/latest/getting-started/first-cant/), a ten-minute tutorial, and
+  [your first can](https://cantainer.github.io/cantainer/latest/getting-started/first-can/)
+- [How it works](https://cantainer.github.io/cantainer/latest/concepts/) and [permissions](https://cantainer.github.io/cantainer/latest/concepts/permissions/)
+- [Sandboxing a command-line tool](https://cantainer.github.io/cantainer/latest/guides/write-a-manifest/),
+  [using cans](https://cantainer.github.io/cantainer/latest/guides/using-cans/), [AI agents](https://cantainer.github.io/cantainer/latest/agents/)
+- Reference: [the manifest](https://cantainer.github.io/cantainer/latest/reference/manifest/), [the Canfile](https://cantainer.github.io/cantainer/latest/reference/canfile/),
   [the can format](spec/can-format.md)
-- [Security](docs/security/index.md): the threat model and known limitations
-- [Comparisons](docs/comparisons/index.md) with Docker, bubblewrap, Firejail, Nix and others
+- [Security](https://cantainer.github.io/cantainer/latest/security/): the threat model and known limitations
+- [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/) with Docker, bubblewrap, Firejail, Nix and others
 
 Design decisions and plans are in [design/](design/ARCHITECTURE.md);
 [VISION](design/VISION.md) is where this is going: a Linux where every command is a cant.
