@@ -16,6 +16,45 @@
         <loc>https://cantainer.github.io/cantainer/dev/comparisons/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/agent-sandboxes/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/app-formats/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/bubblewrap/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/docker/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/landrun/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/mcp-runners/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/methodology/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/nix-guix/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/npx-uvx/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/podman/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/sandlock/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/wasm/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/comparisons/whalebrew/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/dev/concepts/</loc>
       </url>
       <url>
