@@ -18,6 +18,18 @@ fn log() -> (Log, Lines) {
 }
 
 /// An echo server; returns its address.
+/// A loopback port that refuses connections, reserved while the returned socket lives: bound
+/// but never listening. (Binding a listener and dropping it frees the port, and a test running
+/// in parallel may take it before it is used.)
+fn closed_port() -> (rustix::fd::OwnedFd, SocketAddr) {
+    use rustix::net::{AddressFamily, SocketType, bind, getsockname, socket};
+    let fd = socket(AddressFamily::INET, SocketType::STREAM, None).expect("socket");
+    let any: SocketAddr = "127.0.0.1:0".parse().expect("addr");
+    bind(&fd, &any).expect("bind");
+    let addr = SocketAddr::try_from(getsockname(&fd).expect("getsockname")).expect("inet");
+    (fd, addr)
+}
+
 fn echo() -> SocketAddr {
     let l = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = l.local_addr().expect("addr");
@@ -225,10 +237,7 @@ fn lookups_and_connections_that_fail() {
         Ok(Vec::new())
     });
     // A port nothing listens on.
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        l.local_addr().expect("addr")
-    };
+    let (_reserved, closed) = closed_port();
     let refused = resolver(vec![closed], Arc::new(AtomicUsize::new(0)));
     let mut r = rules(&["a.example.com"]);
     r.limits.dns = Duration::from_millis(100);
@@ -392,10 +401,7 @@ fn chaining_through_an_upstream_proxy() {
             .contains("502")
     );
     wait_for(&lines, "upstream answered 407");
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .expect("bind")
-        .local_addr()
-        .expect("addr");
+    let (_reserved, closed) = closed_port();
     r.upstream = Some(Upstream {
         kind: Kind::Http,
         host: closed.ip().to_string(),
@@ -630,10 +636,7 @@ fn an_ip_the_user_named_is_dialled_without_a_lookup() {
 fn loopback_ports_are_forwarded_to_the_first_target_that_accepts() {
     let target = echo();
     // A closed port first: the forwarder moves on to the next target.
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        l.local_addr().expect("addr")
-    };
+    let (_reserved, closed) = closed_port();
     let l = TcpListener::bind("127.0.0.1:0").expect("bind");
     let at = l.local_addr().expect("addr");
     forward(l, vec![closed, target], Limits::default());
