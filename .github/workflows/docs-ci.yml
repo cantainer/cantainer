@@ -82,6 +82,6 @@ jobs:
         with:
           args: >-
             --no-progress --max-retries 4 --retry-wait-time 10 --accept 200,206,429
-            --exclude-path docs/reference/cli
+            --exclude-path docs/reference/cli --exclude '/docs/reference/cli/'
             'docs/**/*.md' README.md
           fail: true
