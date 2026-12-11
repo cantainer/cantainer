@@ -24,6 +24,7 @@ VERSION is `dev` (built from main) or a release version such as 0.0.28 or 0.1.0-
 Needs git, and mike and zensical on PATH (dev/docs.sh setup). Python standard library only.
 """
 import argparse
+import html
 import json
 import os
 import re
@@ -88,19 +89,50 @@ def indexnow_key():
     return m.group(1) if m else None
 
 
+def site_description():
+    """site_description from mkdocs.yml (a folded `>-` block or one line), as one line."""
+    with open("mkdocs.yml", encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r"^site_description:[ \t]*>-?[ \t]*\n((?:[ \t]+\S.*\n)+)", text, re.M)
+    if m:
+        return " ".join(line.strip() for line in m.group(1).splitlines())
+    m = re.search(r"^site_description:[ \t]*(\S.*)$", text, re.M)
+    return m.group(1).strip().strip('"') if m else ""
+
+
+def root_page(target, root):
+    """The site's root page: a redirect to `target` (latest/ or dev/), readable by crawlers."""
+    target = html.escape(target, quote=True)
+    head = [
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        "<title>Cantainer documentation: run each Linux program with only what it declares</title>",
+        f'<meta name="description" content="{html.escape(site_description(), quote=True)}">',
+        f'<link rel="canonical" href="{html.escape(root, quote=True)}{target}">',
+        *verification_tags(),
+        f'<meta http-equiv="refresh" content="0; url={target}">',
+        "<script>window.location.replace(" + json.dumps(target)
+        + " + window.location.search + window.location.hash);</script>",
+    ]
+    return ("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" + "\n".join(head)
+            + "\n</head>\n<body>\n<h1>Cantainer documentation</h1>\n"
+            + f'<p>The documentation is at <a href="{target}">{target}</a>.</p>\n'
+            + "</body>\n</html>\n")
+
+
 def root_files(branch, root, latest_version):
     """{name: text} for the site's root, from the version `latest` points to."""
     files = {"robots.txt": ROBOTS.format(root=root)}
     key = indexnow_key()
     if key:
         files[f"{key}.txt"] = key + "\n"
-    # The root page is mike's redirect; the consoles check it for their ownership tags.
+    # The root page replaces mike's redirect: same target, but a page search engines' site
+    # audits accept (language, title, description, canonical, h1) with the consoles'
+    # ownership tags. GitHub Pages can't send an HTTP redirect, so it keeps a meta refresh.
     page = git("show", f"{branch}:index.html", check=False)
-    tags = verification_tags()
-    if page.returncode == 0 and tags and "<head>" in page.stdout:
-        html = re.sub(r'\n?<meta name="(google-site-verification|msvalidate\.01)"[^>]*>', "",
-                      page.stdout)
-        files["index.html"] = html.replace("<head>", "<head>\n" + "\n".join(tags), 1)
+    m = re.search(r'url=([^"\s]+)', page.stdout) if page.returncode == 0 else None
+    if m:
+        files["index.html"] = root_page(m.group(1), root)
     if latest_version:
         own, alias = f"{root}{latest_version}/", f"{root}latest/"
         for name in ["sitemap.xml", "llms.txt"]:

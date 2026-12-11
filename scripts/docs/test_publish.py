@@ -143,6 +143,14 @@ class Lifecycle(unittest.TestCase):
         self.publish("0.0.28")
         self.assertEqual(self.remote_json(), {"dev": [], "0.0.28": ["latest"]})
         self.assertEqual(self.root_target(), "latest")
+        # The root page passes the search consoles' site audits.
+        root = self.show("index.html")
+        self.assertIn('<html lang="en">', root)
+        self.assertIn("<h1>", root)
+        self.assertIn('<meta name="description" content="Cantainer runs each', root)
+        self.assertIn('<link rel="canonical" href="https://cantainer.github.io/cantainer/latest/">',
+                      root)
+        self.assertEqual(root.count('http-equiv="refresh"'), 1)
         first = self.tree("0.0.28")
         # The root files describe latest, with /latest/ URLs (the canonical ones).
         sitemap = self.show("sitemap.xml")
