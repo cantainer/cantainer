@@ -61,7 +61,20 @@ Documentation of Cantainer 0.0.28. The full text of every page: https://cantaine
 
 ## Comparisons
 
-- [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/): How Cantainer compares with Docker and Podman, bubblewrap, Firejail, Anthropic's sandbox runtime, Flatpak, Nix and Guix, npx and uvx, WASI, and MCP-specific runners, including when each is the better choice.
+- [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/): Cantainer compared with npx, uvx, Docker, Docker MCP Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak, Snap, Whalebrew and MCP runners.
+- [npx and uvx](https://cantainer.github.io/cantainer/latest/comparisons/npx-uvx/): npx and uvx run npm and PyPI packages with all your rights. Cantainer's cans and canx are pinned, signed and confined to what they declare.
+- [Docker and Docker MCP Toolkit](https://cantainer.github.io/cantainer/latest/comparisons/docker/): Docker isolates whole environments; Cantainer confines one executable on the host. Isolation, signing, overhead and MCP servers compared.
+- [Podman](https://cantainer.github.io/cantainer/latest/comparisons/podman/): Podman runs rootless, daemonless containers with signature policies; Cantainer confines one executable on the host. Compared, with Apptainer.
+- [Sandlock](https://cantainer.github.io/cantainer/latest/comparisons/sandlock/): Sandlock and Cantainer both confine processes with Landlock and seccomp. Sandlock adds resource limits and an agent SDK; Cantainer adds signed cans.
+- [landrun](https://cantainer.github.io/cantainer/latest/comparisons/landrun/): landrun runs commands under Landlock rules given as flags. Cantainer adds seccomp, host allow lists, manifests, protected paths and signed cans.
+- [bubblewrap, Firejail, nsjail](https://cantainer.github.io/cantainer/latest/comparisons/bubblewrap/): bubblewrap, Firejail and nsjail build sandboxes from Linux namespaces. How they compare with Cantainer's Landlock and seccomp confinement and signed cans.
+- [Nix and Guix](https://cantainer.github.io/cantainer/latest/comparisons/nix-guix/): Nix and Guix build reproducible packages; Cantainer ships one executable with its permissions and confines it at run time. How they combine.
+- [AppImage, Flatpak, Snap](https://cantainer.github.io/cantainer/latest/comparisons/app-formats/): AppImage, Flatpak and Snap package desktop apps. Cans package one command-line executable with its permissions and SBOM, signed, in OCI registries.
+- [Whalebrew](https://cantainer.github.io/cantainer/latest/comparisons/whalebrew/): Whalebrew installs Docker images as commands. Cantainer runs packaged executables natively, confined by Landlock and seccomp, without Docker.
+- [AI agent sandboxes](https://cantainer.github.io/cantainer/latest/comparisons/agent-sandboxes/): Anthropic's sandbox-runtime, Claude Code and Codex confine an agent's commands; Cantainer gives each tool its own rights. How they differ and combine.
+- [MCP runners](https://cantainer.github.io/cantainer/latest/comparisons/mcp-runners/): Running MCP servers with least privilege: Cantainer compared with ToolHive, Microsoft Wassette, Docker MCP Toolkit, Sandlock and plain npx.
+- [WebAssembly (WASI)](https://cantainer.github.io/cantainer/latest/comparisons/wasm/): WASI runtimes such as Wasmtime grant capabilities to Wasm modules by construction; Cantainer approximates that for native Linux binaries.
+- [How the comparisons are made](https://cantainer.github.io/cantainer/latest/comparisons/methodology/): Sources, tested versions, criteria and review dates behind Cantainer's comparison pages, and how the side-by-side examples and startup times were measured.
 
 ## FAQ
 
