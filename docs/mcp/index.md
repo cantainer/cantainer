@@ -153,3 +153,9 @@ in a terminal.
   it doesn't protect against prompt injection through a server's output.
 - Client-side sandboxes and permission prompts in your agent still matter; a can confines the
   server process, not the agent.
+
+## Other ways to run MCP servers
+
+Docker MCP Toolkit, ToolHive, Wassette, Sandlock and sandbox-runtime also confine MCP servers;
+[MCP runners](../comparisons/mcp-runners.md) compares them, and
+[npx and uvx](../comparisons/npx-uvx.md) shows the same server run both ways.

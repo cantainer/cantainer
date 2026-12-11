@@ -74,3 +74,5 @@ onto your `PATH`, so later runs don't go through Node or Python. They download n
 
 In an MCP client's configuration, prefer a version tag or a digest, so an update happens when you
 choose to `cant pull` it.
+
+[Cantainer vs npx and uvx](comparisons/npx-uvx.md) compares them in detail.

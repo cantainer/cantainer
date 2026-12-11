@@ -225,3 +225,9 @@ that store. From 0.0.21, `cant` mounts `node_modules` and `.venv` read-only for 
 the other cants that write the project (caches such as `node_modules/.cache` stay writable), so
 install packages outside agent-sh. Where user namespaces don't work, `cant` warns instead
 ([security: known limitations](../security/index.md#known-limitations)).
+
+## Other agent sandboxes
+
+Anthropic's sandbox-runtime, Claude Code's sandbox and the Codex CLI confine an agent's whole
+command environment; [AI agent sandboxes](../comparisons/agent-sandboxes.md) compares them
+with per-tool cants, and how they combine.
