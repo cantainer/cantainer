@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="How Cantainer compares with Docker and Podman, bubblewrap, Firejail, Anthropic&#x27;s sandbox runtime, Flatpak, Nix and Guix, npx and uvx, WASI, and MCP-specific runners, including when each is the better choice.">
+    <meta name="description" content="Cantainer compared with npx, uvx, Docker, Docker MCP Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak, Snap, Whalebrew and MCP runners.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -19,7 +19,7 @@
     <link rel="prev" href="../architecture/">
   
   
-    <link rel="next" href="../faq/">
+    <link rel="next" href="./npx-uvx/">
   
   <link rel="icon" href="../assets/logo.svg">
   <link rel="describedby" href="../llms.txt">
@@ -27,7 +27,7 @@
 
     
       
-        <title>Comparisons - Cantainer</title>
+        <title>Cantainer compared with Docker, npx, bubblewrap, Nix and other tools - Cantainer</title>
       
     
     
@@ -65,8 +65,8 @@
   
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
-  <meta property="og:title" content="Comparisons - Cantainer">
-  <meta property="og:description" content="How Cantainer compares with Docker and Podman, bubblewrap, Firejail, Anthropic&#x27;s sandbox runtime, Flatpak, Nix and Guix, npx and uvx, WASI, and MCP-specific runners, including when each is the better choice.">
+  <meta property="og:title" content="Cantainer compared with Docker, npx, bubblewrap, Nix and other tools - Cantainer">
+  <meta property="og:description" content="Cantainer compared with npx, uvx, Docker, Docker MCP Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak, Snap, Whalebrew and MCP runners.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/comparisons/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -145,7 +145,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Comparisons
+              Cantainer compared with Docker, npx, bubblewrap, Nix and other tools
             
           </span>
         </div>
@@ -1165,16 +1165,58 @@
   
   
   
-    <li class="md-nav__item md-nav__item--active">
+    
+    
       
-      
-      
+        
+          
+        
       
         
       
+        
       
-        <label class="md-nav__link md-nav__link--active" for="__toc">
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_11" checked>
+        
           
+          <div class="md-nav__link md-nav__container">
+            <a href="././" class="md-nav__link md-nav__link--active">
+              
   
   
   <span class="md-ellipsis">
@@ -1187,17 +1229,43 @@
   
   
 
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="././" class="md-nav__link md-nav__link--active">
+            </a>
+            
+              
+              <label class="md-nav__link md-nav__link--active" for="__nav_11" id="__nav_11_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_11_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_11">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Comparisons
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./npx-uvx/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Comparisons
+  npx and uvx
 
     
   </span>
@@ -1205,136 +1273,338 @@
   
 
       </a>
-      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./docker/" class="md-nav__link">
         
-
-
-<nav class="md-nav md-nav--secondary" aria-label="On this page">
   
   
-  
+  <span class="md-ellipsis">
     
   
+  Docker and Docker MCP Toolkit
+
+    
+  </span>
   
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      On this page
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#at-a-glance" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        At a glance
-      </span>
-    </span>
-  </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#docker-and-podman" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Docker and Podman
-      </span>
-    </span>
-  </a>
+
+      </a>
+    </li>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#bubblewrap" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        bubblewrap
-      </span>
-    </span>
-  </a>
+
+                
+              
+                
+                  
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#firejail" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Firejail
-      </span>
-    </span>
-  </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#anthropic-sandbox-runtime" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Anthropic sandbox-runtime
-      </span>
-    </span>
-  </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#flatpak" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Flatpak
-      </span>
-    </span>
-  </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#nix-and-guix" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Nix and Guix
-      </span>
-    </span>
-  </a>
+    <li class="md-nav__item">
+      <a href="./podman/" class="md-nav__link">
+        
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#npx-and-uvx" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        npx and uvx
-      </span>
-    </span>
-  </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#mcp-specific-runners" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        MCP-specific runners
-      </span>
-    </span>
-  </a>
+  <span class="md-ellipsis">
+    
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#wasi" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        WASI
-      </span>
-    </span>
-  </a>
+  Podman
+
+    
+  </span>
   
-</li>
-      
-    </ul>
   
-</nav>
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./sandlock/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sandlock
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./landrun/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  landrun
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./bubblewrap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  bubblewrap, Firejail, nsjail
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./nix-guix/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Nix and Guix
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./app-formats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AppImage, Flatpak, Snap
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./whalebrew/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Whalebrew
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./agent-sandboxes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI agent sandboxes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./mcp-runners/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MCP runners
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./wasm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  WebAssembly (WASI)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./methodology/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How the comparisons are made
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
       
     </li>
   
@@ -1459,10 +1729,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#at-a-glance" class="md-nav__link">
+  <a href="#pages" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        At a glance
+        Pages
       </span>
     </span>
   </a>
@@ -1470,6 +1740,51 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#feature-matrix-isolation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Feature matrix: isolation
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#feature-matrix-packaging-and-supply-chain" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Feature matrix: packaging and supply chain
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#implemented-and-planned-in-cantainer" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Implemented and planned in Cantainer
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#short-answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Short answers
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Short answers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
   <a href="#docker-and-podman" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1479,8 +1794,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#bubblewrap" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1490,8 +1805,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#firejail" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1501,8 +1816,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#anthropic-sandbox-runtime" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1512,8 +1827,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#flatpak" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1523,8 +1838,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#nix-and-guix" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1534,8 +1849,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#npx-and-uvx" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1545,8 +1860,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#mcp-specific-runners" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1556,8 +1871,8 @@
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
+        
+          <li class="md-nav__item">
   <a href="#wasi" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1565,6 +1880,94 @@
       </span>
     </span>
   </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#questions-people-ask" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Questions people ask
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Questions people ask">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-run-mcp-servers-securely-without-docker" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I run MCP servers securely without Docker?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-is-a-lightweight-docker-alternative-for-command-line-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What is a lightweight Docker alternative for command-line tools?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-sandbox-a-command-line-tool-on-linux-without-root" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I sandbox a command-line tool on Linux without root?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-can-i-limit-what-an-ai-agents-tools-can-access" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How can I limit what an AI agent's tools can access?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-does-least-privilege-execution-of-a-single-binary-look-like" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What does least-privilege execution of a single binary look like?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-do-i-distribute-an-executable-reproducibly-with-its-permissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How do I distribute an executable reproducibly with its permissions?
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1585,6 +1988,83 @@
 
   
 
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="./.." class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="././" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Comparisons
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
 
               
               <article class="md-content__inner md-typeset">
@@ -1615,158 +2095,516 @@
   
 
 
-<h1 id="how-cantainer-compares">How Cantainer compares<a class="headerlink" href="#how-cantainer-compares" title="Permanent link">&para;</a></h1>
-<p>These tools solve different problems, and several are excellent at theirs. This page says where
-each fits, including where it fits better than Cantainer. Descriptions of other projects come from
-their own documentation, linked below; no benchmarks are claimed.</p>
-<h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
+<h1 id="comparisons">Comparisons<a class="headerlink" href="#comparisons" title="Permanent link">&para;</a></h1>
+<p>Cantainer packages a Linux executable with its libraries and a manifest of the files, network
+and programs it may use. It distributes the result as a signed artifact (a <em>can</em>) through OCI
+registries and runs it with exactly those permissions, enforced by Landlock and seccomp, without
+a daemon or root. Most tools on these pages do one or two of those things, often better: they
+<strong>package</strong>, <strong>distribute</strong> or <strong>isolate</strong>. Cantainer's difference is that it does all three
+for one executable at a time, and the permissions travel with the program.</p>
+<p>These pages say where each tool fits, including where it fits better than Cantainer. Every claim
+about another project comes from its own documentation, cited on each page; the side-by-side
+examples were run as shown (<a href="methodology/">methodology</a>).</p>
+<div class="admonition info">
+<p class="admonition-title">Cantainer's status</p>
+<p>Cantainer is <strong>experimental</strong> and hasn't had a security audit. Everything on these pages
+marked as Cantainer's is in <strong>0.0.28</strong> unless it says <em>planned</em>. The official cans at
+<code>ghcr.io/cantainer</code> are private for now; their recipes are public in
+<a href="https://github.com/cantainer/cans">cantainer/cans</a>, and <code>cant build</code> makes the same can
+from one.</p>
+</div>
+<h2 id="pages">Pages<a class="headerlink" href="#pages" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Compared with</th>
+<th>The question it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="npx-uvx/">npx and uvx</a></td>
+<td>Running MCP servers and CLI tools from npm and PyPI without giving them your whole account</td>
+</tr>
+<tr>
+<td><a href="docker/">Docker and Docker MCP Toolkit</a></td>
+<td>Containers, and Docker's way of running MCP servers</td>
+</tr>
+<tr>
+<td><a href="podman/">Podman</a></td>
+<td>Rootless, daemonless containers (and Apptainer)</td>
+</tr>
+<tr>
+<td><a href="sandlock/">Sandlock</a></td>
+<td>Another Landlock + seccomp process sandbox, with resource limits and an MCP SDK</td>
+</tr>
+<tr>
+<td><a href="landrun/">landrun</a></td>
+<td>A Landlock-only command-line sandbox</td>
+</tr>
+<tr>
+<td><a href="bubblewrap/">bubblewrap, Firejail and nsjail</a></td>
+<td>Namespace sandboxes</td>
+</tr>
+<tr>
+<td><a href="nix-guix/">Nix and Guix</a></td>
+<td>Reproducible packages and closures</td>
+</tr>
+<tr>
+<td><a href="app-formats/">AppImage, Flatpak and Snap</a></td>
+<td>Application packaging formats</td>
+</tr>
+<tr>
+<td><a href="whalebrew/">Whalebrew</a></td>
+<td>Docker images as commands</td>
+</tr>
+<tr>
+<td><a href="agent-sandboxes/">AI agent sandboxes</a></td>
+<td>Anthropic's sandbox-runtime, Claude Code and Codex sandboxing</td>
+</tr>
+<tr>
+<td><a href="mcp-runners/">MCP runners</a></td>
+<td>ToolHive, Wassette, Docker's MCP Gateway</td>
+</tr>
+<tr>
+<td><a href="wasm/">WebAssembly (WASI)</a></td>
+<td>Capability-based runtimes for recompiled programs</td>
+</tr>
+</tbody>
+</table>
+<p>Also reviewed, more briefly: <a href="bubblewrap/#nsjail">nsjail</a>, <a href="podman/#apptainer">Apptainer</a>,
+the <a href="npx-uvx/#what-a-package-can-read">Node.js permission model</a>, and
+<a href="https://docs.deno.com/runtime/fundamentals/security/">Deno</a>, whose runtime denies file, network
+and environment access unless a flag grants it (<code>deno run --allow-net=example.com main.ts</code>), for
+JavaScript and TypeScript programs. <a href="https://docs.pkgx.sh/">pkgx</a> runs packages without
+installing them, like npx for any language; its documentation describes no sandbox.</p>
+<h2 id="feature-matrix-isolation">Feature matrix: isolation<a class="headerlink" href="#feature-matrix-isolation" title="Permanent link">&para;</a></h2>
+<p>What confines a running program. "Measured here" is the mean time of <code>cat notes.txt</code> under the
+tool, on one machine, measured for these pages; plain <code>cat</code> took 0.67 ms
+(<a href="methodology/#startup">how</a>). Blank means the tool doesn't do this.</p>
 <table>
 <thead>
 <tr>
 <th></th>
 <th>Unit</th>
-<th>Isolation</th>
+<th>Filesystem</th>
+<th>Network</th>
+<th>System calls</th>
 <th>Needs</th>
-<th>Programs</th>
-<th>Distribution</th>
+<th>Measured here</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>Cantainer</strong></td>
 <td>one executable</td>
-<td>Landlock + seccomp, per-file grants from the command line</td>
-<td>Linux ≥ 6.2, no root, no daemon</td>
-<td>unmodified native binaries</td>
-<td>cans in OCI registries, one blob per file, permissions attached (experimental)</td>
+<td>Landlock, per file and directory; files named on the command line are granted</td>
+<td>off, on, or a host allow list<sup id="fnref:allow"><a class="footnote-ref" href="#fn:allow">1</a></sup></td>
+<td>seccomp deny list</td>
+<td>Linux ≥ 6.2; no root, no daemon</td>
+<td>1.5 ms</td>
 </tr>
 <tr>
-<td><strong>Docker, Podman</strong></td>
-<td>a whole environment (image)</td>
-<td>namespaces, cgroups, seccomp</td>
-<td>a daemon (Docker) or a rootless runtime, images</td>
-<td>anything in the image</td>
-<td>images in OCI registries, tar layers</td>
-</tr>
-<tr>
-<td><strong>bubblewrap</strong></td>
-<td>whatever you configure</td>
-<td>namespaces, bind mounts, seccomp</td>
-<td>unprivileged user namespaces (or setuid)</td>
-<td>unmodified native binaries</td>
-<td>none</td>
-</tr>
-<tr>
-<td><strong>Firejail</strong></td>
-<td>an application, by profile</td>
-<td>namespaces, seccomp, filesystem overlays</td>
-<td>a setuid-root program</td>
-<td>unmodified native binaries</td>
-<td>none (profiles ship with it)</td>
-</tr>
-<tr>
-<td><strong>Anthropic sandbox-runtime</strong></td>
-<td>a command or process</td>
-<td>bubblewrap (Linux), <code>sandbox-exec</code> (macOS), a filtering proxy</td>
-<td>Node.js</td>
-<td>unmodified native binaries</td>
-<td>none</td>
-</tr>
-<tr>
-<td><strong>Flatpak</strong></td>
-<td>a desktop application</td>
-<td>bubblewrap namespaces, portals</td>
-<td>runtimes, app packaging</td>
-<td>apps built for Flatpak</td>
-<td>OSTree repositories (Flathub)</td>
-</tr>
-<tr>
-<td><strong>Nix, Guix</strong></td>
-<td>a package and its closure</td>
-<td>none at runtime (build sandbox only)</td>
-<td>the store</td>
-<td>packages built with Nix or Guix</td>
-<td>binary caches</td>
-</tr>
-<tr>
-<td><strong>npx, uvx</strong></td>
+<td><strong><a href="npx-uvx/">npx, uvx</a></strong></td>
 <td>a package</td>
-<td>none</td>
-<td>Node.js or Python</td>
-<td>packages from npm or PyPI</td>
-<td>npm, PyPI</td>
+<td></td>
+<td></td>
+<td></td>
+<td>Node.js or uv</td>
+<td></td>
 </tr>
 <tr>
-<td><strong>WASI</strong></td>
-<td>a WebAssembly module</td>
-<td>capability-based by construction</td>
-<td>a Wasm runtime</td>
-<td>programs recompiled to Wasm</td>
-<td>varies (OCI artifacts possible)</td>
+<td><strong><a href="docker/">Docker</a></strong></td>
+<td>a container</td>
+<td>its image; host paths you mount</td>
+<td>own network namespace, or none</td>
+<td>seccomp profile (blocks ~44 of 300+)</td>
+<td>a daemon (root or rootless)</td>
+<td>150 ms<sup id="fnref:sudo"><a class="footnote-ref" href="#fn:sudo">2</a></sup></td>
+</tr>
+<tr>
+<td><strong><a href="docker/#docker-mcp-toolkit-and-gateway">Docker MCP Toolkit</a></strong></td>
+<td>an MCP server's container</td>
+<td>no host files unless selected</td>
+<td><code>--block-network</code>, off by default</td>
+<td>container defaults</td>
+<td>Docker Desktop (the Gateway also runs on Engine)</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="podman/">Podman</a></strong></td>
+<td>a container</td>
+<td>its image; host paths you mount</td>
+<td>own network namespace, or none</td>
+<td>seccomp profile</td>
+<td>rootless, no daemon</td>
+<td>74 ms</td>
+</tr>
+<tr>
+<td><strong><a href="sandlock/">Sandlock</a></strong></td>
+<td>a process</td>
+<td>Landlock paths, copy-on-write workdir</td>
+<td><code>host:port</code>, UDP, HTTP rules</td>
+<td>seccomp + user notification</td>
+<td>Linux 6.12 (README)</td>
+<td>3.0 ms</td>
+</tr>
+<tr>
+<td><strong><a href="landrun/">landrun</a></strong></td>
+<td>a process</td>
+<td>Landlock paths</td>
+<td>TCP and UDP ports</td>
+<td></td>
+<td>Linux ≥ 5.13</td>
+<td>1.6 ms</td>
+</tr>
+<tr>
+<td><strong><a href="bubblewrap/">bubblewrap</a></strong></td>
+<td>what you configure</td>
+<td>only what you bind-mount exists</td>
+<td>loopback only, or the host's</td>
+<td>optional, your own filter</td>
+<td>unprivileged user namespaces</td>
+<td>2.0 ms</td>
+</tr>
+<tr>
+<td><strong><a href="bubblewrap/#firejail">Firejail</a></strong></td>
+<td>an application, by profile</td>
+<td>namespaces, whitelists, blacklists</td>
+<td>none, or its own</td>
+<td>seccomp</td>
+<td>a setuid-root program</td>
+<td>32 ms</td>
+</tr>
+<tr>
+<td><strong><a href="agent-sandboxes/">sandbox-runtime</a></strong></td>
+<td>a command</td>
+<td>reads allowed except <code>denyRead</code>; writes allow-listed</td>
+<td>domain allow list (proxy)</td>
+<td>optional (Unix sockets)</td>
+<td>bubblewrap on Linux; Node.js</td>
+<td>163 ms</td>
+</tr>
+<tr>
+<td><strong><a href="nix-guix/">Nix</a></strong></td>
+<td>a package</td>
+<td></td>
+<td></td>
+<td></td>
+<td>the Nix store</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="nix-guix/">Guix</a></strong> <code>shell -C</code></td>
+<td>a container</td>
+<td>current directory and a dummy home</td>
+<td>none unless <code>-N</code></td>
+<td></td>
+<td>user namespaces</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="app-formats/#flatpak">Flatpak</a></strong></td>
+<td>a desktop app</td>
+<td>none by default; <code>finish-args</code>, portals</td>
+<td>none by default</td>
+<td>seccomp</td>
+<td>bubblewrap, runtimes</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="app-formats/#snap">Snap</a></strong></td>
+<td>an app</td>
+<td>AppArmor, mount namespace, interfaces</td>
+<td>interfaces</td>
+<td>seccomp</td>
+<td>snapd</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="app-formats/#appimage">AppImage</a></strong></td>
+<td>an app</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="whalebrew/">Whalebrew</a></strong></td>
+<td>a container</td>
+<td>current directory (read-write), label volumes</td>
+<td>Docker's</td>
+<td>Docker's</td>
+<td>Docker</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="mcp-runners/#toolhive">ToolHive</a></strong></td>
+<td>an MCP server's container</td>
+<td>mounts from a permission profile</td>
+<td>host and port allow list (HTTP/HTTPS proxy)</td>
+<td>container defaults</td>
+<td>Docker or Podman</td>
+<td></td>
+</tr>
+<tr>
+<td><strong><a href="mcp-runners/#wassette">Wassette</a></strong></td>
+<td>a Wasm component</td>
+<td>per-component policy</td>
+<td>per-component policy</td>
+<td>(Wasm)</td>
+<td>Wasmtime</td>
+<td></td>
 </tr>
 </tbody>
 </table>
-<h2 id="docker-and-podman">Docker and Podman<a class="headerlink" href="#docker-and-podman" title="Permanent link">&para;</a></h2>
-<p><a href="https://docs.docker.com/engine/security/">Docker</a> and <a href="https://podman.io/">Podman</a> isolate far
-more than a cant: their own process tree, network stack, filesystem and resource limits. They are
-the right tool for services, reproducible environments and anything that needs its own
-userland. A tool running in a container still gets everything inside the container, though, and
-reaching your files means mounting them in. Cantainer doesn't build or ship images; it confines
-one command on the host you already have, with access to exactly the host files it's granted, and
-starts in about a millisecond.</p>
-<p><strong>Choose a container</strong> for services, full environments, resource limits, or isolation from the
-host's userland. <strong>Choose a cant</strong> to confine a command-line tool that works on your files.</p>
-<h2 id="bubblewrap">bubblewrap<a class="headerlink" href="#bubblewrap" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/containers/bubblewrap">bubblewrap</a> is a flexible, mature low-level sandbox
-used by Flatpak and others. It builds a new mount namespace from bind mounts, so it can hide
-paths entirely, which Landlock can't (a cant can still <code>stat</code> paths it can't open). Cantainer is
-narrower and higher-level: a declarative manifest, the powerbox, protected paths and
-attenuation, with no user namespace needed except for host allow lists.</p>
-<p><strong>Choose bubblewrap</strong> to build your own sandbox with full control over the filesystem view.
-<strong>Choose Cantainer</strong> for per-program manifests and file grants from the command line.</p>
-<h2 id="firejail">Firejail<a class="headerlink" href="#firejail" title="Permanent link">&para;</a></h2>
-<p><a href="https://firejail.wordpress.com/">Firejail</a> sandboxes applications with namespaces, seccomp and
-filesystem restrictions, and ships profiles for a large number of desktop and command-line
-programs. It is a setuid-root program. Cantainer needs no privileges and grants files per run
-from the command line rather than per profile directory.</p>
-<p><strong>Choose Firejail</strong> for desktop applications that already have a profile. <strong>Choose Cantainer</strong>
-when you can't or won't install a setuid binary, or want grants that follow the files you name.</p>
-<h2 id="anthropic-sandbox-runtime">Anthropic sandbox-runtime<a class="headerlink" href="#anthropic-sandbox-runtime" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/anthropic-experimental/sandbox-runtime">sandbox-runtime</a> (<code>srt</code>), a research
-preview, restricts the filesystem and network of an arbitrary process, using bubblewrap on Linux
-and <code>sandbox-exec</code> on macOS, with a proxy that filters network hosts. It works on macOS as well as
-Linux and is configured per user in a settings file. It doesn't package or distribute software.</p>
-<p>Cantainer is Linux only, and adds per-program manifests, file grants from the command line,
-protected paths, and cans: signed, pinned artifacts whose permissions travel with them.</p>
-<p><strong>Choose sandbox-runtime</strong> on macOS, or to sandbox an agent's whole command environment with one
-configuration. <strong>Choose Cantainer</strong> for per-tool rights and for distributing tools with their
-permissions.</p>
-<h2 id="flatpak">Flatpak<a class="headerlink" href="#flatpak" title="Permanent link">&para;</a></h2>
-<p>Flatpak targets desktop applications, with portals for user-mediated access to files and
-devices. Cantainer has no portals; the command line plays that role, which suits command-line
-tools.</p>
-<h2 id="nix-and-guix">Nix and Guix<a class="headerlink" href="#nix-and-guix" title="Permanent link">&para;</a></h2>
-<p><a href="https://nixos.org/">Nix</a> and <a href="https://guix.gnu.org/">Guix</a> are mature at reproducible builds,
-distribution and dependency closures. Cans also ship a program with its closure, reproducibly,
-but per executable, with its permissions attached, as plain OCI artifacts. Unlike Nix and Guix,
-cans don't rebuild or relocate anything, and they aren't a package manager. Neither Nix nor Guix
-sandboxes programs at runtime; they can be combined with a sandbox, and a Nix-built program can
-run as a cant.</p>
-<h2 id="npx-and-uvx">npx and uvx<a class="headerlink" href="#npx-and-uvx" title="Permanent link">&para;</a></h2>
-<p><a href="https://docs.npmjs.com/cli/commands/npx"><code>npx</code></a> and <a href="https://docs.astral.sh/uv/guides/tools/"><code>uvx</code></a>
-run a package from npm or PyPI without installing it: whatever the registry resolves at that
-moment, with all your rights. They're excellent for trying tools quickly. <code>canx</code> covers the same
-"run it by name" need for published cans, with a signature check, a pinned digest and enforced
-permissions; see <a href="../canx/">canx, npm and PyPI</a>. It only runs cans, not npm or PyPI packages.</p>
-<h2 id="mcp-specific-runners">MCP-specific runners<a class="headerlink" href="#mcp-specific-runners" title="Permanent link">&para;</a></h2>
-<p><a href="https://docs.docker.com/ai/mcp-catalog-and-toolkit/">Docker's MCP Catalog and Toolkit</a> and its
-<a href="https://github.com/docker/mcp-gateway">MCP gateway</a> run MCP servers in containers managed by
-Docker. They bring the container's isolation and a catalog of servers, and they need Docker.
-Cantainer runs MCP servers as cans: no daemon, near-native startup, host-level file grants and
-per-server host allow lists. See <a href="../mcp/">MCP servers in a can</a>.</p>
-<h2 id="wasi">WASI<a class="headerlink" href="#wasi" title="Permanent link">&para;</a></h2>
-<p>WASI offers stronger, cleaner capability semantics, but programs must be compiled for it.
-Cantainer runs the binaries you already have, so it inherits Linux's larger attack surface.</p>
+<h2 id="feature-matrix-packaging-and-supply-chain">Feature matrix: packaging and supply chain<a class="headerlink" href="#feature-matrix-packaging-and-supply-chain" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Distribution</th>
+<th>Dependencies</th>
+<th>Reproducible builds</th>
+<th>Signatures</th>
+<th>Permissions travel with it</th>
+<th>MCP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Cantainer</strong></td>
+<td>cans in any OCI registry, one blob per file; <code>canx NAME</code></td>
+<td>the program's closure, in the can</td>
+<td>yes: same digest on any distribution, checked in CI</td>
+<td>Sigstore bundles, verified against a trust policy; required</td>
+<td>yes: the manifest, approved on first run</td>
+<td>stdio servers as cans (<a href="../mcp/">guide</a>)</td>
+</tr>
+<tr>
+<td><strong>npx, uvx</strong></td>
+<td>npm, PyPI</td>
+<td>resolved when run</td>
+<td></td>
+<td>registry provenance; checked by separate commands</td>
+<td></td>
+<td>the usual way servers start</td>
+</tr>
+<tr>
+<td><strong>Docker, Podman</strong></td>
+<td>OCI images (layers)</td>
+<td>the image's userland</td>
+<td>depends on the build</td>
+<td>Podman: <code>policy.json</code> (GPG, Sigstore)</td>
+<td></td>
+<td>through the tools below</td>
+</tr>
+<tr>
+<td><strong>Docker MCP Toolkit</strong></td>
+<td><code>mcp/</code> images on Docker Hub</td>
+<td>the image</td>
+<td></td>
+<td>Docker-signed images, SBOMs; <code>--verify-signatures</code></td>
+<td>catalog configuration</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><strong>Sandlock</strong></td>
+<td></td>
+<td>the host's</td>
+<td></td>
+<td></td>
+<td>local profiles</td>
+<td>Python SDK and server</td>
+</tr>
+<tr>
+<td><strong>landrun</strong></td>
+<td></td>
+<td>the host's</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><strong>bubblewrap, Firejail</strong></td>
+<td>Firejail ships profiles</td>
+<td>the host's</td>
+<td></td>
+<td></td>
+<td>Firejail profiles</td>
+<td>Firejail: agent profiles</td>
+</tr>
+<tr>
+<td><strong>sandbox-runtime</strong></td>
+<td></td>
+<td>the host's</td>
+<td></td>
+<td></td>
+<td>a per-user settings file</td>
+<td>wraps a server's command</td>
+</tr>
+<tr>
+<td><strong>Nix, Guix</strong></td>
+<td>binary caches, flakes, <code>guix pack</code></td>
+<td>the full closure</td>
+<td>a design goal of both</td>
+<td>signed binary caches and substitutes</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><strong>Flatpak, Snap</strong></td>
+<td>Flathub, Snap Store</td>
+<td>runtimes or bases plus the app</td>
+<td></td>
+<td>signed repositories, signed assertions</td>
+<td>yes: <code>finish-args</code>, interfaces</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>AppImage</strong></td>
+<td>one file</td>
+<td>bundled</td>
+<td></td>
+<td>optional GPG signature</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><strong>Whalebrew</strong></td>
+<td>Docker images</td>
+<td>the image</td>
+<td></td>
+<td>Docker's</td>
+<td>image labels</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>ToolHive</strong></td>
+<td>a registry of servers (images)</td>
+<td>the image</td>
+<td></td>
+<td>not documented</td>
+<td>permission profiles</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><strong>Wassette</strong></td>
+<td>OCI components</td>
+<td>the component</td>
+<td></td>
+<td>not documented</td>
+<td>bundled policy, opt-in</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<h2 id="implemented-and-planned-in-cantainer">Implemented and planned in Cantainer<a class="headerlink" href="#implemented-and-planned-in-cantainer" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Implemented (0.0.28)</th>
+<th>Planned (not in a release)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Landlock + seccomp confinement, powerbox, protected paths, attenuation</td>
+<td>A composefs / fs-verity store (today: a digest-verified store cants can't write)</td>
+</tr>
+<tr>
+<td>Host allow lists (namespace + proxy), ports-only fallback with a warning</td>
+<td><code>cant audit</code>: known vulnerabilities (OSV) from a can's SBOM</td>
+</tr>
+<tr>
+<td>Cans: build, pack, push, pull; reproducible builds; SBOM</td>
+<td>Public official cans, once their GPL/LGPL sources are published alongside</td>
+</tr>
+<tr>
+<td>Sigstore verification, trust policy, first-run approval, <code>--approve-if-within</code></td>
+<td>Shell integration, cached sandboxes, Docker/Kubernetes integration (<a href="https://github.com/cantainer/cantainer/blob/main/design/VISION.md">vision</a>)</td>
+</tr>
+<tr>
+<td><code>canx</code>; installs through APT, RPM, Homebrew, cargo, npm, PyPI, a container image</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Cantainer runs on Linux only. On macOS, use a Linux VM.</p>
+<h2 id="short-answers">Short answers<a class="headerlink" href="#short-answers" title="Permanent link">&para;</a></h2>
+<h3 id="docker-and-podman">Docker and Podman<a class="headerlink" href="#docker-and-podman" title="Permanent link">&para;</a></h3>
+<p>Containers isolate a whole environment: its own userland, process tree, network and resource
+limits. Cantainer confines one program on the host you already have, granting host files one by
+one, and starts in about a millisecond. Use a container for services and full environments; use
+a cant for a command-line tool that works on your files. <a href="docker/">Docker</a>,
+<a href="podman/">Podman</a>.</p>
+<h3 id="bubblewrap">bubblewrap<a class="headerlink" href="#bubblewrap" title="Permanent link">&para;</a></h3>
+<p>bubblewrap builds a sandbox from the arguments you give it and can hide paths entirely;
+Cantainer is higher-level and declarative, needs no user namespaces for its core, and ships the
+permissions with the program. <a href="bubblewrap/">More</a>.</p>
+<h3 id="firejail">Firejail<a class="headerlink" href="#firejail" title="Permanent link">&para;</a></h3>
+<p>Firejail confines desktop and command-line applications with a large set of profiles, as a
+setuid-root program. <a href="bubblewrap/#firejail">More</a>.</p>
+<h3 id="anthropic-sandbox-runtime">Anthropic sandbox-runtime<a class="headerlink" href="#anthropic-sandbox-runtime" title="Permanent link">&para;</a></h3>
+<p>Sandboxes a whole command environment for an agent, on Linux and macOS, with a domain allow
+list. <a href="agent-sandboxes/">More</a>.</p>
+<h3 id="flatpak">Flatpak<a class="headerlink" href="#flatpak" title="Permanent link">&para;</a></h3>
+<p>Packaging and sandboxing for desktop applications, with portals. <a href="app-formats/">More</a>.</p>
+<h3 id="nix-and-guix">Nix and Guix<a class="headerlink" href="#nix-and-guix" title="Permanent link">&para;</a></h3>
+<p>Reproducible packages and closures, without runtime confinement (except <code>guix shell
+--container</code>). They combine well with a cant. <a href="nix-guix/">More</a>.</p>
+<h3 id="npx-and-uvx">npx and uvx<a class="headerlink" href="#npx-and-uvx" title="Permanent link">&para;</a></h3>
+<p>Run whatever the registry resolves, with all your rights. <code>canx</code> is the confined, signed,
+pinned counterpart for programs published as cans. <a href="npx-uvx/">More</a>.</p>
+<h3 id="mcp-specific-runners">MCP-specific runners<a class="headerlink" href="#mcp-specific-runners" title="Permanent link">&para;</a></h3>
+<p>Docker MCP Toolkit, ToolHive and Wassette. <a href="mcp-runners/">More</a>.</p>
+<h3 id="wasi">WASI<a class="headerlink" href="#wasi" title="Permanent link">&para;</a></h3>
+<p>Stronger capability semantics, for programs compiled to WebAssembly. <a href="wasm/">More</a>.</p>
+<h2 id="questions-people-ask">Questions people ask<a class="headerlink" href="#questions-people-ask" title="Permanent link">&para;</a></h2>
+<h3 id="how-do-i-run-mcp-servers-securely-without-docker">How do I run MCP servers securely without Docker?<a class="headerlink" href="#how-do-i-run-mcp-servers-securely-without-docker" title="Permanent link">&para;</a></h3>
+<p>Run each server with only the files and hosts it needs. With Cantainer, build or pull the server
+as a can and give the MCP client <code>cant run ./server.can</code> or <code>canx NAME</code> as the command: the
+server gets its declared files and hosts, nothing else, and no daemon is involved
+(<a href="../mcp/">MCP servers in a can</a>). Without packaging, sandbox-runtime, Sandlock and
+bubblewrap can wrap an <code>npx</code> command. <a href="npx-uvx/">npx and uvx</a>, <a href="mcp-runners/">MCP runners</a>.</p>
+<h3 id="what-is-a-lightweight-docker-alternative-for-command-line-tools">What is a lightweight Docker alternative for command-line tools?<a class="headerlink" href="#what-is-a-lightweight-docker-alternative-for-command-line-tools" title="Permanent link">&para;</a></h3>
+<p>If you need the tool's own userland, a container is the right answer. If you need to stop a
+tool from reaching your files and network, a process sandbox (Cantainer, landrun, Sandlock,
+bubblewrap) starts in milliseconds and works on host files directly. <a href="docker/">Docker</a>.</p>
+<h3 id="how-do-i-sandbox-a-command-line-tool-on-linux-without-root">How do I sandbox a command-line tool on Linux without root?<a class="headerlink" href="#how-do-i-sandbox-a-command-line-tool-on-linux-without-root" title="Permanent link">&para;</a></h3>
+<p>Landlock-based tools (Cantainer, landrun, Sandlock) need neither root nor user namespaces for
+file and port rules (Cantainer's host allow lists use them where available);
+bubblewrap needs unprivileged user namespaces; Firejail is setuid root. Cantainer's built-in
+cants cover common tools (<code>cat</code>, <code>grep</code>, <code>rg</code>, <code>jq</code>, <code>git</code>, <code>curl</code>, <code>cargo</code>, <code>vim</code> and more),
+and <a href="../guides/write-a-manifest/">writing a manifest</a> covers the rest.</p>
+<h3 id="how-can-i-limit-what-an-ai-agents-tools-can-access">How can I limit what an AI agent's tools can access?<a class="headerlink" href="#how-can-i-limit-what-an-ai-agents-tools-can-access" title="Permanent link">&para;</a></h3>
+<p>Confine the tools the agent runs, not only the agent. Cantainer gives each tool its own rights
+and attenuates them down the chain; agent sandboxes confine the whole shell the agent uses.
+They combine. <a href="../agents/">AI agents</a>, <a href="agent-sandboxes/">agent sandboxes</a>.</p>
+<h3 id="what-does-least-privilege-execution-of-a-single-binary-look-like">What does least-privilege execution of a single binary look like?<a class="headerlink" href="#what-does-least-privilege-execution-of-a-single-binary-look-like" title="Permanent link">&para;</a></h3>
+<p>The program gets only what it declared and what you named when you ran it: <code>cant run cat
+notes.txt</code> can read <code>notes.txt</code> and nothing else of yours. <a href="../concepts/permissions/">Permissions</a>.</p>
+<h3 id="how-do-i-distribute-an-executable-reproducibly-with-its-permissions">How do I distribute an executable reproducibly with its permissions?<a class="headerlink" href="#how-do-i-distribute-an-executable-reproducibly-with-its-permissions" title="Permanent link">&para;</a></h3>
+<p>Package it as a can: the binary, its libraries, its manifest and an SBOM, built reproducibly from
+a Canfile, signed in CI and pushed to an OCI registry. Users get the permissions with the
+program and approve them on first run. Nix and Guix reproduce builds; Flatpak and Snap attach
+permissions to desktop apps. <a href="../getting-started/first-can/">Your first can</a>,
+<a href="nix-guix/">Nix and Guix</a>.</p>
+<div class="footnote">
+<hr />
+<ol>
+<li id="fn:allow">
+<p>Enforced by host where user namespaces work (the cant runs behind <code>cant</code>'s filtering
+proxy); elsewhere limited to the list's ports, with a warning. See
+<a href="../concepts/permissions/">permissions</a>.&#160;<a class="footnote-backref" href="#fnref:allow" title="Jump back to footnote 1 in the text">&#8617;</a></p>
+</li>
+<li id="fn:sudo">
+<p>Run through <code>sudo</code> on the test machine, which adds a little.&#160;<a class="footnote-backref" href="#fnref:sudo" title="Jump back to footnote 2 in the text">&#8617;</a></p>
+</li>
+</ol>
+</div>
 
 
 
@@ -1824,13 +2662,13 @@ Cantainer runs the binaries you already have, so it inherits Linux's larger atta
         
         
           
-          <a href="../faq/" class="md-footer__link md-footer__link--next" aria-label="Next: FAQ">
+          <a href="./npx-uvx/" class="md-footer__link md-footer__link--next" aria-label="Next: npx and uvx">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                FAQ
+                npx and uvx
               </div>
             </div>
             <div class="md-footer__button md-icon">

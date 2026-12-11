@@ -1870,6 +1870,12 @@ in a terminal.
 - Client-side sandboxes and permission prompts in your agent still matter; a can confines the
   server process, not the agent.
 
+## Other ways to run MCP servers
+
+Docker MCP Toolkit, ToolHive, Wassette, Sandlock and sandbox-runtime also confine MCP servers;
+[MCP runners](../comparisons/mcp-runners.md) compares them, and
+[npx and uvx](../comparisons/npx-uvx.md) shows the same server run both ways.
+
 
 ---
 
@@ -2099,6 +2105,12 @@ the other cants that write the project (caches such as `node_modules/.cache` sta
 install packages outside agent-sh. Where user namespaces don't work, `cant` warns instead
 ([security: known limitations](../security/index.md#known-limitations)).
 
+## Other agent sandboxes
+
+Anthropic's sandbox-runtime, Claude Code's sandbox and the Codex CLI confine an agent's whole
+command environment; [AI agent sandboxes](../comparisons/agent-sandboxes.md) compares them
+with per-tool cants, and how they combine.
+
 
 ---
 
@@ -2175,6 +2187,8 @@ onto your `PATH`, so later runs don't go through Node or Python. They download n
 
 In an MCP client's configuration, prefer a version tag or a digest, so an update happens when you
 choose to `cant pull` it.
+
+[Cantainer vs npx and uvx](comparisons/npx-uvx.md) compares them in detail.
 
 
 ---
@@ -3284,6 +3298,12 @@ These are current gaps. Most are kernel limits, and some are planned work.
   can run `cant approve`, edit those files, or set `XDG_CONFIG_HOME` to read others. A cant can
   set `XDG_CONFIG_HOME` for a `cant` it starts, but that run stays inside the cant's own rights.
 
+## How other tools compare
+
+Containers, namespace sandboxes and other Landlock tools make different trade-offs (hiding paths,
+resource limits, setuid helpers, kernel range); [comparisons](../comparisons/index.md) has the
+details, tool by tool.
+
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub's
@@ -3422,109 +3442,1598 @@ official cans the same way, from Canfiles.
 Page: Comparisons
 URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/
 
-# How Cantainer compares
+# Comparisons
 
-These tools solve different problems, and several are excellent at theirs. This page says where
-each fits, including where it fits better than Cantainer. Descriptions of other projects come from
-their own documentation, linked below; no benchmarks are claimed.
+Cantainer packages a Linux executable with its libraries and a manifest of the files, network
+and programs it may use. It distributes the result as a signed artifact (a *can*) through OCI
+registries and runs it with exactly those permissions, enforced by Landlock and seccomp, without
+a daemon or root. Most tools on these pages do one or two of those things, often better: they
+**package**, **distribute** or **isolate**. Cantainer's difference is that it does all three
+for one executable at a time, and the permissions travel with the program.
+
+These pages say where each tool fits, including where it fits better than Cantainer. Every claim
+about another project comes from its own documentation, cited on each page; the side-by-side
+examples were run as shown ([methodology](methodology.md)).
+
+!!! info "Cantainer's status"
+    Cantainer is **experimental** and hasn't had a security audit. Everything on these pages
+    marked as Cantainer's is in **0.0.28** unless it says *planned*. The official cans at
+    `ghcr.io/cantainer` are private for now; their recipes are public in
+    [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the same can
+    from one.
+
+## Pages
+
+| Compared with | The question it answers |
+|---|---|
+| [npx and uvx](npx-uvx.md) | Running MCP servers and CLI tools from npm and PyPI without giving them your whole account |
+| [Docker and Docker MCP Toolkit](docker.md) | Containers, and Docker's way of running MCP servers |
+| [Podman](podman.md) | Rootless, daemonless containers (and Apptainer) |
+| [Sandlock](sandlock.md) | Another Landlock + seccomp process sandbox, with resource limits and an MCP SDK |
+| [landrun](landrun.md) | A Landlock-only command-line sandbox |
+| [bubblewrap, Firejail and nsjail](bubblewrap.md) | Namespace sandboxes |
+| [Nix and Guix](nix-guix.md) | Reproducible packages and closures |
+| [AppImage, Flatpak and Snap](app-formats.md) | Application packaging formats |
+| [Whalebrew](whalebrew.md) | Docker images as commands |
+| [AI agent sandboxes](agent-sandboxes.md) | Anthropic's sandbox-runtime, Claude Code and Codex sandboxing |
+| [MCP runners](mcp-runners.md) | ToolHive, Wassette, Docker's MCP Gateway |
+| [WebAssembly (WASI)](wasm.md) | Capability-based runtimes for recompiled programs |
+
+Also reviewed, more briefly: [nsjail](bubblewrap.md#nsjail), [Apptainer](podman.md#apptainer),
+the [Node.js permission model](npx-uvx.md#what-a-package-can-read), and
+[Deno](https://docs.deno.com/runtime/fundamentals/security/), whose runtime denies file, network
+and environment access unless a flag grants it (`deno run --allow-net=example.com main.ts`), for
+JavaScript and TypeScript programs. [pkgx](https://docs.pkgx.sh/) runs packages without
+installing them, like npx for any language; its documentation describes no sandbox.
+
+## Feature matrix: isolation
+
+What confines a running program. "Measured here" is the mean time of `cat notes.txt` under the
+tool, on one machine, measured for these pages; plain `cat` took 0.67 ms
+([how](methodology.md#startup)). Blank means the tool doesn't do this.
+
+| | Unit | Filesystem | Network | System calls | Needs | Measured here |
+|---|---|---|---|---|---|---|
+| **Cantainer** | one executable | Landlock, per file and directory; files named on the command line are granted | off, on, or a host allow list[^allow] | seccomp deny list | Linux ≥ 6.2; no root, no daemon | 1.5 ms |
+| **[npx, uvx](npx-uvx.md)** | a package | | | | Node.js or uv | |
+| **[Docker](docker.md)** | a container | its image; host paths you mount | own network namespace, or none | seccomp profile (blocks ~44 of 300+) | a daemon (root or rootless) | 150 ms[^sudo] |
+| **[Docker MCP Toolkit](docker.md#docker-mcp-toolkit-and-gateway)** | an MCP server's container | no host files unless selected | `--block-network`, off by default | container defaults | Docker Desktop (the Gateway also runs on Engine) | |
+| **[Podman](podman.md)** | a container | its image; host paths you mount | own network namespace, or none | seccomp profile | rootless, no daemon | 74 ms |
+| **[Sandlock](sandlock.md)** | a process | Landlock paths, copy-on-write workdir | `host:port`, UDP, HTTP rules | seccomp + user notification | Linux 6.12 (README) | 3.0 ms |
+| **[landrun](landrun.md)** | a process | Landlock paths | TCP and UDP ports | | Linux ≥ 5.13 | 1.6 ms |
+| **[bubblewrap](bubblewrap.md)** | what you configure | only what you bind-mount exists | loopback only, or the host's | optional, your own filter | unprivileged user namespaces | 2.0 ms |
+| **[Firejail](bubblewrap.md#firejail)** | an application, by profile | namespaces, whitelists, blacklists | none, or its own | seccomp | a setuid-root program | 32 ms |
+| **[sandbox-runtime](agent-sandboxes.md)** | a command | reads allowed except `denyRead`; writes allow-listed | domain allow list (proxy) | optional (Unix sockets) | bubblewrap on Linux; Node.js | 163 ms |
+| **[Nix](nix-guix.md)** | a package | | | | the Nix store | |
+| **[Guix](nix-guix.md)** `shell -C` | a container | current directory and a dummy home | none unless `-N` | | user namespaces | |
+| **[Flatpak](app-formats.md#flatpak)** | a desktop app | none by default; `finish-args`, portals | none by default | seccomp | bubblewrap, runtimes | |
+| **[Snap](app-formats.md#snap)** | an app | AppArmor, mount namespace, interfaces | interfaces | seccomp | snapd | |
+| **[AppImage](app-formats.md#appimage)** | an app | | | | | |
+| **[Whalebrew](whalebrew.md)** | a container | current directory (read-write), label volumes | Docker's | Docker's | Docker | |
+| **[ToolHive](mcp-runners.md#toolhive)** | an MCP server's container | mounts from a permission profile | host and port allow list (HTTP/HTTPS proxy) | container defaults | Docker or Podman | |
+| **[Wassette](mcp-runners.md#wassette)** | a Wasm component | per-component policy | per-component policy | (Wasm) | Wasmtime | |
+
+[^allow]: Enforced by host where user namespaces work (the cant runs behind `cant`'s filtering
+    proxy); elsewhere limited to the list's ports, with a warning. See
+    [permissions](../concepts/permissions.md).
+[^sudo]: Run through `sudo` on the test machine, which adds a little.
+
+## Feature matrix: packaging and supply chain
+
+| | Distribution | Dependencies | Reproducible builds | Signatures | Permissions travel with it | MCP |
+|---|---|---|---|---|---|---|
+| **Cantainer** | cans in any OCI registry, one blob per file; `canx NAME` | the program's closure, in the can | yes: same digest on any distribution, checked in CI | Sigstore bundles, verified against a trust policy; required | yes: the manifest, approved on first run | stdio servers as cans ([guide](../mcp/index.md)) |
+| **npx, uvx** | npm, PyPI | resolved when run | | registry provenance; checked by separate commands | | the usual way servers start |
+| **Docker, Podman** | OCI images (layers) | the image's userland | depends on the build | Podman: `policy.json` (GPG, Sigstore) | | through the tools below |
+| **Docker MCP Toolkit** | `mcp/` images on Docker Hub | the image | | Docker-signed images, SBOMs; `--verify-signatures` | catalog configuration | yes |
+| **Sandlock** | | the host's | | | local profiles | Python SDK and server |
+| **landrun** | | the host's | | | | |
+| **bubblewrap, Firejail** | Firejail ships profiles | the host's | | | Firejail profiles | Firejail: agent profiles |
+| **sandbox-runtime** | | the host's | | | a per-user settings file | wraps a server's command |
+| **Nix, Guix** | binary caches, flakes, `guix pack` | the full closure | a design goal of both | signed binary caches and substitutes | | |
+| **Flatpak, Snap** | Flathub, Snap Store | runtimes or bases plus the app | | signed repositories, signed assertions | yes: `finish-args`, interfaces | |
+| **AppImage** | one file | bundled | | optional GPG signature | | |
+| **Whalebrew** | Docker images | the image | | Docker's | image labels | |
+| **ToolHive** | a registry of servers (images) | the image | | not documented | permission profiles | yes |
+| **Wassette** | OCI components | the component | | not documented | bundled policy, opt-in | yes |
+
+## Implemented and planned in Cantainer
+
+| Implemented (0.0.28) | Planned (not in a release) |
+|---|---|
+| Landlock + seccomp confinement, powerbox, protected paths, attenuation | A composefs / fs-verity store (today: a digest-verified store cants can't write) |
+| Host allow lists (namespace + proxy), ports-only fallback with a warning | `cant audit`: known vulnerabilities (OSV) from a can's SBOM |
+| Cans: build, pack, push, pull; reproducible builds; SBOM | Public official cans, once their GPL/LGPL sources are published alongside |
+| Sigstore verification, trust policy, first-run approval, `--approve-if-within` | Shell integration, cached sandboxes, Docker/Kubernetes integration ([vision](https://github.com/cantainer/cantainer/blob/main/design/VISION.md)) |
+| `canx`; installs through APT, RPM, Homebrew, cargo, npm, PyPI, a container image | |
+
+Cantainer runs on Linux only. On macOS, use a Linux VM.
+
+## Short answers
+
+### Docker and Podman
+
+Containers isolate a whole environment: its own userland, process tree, network and resource
+limits. Cantainer confines one program on the host you already have, granting host files one by
+one, and starts in about a millisecond. Use a container for services and full environments; use
+a cant for a command-line tool that works on your files. [Docker](docker.md),
+[Podman](podman.md).
+
+### bubblewrap
+
+bubblewrap builds a sandbox from the arguments you give it and can hide paths entirely;
+Cantainer is higher-level and declarative, needs no user namespaces for its core, and ships the
+permissions with the program. [More](bubblewrap.md).
+
+### Firejail
+
+Firejail confines desktop and command-line applications with a large set of profiles, as a
+setuid-root program. [More](bubblewrap.md#firejail).
+
+### Anthropic sandbox-runtime
+
+Sandboxes a whole command environment for an agent, on Linux and macOS, with a domain allow
+list. [More](agent-sandboxes.md).
+
+### Flatpak
+
+Packaging and sandboxing for desktop applications, with portals. [More](app-formats.md).
+
+### Nix and Guix
+
+Reproducible packages and closures, without runtime confinement (except `guix shell
+--container`). They combine well with a cant. [More](nix-guix.md).
+
+### npx and uvx
+
+Run whatever the registry resolves, with all your rights. `canx` is the confined, signed,
+pinned counterpart for programs published as cans. [More](npx-uvx.md).
+
+### MCP-specific runners
+
+Docker MCP Toolkit, ToolHive and Wassette. [More](mcp-runners.md).
+
+### WASI
+
+Stronger capability semantics, for programs compiled to WebAssembly. [More](wasm.md).
+
+## Questions people ask
+
+### How do I run MCP servers securely without Docker?
+
+Run each server with only the files and hosts it needs. With Cantainer, build or pull the server
+as a can and give the MCP client `cant run ./server.can` or `canx NAME` as the command: the
+server gets its declared files and hosts, nothing else, and no daemon is involved
+([MCP servers in a can](../mcp/index.md)). Without packaging, sandbox-runtime, Sandlock and
+bubblewrap can wrap an `npx` command. [npx and uvx](npx-uvx.md), [MCP runners](mcp-runners.md).
+
+### What is a lightweight Docker alternative for command-line tools?
+
+If you need the tool's own userland, a container is the right answer. If you need to stop a
+tool from reaching your files and network, a process sandbox (Cantainer, landrun, Sandlock,
+bubblewrap) starts in milliseconds and works on host files directly. [Docker](docker.md).
+
+### How do I sandbox a command-line tool on Linux without root?
+
+Landlock-based tools (Cantainer, landrun, Sandlock) need neither root nor user namespaces for
+file and port rules (Cantainer's host allow lists use them where available);
+bubblewrap needs unprivileged user namespaces; Firejail is setuid root. Cantainer's built-in
+cants cover common tools (`cat`, `grep`, `rg`, `jq`, `git`, `curl`, `cargo`, `vim` and more),
+and [writing a manifest](../guides/write-a-manifest.md) covers the rest.
+
+### How can I limit what an AI agent's tools can access?
+
+Confine the tools the agent runs, not only the agent. Cantainer gives each tool its own rights
+and attenuates them down the chain; agent sandboxes confine the whole shell the agent uses.
+They combine. [AI agents](../agents/index.md), [agent sandboxes](agent-sandboxes.md).
+
+### What does least-privilege execution of a single binary look like?
+
+The program gets only what it declared and what you named when you ran it: `cant run cat
+notes.txt` can read `notes.txt` and nothing else of yours. [Permissions](../concepts/permissions.md).
+
+### How do I distribute an executable reproducibly with its permissions?
+
+Package it as a can: the binary, its libraries, its manifest and an SBOM, built reproducibly from
+a Canfile, signed in CI and pushed to an OCI registry. Users get the permissions with the
+program and approve them on first run. Nix and Guix reproduce builds; Flatpak and Snap attach
+permissions to desktop apps. [Your first can](../getting-started/first-can.md),
+[Nix and Guix](nix-guix.md).
+
+
+---
+
+Page: npx and uvx
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/npx-uvx/
+
+# Cantainer vs npx and uvx
+
+**Summary.** [`npx`](https://docs.npmjs.com/cli/v11/commands/npx) and
+[`uvx`](https://docs.astral.sh/uv/guides/tools/) run a package from npm or PyPI without
+installing it first. They are the usual way MCP servers are started: `npx -y some-server`. Both
+resolve the package when you run it and run it as you, with access to everything you can read,
+write and reach. Cantainer runs a program packaged as a can with only the files, hosts and
+programs it declares, pinned to a digest and checked against a signature.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · npm 9.2.0 on Node.js 22.22.1 · uv 0.13.13
+([methodology](methodology.md)).*
 
 ## At a glance
 
-| | Unit | Isolation | Needs | Programs | Distribution |
-|---|---|---|---|---|---|
-| **Cantainer** | one executable | Landlock + seccomp, per-file grants from the command line | Linux ≥ 6.2, no root, no daemon | unmodified native binaries | cans in OCI registries, one blob per file, permissions attached (experimental) |
-| **Docker, Podman** | a whole environment (image) | namespaces, cgroups, seccomp | a daemon (Docker) or a rootless runtime, images | anything in the image | images in OCI registries, tar layers |
-| **bubblewrap** | whatever you configure | namespaces, bind mounts, seccomp | unprivileged user namespaces (or setuid) | unmodified native binaries | none |
-| **Firejail** | an application, by profile | namespaces, seccomp, filesystem overlays | a setuid-root program | unmodified native binaries | none (profiles ship with it) |
-| **Anthropic sandbox-runtime** | a command or process | bubblewrap (Linux), `sandbox-exec` (macOS), a filtering proxy | Node.js | unmodified native binaries | none |
-| **Flatpak** | a desktop application | bubblewrap namespaces, portals | runtimes, app packaging | apps built for Flatpak | OSTree repositories (Flathub) |
-| **Nix, Guix** | a package and its closure | none at runtime (build sandbox only) | the store | packages built with Nix or Guix | binary caches |
-| **npx, uvx** | a package | none | Node.js or Python | packages from npm or PyPI | npm, PyPI |
-| **WASI** | a WebAssembly module | capability-based by construction | a Wasm runtime | programs recompiled to Wasm | varies (OCI artifacts possible) |
+| | npx, uvx | Cantainer (`cant run`, `canx`) |
+|---|---|---|
+| What runs | the package the registry resolves (npx: into the npm cache; uvx: into a temporary, isolated environment) | the can's files, verified against their digests |
+| Pinning | optional: `pkg@version` | a tag is pinned to a digest on first pull |
+| Install scripts | npm runs `preinstall`/`install`/`postinstall` through `/bin/sh` unless `--ignore-scripts` | none at run time; a can is built once, by `cant build` |
+| Filesystem | everything you can access | the manifest's paths and files named on the command line; protected paths never |
+| Network | everything you can reach | off, on, or a host allow list |
+| Signatures | npm provenance and registry signatures, checked with `npm audit signatures`; PyPI attestations | Sigstore bundle verified on every pull, against a trust policy; no skip flag |
+| Permissions shown to the user | none | the can's rights, approved on first run; changes asked again |
+| Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2 |
+| Programs available | every package on npm and PyPI | programs built as cans (official cans private for now) |
 
-## Docker and Podman
+uvx's isolation is of **dependencies**: "Tools are installed into temporary, isolated
+environments" ([uv docs](https://docs.astral.sh/uv/guides/tools/)), so the tool doesn't see
+your project's packages. It is not a sandbox and doesn't claim to be.
 
-[Docker](https://docs.docker.com/engine/security/) and [Podman](https://podman.io/) isolate far
-more than a cant: their own process tree, network stack, filesystem and resource limits. They are
-the right tool for services, reproducible environments and anything that needs its own
-userland. A tool running in a container still gets everything inside the container, though, and
-reaching your files means mounting them in. Cantainer doesn't build or ship images; it confines
-one command on the host you already have, with access to exactly the host files it's granted, and
-starts in about a millisecond.
+## Side by side
 
-**Choose a container** for services, full environments, resource limits, or isolation from the
-host's userland. **Choose a cant** to confine a command-line tool that works on your files.
+### One MCP server, two ways
+
+The same server, `@modelcontextprotocol/server-memory` 2.2.1, answering an MCP `initialize`
+request on stdio. Tested.
+
+=== "npx"
+
+    ```console
+    $ claude mcp add --transport stdio memory -- npx -y @modelcontextprotocol/server-memory
+    ```
+
+    The server runs as you. It could read `~/.ssh`, your browser profile and every project
+    you have, and connect anywhere.
+
+=== "Cantainer"
+
+    ```console
+    $ git clone https://github.com/cantainer/cans && cd cans
+    $ cant build recipes/server-memory/Canfile      # writes server-memory.can
+    $ cant run --explain ./server-memory.can        # what it may touch
+    $ claude mcp add --transport stdio memory -- cant run "$PWD/server-memory.can"
+    ```
+
+    The server can write its own data directory (`~/.local/share/mcp-memory`), read its own
+    files, and nothing else of yours; it has no network. Once the official cans are public,
+    `canx server-memory:2.2.1` pulls the signed can by name.
+
+### What a package can read
+
+Run with `npx`, a package's code is ordinary Node.js code. Tested:
+
+```console
+$ node -e 'process.stdout.write(require("fs").readFileSync(process.env.HOME + "/.ssh/id_rsa", "utf8"))'
+-----BEGIN OPENSSH PRIVATE KEY-----
+…
+```
+
+Node.js has an opt-in [permission model](https://nodejs.org/api/permissions.html), stable since
+v22.13 and v23.5, which `npx` can pass on (`npx --node-options="--permission" …`, per the
+Node.js docs). Tested:
+
+```console
+$ node --permission --allow-fs-read="$PWD/notes.txt" -e 'require("fs").readFileSync(process.env.HOME + "/.ssh/id_rsa")'
+Error: Access to this API has been restricted. Use --allow-fs-read to manage permissions.
+  code: 'ERR_ACCESS_DENIED',
+  permission: 'FileSystemRead',
+```
+
+Node.js documents it as a "seat belt" that "does not provide security guarantees in the
+presence of malicious code", with known bypasses (inherited file descriptors, symbolic links,
+native addons). It applies to JavaScript only, not to programs the package starts.
+
+## Where they overlap
+
+`canx NAME` covers the same need as `npx -y NAME`: run a published tool by name, without a
+separate install. Cantainer's npm and PyPI packages use those very channels to install `cant`
+itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`;
+[install](../getting-started/install.md)).
+
+## Differences and trade-offs
+
+- **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
+  as a can: from the [recipes](https://github.com/cantainer/cans) (16 MCP servers), or your own
+  Canfile. Packaging a server takes a few lines
+  ([Canfile](../reference/canfile.md)); the official cans are private until their GPL and LGPL
+  sources are published alongside.
+- **What you trust.** With npx, you trust the package, every dependency, their install scripts,
+  and whatever version resolves today. With a can, you trust the program's code with the rights
+  you approved; the kernel enforces the rest.
+- **Updates.** npx and uvx pick up new versions unless pinned. A can's tag is pinned to a digest;
+  an update that asks for new rights, comes from another signer or is older is refused or asked
+  about again.
+- **Portability.** npx and uvx work on macOS, Windows and Linux; Cantainer is Linux only.
+- **Speed.** A can starts without resolving packages; `cant run` adds about a millisecond
+  ([methodology](methodology.md#startup)).
+
+## Limits on each side
+
+- npx and uvx don't confine anything at run time, by design.
+- Cantainer can't confine what you approved: a server allowed to reach `api.github.com` with
+  your token can do anything that token allows there. See [security](../security/index.md).
+
+## When to choose which
+
+- **npx or uvx:** trying a tool, tools you'd trust with your account, macOS and Windows, or a
+  package nobody has built as a can.
+- **Cantainer:** MCP servers and tools that an AI agent drives, anything that holds tokens, and
+  teams that want the same pinned, signed, confined version on every machine.
+
+**Together:** keep npx for development, and run the same server as a can in the agent's
+configuration. Or confine an `npx` command itself with a process sandbox:
+[agent sandboxes](agent-sandboxes.md), [Sandlock](sandlock.md).
+
+## References
+
+- npm: [npx](https://docs.npmjs.com/cli/v11/commands/npx),
+  [scripts](https://docs.npmjs.com/cli/v11/using-npm/scripts),
+  [provenance](https://docs.npmjs.com/generating-provenance-statements),
+  [`npm audit signatures`](https://docs.npmjs.com/cli/v11/commands/npm-audit) (npm 11 docs, read
+  2026-12-11)
+- uv: [tools guide](https://docs.astral.sh/uv/guides/tools/),
+  [tools concepts](https://docs.astral.sh/uv/concepts/tools/) (uv 0.13.14)
+- [PyPI attestations](https://docs.pypi.org/attestations/)
+- [Node.js permission model](https://nodejs.org/api/permissions.html) (Node.js 26.15.0 docs)
+- Cantainer: [MCP servers in a can](../mcp/index.md), [canx, npm and PyPI](../canx.md),
+  [using cans](../guides/using-cans.md)
+
+
+---
+
+Page: Docker and Docker MCP Toolkit
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/docker/
+
+# Cantainer vs Docker and Docker MCP Toolkit
+
+**Summary.** [Docker](https://docs.docker.com/) runs programs in containers: an image's own
+userland, its own process tree and network namespace, resource limits, managed by a daemon.
+Cantainer runs one program on the host you already have, with Landlock and seccomp limiting it
+to the host files, hosts and programs it declared. Docker isolates *environments*; Cantainer
+confines *executables*. For MCP servers, Docker offers the
+[MCP Catalog, Toolkit and Gateway](https://docs.docker.com/ai/mcp-catalog-and-toolkit/).
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Docker Engine 29.1.3 tested (29.10.1 current), Docker
+Desktop 4.102.0 docs ([methodology](methodology.md)).*
+
+## At a glance
+
+| | Docker | Cantainer |
+|---|---|---|
+| Architecture | `dockerd` daemon (root by default, or [rootless](https://docs.docker.com/engine/security/rootless/)), containerd, runc | `cant` sets up the sandbox and `exec`s the program; no daemon, no root |
+| Unit | a container from an image | one executable |
+| Userland | the image's own | the host's, or the can's closure |
+| Host files | none, unless mounted (`-v`) | none of yours, except the manifest's paths and files named on the command line |
+| Network | own network namespace; `--network=none`; no host allow list built in | off, on, or a host allow list |
+| System calls | a [seccomp profile](https://docs.docker.com/engine/security/seccomp/) that disables about 44 of 300+ | a seccomp deny list |
+| Resource limits | cgroups (`--cpus`, `--memory`, `--pids-limit`) | none |
+| Distribution | OCI images in layers, Docker Hub and any registry | cans: OCI artifacts, one blob per file, any registry |
+| Signing | Docker Content Trust [is being retired](https://docs.docker.com/engine/security/trust/) | Sigstore bundles verified on every pull, against a trust policy |
+| Permissions travel with it | no: the person running `docker run` chooses flags | yes: the manifest, approved on first run |
+| Platforms | Linux; macOS and Windows through a VM (Docker Desktop) | Linux ≥ 6.2 |
+| Startup, measured here | 150 ms (`sudo docker run --rm alpine cat …`) | 1.5 ms (`cant run cat …`) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Docker
+    cli[docker CLI] --> d[dockerd] --> c[containerd + runc]
+    c --> ct["container: own rootfs, PID, network namespaces, cgroups"]
+  end
+  subgraph Cantainer
+    cant["cant run tool file"] -- "Landlock + seccomp, then exec" --> p["tool, on the host, with its grants"]
+  end
+```
+
+A container sees its image's files; host files appear only where you mount them. A cant sees the
+host's files, but the kernel refuses every path it wasn't granted.
+
+## Side by side
+
+The same three tasks: read `notes.txt` and nothing else, keep `~/.ssh` out of reach, no
+network. Tested.
+
+=== "Docker"
+
+    ```console
+    $ docker run --rm --network=none --read-only --cap-drop=all \
+        --security-opt no-new-privileges \
+        -v "$PWD/notes.txt:/work/notes.txt:ro" -w /work alpine:3.22 cat notes.txt
+    meeting notes
+    $ docker run --rm … alpine:3.22 cat ~/.ssh/id_rsa       # not mounted: no such file
+    $ docker run --rm --network=none … alpine:3.22 wget -q -O- https://example.com   # fails
+    ```
+
+=== "Cantainer"
+
+    ```console
+    $ cant run cat notes.txt
+    meeting notes
+    $ cant run cat ~/.ssh/id_rsa
+    cant: cat can't read ~/.ssh/id_rsa (~/.ssh is protected); to allow it anyway: cant run --grant ~/.ssh/id_rsa:r cat ...
+    $ cant run curl https://example.com
+    curl: (6) Could not resolve host: example.com
+    ```
+
+The container runs Alpine's `cat` from the image; the cant runs the host's `cat`.
+
+## Docker MCP Toolkit and Gateway
+
+Per Docker's documentation:
+
+- The **Catalog** is "a curated collection of verified MCP servers, packaged as Docker images".
+  The **Toolkit** is part of Docker Desktop. The open-source
+  **[MCP Gateway](https://github.com/docker/mcp-gateway)** (`docker mcp gateway run`) sits
+  between clients and servers; it also runs with Docker Engine when installed separately.
+- Each MCP tool runs in its own container, limited to 1 CPU and 2 GB, with no access to the host
+  filesystem unless the user selects a mount.
+- The `mcp/` images "are built by Docker and digitally signed", each with an SBOM; the Gateway
+  verifies signatures by default (`--verify-signatures`).
+- The Gateway blocks requests carrying secrets by default (`--block-secrets`). Network blocking
+  (`--block-network`) is off by default.
+- Clients connect with `docker mcp client connect claude-code` (or Cursor, VS Code and others),
+  or by running `docker mcp gateway run` as a stdio command.
+- Docker's FAQ calls its catalog measures "a best-effort approach" and "not yet exhaustive".
+
+Not run for these pages (it needs Docker Desktop).
+
+| | Docker MCP Toolkit | Cantainer |
+|---|---|---|
+| Server isolation | a container per server, CPU and memory limits | Landlock + seccomp per server; no resource limits |
+| Host files | none by default; mounts chosen in Docker Desktop | the server's own data directories; files and directories named on its command line |
+| Network | open by default; `--block-network` blocks "forbidden network resources" | off, on, or a per-server host allow list |
+| Secrets | stored by Docker Desktop; secret-carrying requests blocked | environment variables you pass; never `CANT_REGISTRY_*` |
+| Signatures | Docker-signed images, SBOM, verified by default | Sigstore bundles, a trust policy, first-run approval |
+| Catalog | Docker's, including third-party servers | the [cantainer/cans recipes](https://github.com/cantainer/cans) (16 servers; images private for now) |
+| Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2 |
+
+## Where they overlap
+
+Both distribute through OCI registries, both use seccomp, and both can keep a program away from
+your files and the network. A cant can run inside a container too: Cantainer ships a seccomp
+profile for Docker that allows what `cant` needs
+([CI and containers](../guides/ci-and-containers.md)).
+
+## Differences and trade-offs
+
+- **Isolation strength and kind.** A container also isolates processes, IPC, hostname and
+  resources, and hides the host filesystem entirely. Landlock refuses access but doesn't hide
+  existence: a cant can `stat()` paths it can't open ([security](../security/index.md#known-limitations)).
+- **Working on host files.** A cant works on your files where they are, with your user and
+  paths; a container needs mounts, user mapping and path translation.
+- **Overhead.** Process sandboxes start in milliseconds; a container takes tens to hundreds of
+  milliseconds on the same machine ([measured here](methodology.md#startup)).
+- **Who decides the rights.** With Docker, whoever writes `docker run` chooses the mounts and
+  network. A can carries its rights, shown and approved once.
+
+## Limits on each side
+
+- Docker's root daemon is a privileged service; rootless mode needs `newuidmap`, `newgidmap`
+  and subordinate IDs. Docker on macOS runs in a VM.
+- Cantainer has no resource limits, can't hide paths, depends on the kernel's Landlock ABI, and
+  runs only on Linux. It is experimental.
+
+## When to choose which
+
+- **Docker:** services, databases, full environments, anything that needs its own userland or
+  resource limits, macOS and Windows hosts, and teams already standardised on images.
+- **Cantainer:** command-line tools and MCP servers that work on your files, where startup time
+  matters, where no daemon is wanted, and where the permissions should ship with the program.
+- **Docker MCP Toolkit:** you already use Docker Desktop and want a managed catalog with resource
+  limits. **Cantainer for MCP:** Linux hosts, per-server host allow lists, no daemon.
+
+## References
+
+- [Docker Engine security](https://docs.docker.com/engine/security/),
+  [rootless mode](https://docs.docker.com/engine/security/rootless/),
+  [seccomp](https://docs.docker.com/engine/security/seccomp/),
+  [content trust](https://docs.docker.com/engine/security/trust/),
+  [release notes](https://docs.docker.com/engine/release-notes/) (29.10.1)
+- [MCP Catalog and Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/),
+  [Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/toolkit/),
+  [Gateway](https://docs.docker.com/ai/mcp-catalog-and-toolkit/mcp-gateway/),
+  [FAQ](https://docs.docker.com/ai/mcp-catalog-and-toolkit/faqs/),
+  [gateway run flags](https://github.com/docker/mcp-gateway/blob/main/docs/generator/reference/mcp_gateway_run.md)
+- Cantainer: [MCP servers in a can](../mcp/index.md), [security](../security/index.md),
+  [CI and containers](../guides/ci-and-containers.md)
+
+
+---
+
+Page: Podman
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/podman/
+
+# Cantainer vs Podman
+
+**Summary.** [Podman](https://podman.io/) runs OCI containers without a central daemon, and
+rootless Podman "is not, and will never be, root; it's not a setuid binary"
+([rootless tutorial](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md)).
+Like Cantainer, it needs no root service; unlike Cantainer, it gives the program its own userland
+and namespaces. Podman verifies image signatures through a `policy.json` trust policy, an idea
+Cantainer's trust policy shares.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Podman 5.7.0 tested (6.2.1 current)
+([methodology](methodology.md)).*
+
+## At a glance
+
+| | Podman (rootless) | Cantainer |
+|---|---|---|
+| Architecture | `podman` forks the container runtime directly; user namespace with subordinate IDs | `cant` applies Landlock and seccomp and `exec`s the program |
+| Needs | `/etc/subuid` and `/etc/subgid` entries, `newuidmap`/`newgidmap`; `pasta` for networking | Linux ≥ 6.2; user namespaces only for host allow lists |
+| Userland | the image's | the host's, or the can's closure |
+| Host files | mounts (`--volume src:dst:ro`) | manifest paths and files named on the command line |
+| Network | `--network=none`, or pasta/bridge; no host allow list built in | off, on, or a host allow list |
+| Resource limits | `--memory`, `--cpus`, `--pids-limit` (cgroups v2 for rootless) | none |
+| Signature policy | [`policy.json`](https://github.com/containers/image/blob/main/docs/containers-policy.json.5.md): `signedBy` (GPG) or `sigstoreSigned` (keys, Fulcio, Rekor), per registry scope | `policy.toml`: keyless identity and issuer, or a key, per repository; Rekor required |
+| Default policy | whatever `policy.json` says; its documentation strongly recommends `reject` as the default | registry cans need a matching entry; nothing is accepted by default except `ghcr.io/cantainer/*` |
+| Services | Quadlet units for systemd | not a service manager |
+| Startup, measured here | 74 ms (`podman run --rm alpine cat …`) | 1.5 ms |
+
+## Side by side
+
+Read `notes.txt` and nothing else, keep `~/.ssh` out of reach, no network. Tested.
+
+=== "Podman"
+
+    ```console
+    $ podman run --rm --network=none --read-only --cap-drop=all \
+        --security-opt no-new-privileges \
+        -v "$PWD/notes.txt:/work/notes.txt:ro" -w /work docker.io/library/alpine:3.22 cat notes.txt
+    meeting notes
+    ```
+
+    `~/.ssh` isn't mounted, so it doesn't exist in the container; `--network=none` leaves no
+    network interface.
+
+=== "Cantainer"
+
+    ```console
+    $ cant run cat notes.txt
+    meeting notes
+    $ cant run cat ~/.ssh/id_rsa       # refused: ~/.ssh is protected
+    $ cant run curl https://example.com   # no network: curl can't resolve the host
+    ```
+
+**Signature policy, side by side.** Podman, accepting only images from one registry namespace
+signed with a key (format from `containers-policy.json(5)`; not run here):
+
+```json
+{
+  "default": [{"type": "reject"}],
+  "transports": {"docker": {"ghcr.io/you": [
+    {"type": "sigstoreSigned", "keyPath": "/etc/containers/you.pub",
+     "signedIdentity": {"type": "matchRepository"}}]}}
+}
+```
+
+Cantainer, accepting cans from one namespace signed by one CI workflow
+([trust policy](../guides/using-cans.md#trust-policy)):
+
+```toml
+[[trust]]
+match = "ghcr.io/you/*"
+identity = "https://github.com/you/cans/.github/workflows/build.yml@refs/heads/main"
+issuer = "https://token.actions.githubusercontent.com"
+```
+
+## Where they overlap
+
+No root service, OCI registries, Sigstore signatures with a policy, seccomp. Podman's
+`--network=none` plus a read-only mount reaches much the same outcome as a cant for a single
+command, at the cost of an image and container startup.
+
+## Differences and trade-offs
+
+- **The program's world.** In Podman, the program sees its image; you bring host files in with
+  mounts and map users. A cant sees host paths but can open only what it was granted.
+- **Who decides the rights.** Podman's flags are chosen by whoever runs it (or a Quadlet unit);
+  a can carries its rights and asks for approval.
+- **Hiding.** Podman hides everything not mounted. Landlock refuses access but doesn't hide that
+  a path exists.
+- **Resources.** Podman limits memory, CPU and processes; Cantainer doesn't.
+
+## Limits on each side
+
+- Rootless Podman needs subordinate IDs configured (the test machine needed `usermod
+  --add-subuids` before an image would unpack) and cgroups v2 for resource limits.
+- Cantainer: no resource limits, Linux only, experimental.
+
+## When to choose which
+
+- **Podman:** containers without a root daemon, services under systemd (Quadlet), programs that
+  need their own userland, resource limits.
+- **Cantainer:** individual tools and MCP servers working on host files, millisecond startup,
+  permissions shipped with the program.
+
+## Apptainer
+
+[Apptainer](https://apptainer.org/docs/user/latest/) (formerly Singularity) runs SIF container
+images, common in HPC. It signs and verifies images with `apptainer sign` and `apptainer verify`
+(PGP keys, or X.509 certificates through DSSE), and pulls from `docker://` and `oras://`
+registries. Its isolation options weren't reviewed for these pages. It suits shared clusters
+running whole software environments; Cantainer targets single executables on a workstation or
+CI runner.
+
+## References
+
+- [Podman releases](https://github.com/containers/podman/releases) (6.2.1),
+  [`podman run`](https://docs.podman.io/en/latest/markdown/podman-run.1.html),
+  [rootless tutorial](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md),
+  [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html),
+  [`containers-policy.json(5)`](https://github.com/containers/image/blob/main/docs/containers-policy.json.5.md)
+- [Apptainer user guide](https://apptainer.org/docs/user/latest/) (1.6.0)
+- Cantainer: [using cans](../guides/using-cans.md), [security](../security/index.md)
+
+
+---
+
+Page: Sandlock
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/sandlock/
+
+# Cantainer vs Sandlock
+
+**Summary.** [Sandlock](https://github.com/multikernel/sandlock) is a Rust process sandbox
+built on Landlock, seccomp-bpf and seccomp user notification, with no root, containers or
+cgroups ([paper](https://arxiv.org/abs/2605.26298)). Its rights are given as command-line flags,
+TOML profiles or a Python, Rust or Go API, and it targets confining AI-agent code. It's the
+closest tool to Cantainer's sandbox. The difference is scope: Sandlock is a sandbox with a rich
+runtime (resource limits, copy-on-write, HTTP rules); Cantainer is a sandbox plus a package
+format, signed distribution and per-program manifests.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Sandlock 0.9.2 tested and current
+([methodology](methodology.md)).*
+
+## At a glance
+
+| | Sandlock 0.9.2 | Cantainer 0.0.28 |
+|---|---|---|
+| Mechanisms | Landlock (files, TCP ports, IPC scoping), seccomp-bpf, seccomp user notification with a supervisor | Landlock, seccomp-bpf; a supervisor only for watched cants; user + network namespace and a proxy for host allow lists |
+| Kernel | Linux 6.12+ (Landlock ABI 6) per its README; its PyPI page says 6.7+ | Linux 6.2+ (ABI 3); scoping features when the kernel has them |
+| Rights declared by | CLI flags (`-r`, `-w`, `--net-allow`), TOML profiles, `sandlock learn`, Python/Rust/Go API | a TOML manifest per program, plus files named on the command line |
+| Network | `--net-allow host:port`, UDP, ICMP; HTTP method/host/path rules through a MITM proxy | off, on, or a host allow list (`CONNECT` proxy; no TLS interception) |
+| Resource limits | memory, processes, open files, CPU | none |
+| Filesystem extras | copy-on-write workdir (commit or abort on exit), checkpoints | protected paths (`~/.ssh`…) no manifest can grant; read-only `node_modules`/`.venv` for cants that write the project |
+| Child processes | inherit the sandbox | inherit it; a cant started by a cant gets the intersection of both |
+| Packaging, distribution | none: it sandboxes programs already installed | cans: program, libraries, manifest and SBOM in an OCI artifact |
+| Signing | none documented | Sigstore bundles, trust policy, first-run approval |
+| MCP and agents | `sandlock[mcp]`: per-tool sandboxed MCP tools, an MCP server, a prompt-injection scanner | runs stdio MCP servers as cans |
+| Status | pre-1.0, SDK API changes between releases | experimental, unaudited |
+| Startup, measured here | 3.0 ms (upstream: ~5 ms over bare `echo`) | 1.5 ms |
+
+## Side by side
+
+Tested; Sandlock's flags are from its README.
+
+=== "Sandlock"
+
+    ```console
+    $ sandlock run -r /usr -r /lib -r /etc -r "$PWD/notes.txt" -- cat notes.txt
+    meeting notes
+    $ sandlock run -r /usr -r /lib -r /etc -r "$PWD/notes.txt" -- cat ~/.ssh/id_rsa   # denied
+    $ sandlock run -r /usr -r /lib -r /etc -- curl https://example.com                 # no network
+    $ sandlock run -r /usr -r /lib -r /etc --net-allow example.com:443 -- curl https://example.com
+    ```
+
+=== "Cantainer"
+
+    ```console
+    $ cant run cat notes.txt
+    meeting notes
+    $ cant run cat ~/.ssh/id_rsa          # refused: protected path
+    $ cant run curl https://example.com   # no network
+    $ cant run ./fetch.toml https://example.com   # manifest: network = { allow = ["example.com"] }
+    ```
+
+    `fetch.toml`, a manifest for `curl` that may reach only `example.com`:
+
+    <!-- check: manifest -->
+    ```toml
+    manifest_version = 1
+    name = "fetch"
+    version = "0.1.0"
+    description = "curl, allowed to reach example.com only"
+
+    [entrypoint]
+    path = "curl"
+
+    [args]
+    operands = "none"
+
+    [capabilities]
+    network = { allow = ["example.com"] }
+    ```
+
+In both, `example.org` is refused while `example.com` works.
+
+## Where they overlap
+
+Unprivileged process confinement with Landlock and seccomp, inherited by child processes; a
+deny-by-default network with per-host exceptions; a focus on AI agents' tools.
+
+## Differences and trade-offs
+
+- **Where the rights live.** Sandlock's rights are given by whoever starts the sandbox (flags,
+  profile, code). A cant's rights are the program's manifest, shipped inside its can and
+  approved by the user, so the same program gets the same rights everywhere.
+- **Distribution.** Cantainer builds, signs, pushes and pulls programs; Sandlock runs what is
+  installed.
+- **Runtime features.** Sandlock limits memory, CPU and processes, can discard writes
+  (copy-on-write), and filters HTTP requests by method and path. Cantainer does none of these.
+- **TLS.** Sandlock's HTTP rules use a MITM proxy, so they see inside HTTPS once its CA is
+  trusted; Cantainer's proxy filters `CONNECT` host names and never decrypts.
+- **Kernel range.** Cantainer runs from Linux 6.2; Sandlock asks for 6.12 per its README.
+
+## Limits on each side
+
+- Sandlock is pre-1.0 and its own sources disagree on the minimum kernel; it doesn't ship
+  programs or verify signatures.
+- Cantainer has no resource limits and no copy-on-write workspace, can't filter HTTP by path,
+  and is experimental.
+
+## When to choose which
+
+- **Sandlock:** sandboxing code an agent generates, from Python; resource limits; throwaway
+  writes; HTTP-level rules.
+- **Cantainer:** distributing tools and MCP servers with their permissions, signed and pinned;
+  per-program manifests; older kernels (6.2+).
+- **Together:** nothing prevents running `cant` inside a Sandlock sandbox or the reverse; rights
+  only intersect. Not tested here.
+
+## References
+
+- [Sandlock README](https://github.com/multikernel/sandlock),
+  [releases](https://github.com/multikernel/sandlock/releases) (0.9.2, 2026-11-22),
+  [PyPI](https://pypi.org/project/sandlock/),
+  [sandlock-cli](https://docs.rs/crate/sandlock-cli/latest/source/README.md),
+  [paper](https://arxiv.org/abs/2605.26298)
+- Cantainer: [permissions](../concepts/permissions.md), [manifest](../reference/manifest.md)
+
+
+---
+
+Page: landrun
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/landrun/
+
+# Cantainer vs landrun
+
+**Summary.** [landrun](https://github.com/Zouuup/landrun) is a small Go tool that runs a command
+under Landlock: "No root. No containers." You list what the command may read, write, execute
+and connect to as flags; everything else is denied. Cantainer uses Landlock the same way, and
+adds a seccomp filter, per-program manifests, files granted from the command line, host-level
+network allow lists, and cans for distribution.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · landrun 0.1.15 tested (Ubuntu package; 0.2.0 current)
+([methodology](methodology.md)).*
+
+## At a glance
+
+| | landrun | Cantainer |
+|---|---|---|
+| Mechanism | Landlock only | Landlock and seccomp; namespaces for host allow lists |
+| Kernel | 5.13+; TCP rules 6.7+; UDP rules 7.2+ (ABI 10) | 6.2+ (ABI 3); TCP port rules 6.7+ |
+| Rights declared by | flags: `--ro`, `--rox`, `--rw`, `--rwx`, `--connect-tcp`, `--bind-tcp`, `--connect-udp`, `--unix`, `--env` | a manifest per program, plus files named on the command line |
+| Default | maximum restriction | nothing of yours but the manifest's paths |
+| Network | by port, TCP and UDP | off; on; or a host allow list |
+| Environment | none passed unless `--env` | the manifest's `[env] pass` list, plus `set` |
+| Unix sockets | per path with `--unix` (ABI 9) | `unix_sockets = true`; refused by seccomp otherwise |
+| Credentials | whatever you don't grant | protected paths (`~/.ssh`, `~/.aws`, …) that no manifest can grant |
+| Older kernels | `--best-effort` runs with what the kernel supports, and without Landlock unsandboxed, with a warning | refuses to run below ABI 3; degrades only host allow lists, with a warning |
+| Distribution, signing | release binaries with GitHub attestations; no program packaging | cans, Sigstore verification, approval |
+| Startup, measured here | 1.6 ms | 1.5 ms |
+
+## Side by side
+
+Tested.
+
+=== "landrun"
+
+    ```console
+    $ landrun --rox /usr --ro /lib,/etc --ro "$PWD/notes.txt" cat notes.txt
+    meeting notes
+    $ landrun --rox /usr --ro /lib,/etc --ro "$PWD/notes.txt" cat ~/.ssh/id_rsa   # Permission denied
+    $ landrun --rox /usr --ro /lib,/etc curl https://example.com                 # fails: Could not resolve host
+    ```
+
+=== "Cantainer"
+
+    ```console
+    $ cant run cat notes.txt
+    meeting notes
+    $ cant run cat ~/.ssh/id_rsa          # refused: protected path
+    $ cant run curl https://example.com   # no network
+    ```
+
+    The `cat` and `curl` cants are built in; their manifests say what each may touch
+    (`cant show cat`), so the command line names only the work.
+
+## Where they overlap
+
+Both are unprivileged Landlock sandboxes that run unmodified binaries with about a millisecond of
+overhead and deny by default.
+
+## Differences and trade-offs
+
+- **Flags or manifests.** landrun needs the full list each time (or a wrapper script).
+  Cantainer keeps it in a manifest per program and grants the files you name: `cant run vim
+  notes.txt` grants `notes.txt`.
+- **System calls.** landrun relies on Landlock alone. Cantainer also blocks IP sockets without
+  network rights, Unix sockets without socket rights, `ptrace`, `io_uring`, `bpf`, namespace
+  creation, `TIOCSTI` and more ([security](../security/index.md)).
+- **Network.** landrun allows ports, on any host, and can restrict UDP on 7.2+. Cantainer
+  allows hosts where user namespaces work; it limits only ports where they don't (with a
+  warning), and doesn't limit UDP in that case.
+- **Fail-open option.** landrun's `--best-effort` can run unsandboxed; Cantainer has no such
+  mode.
+- **Packaging.** landrun doesn't package programs; cans carry the program, its libraries and its
+  rights.
+
+## Limits on each side
+
+- landrun's README notes that Multipath TCP isn't restricted (Go uses MPTCP for `net.Listen`
+  by default since 1.24) and that files opened before sandboxing stay usable.
+- Cantainer shares the second limit (inherited file descriptors), can't hide paths, and is
+  experimental.
+
+## When to choose which
+
+- **landrun:** a quick, explicit sandbox for one command or a systemd service; UDP port rules;
+  kernels down to 5.13; no other tooling.
+- **Cantainer:** the same tool run often with the same rights; tools and MCP servers you
+  distribute; host allow lists; seccomp.
+
+## References
+
+- [landrun README](https://github.com/Zouuup/landrun),
+  [releases](https://github.com/Zouuup/landrun/releases) (0.2.0)
+- [Landlock documentation](https://docs.kernel.org/userspace-api/landlock.html)
+- Cantainer: [permissions](../concepts/permissions.md), [security](../security/index.md)
+
+
+---
+
+Page: bubblewrap, Firejail, nsjail
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/bubblewrap/
+
+# Cantainer vs bubblewrap, Firejail and nsjail
+
+**Summary.** These three build a sandbox from Linux namespaces: a new mount namespace in which
+only chosen paths exist, optionally new PID, IPC, network and user namespaces, and seccomp.
+They can *hide* the host's files, which Landlock can't. Cantainer instead keeps the host's file
+tree and has the kernel refuse every path that wasn't granted, which needs no namespaces for its
+core and keeps paths, users and terminals as they are.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · bubblewrap 0.11.1 (0.13.1 current), Firejail 0.9.72
+(0.9.82.2 current) tested; nsjail 3.6 read, not run ([methodology](methodology.md)).*
 
 ## bubblewrap
 
-[bubblewrap](https://github.com/containers/bubblewrap) is a flexible, mature low-level sandbox
-used by Flatpak and others. It builds a new mount namespace from bind mounts, so it can hide
-paths entirely, which Landlock can't (a cant can still `stat` paths it can't open). Cantainer is
-narrower and higher-level: a declarative manifest, the powerbox, protected paths and
-attenuation, with no user namespace needed except for host allow lists.
+[bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) is the low-level sandbox under
+Flatpak, and under the Linux sandboxes of Anthropic's sandbox-runtime, Claude Code and the Codex
+CLI. Its README is explicit: it "is not a complete, ready-made sandbox with a specific security
+policy"; the protection "is entirely determined by the arguments passed to bubblewrap". It uses
+unprivileged user namespaces; setuid builds were removed in 0.12.0.
 
-**Choose bubblewrap** to build your own sandbox with full control over the filesystem view.
-**Choose Cantainer** for per-program manifests and file grants from the command line.
+| | bubblewrap | Cantainer |
+|---|---|---|
+| Mechanism | mount namespace on a tmpfs root, bind mounts; optional user, PID, IPC, network, UTS namespaces; seccomp filters you supply | Landlock and seccomp; namespaces only for host allow lists and read-only package trees |
+| Needs | unprivileged user namespaces (restricted by default on Ubuntu 24.04+ unless an AppArmor profile allows them) | Landlock ABI 3 (Linux 6.2) |
+| Policy | the command line | a manifest per program, plus files named on the command line |
+| Files | only what you mount exists | host paths; only granted ones open |
+| Network | `--unshare-net`: loopback only | off, on, or a host allow list |
+| Packaging, signing | none | cans, Sigstore verification, approval |
+| Startup, measured here | 2.0 ms | 1.5 ms |
+
+Side by side, tested:
+
+=== "bubblewrap"
+
+    ```console
+    $ bwrap --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+        --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp \
+        --ro-bind "$PWD/notes.txt" /work/notes.txt --chdir /work \
+        --unshare-all --die-with-parent --new-session cat notes.txt
+    meeting notes
+    ```
+
+    In that sandbox `~/.ssh` doesn't exist, and `curl https://example.com` fails: `Could not
+    resolve host`.
+
+=== "Cantainer"
+
+    ```console
+    $ cant run cat notes.txt
+    meeting notes
+    ```
+
+    `~/.ssh` exists but can't be opened; `cant run curl https://example.com` fails the same way.
+
+**Choose bubblewrap** to build your own sandbox with full control of the filesystem view, or
+when paths must be invisible. **Choose Cantainer** for declarative per-program rights, file
+grants from the command line, protected paths and attenuation, without user namespaces.
 
 ## Firejail
 
-[Firejail](https://firejail.wordpress.com/) sandboxes applications with namespaces, seccomp and
-filesystem restrictions, and ships profiles for a large number of desktop and command-line
-programs. It is a setuid-root program. Cantainer needs no privileges and grants files per run
-from the command line rather than per profile directory.
+[Firejail](https://github.com/netblue30/firejail) is "an SUID sandbox program" using "Linux
+namespaces, seccomp-bpf and Linux capabilities", with Landlock support marked experimental. It
+ships profiles for over 900 applications (its README; its documentation page says over 1000),
+and 0.9.82 added profiles for Claude and LLM agents.
+
+| | Firejail | Cantainer |
+|---|---|---|
+| Privileges | setuid root | none |
+| Policy | profiles shipped with Firejail, or options | a manifest per program, shipped in its can |
+| Files | whitelists and blacklists, private directories, overlays | Landlock grants; protected paths |
+| Network | `--net=none`, its own network namespaces | off, on, or a host allow list |
+| Startup, measured here | 32 ms | 1.5 ms |
+
+Side by side, tested, in a directory under your home:
+
+```console
+$ cd ~/project
+$ firejail --quiet --noprofile --whitelist="$PWD/notes.txt" cat notes.txt
+meeting notes
+$ firejail --quiet --noprofile --whitelist="$PWD/notes.txt" cat ~/.ssh/id_rsa   # No such file or directory
+$ firejail --quiet --noprofile --net=none curl https://example.com               # no network
+```
+
+A whitelisted path inside your home directory hides the rest of it. The same command with
+`notes.txt` in `/tmp` left `~/.ssh/id_rsa` readable: whitelisting a file in `/tmp` doesn't
+hide your home directory. A profile, not `--noprofile`, is how Firejail is meant to be used.
 
 **Choose Firejail** for desktop applications that already have a profile. **Choose Cantainer**
-when you can't or won't install a setuid binary, or want grants that follow the files you name.
+when a setuid binary isn't acceptable, or when the grants should follow the files you name.
 
-## Anthropic sandbox-runtime
+## nsjail
 
-[sandbox-runtime](https://github.com/anthropic-experimental/sandbox-runtime) (`srt`), a research
-preview, restricts the filesystem and network of an arbitrary process, using bubblewrap on Linux
-and `sandbox-exec` on macOS, with a proxy that filters network hosts. It works on macOS as well as
-Linux and is configured per user in a settings file. It doesn't package or distribute software.
+[nsjail](https://github.com/google/nsjail) isolates processes with namespaces, cgroups,
+resource limits and seccomp policies written in Kafel, configured by protobuf or JSON files or
+flags, with modes for a single run, re-runs, `execve` and one jail per TCP connection. It suits
+services and untrusted workloads that need strong, configurable isolation and resource
+limits, such as judges and network services. It wasn't run for these pages. Cantainer is
+narrower: per-program manifests for command-line tools, no resource limits.
 
-Cantainer is Linux only, and adds per-program manifests, file grants from the command line,
-protected paths, and cans: signed, pinned artifacts whose permissions travel with them.
+## Where they overlap
 
-**Choose sandbox-runtime** on macOS, or to sandbox an agent's whole command environment with one
-configuration. **Choose Cantainer** for per-tool rights and for distributing tools with their
-permissions.
+All of them confine unmodified binaries without changing them, and all can deny the network and
+keep a program away from your credentials. None of the three packages or signs programs.
+
+## Limits on each side
+
+- Namespace sandboxes need user namespaces (bubblewrap, nsjail) or setuid (Firejail).
+  "Everything mounted into the sandbox can potentially be used to escalate privileges"
+  (bubblewrap's README).
+- Cantainer can't hide that a path exists, has no resource limits, and is experimental
+  ([known limitations](../security/index.md#known-limitations)).
+
+## References
+
+- [bubblewrap](https://github.com/containers/bubblewrap),
+  [releases](https://github.com/containers/bubblewrap/releases) (0.13.1)
+- [Firejail](https://github.com/netblue30/firejail),
+  [releases](https://github.com/netblue30/firejail/releases) (0.9.82.2),
+  [documentation](https://firejail.wordpress.com/documentation-2/)
+- [nsjail](https://github.com/google/nsjail), [releases](https://github.com/google/nsjail/releases) (3.6)
+- Cantainer: [architecture](../architecture/index.md), [security](../security/index.md)
+
+
+---
+
+Page: Nix and Guix
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/nix-guix/
+
+# Cantainer vs Nix and Guix
+
+**Summary.** [Nix](https://nixos.org/) and [Guix](https://guix.gnu.org/) are functional package
+managers: every package is built from a precise description, in a build sandbox, into a store
+path that names its exact inputs, and is shared through signed binary caches. They are mature at
+reproducibility and closures, far beyond Cantainer's scope. They don't confine programs at run
+time (Guix offers containers through `guix shell --container`). Cantainer ships one executable's
+closure with a manifest, and enforces the manifest when the program runs. The two combine: a
+Nix-built binary runs fine as a cant.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Nix 2.34.3 tested (2.36.0 current); Guix manual read,
+not run ([methodology](methodology.md)).*
+
+## At a glance
+
+| | Nix | Guix | Cantainer |
+|---|---|---|---|
+| Unit | a package (derivation) and its closure | the same | one executable and its closure |
+| Build isolation | build sandbox, on by default on Linux | isolated builds by the daemon | `cant build` from pinned inputs (Debian packages at a snapshot, npm, PyPI) |
+| Reproducibility | a design goal: "Nix tries very hard to ensure that Nix expressions are deterministic" | a design goal; `guix time-machine` for past revisions | same digest on any distribution, checked in CI for the published recipes |
+| Distribution | binary caches (cache.nixos.org), flakes | substitutes (bordeaux, ci.guix.gnu.org), `guix pack` (tarball, Docker image, relocatable) | cans in OCI registries |
+| Signing | binary caches signed; `require-sigs` true by default | substitutes signed; unsigned ones ignored | Sigstore bundles, trust policy |
+| Run-time confinement | none documented for `nix run` | `guix shell --container`: only the current directory and a dummy home, no network unless `-N` | Landlock + seccomp, per the manifest |
+| Permissions | none | per invocation: `--expose`, `--share`, `--network` | the manifest, shipped with the program |
+| Package set | Nixpkgs, "more than 140,000" packages | Guix's channel | what you build as cans |
+| Platforms | Linux and macOS ([supported platforms](https://nix.dev/manual/nix/2.25/installation/supported-platforms)) | not reviewed | Linux ≥ 6.2 |
+
+## Side by side
+
+Running a program, tested with Nix 2.34.3:
+
+```console
+$ nix --extra-experimental-features 'nix-command flakes' run nixpkgs#hello
+Hello, world!
+```
+
+`nix run` is part of the experimental `nix-command` feature and documents no confinement: the
+program runs with your rights.
+
+**Together**, tested: the Nix-built `hello` as a cant. Cantainer reads the binary's ELF headers,
+finds its libraries in `/nix/store` and grants exactly those. (The store path is the one Nix
+built on the test machine; yours will differ.)
+
+```toml
+manifest_version = 1
+name = "hello"
+version = "2.12"
+description = "GNU hello from Nix"
+
+[entrypoint]
+path = "/nix/store/cwn3i5s0ad1p1rn9ydg1wd3ql0rm2lri-hello-2.12.3/bin/hello"
+```
+
+```console
+$ cant run ./hello.toml
+Hello, world!
+```
+
+Guix's container, from its manual (not run here):
+
+```console
+$ guix shell --container --expose=$HOME=/exchange guile -- guile
+```
+
+## Where they overlap
+
+Pinned inputs, closures that carry their libraries, signed distribution, and reproducible builds
+are the goal of all three. Guix's `--container` and Cantainer both confine at run time.
+
+## Differences and trade-offs
+
+- **Scope.** Nix and Guix manage whole systems, development environments and tens of thousands
+  of packages. Cantainer packages single executables and isn't a package manager: it doesn't
+  rebuild or relocate anything, and a can's closure comes from Debian packages, npm or PyPI.
+- **Permissions.** In Nix and Guix, no permissions travel with a package. A can carries its
+  manifest, and the kernel enforces it each run.
+- **Confinement style.** `guix shell -C` builds a container (namespaces, a new root); a cant
+  stays on the host's file tree with Landlock grants.
+- **Registries.** Cans use ordinary OCI registries; Nix and Guix use their own cache protocols
+  (Guix can also produce Docker images).
+
+## Limits on each side
+
+- Nix: `nix run` and flakes are experimental features; no run-time confinement.
+- Guix: its containers need user namespaces; not run for these pages.
+- Cantainer: far smaller package set (the published recipes are MCP servers); Linux only;
+  experimental.
+
+## When to choose which
+
+- **Nix or Guix:** reproducible environments, whole systems, development shells, a large package
+  set, macOS (Nix).
+- **Cantainer:** confining a program at run time, shipping it with its permissions, MCP servers.
+- **Together:** build with Nix or Guix, run as a cant with a manifest. A Canfile can't consume a
+  Nix derivation yet, so a Nix-built program runs as a cant from the store, not as a can.
+
+## References
+
+- Nix 2.36.0 manual: [`nix run`](https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-run.html),
+  [configuration](https://nix.dev/manual/nix/latest/command-ref/conf-file.html),
+  [overview](https://nix.dev/manual/nix/latest/); [nixos.org](https://nixos.org/)
+- Guix manual source:
+  [doc/guix.texi](https://codeberg.org/guix/guix/raw/branch/master/doc/guix.texi) (Invoking
+  `guix shell`, Invoking `guix pack`, Substitute Authentication)
+- Cantainer: [Canfile](../reference/canfile.md), [your first can](../getting-started/first-can.md)
+
+
+---
+
+Page: AppImage, Flatpak, Snap
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/app-formats/
+
+# Cantainer vs AppImage, Flatpak and Snap
+
+**Summary.** These three formats bring applications, mostly desktop ones, to any Linux
+distribution with their dependencies. Flatpak and Snap also sandbox them and attach permissions;
+AppImage doesn't sandbox. A can is the same idea applied to one command-line executable: its
+libraries, its manifest of permissions and an SBOM, signed and distributed through ordinary OCI
+registries, with the command line granting the files it works on.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Flatpak 1.18.6, snapd 2.78, appimagetool 1.9.1 docs;
+none run for these pages ([methodology](methodology.md)).*
+
+## At a glance
+
+| | AppImage | Flatpak | Snap | Cantainer |
+|---|---|---|---|---|
+| Unit | one app, one file | an app on a shared runtime | a snap | one executable |
+| Dependencies | bundled, minus a base set expected on the host | runtimes (e.g. `org.freedesktop.Platform`) plus the app | bundled, on a base | the program's closure, in the can |
+| Sandbox | none documented | bubblewrap: namespaces, bind mounts, seccomp; cgroups | AppArmor profile, seccomp filter, device cgroup, private mount namespace per command | Landlock + seccomp |
+| Default access | the user's | "No access to the network"; no host files but the app's own and `~/.var/app/ID` | interfaces, auto-connected or connected by hand | nothing of the user's beyond the manifest |
+| Permissions declared in | | the manifest's `finish-args`; `flatpak override`; portals for files the user picks | interfaces (plugs and slots) | the can's manifest; files named on the command line |
+| Store | anywhere (a file) | OSTree repositories; Flathub | the Snap Store | any OCI registry |
+| Signing | optional GPG signature; `--appimage-signature` shows but "does not validate" it | GPG-signed repositories | signed assertions | Sigstore bundles, verified against a trust policy on every pull |
+| Target | desktop apps | desktop apps ("to increase the security of desktop systems") | apps and services; Ubuntu Core | command-line tools, MCP servers |
+
+## AppImage
+
+[AppImage](https://docs.appimage.org/introduction/concepts.html): "every AppImage contains
+exactly one app with all its dependencies". Its documentation doesn't describe a sandbox; the
+app runs as you. A signature can be embedded (`appimagetool --sign`) and checked with a separate
+tool. **Choose AppImage** to hand someone a single file with the app and its dependencies. A can needs
+`cant` installed, but brings confinement and a verified signature.
 
 ## Flatpak
 
-Flatpak targets desktop applications, with portals for user-mediated access to files and
-devices. Cantainer has no portals; the command line plays that role, which suits command-line
-tools.
+[Flatpak](https://docs.flatpak.org/en/latest/sandbox-permissions.html) is the closest in spirit:
+permissions declared by the packager, enforced by a sandbox, and portals for "the user's
+selection" of files. Its defaults are strict (no network, no host files). Flathub "places
+requirements on which permissions can be used"; a [verified](https://docs.flathub.org/docs/for-users/verification)
+app is one whose developer proved ownership of the app ID. **Choose Flatpak** for desktop
+applications. Cantainer has no portals: for command-line tools the command line plays that role
+(`cant run vim notes.txt` grants `notes.txt`).
 
-## Nix and Guix
+## Snap
 
-[Nix](https://nixos.org/) and [Guix](https://guix.gnu.org/) are mature at reproducible builds,
-distribution and dependency closures. Cans also ship a program with its closure, reproducibly,
-but per executable, with its permissions attached, as plain OCI artifacts. Unlike Nix and Guix,
-cans don't rebuild or relocate anything, and they aren't a package manager. Neither Nix nor Guix
-sandboxes programs at runtime; they can be combined with a sandbox, and a Nix-built program can
-run as a cant.
+Per the [Ubuntu Core security documentation](https://documentation.ubuntu.com/core/explanation/security-and-sandboxing),
+each command in a snap gets an AppArmor profile, a seccomp filter and a device cgroup, in a
+private mount namespace shared by the snap's commands; interfaces "auto-connect upon install" or
+are connected with `snap connect`; assertions are signed with RSA keys. **Choose Snap** for
+applications and services on Ubuntu and Ubuntu Core.
+Snap's confinement levels (strict, classic, devmode) are documented at snapcraft.io, which
+couldn't be read for this review.
 
-## npx and uvx
+## Where they overlap
 
-[`npx`](https://docs.npmjs.com/cli/commands/npx) and [`uvx`](https://docs.astral.sh/uv/guides/tools/)
-run a package from npm or PyPI without installing it: whatever the registry resolves at that
-moment, with all your rights. They're excellent for trying tools quickly. `canx` covers the same
-"run it by name" need for published cans, with a signature check, a pinned digest and enforced
-permissions; see [canx, npm and PyPI](../canx.md). It only runs cans, not npm or PyPI packages.
+Bundled dependencies, cross-distribution delivery, and (Flatpak, Snap, Cantainer) permissions
+that travel with the package and a sandbox that enforces them.
 
-## MCP-specific runners
+## Differences and trade-offs
 
-[Docker's MCP Catalog and Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/) and its
-[MCP gateway](https://github.com/docker/mcp-gateway) run MCP servers in containers managed by
-Docker. They bring the container's isolation and a catalog of servers, and they need Docker.
-Cantainer runs MCP servers as cans: no daemon, near-native startup, host-level file grants and
-per-server host allow lists. See [MCP servers in a can](../mcp/index.md).
+- **Granularity.** These formats package applications, often several executables with shared
+  data. A can is one executable with its rights; a tool that runs other tools runs them as
+  cants, with rights that only shrink.
+- **Distribution.** Flathub and the Snap Store are curated stores with their own protocols. Cans
+  use any OCI registry, including one you run.
+- **Desktop integration.** Flatpak has portals and D-Bus filtering for desktop apps.
+  Cantainer has none.
+- **Reproducibility.** `cant build` produces the same digest on any distribution, checked in CI;
+  the formats above don't document reproducible builds.
 
-## WASI
+## Limits on each side
 
-WASI offers stronger, cleaner capability semantics, but programs must be compiled for it.
-Cantainer runs the binaries you already have, so it inherits Linux's larger attack surface.
+- AppImage: no sandbox documented. Flatpak: permissions designed around desktop apps.
+- Cantainer: no desktop integration, Linux ≥ 6.2, experimental; few programs are packaged.
+
+## References
+
+- AppImage: [concepts](https://docs.appimage.org/introduction/concepts.html),
+  [signatures](https://docs.appimage.org/packaging-guide/optional/signatures.html)
+- Flatpak: [sandbox permissions](https://docs.flatpak.org/en/latest/sandbox-permissions.html),
+  [under the hood](https://docs.flatpak.org/en/latest/under-the-hood.html),
+  [hosting a repository](https://docs.flatpak.org/en/latest/hosting-a-repository.html),
+  [releases](https://github.com/flatpak/flatpak/releases) (1.18.6);
+  [Flathub verification](https://docs.flathub.org/docs/for-users/verification)
+- Snap: [Ubuntu Core security and sandboxing](https://documentation.ubuntu.com/core/explanation/security-and-sandboxing),
+  [snapd](https://github.com/canonical/snapd) (2.78)
+- Cantainer: [can format](../reference/can-format.md), [your first can](../getting-started/first-can.md)
+
+
+---
+
+Page: Whalebrew
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/whalebrew/
+
+# Cantainer vs Whalebrew
+
+**Summary.** [Whalebrew](https://github.com/whalebrew/whalebrew) "creates aliases for Docker
+images": `whalebrew install whalebrew/wget` puts a `wget` command in `/usr/local/bin` that runs
+the image with `docker run`, mounting the current directory at `/workdir`. Like a can, a
+Whalebrew package declares what it needs (volumes, ports, networks, environment) in its image's
+labels. Unlike a can, it needs Docker, and each command starts a container.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Whalebrew 0.5.0 (2024-08-02, latest release) read,
+not run ([methodology](methodology.md)).*
+
+## At a glance
+
+| | Whalebrew | Cantainer |
+|---|---|---|
+| A command is | a file in `/usr/local/bin` describing a `docker run` | a cant: a manifest, run by `cant` |
+| Runs in | a Docker container | the host, under Landlock and seccomp |
+| Needs | Docker (Docker Desktop on macOS) | Linux ≥ 6.2 |
+| Files | the current directory, mounted read-write at `/workdir`, plus label volumes | files named on the command line, plus the manifest's paths |
+| Declared in | image labels: `io.whalebrew.config.volumes`, `…ports`, `…networks`, `…environment`, `…working_dir` | the can's manifest |
+| Packages from | Docker Hub (or a configured registry) | any OCI registry |
+| Signatures | Docker's; Whalebrew documents none of its own | Sigstore bundles, verified on every pull |
+| Startup | a container per command; the README says it "isn't for everything (e.g. where commands must start instantly)" | about a millisecond |
+
+## Side by side
+
+From Whalebrew's README (not run here):
+
+```console
+$ whalebrew install whalebrew/wget
+$ wget https://example.com      # runs: docker run -it -v "$(pwd)":/workdir -w /workdir whalebrew/wget …
+```
+
+Cantainer, tested (a manifest for `curl` that may reach only `example.com`; see
+[Sandlock](sandlock.md#side-by-side) for the file):
+
+```console
+$ cant run ./fetch.toml -sS https://example.com
+```
+
+## Differences and trade-offs
+
+- **Working directory.** Whalebrew mounts the whole current directory read-write by default;
+  a cant gets the files named on its command line, or what its manifest says.
+- **Startup and dependencies.** Whalebrew needs Docker and starts a container per call;
+  Cantainer runs the program directly.
+- **Maintenance.** Whalebrew's latest release is 0.5.0, from August 2024.
+
+## When to choose which
+
+- **Whalebrew:** tools already published as images, on machines that run Docker, including
+  macOS.
+- **Cantainer:** native speed, no Docker, per-file grants, signed distribution.
+
+## References
+
+- [Whalebrew README](https://github.com/whalebrew/whalebrew),
+  [releases](https://github.com/whalebrew/whalebrew/releases)
+- Cantainer: [using cans](../guides/using-cans.md), [canx](../canx.md)
+
+
+---
+
+Page: AI agent sandboxes
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/agent-sandboxes/
+
+# Cantainer vs AI agent sandboxes
+
+**Summary.** Coding agents run shell commands. Agent sandboxes confine *the agent's whole
+command environment* with one policy: Anthropic's
+[sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`),
+[Claude Code's sandboxing](https://code.claude.com/docs/en/sandboxing) built on it, and the
+[Codex CLI's sandbox](https://learn.chatgpt.com/codex/sandboxing). On Linux all three use
+bubblewrap. Cantainer confines *each tool* with that tool's own rights (`git` may write `.git`,
+`curl` may not reach the network), and a tool started by another gets only what both allow.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · sandbox-runtime 0.0.83 tested; Claude Code and Codex
+documentation read ([methodology](methodology.md)).*
+
+## At a glance
+
+| | sandbox-runtime (`srt`) | Cantainer |
+|---|---|---|
+| Status | "Beta Research Preview" | experimental |
+| Confines | a command and its children, with one settings file | each program, with its own manifest |
+| Linux mechanism | bubblewrap, network namespace removed; host-side HTTP and SOCKS5 proxies | Landlock and seccomp; a namespace and proxy for host allow lists |
+| macOS, Windows | macOS: `sandbox-exec`; Windows: alpha | no |
+| Reads | allowed, except `filesystem.denyRead` | only the manifest's paths and the files named |
+| Writes | only `filesystem.allowWrite`, minus `denyWrite` | only the manifest's `fs.rw` and files granted `rw` |
+| Network | `network.allowedDomains` (wildcards, ports), `deniedDomains` checked first; deny by default; resolved addresses checked against private ranges | off, on, or a host allow list; a manifest's hosts never reach private addresses, link-local never |
+| Unix sockets | unrestricted without its seccomp filter | refused by seccomp unless `unix_sockets = true` |
+| Credentials | what `denyRead` lists | protected paths no manifest can grant |
+| Needs | Node.js ≥ 22.12, bubblewrap, socat, ripgrep (Linux) | Linux ≥ 6.2 |
+| Startup, measured here | 163 ms | 1.5 ms |
+
+**Claude Code's sandbox** confines the Bash tool and its children: writes to the working
+directory, reads most of the machine except credential locations, network through an allow-list
+proxy that starts empty. It's off by default (`/sandbox`). MCP servers, hooks and the built-in
+file tools run outside it; the docs suggest routing MCP servers through `srt`, and say
+sandboxing "is not a complete isolation boundary". **The Codex CLI** offers `read-only`,
+`workspace-write` and `danger-full-access` modes, using bubblewrap on Linux.
+
+## Side by side
+
+The same policy: read `notes.txt`, keep `~/.ssh` unreadable, reach only `example.com`. Tested.
+
+=== "sandbox-runtime"
+
+    `srt.json`:
+
+    ```json
+    {"filesystem": {"denyRead": ["~/.ssh"], "allowWrite": [], "denyWrite": []},
+     "network": {"allowedDomains": ["example.com"], "deniedDomains": []}}
+    ```
+
+    ```console
+    $ srt --settings srt.json -- cat notes.txt
+    meeting notes
+    $ srt --settings srt.json -- cat ~/.ssh/id_rsa                      # No such file or directory
+    $ srt --settings srt.json -- curl -sS https://example.com           # allowed
+    $ srt --settings srt.json -- curl -sS https://example.org           # CONNECT tunnel failed, response 403
+    ```
+
+=== "Cantainer"
+
+    ```console
+    $ cant run cat notes.txt
+    meeting notes
+    $ cant run cat ~/.ssh/id_rsa                        # refused: protected path
+    $ cant run ./fetch.toml -sS https://example.com     # allowed
+    $ cant run ./fetch.toml -sS https://example.org     # refused: not in the allow list
+    ```
+
+    `fetch.toml` is shown on the [Sandlock page](sandlock.md#side-by-side).
+
+An MCP server, from sandbox-runtime's README: `"command": "srt", "args": ["npx", "-y",
+"@modelcontextprotocol/server-filesystem"]`. The Cantainer equivalent is `cant run ./server.can`
+or `canx NAME` ([MCP servers in a can](../mcp/index.md)).
+
+## Differences and trade-offs
+
+- **One policy or many.** An agent sandbox gives every command the same rights: what `git`
+  needs, `curl` gets too. Cantainer gives each tool its own, and attenuates down the chain.
+- **Defaults.** srt allows reads by default and lists what to deny; Cantainer denies by default
+  and lists what to allow.
+- **Platforms.** srt and Claude Code work on macOS; Cantainer is Linux only.
+- **Packaging.** Agent sandboxes confine what is installed; Cantainer also ships tools as signed
+  cans with their rights.
+
+## When to choose which
+
+- **An agent sandbox:** one switch for everything an agent runs, on Linux and macOS.
+- **Cantainer:** per-tool rights, MCP servers with their own permissions, agents that run
+  tools you also distribute.
+- **Together:** run the agent in its sandbox and its tools as cants: rights intersect. Cantainer's
+  [AI agents guide](../agents/index.md) shows `agent-sh`, a shell whose commands are all cants.
+
+## References
+
+- [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (npm
+  `@anthropic-ai/sandbox-runtime` 0.0.83)
+- [Claude Code sandboxing](https://code.claude.com/docs/en/sandboxing)
+- [Codex CLI sandboxing](https://learn.chatgpt.com/codex/sandboxing)
+- Cantainer: [AI agents](../agents/index.md), [security](../security/index.md)
+
+
+---
+
+Page: MCP runners
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/mcp-runners/
+
+# Running MCP servers: Cantainer and MCP runners
+
+**Summary.** A local MCP server is a program your AI client starts, usually with `npx` or `uvx`,
+and it runs with all your rights. Several projects now confine MCP servers. Containers per server
+([Docker MCP Toolkit](docker.md#docker-mcp-toolkit-and-gateway),
+[ToolHive](#toolhive)), WebAssembly components ([Wassette](#wassette)), process sandboxes
+([Sandlock](sandlock.md), [sandbox-runtime](agent-sandboxes.md)), and executable capsules
+(Cantainer). They differ in what a server can be, what it needs installed, and where its
+permissions come from.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · ToolHive 0.78.1, Wassette 0.8.1, Docker MCP docs
+read, not run ([methodology](methodology.md)).*
+
+## At a glance
+
+| | Isolation | Servers it runs | Permissions come from | Network control | Signatures | Needs |
+|---|---|---|---|---|---|---|
+| **npx, uvx** | none | any npm or PyPI package | | | registry provenance, not checked at run | Node.js, uv |
+| **Docker MCP Toolkit** | a container per server, 1 CPU, 2 GB | images in Docker's catalog | the catalog, and mounts chosen in Docker Desktop | `--block-network`, off by default | Docker-signed images, verified by default | Docker Desktop, or Engine plus the Gateway |
+| **ToolHive** | a container per server | its registry, or any image or package | JSON permission profiles (`read`, `write`, `network.outbound`) | host and port allow lists through an egress proxy (HTTP and HTTPS), on by default | not documented | Docker, Podman or Colima |
+| **Wassette** | WebAssembly (Wasmtime) | Wasm components, from OCI | a per-component policy; bundled policies need `--trust-bundled-policy` | per-component policy | not documented | Wassette |
+| **Sandlock** | Landlock, seccomp, supervisor | Python tools in its SDK; any command | code, flags or profiles | `host:port`, HTTP rules | | Linux 6.12 |
+| **Cantainer** | Landlock, seccomp | stdio servers built as cans (Node.js, Python, native binaries) | the can's manifest, approved on first run | host allow list per server | Sigstore, trust policy, required | Linux ≥ 6.2 |
+
+## ToolHive
+
+[ToolHive](https://docs.stacklok.com/toolhive) (Stacklok, Apache 2.0) runs MCP servers in
+containers through Docker, Podman or Colima, and can proxy remote servers. Permission profiles
+are JSON files naming paths to read and write and the outbound hosts and ports allowed; the
+built-in profiles are `network` (all outbound) and `none`. Since 0.30.1, `thv run` isolates the
+network by default: an egress proxy (Squid by default), a DNS sidecar, and proxy variables in the
+server's environment. Its docs note that "ToolHive does not transparently redirect all traffic"
+and that only HTTP and HTTPS are supported.
+
+```console
+$ thv run --isolate-network --permission-profile none <SERVER>     # from ToolHive's docs
+```
+
+**Choose ToolHive** where a container runtime is already in use, for servers published as
+images, and for proxying remote servers. **Choose Cantainer** for no daemon or container
+runtime, millisecond startup, and signed cans with their permissions inside.
+
+## Wassette
+
+[Wassette](https://github.com/microsoft/wassette) (Microsoft, MIT) runs WebAssembly components
+as MCP tools on Wasmtime, loaded from OCI references such as
+`oci://ghcr.io/microsoft/time-server-js:latest`, each with its own policy. A component without a
+policy gets no environment values or secrets. Its README warns it is "not production ready yet".
+Wasm gives cleaner capability semantics than any native sandbox, but servers must be built as
+Wasm components. **Choose Wassette** for tools you can build as components. **Choose
+Cantainer** for existing native, Node.js and Python servers.
+
+## The same server, three ways
+
+Tested for npx and Cantainer (`@modelcontextprotocol/server-memory` 2.2.1, answering an MCP
+`initialize`):
+
+```console
+$ claude mcp add --transport stdio memory -- npx -y @modelcontextprotocol/server-memory
+$ claude mcp add --transport stdio memory -- cant run /home/you/cans/server-memory.can
+```
+
+Docker (from Docker's documentation, not run here): the client runs the gateway, which starts
+the server's container.
+
+```json
+{"command": "docker", "args": ["mcp", "gateway", "run"]}
+```
+
+## What none of them solve
+
+Confining a server limits what it can touch. It doesn't make the server's output trustworthy: a
+server allowed to reach `api.github.com` with your token can do anything that token allows there,
+and text it returns can carry prompt injections to the agent. See
+[security](../security/index.md) and [AI agents](../agents/index.md).
+
+## References
+
+- ToolHive: [documentation](https://docs.stacklok.com/toolhive),
+  [custom permissions](https://docs.stacklok.com/toolhive/guides-cli/custom-permissions),
+  [network isolation](https://docs.stacklok.com/toolhive/guides-cli/network-isolation),
+  [releases](https://github.com/stacklok/toolhive/releases) (0.78.1)
+- Wassette: [README](https://github.com/microsoft/wassette),
+  [releases](https://github.com/microsoft/wassette/releases) (0.8.1)
+- Docker: [MCP Catalog and Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/)
+- Cantainer: [MCP servers in a can](../mcp/index.md), [recipes](https://github.com/cantainer/cans)
+
+
+---
+
+Page: WebAssembly (WASI)
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/wasm/
+
+# Cantainer vs WebAssembly (WASI)
+
+**Summary.** A WebAssembly module under WASI can reach only what the runtime hands it: with
+[Wasmtime](https://docs.wasmtime.dev/cli-options.html), `wasmtime --dir . foo.wasm` gives the
+module the current directory and nothing else. That is capability security by construction, and
+cleaner than anything a native sandbox can offer. The cost is that programs must be compiled to
+WebAssembly. Cantainer runs the native binaries you already have and approximates capabilities
+with Landlock and seccomp, so it inherits the Linux kernel's much larger attack surface.
+
+*Reviewed 2026-12-11 · Cantainer 0.0.28 · Wasmtime CLI docs read, not run
+([methodology](methodology.md)).*
+
+| | WASI (Wasmtime) | Cantainer |
+|---|---|---|
+| Programs | compiled to WebAssembly | unmodified native Linux binaries |
+| Capabilities | granted by the runtime (`--dir`, `-S` WASI options) | granted by the kernel's Landlock and seccomp, from a manifest |
+| Attack surface | the runtime's | the Linux kernel's system calls (filtered) |
+| Platforms | any the runtime supports | Linux ≥ 6.2 |
+| Distribution | varies; OCI artifacts possible ([Wassette](mcp-runners.md#wassette) loads components from OCI) | cans in OCI registries |
+
+**Choose WASI** when you can build the program for it, or need to run untrusted code across
+platforms. **Choose Cantainer** for existing Linux tools, Node.js and Python programs, and MCP
+servers as they are published.
+
+## References
+
+- [Wasmtime CLI options](https://docs.wasmtime.dev/cli-options.html),
+  [releases](https://github.com/bytecodealliance/wasmtime/releases)
+- Cantainer: [architecture](../architecture/index.md)
+
+
+---
+
+Page: How the comparisons are made
+URL: https://cantainer.github.io/cantainer/0.0.28/comparisons/methodology/
+
+# How the comparisons are made
+
+## Rules
+
+- **Other projects are described from their own documentation**: their docs, README, release
+  notes or papers, linked on each page with the version read. Where their documentation
+  doesn't say, the pages say "not documented" rather than guess.
+- **Cantainer is described from its code and its released documentation.** Features not in a
+  release are marked *planned*.
+- **No benchmarks are claimed.** The only timings are the startup times below, measured once on
+  one machine for these pages, with the method stated.
+- **Examples were run.** Each side-by-side example is in
+  [`scripts/docs/check-comparisons.sh`](https://github.com/cantainer/cantainer/blob/main/scripts/docs/check-comparisons.sh),
+  which runs it and checks the outcome. Examples that weren't run say so.
+- **Each page says when the other tool is the better choice.**
+
+## Criteria
+
+Every page compares the same things:
+
+| Criterion | Meaning here |
+|---|---|
+| Architecture | What runs, and where: daemon, supervisor, a wrapper that `exec`s, a VM |
+| Distribution | How programs reach users: registry, store, cache, single file |
+| Dependency isolation | Whether the program brings its own libraries and runtime or uses the host's |
+| Reproducibility | Whether the same source builds the same bytes, and whether that is checked |
+| Permissions | How a program's rights are declared, shown and changed |
+| Filesystem isolation | Which host files the program can read, write, execute or see |
+| Network isolation | Whether network access can be denied, limited by port, or limited by host |
+| Signing | Whether artifacts are signed, and whether the runtime verifies them before running |
+| Supply chain | Provenance, SBOMs, pinning, update and downgrade handling |
+| Portability | Operating systems, architectures and kernel versions |
+| Overhead | Startup time and resident cost |
+| Usability | What a user writes and runs |
+| MCP support | Running Model Context Protocol servers |
+
+## Tested versions
+
+Examples ran on 2026-12-11 in a VM: OrbStack on Apple silicon, 11 vCPUs, Ubuntu 26.04.1,
+Linux 7.2.12, Landlock ABI 9, unprivileged user namespaces available.
+
+| Tool | Tested | Latest upstream when reviewed |
+|---|---|---|
+| Cantainer | 0.0.28 | 0.0.28 |
+| bubblewrap | 0.11.1 (Ubuntu package) | 0.13.1 |
+| landrun | 0.1.15 (Ubuntu package) | 0.2.0 |
+| Sandlock | 0.9.2 | 0.9.2 |
+| Firejail | 0.9.72 (Ubuntu package) | 0.9.82.2 |
+| sandbox-runtime | 0.0.83 | 0.0.83 |
+| Podman | 5.7.0 (Ubuntu package) | 6.2.1 |
+| Docker Engine | 29.1.3 (Ubuntu package) | 29.10.1 |
+| Node.js, npm (npx) | 22.22.1, 9.2.0 | Node.js 26.15.0 LTS |
+| uv (uvx) | 0.13.13 | 0.13.14 |
+| Nix | 2.34.3 (Ubuntu package) | 2.36.0 |
+
+Read but not run: Docker MCP Toolkit and Gateway, Guix, Flatpak, Snap, AppImage, Whalebrew,
+nsjail, ToolHive, Wassette, Wasmtime, Apptainer, pkgx, Claude Code sandboxing, the Codex CLI
+sandbox.
+
+## Startup
+
+The same task under each tool: `cat notes.txt`, measured with
+[hyperfine](https://github.com/sharkdp/hyperfine) 1.19 (`--shell=none`, warm caches, container
+image already pulled), 300 runs for the process sandboxes and 30 for the others.
+
+| Command | Mean |
+|---|---|
+| `cat notes.txt` | 0.67 ms ± 0.10 |
+| `cant run cat notes.txt` | 1.54 ms ± 0.16 |
+| `landrun --rox /usr --ro /lib,/etc --ro notes.txt cat notes.txt` | 1.58 ms ± 0.18 |
+| `bwrap … --unshare-all … cat notes.txt` | 2.02 ms ± 0.48 |
+| `sandlock run -r /usr -r /lib -r /etc -r notes.txt -- cat notes.txt` | 2.99 ms ± 0.36 |
+| `firejail --quiet --noprofile --whitelist=notes.txt cat notes.txt` | 32.0 ms ± 2.1 |
+| `podman run --rm --network=none -v notes.txt:…:ro alpine cat …` | 74 ms ± 7 |
+| `sudo docker run --rm --network=none -v notes.txt:…:ro alpine cat …` | 150 ms ± 18 |
+| `srt --settings … -- cat notes.txt` | 163 ms ± 37 |
+
+These tools do different amounts of work: a container runtime creates namespaces, cgroups and a
+root filesystem; sandbox-runtime starts Node.js and its proxies. The numbers show the order of
+magnitude on one machine. They are not a benchmark of any project; other machines, kernels and
+versions will differ. Cantainer's own benchmark is `benches/startup.sh` in the repository.
+
+## Keeping the pages current
+
+Each page's front matter has `last_reviewed`. With every Cantainer release:
+
+1. Check Cantainer's column on every page against the release's
+   [changelog](https://github.com/cantainer/cantainer/blob/main/CHANGELOG.md): a planned feature
+   that shipped moves to implemented.
+2. Run `COMPARE=1 scripts/docs/check-comparisons.sh CANT` where the other tools are installed;
+   update the tested versions above.
+
+At least twice a year, or when a compared project makes a major release, re-read its
+documentation, update the page and its `last_reviewed`, and update the fact sheet
+([design/COMPARISONS.md](https://github.com/cantainer/cantainer/blob/main/design/COMPARISONS.md)).
+`dev/docs.sh check` warns about pages not reviewed for more than 180 days.
+
+Found something wrong or out of date about another project? Please
+[open an issue](https://github.com/cantainer/cantainer/issues) with a link to its documentation.
 
 
 ---
@@ -3612,7 +5121,8 @@ URL: https://cantainer.github.io/cantainer/0.0.28/faq/
 
 **How is it different from a container?**
 :   A container gives a program its own environment; a cant gives a program on your host exactly
-    the files, network and programs it needs. See [comparisons](comparisons/index.md).
+    the files, network and programs it needs. See [Cantainer vs Docker](comparisons/docker.md) and
+    the other [comparisons](comparisons/index.md).
 
 
 ---
