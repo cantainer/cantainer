@@ -12,6 +12,9 @@ name: docs-publish
 #   - by a push to main that touches the docs, the CLI or the manifests: version `dev`;
 #   - by hand (workflow_dispatch), to retry a failed publish or to correct an old version from
 #     a `docs/vX.Y.Z` branch made from its tag (the run and the branch are the audit trail).
+#     Start it from main and name the branch in `ref`:
+#       gh workflow run docs-publish.yml --ref main -f version=X.Y.Z -f ref=docs/vX.Y.Z
+#     The github-pages environment deploys only from main and v* tags (design/RELEASING.md).
 # Nothing here rebuilds runtime artifacts, and a failure never touches a published release.
 
 on:

@@ -205,7 +205,8 @@ This is the largest stage. Each page is written against the code and tests, not 
     (Pages source "GitHub Actions", environment `github-pages`). Then `curl` the version's URL
     and `versions.json` to confirm.
   - A rerun rewrites the same directory with the same content, so it is idempotent.
-  - Historical fixes: a `docs/vX.Y.Z` branch from the tag plus a manual run. It is auditable
+  - Historical fixes: a `docs/vX.Y.Z` branch from the tag plus a manual run, started from `main`
+    with the branch as `ref` (the `github-pages` environment deploys only from `main` and `v*`). It is auditable
     through the run, the branch and the `gh-pages` commit, and the alias rule still applies.
 - **Hooking into `release.yml`:**
   - The `verify` job runs a strict docs build before approval.

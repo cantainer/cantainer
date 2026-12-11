@@ -227,13 +227,23 @@ Environments → `github-pages` → Deployment branches and tags: keep `main` an
 updates the `gh-pages` branch and its deploy job ends with a warning instead of deploying.
 
 **If the docs job fails,** the release itself is complete; nothing is rolled back. Fix the cause
-and re-run the failed `docs` job, or run **docs-publish** by hand with `version` = X.Y.Z and
-`ref` = vX.Y.Z. A run publishes only that version's directory, so repeating it is safe.
+and re-run the failed `docs` job, or run **docs-publish** by hand:
+`gh workflow run docs-publish.yml --ref main -f version=X.Y.Z -f ref=vX.Y.Z`. A run publishes
+only that version's directory, so repeating it is safe.
 
-**Correcting an old version:** make a branch `docs/vX.Y.Z` from the tag `vX.Y.Z`, commit the fix
-to it, and run **docs-publish** with `version` = X.Y.Z and `ref` = `docs/vX.Y.Z`. The workflow
-refuses a branch that doesn't start from the tag. The branch, the run and the `gh-pages` commit
-record the change; ordinary deploys never rewrite old versions.
+**Correcting an old version** (or updating `latest`'s docs between releases): make a branch
+`docs/vX.Y.Z` from the tag `vX.Y.Z`, commit the fix to it (documentation only: `docs/`,
+`mkdocs.yml`, `overrides/`, the docs scripts; keep the released CHANGELOG), push it, and run
+
+    gh workflow run docs-publish.yml --ref main -f version=X.Y.Z -f ref=docs/vX.Y.Z
+
+Start the run **from `main`** (`--ref main`, or "Use workflow from: main" in the Actions tab) and
+name the branch in the `ref` input: the build job checks out the branch, while the deploy job
+runs under `main`. The `github-pages` environment accepts deployments only from `main` and `v*`
+tags, so a run started from `docs/vX.Y.Z` itself would build and push `gh-pages`, then fail to
+deploy. The workflow refuses a branch that doesn't start from the tag. The branch, the run and
+the `gh-pages` commit record the change; ordinary deploys never rewrite old versions. Done
+once so far: `docs/v0.0.28` (2026-12-11, the comparison section), run 48765781402.
 
 **Search engines and AI assistants.** Every page has a description, Open Graph tags and a
 canonical link to its `latest` copy; `dev` and prereleases carry `noindex`; the home page has
