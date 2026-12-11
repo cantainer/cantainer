@@ -1,53 +1,53 @@
 # Cantainer
 
-> Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by the kernel with Landlock and seccomp. No daemon, no root.
+> Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 
 Documentation of Cantainer dev. The full text of every page: https://cantainer.github.io/cantainer/dev/llms-full.txt
 
 
 ## Home
 
-- [Home](https://cantainer.github.io/cantainer/dev/): Cantainer is an open-source Linux runtime that runs each executable with only the files, network and programs it declares, enforced by the kernel. For sandboxing command-line tools, MCP servers and AI agents' tools. No daemon, no root.
+- [Home](https://cantainer.github.io/cantainer/dev/): Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by the kernel. No daemon, no root.
 
 ## Getting started
 
 - [Requirements](https://cantainer.github.io/cantainer/dev/getting-started/requirements/): What Cantainer needs: Linux 6.2 or later with Landlock, x86_64 or aarch64, no root and no daemon. How to check a machine with cant check.
-- [Install](https://cantainer.github.io/cantainer/dev/getting-started/install/): Install Cantainer on Linux: APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary; AppArmor on Ubuntu and Docker's seccomp profile for host allow lists.
+- [Install](https://cantainer.github.io/cantainer/dev/getting-started/install/): Install Cantainer on Linux with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary, plus AppArmor setup on Ubuntu.
 - [Your first cant](https://cantainer.github.io/cantainer/dev/getting-started/first-cant/): A tutorial: run a program as a cant, see what it is refused and why, grant files from the command line, and write a manifest for a program of your own.
 - [Your first can](https://cantainer.github.io/cantainer/dev/getting-started/first-can/): A tutorial: pack a program with its libraries and manifest into a can, run it, and read its label with cant inspect.
 - [Updating and uninstalling](https://cantainer.github.io/cantainer/dev/getting-started/update-uninstall/): How to update Cantainer on each install channel, and how to remove it and its data.
-- [Troubleshooting](https://cantainer.github.io/cantainer/dev/getting-started/troubleshooting/): What cant check and cant's refusals mean, and how to fix the common ones: Landlock missing, user namespaces restricted on Ubuntu or in Docker, permission denied inside a cant.
+- [Troubleshooting](https://cantainer.github.io/cantainer/dev/getting-started/troubleshooting/): What cant check and cant's refusals mean and how to fix them: Landlock missing, user namespaces restricted, permission denied inside a cant.
 
 ## Concepts
 
 - [How it works](https://cantainer.github.io/cantainer/dev/concepts/): How Cantainer works: executable-level isolation with Landlock and seccomp, cants and cans, manifests, the powerbox, attenuation, and why there is no daemon.
-- [Permissions](https://cantainer.github.io/cantainer/dev/concepts/permissions/): What a cant may do and how each right is granted: files and the powerbox, protected paths, the network and host allow lists, Unix sockets, running other programs, environment variables, and the runtime base every cant gets.
-- [Cans and trust](https://cantainer.github.io/cantainer/dev/concepts/cans-and-trust/): Cans: programs packed with their libraries and permissions as OCI artifacts, stored by content digest, signed with Sigstore, accepted by a trust policy, and run only once their label is approved.
+- [Permissions](https://cantainer.github.io/cantainer/dev/concepts/permissions/): What a cant may do and how each right is granted: files and the powerbox, protected paths, network and host allow lists, sockets, exec and environment.
+- [Cans and trust](https://cantainer.github.io/cantainer/dev/concepts/cans-and-trust/): Cans are programs packed with their libraries and permissions as OCI artifacts, signed with Sigstore and run only once their label is approved.
 
 ## Guides
 
 - [Sandboxing a command-line tool](https://cantainer.github.io/cantainer/dev/guides/write-a-manifest/): How to sandbox a Linux command-line tool: write its manifest, declare which arguments are files, add the paths it always needs, and debug what it's refused.
 - [Pipes, exit codes and the terminal](https://cantainer.github.io/cantainer/dev/guides/pipelines/): Cants in shell pipelines: standard input, output and error, exit codes, signals and the terminal behave as without cant.
-- [Using cans](https://cantainer.github.io/cantainer/dev/guides/using-cans/): Pack, push, pull and run cans: distribute executables as OCI artifacts with their libraries and permissions, signed with Sigstore, checked against a trust policy and approved before they run.
+- [Using cans](https://cantainer.github.io/cantainer/dev/guides/using-cans/): Pack, push, pull and run cans: executables shipped as OCI artifacts with their libraries and permissions, signed, checked and approved before they run.
 - [CI and containers](https://cantainer.github.io/cantainer/dev/guides/ci-and-containers/): Running Cantainer in CI (GitHub Actions) and in Docker containers: installing cant, approving cans without a terminal, and enabling host allow lists.
 
 ## MCP servers
 
-- [MCP servers](https://cantainer.github.io/cantainer/dev/mcp/): How to sandbox MCP servers without Docker: run each server as a can with only the files, hosts and secrets it declares, enforced by the Linux kernel. Setup for Claude Code and other MCP clients.
+- [MCP servers](https://cantainer.github.io/cantainer/dev/mcp/): Sandbox MCP servers without Docker: run each server as a can with only the files, hosts and secrets it declares. Setup for Claude Code and other clients.
 
 ## AI agents
 
-- [AI agents](https://cantainer.github.io/cantainer/dev/agents/): How to restrict AI agent tool permissions: run an agent's tools as cants with agent-sh, so it can use git and cargo in the project but can't reach ~/.ssh, credentials or the network.
+- [AI agents](https://cantainer.github.io/cantainer/dev/agents/): Restrict AI agents' tools: run them as cants with agent-sh, so git and cargo work in the project but ~/.ssh, credentials and the network stay closed.
 
 ## canx, npm and PyPI
 
-- [canx, npm and PyPI](https://cantainer.github.io/cantainer/dev/canx/): canx runs published cans by name, like npx or uvx but signed, pinned and confined. How it differs from cant run, npx and uvx, and how to install it from npm or PyPI.
+- [canx, npm and PyPI](https://cantainer.github.io/cantainer/dev/canx/): canx runs published cans by name, like npx or uvx but signed, pinned and confined. How it differs and how to install it from npm or PyPI.
 
 ## Reference
 
 - [Command line](https://cantainer.github.io/cantainer/dev/reference/cli/): Run executables as least-privilege capsules. By default, you can't.
-- [Manifest](https://cantainer.github.io/cantainer/dev/reference/manifest/): Reference for the cant manifest: entrypoint, arguments and the powerbox, filesystem, network, Unix socket and exec capabilities, environment, protected paths and validation.
-- [Canfile](https://cantainer.github.io/cantainer/dev/reference/canfile/): Reference for the Canfile, the recipe cant build makes a reproducible can from: sources pinned by hash, Node, Python and binary presets, the label, tests and the lock.
+- [Manifest](https://cantainer.github.io/cantainer/dev/reference/manifest/): Reference for the cant manifest: entrypoint, arguments and the powerbox, files, network, Unix sockets, exec, environment and validation.
+- [Canfile](https://cantainer.github.io/cantainer/dev/reference/canfile/): Reference for the Canfile, the recipe cant build turns into a reproducible can: pinned sources, Node, Python and binary presets, label, tests, lock.
 - [Can format](https://cantainer.github.io/cantainer/dev/reference/can-format/): The can format: an open specification for executables packed with their libraries, permissions and SBOM as OCI artifacts.
 - [Environment, files, exit codes](https://cantainer.github.io/cantainer/dev/reference/environment/): Reference: cant's exit statuses, the environment variables it reads and sets, and the files and directories it uses.
 
@@ -57,7 +57,7 @@ Documentation of Cantainer dev. The full text of every page: https://cantainer.g
 
 ## Architecture
 
-- [Architecture](https://cantainer.github.io/cantainer/dev/architecture/): Cantainer's architecture: the crates, how a run is set up, how a can is pulled and verified, the content-addressed store, and the supervisor and proxy for watched and networked cants.
+- [Architecture](https://cantainer.github.io/cantainer/dev/architecture/): Cantainer's architecture: the crates, how a run is set up, how cans are pulled and verified, the content-addressed store, the supervisor and proxy.
 
 ## Comparisons
 

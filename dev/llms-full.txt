@@ -1,6 +1,6 @@
 # Cantainer dev: full documentation
 
-> Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by the kernel with Landlock and seccomp. No daemon, no root.
+> Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 
 
 ---
