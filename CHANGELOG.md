@@ -12,6 +12,11 @@ Security-relevant changes are listed under **Security**.
 
 - The documentation site tells IndexNow search engines (Bing and others) when a release
   updates its pages.
+- Comparison pages on the documentation site: an overview with a feature matrix, and a page
+  each for npx and uvx, Docker and Docker MCP Toolkit, Podman, Sandlock, landrun, bubblewrap
+  with Firejail and nsjail, Nix and Guix, AppImage with Flatpak and Snap, Whalebrew, AI agent
+  sandboxes, MCP runners (ToolHive, Wassette) and WebAssembly. Their side-by-side examples are
+  run by `scripts/docs/check-comparisons.sh`, with the tested versions and review dates.
 
 ## [0.0.28] - 2026-12-10
 

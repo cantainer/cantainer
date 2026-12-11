@@ -56,7 +56,7 @@ jobs:
         run: command -v vim || dev/apt-install.sh vim
       - name: Build and check (dev/docs.sh check)
         run: dev/docs.sh check
-      - name: The tutorials' commands behave as documented (dev/docs.sh tutorial)
+      - name: The tutorials' and comparisons' commands behave as documented (dev/docs.sh tutorial)
         run: dev/docs.sh tutorial
       - name: Publishing rules and lifecycle (scripts/docs/test_publish.py)
         run: PATH="$PWD/.venv-docs/bin:$PATH" DOCS_LIFECYCLE=1 python3 scripts/docs/test_publish.py

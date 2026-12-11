@@ -231,6 +231,12 @@ These are current gaps. Most are kernel limits, and some are planned work.
   can run `cant approve`, edit those files, or set `XDG_CONFIG_HOME` to read others. A cant can
   set `XDG_CONFIG_HOME` for a `cant` it starts, but that run stays inside the cant's own rights.
 
+## How other tools compare
+
+Containers, namespace sandboxes and other Landlock tools make different trade-offs (hiding paths,
+resource limits, setuid helpers, kernel range); [comparisons](../comparisons/index.md) has the
+details, tool by tool.
+
 ## Reporting a vulnerability
 
 Please report vulnerabilities privately through GitHub's

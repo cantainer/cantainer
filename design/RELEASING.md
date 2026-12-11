@@ -214,6 +214,13 @@ through the `docs` job at the end of `release.yml`, which calls `docs-publish.ym
 `dev`. `latest` moves only to a stable version at least as high as every published one, so a
 prerelease or an older version never takes it; the site's root redirects to `latest`.
 
+**Comparison pages, every release:** check Cantainer's column on each page in
+`docs/comparisons/` against the release's CHANGELOG (a planned feature that shipped moves to
+implemented), and where the other tools are installed (the `cant-ubuntu` VM), run
+`COMPARE=1 CANS_DIR=~/cans scripts/docs/check-comparisons.sh CANT` and update the tested
+versions (`docs/comparisons/methodology.md`, `design/COMPARISONS.md`). Re-reviewing the other
+projects is due every 180 days; `dev/docs.sh check` warns when a page is older.
+
 **Setup, once (maintainer):** Settings → Pages → Source: **GitHub Actions**. Then Settings →
 Environments → `github-pages` → Deployment branches and tags: keep `main` and add the tag rule
 `v*`, since release docs deploy from the tag's run. Until Pages is on, `docs-publish` still

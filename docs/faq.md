@@ -84,4 +84,5 @@ description: >-
 
 **How is it different from a container?**
 :   A container gives a program its own environment; a cant gives a program on your host exactly
-    the files, network and programs it needs. See [comparisons](comparisons/index.md).
+    the files, network and programs it needs. See [Cantainer vs Docker](comparisons/docker.md) and
+    the other [comparisons](comparisons/index.md).

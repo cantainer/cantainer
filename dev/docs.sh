@@ -4,8 +4,10 @@
 #   dev/docs.sh setup    # a virtualenv in .venv-docs with the pinned tools (Python >= 3.11)
 #   dev/docs.sh serve    # generate the reference, preview at http://127.0.0.1:8000
 #   dev/docs.sh build    # generate the reference, strict build into site/ (any warning fails)
-#   dev/docs.sh check    # build, then check the manifest examples and old paths
-#   dev/docs.sh tutorial # run the getting-started tutorials' commands (Linux with Landlock)
+#   dev/docs.sh check    # build, then check the manifest examples and old paths; warn about
+#                        # comparison pages not reviewed for 180 days
+#   dev/docs.sh tutorial # run the getting-started tutorials' commands and Cantainer's side of
+#                        # the comparison examples (Linux with Landlock)
 #
 # The CLI reference (docs/reference/cli/) and llms.txt/llms-full.txt (not committed) are
 # generated at build time; the CLI reference from a cant binary:
@@ -69,6 +71,24 @@ old_paths() {
   fi
 }
 
+# Comparison pages (docs/comparisons/) say when they were last checked against the projects they
+# describe (front matter `last_reviewed`); an old review is a warning, never a failure, so a
+# release isn't blocked by another project's documentation (docs/comparisons/methodology.md).
+reviewed() {
+  "$venv/bin/python" - <<'PY'
+import datetime, pathlib, re
+today = datetime.date.today()
+for page in sorted(pathlib.Path("docs/comparisons").glob("*.md")):
+    m = re.search(r"^last_reviewed:\s*(\d{4}-\d{2}-\d{2})\s*$", page.read_text(), re.M)
+    if not m:
+        print(f"::warning::{page} has no last_reviewed date")
+        continue
+    age = (today - datetime.date.fromisoformat(m.group(1))).days
+    if age > 180:
+        print(f"::warning::{page} was last reviewed {age} days ago ({m.group(1)}); see docs/comparisons/methodology.md")
+PY
+}
+
 case "${1:-}" in
   setup) setup ;;
   serve) setup; reference "$(cant_bin)"; exec "$venv/bin/zensical" serve ;;
@@ -80,7 +100,12 @@ case "${1:-}" in
     NO_COLOR=1 "$venv/bin/zensical" build --clean --strict
     "$venv/bin/python" scripts/docs/check-examples.py "$cant" docs
     old_paths
+    reviewed
     ;;
-  tutorial) scripts/docs/check-tutorial.sh "$(cant_bin)" ;;
+  tutorial)
+    cant="$(cant_bin)"
+    scripts/docs/check-tutorial.sh "$cant"
+    scripts/docs/check-comparisons.sh "$cant"
+    ;;
   *) sed -n '2,14p' "$0" >&2; exit 2 ;;
 esac

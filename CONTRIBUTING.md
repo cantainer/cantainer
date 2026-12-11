@@ -114,7 +114,11 @@ manifest field, a permission, a security property, installation, packaging, dist
 integration, a message) isn't finished until the pages in `docs/` say so. `dev/docs.sh check`
 builds the site strictly (a broken link or anchor fails), checks the marked manifest examples,
 and regenerates the command-line reference from `cant --help`, so help text is written in the
-code, not in a page. `dev/docs.sh tutorial` runs the getting-started tutorials' commands.
+code, not in a page. `dev/docs.sh tutorial` runs the getting-started tutorials' commands and
+Cantainer's side of the comparison examples. A change that affects how Cantainer compares
+with other tools (a shipped feature that was planned, a new limit) updates
+`docs/comparisons/` and its fact sheet, `design/COMPARISONS.md`; claims about other projects
+cite their own documentation (`docs/comparisons/methodology.md`).
 `dev/docs.sh serve` previews the site.
 
 ## Rules of the road

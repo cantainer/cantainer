@@ -104,7 +104,8 @@ The [documentation](https://cantainer.github.io/cantainer/latest/) covers everyt
 - Reference: [the manifest](https://cantainer.github.io/cantainer/latest/reference/manifest/), [the Canfile](https://cantainer.github.io/cantainer/latest/reference/canfile/),
   [the can format](spec/can-format.md)
 - [Security](https://cantainer.github.io/cantainer/latest/security/): the threat model and known limitations
-- [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/) with Docker, bubblewrap, Firejail, Nix and others
+- [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/) with npx and uvx, Docker and Docker MCP
+  Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak and others
 
 Design decisions and plans are in [design/](design/ARCHITECTURE.md);
 [VISION](design/VISION.md) is where this is going: a Linux where every command is a cant.

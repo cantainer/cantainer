@@ -47,6 +47,12 @@ def read_config(path):
             continue
         m = re.match(r"^(\s*)- (.+?):\s*(\S.*)?$", line)
         if not m:
+            # A page without a title in the nav (a section's index page): titled from its H1.
+            m = re.match(r"^(\s*)- (\S+\.md)\s*$", line)
+            if m:
+                while stack and stack[-1][0] >= len(m.group(1)):
+                    stack.pop()
+                nav.append((" / ".join([s for _, s in stack]), None, m.group(2)))
             continue
         indent, title, target = len(m.group(1)), m.group(2), m.group(3)
         while stack and stack[-1][0] >= indent:
@@ -94,6 +100,9 @@ def main():
     for section, title, target in nav:
         path = docs / target
         desc, body = front_matter(path.read_text(encoding="utf-8"))
+        if title is None:
+            h1 = re.search(r"^# (.+)$", body, re.M)
+            title = h1.group(1).strip() if h1 else target
         pages.append((section, title, target, desc, body))
     listed = {t for _, _, t, _, _ in pages}
     cli = sorted(p for p in (docs / "reference" / "cli").glob("*.md")
