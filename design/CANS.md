@@ -455,28 +455,80 @@ system)". That is still the claim that matters for the next hostile package.
 
 ## 8. Licensing
 
-Redistributing GPL (and LGPL) binaries means providing the matching source. A can that bundles
-glibc (LGPL), coreutils or git (GPL) makes the publisher a distributor. This section is a design,
-not legal advice; publishers should check their own obligations.
+Rewritten 2026-12-12 (PLAN-MCP-CANS.md 10.3a). The first version of this section, from
+2026-11-16, had `cant pack` ask the host's dpkg or rpm and run `apt-get source`. Since 0.0.10,
+cans built by `cant build` take their system libraries from pinned Debian snapshot packages and
+never from the host, so their sources come from the same snapshot, pinned the same way. This is
+a design, not legal advice: the maintainer decides what is enough, and publishers check their
+own obligations.
 
-- **`cant pack` records provenance.** For each file it asks the package manager that owns it
-  (`dpkg -S` / `dpkg-query`, `rpm -qf`), and writes into the SBOM: package, version, `purl`, SPDX
-  license expression (from the package's copyright metadata) and a `source-distribution`
-  reference (`Source:` for Debian, the SRPM for Fedora). Files not owned by a package (built from
-  source) need `[pack] source = "https://…/tarball"`; otherwise they're listed as "unknown
-  provenance".
-- **`cant pack` classifies the licenses.** Permissive licenses need nothing but the notice
-  (the SBOM carries them). GPL, LGPL and AGPL components are **copyleft components**.
-- **`cant push` refuses a can with copyleft components and no source plan.** The plan is one of:
-  - `--include-sources` (the default when copyleft is present): `cant` downloads the source
-    packages (`apt-get source --download-only`, SRPMs) and pushes them as a **referrer** artifact
-    of the can, `artifactType application/vnd.cantainer.can.sources.v1`, one blob per source
-    archive. Registries stay the single distribution point and `cant pull --sources` fetches them.
-  - `[pack.sources] offer = "https://…"`: a written offer or URL the publisher maintains. `cant
-    push` checks it answers (HTTP HEAD) and records it. The publisher takes the responsibility.
-- **`cant inspect` shows the licenses and where the source is**, so a consumer can see them.
-- **Not in scope:** license compatibility analysis, patent questions, or EULAs. Proprietary
-  binaries can be packed but `cant pack` warns that redistribution terms are unchecked.
+### What the official cans contain (16 recipes, read 2026-12-12)
+
+| Part | Where from | Licenses | Copyleft? |
+|---|---|---|---|
+| `libc6` (12 cans), `libcrypt1` (2) | Debian 13 snapshot; source packages `glibc` 2.41-12+deb13u4, `libxcrypt` 1:4.4.38-1 | LGPL-2.1+ and others, file by file | yes (LGPL) |
+| `libgcc-s1` (12), `libstdc++6` (10) | Debian; source package `gcc-14` 14.2.0-19 | GPL-3+ with the GCC Runtime Library Exception 3.1 | yes (GPL with exception) |
+| Node.js 24.22.3, official build (10 recipes) | nodejs.org | MIT, plus the bundled projects listed in its LICENSE (all permissive; the only GPL text there covers ICU's autoconf macros, which are build files, not in the binary) | no |
+| python-build-standalone 20261124, CPython 3.12.16 (2 recipes) | GitHub releases | PSF and permissive bundled libraries; built with libedit (BSD), not GNU readline, and without `_gdbm` (its docs); **but `lib-dynload/_dbm…so` statically links Berkeley DB 6.0.19 under the Sleepycat license** | **yes (Sleepycat)** |
+| Go programs (4 recipes), upstream release binaries | GitHub, HashiCorp | program: MIT, Apache-2.0, MPL-2.0 (`terraform-mcp-server`); 358 modules from their build info: Apache-2.0 185, BSD-3-Clause 111, MIT 104, **MPL-2.0 16** (HashiCorp libraries, `filepath-securejoin`, `chromem-go`), a few CC-BY (docs); no GPL, LGPL or AGPL | weak (MPL) in 3 of 4 |
+| npm and PyPI dependencies (about 820) | lock | MIT, BSD, Apache-2.0, ISC and others; MPL-2.0 `certifi` (Python source, so source form ships); "SEE LICENSE IN LICENSE" ×3 (the license comes through `build.license`); "UNKNOWN": `socksio` | weak (MPL, as source) |
+
+Module licenses for Go are from deps.dev's API (2026-12-12). `mcp-grafana`'s build info gives
+its own version as `v2.4.0+dirty`: upstream built the release from a modified tree.
+
+### Findings that shape the design
+
+- **Debian sources are small enough to publish.** `glibc` is 20.8 MB, `gcc-14` 96.9 MB (orig
+  tarball 94.3 MB) and `libxcrypt` 0.4 MB, from `snapshot.debian.org/mr/…/srcfiles`. That is
+  about 118 MB once, for every can. GHCR: public packages are free (storage and transfer), with
+  a 10 GB limit per layer and a 10-minute limit per upload (docs.github.com, read 2026-12-12).
+- **GHCR has no referrers API.** `GET /v2/cantainer/cant/referrers/<digest>` returns 404. The
+  fallback tag `sha256-<hex>` is an index that cosign 3 already writes, holding the signature
+  bundle. Attaching sources there would mean read-modify-write on cosign's index. A separate
+  repository avoids that.
+- **Debian copyright files don't yield one SPDX expression.** `libc6`'s is DEP-5, but lists
+  licenses file by file (BSD variants, DEC, ISC, LGPL-2.1+ …). `libcrypt1`'s and `gcc-14`'s are
+  free-form text. Generating an "expression" would be guesswork. Since the sources of every
+  Debian package are published anyway, the SBOM refers to the copyright file and doesn't
+  guess.
+- **Making a package public is a web-UI action** ("Danger Zone → Change visibility"). The REST
+  API has no endpoint for it. GitHub's docs say public packages can be pulled anonymously.
+- **The "same place" rule.** GPLv3 §6(d) and LGPL-2.1 §§4 and 6(d) accept offering the source
+  from the same place as the object code: here, the same registry. GPLv3 also asks for clear
+  directions next to the object code, and for the source to stay available as long as the
+  object code is offered. The SBOM's source reference and `cant inspect` are those directions.
+  Sources are never collected while a can that names them is published.
+- Cross-repository blob mounts on GHCR are not documented. They are tested in 10.3c, and
+  pushing a blob twice is the fallback.
+
+### Design (10.3b-e)
+
+- **SBOM licenses** (`cant build`):
+  - Debian packages: `LicenseRef-debian-copyright`, pointing at
+    `usr/share/doc/<pkg>/copyright` inside the can, plus their source reference.
+  - Runtimes: the runtime's declared license.
+  - Go modules: one component each from the build info (`pkg:golang/…`), with the license
+    recorded at `--lock` time.
+  - npm and PyPI: as now, from the lock.
+- **Sources**:
+  - `cant build --lock` pins each shipped Debian package's source package (`.dsc`, orig,
+    debian tarballs) from the snapshot, with SHA-256s, in `[lock.sources]`.
+  - `cant push` publishes each source package once as `<namespace>/sources:<src>-<version>`
+    (artifactType `application/vnd.cantainer.sources.v1`). The can's SBOM names it by digest.
+  - `cant pull --sources REF` fetches and verifies the sources.
+  - `cant push` refuses a can with copyleft parts and no source.
+  - Cans not built by `cant build` can give `--source-offer URL` instead. That URL is recorded,
+    and it must answer.
+- **Copyleft found outside Debian**:
+  - Berkeley DB in the Python runtime: drop `_dbm` from the `python` preset (recommended: MCP
+    servers have no use for it, and `dbm` falls back to `dbm.dumb`), or publish BDB's source.
+  - MPL-2.0 Go modules: publish their module zips (from proxy.golang.org, checked against the
+    `go.sum` hash) to the same `sources` repository, or point at the Go module proxy. MPL-2.0
+    §3.2 asks that the source be available, and that recipients be told how to get it.
+- **`cant inspect`** shows the licenses, marks the copyleft parts and says where their source
+  is.
+- **Not in scope:** license compatibility analysis, patents, EULAs. `cant pack` warns that
+  redistribution terms are unchecked for proprietary binaries.
 
 ## 9. Security patches: `cant audit`
 

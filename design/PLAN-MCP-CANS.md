@@ -687,7 +687,18 @@ rewritten in 10.3a.
   - "UNKNOWN": `socksio`, to check.
 
 **Steps** (each with tests, `dev/check.sh`, CI green and docs; part of the next release):
-- [ ] **10.3a Research, then CANS.md §8 rewritten.** Each item is checked against primary
+- [x] **10.3a Research, then CANS.md §8 rewritten.** Done 2026-12-12; findings in CANS.md
+  §8:
+  - The Debian sources come to about 118 MB once for all cans (`gcc-14` 97 MB).
+  - GHCR has no referrers API: it returns 404, and cosign owns the fallback tag. So the
+    sources go in a separate repository.
+  - Making a package public is web-UI only.
+  - Debian copyright files don't give an SPDX expression, so the SBOM refers to them instead.
+  - Node.js bundles nothing copyleft.
+  - The Go programs have no GPL modules, but 16 are MPL-2.0.
+  - **The Python runtime's `_dbm` statically links Berkeley DB 6.0.19 (Sleepycat, copyleft).**
+
+  What was researched: Each item is checked against primary
   sources:
   - **Go modules.** List each Go can's modules from its build info (`go version -m`, or our own
     ELF reader), and their licenses via deps.dev or the modules' LICENSE files. Is there any
@@ -760,8 +771,11 @@ rewritten in 10.3a.
    referrers attached to each can.
 2. Push sources for **every** Debian package in a can (recommended: today that is three source
    packages, and no classification can be wrong), or only those flagged copyleft.
-3. Go modules: record them (recommended in any case); push module sources only if 10.3a finds
-   copyleft modules.
+3. Go modules: record them (in any case). 10.3a found MPL-2.0 modules in three of the four Go
+   cans and no GPL ones. Either publish their module zips to `sources` (recommended: one rule,
+   "the source comes from the same place"), or point at proxy.golang.org.
+6. Berkeley DB (Sleepycat) in the Python runtime's `_dbm`: drop `_dbm` from the `python`
+   preset (recommended), or publish BDB's source.
 4. The license gate: which licenses need an override, and who reviews it.
 5. How long sources are kept: never deleted while any published can references them, and the
    cans CI never collects them (recommended).
