@@ -113,7 +113,7 @@ fn debian_mirror() -> Option<String> {
                     (
                         &format!("usr/share/doc/{name}/copyright"),
                         0o644,
-                        b"Fixture.\n".to_vec(),
+                        b"Fixture.\nLicense: LGPL-2.1+\n".to_vec(),
                     ),
                 ]);
                 let file = pool.join(format!("{name}.deb"));
@@ -447,6 +447,17 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         "{sbom}"
     );
     assert_eq!(sbom.contains("usr/share/doc/fx-"), dynamic, "{sbom}");
+    // Their licenses: the copyright file, which marks them copyleft (CANS.md §8).
+    assert_eq!(
+        sbom.contains("\"name\":\"cantainer:license-file\""),
+        dynamic,
+        "{sbom}"
+    );
+    assert_eq!(
+        sbom.contains("{\"name\":\"cantainer:copyleft\",\"value\":\"true\"}"),
+        dynamic,
+        "{sbom}"
+    );
 }
 
 /// A package's small files travel as one bundle, and a pull doesn't download a bundle whose

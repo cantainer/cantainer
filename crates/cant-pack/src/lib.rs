@@ -643,6 +643,7 @@ mod roundtrip {
                 name: "pkg".into(),
                 version: "1.0".into(),
                 license: None,
+                license_file: None,
                 prefix: "opt/can/grep/app/pkg".into(),
             }],
             ..Default::default()

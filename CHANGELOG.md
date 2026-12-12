@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A can's SBOM states the licenses of the Debian packages `cant build` takes system libraries
+  from: their copyright file, which ships in the can (`cantainer:license-file`). Packages under
+  a copyleft license (GPL, LGPL, MPL, Sleepycat and others) are marked `cantainer:copyleft`,
+  and `cant inspect` lists them.
+
 ## [0.0.29] - 2026-12-12
 
 ### Added

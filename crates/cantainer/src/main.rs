@@ -1453,6 +1453,9 @@ fn print_contents(out: &mut String, found: &Found, home: &Path) {
         progress::size(s.bytes),
         s.packages
     );
+    if let Some(line) = copyleft_line(&s.copyleft) {
+        outln!(out, "{line}");
+    }
     if let Some(built) = &s.built {
         let ago = days_since(built)
             .map(|d| format!(" ({d} days ago)"))
@@ -1463,6 +1466,18 @@ fn print_contents(out: &mut String, found: &Found, home: &Path) {
 
 #[cfg(not(target_os = "linux"))]
 fn print_contents(_out: &mut String, _found: &Found, _home: &Path) {}
+
+/// `cant inspect`'s line for a can's copyleft parts (from its SBOM), if it has any: their
+/// licenses ask for the source to be available (CANS.md §8).
+#[cfg(target_os = "linux")]
+fn copyleft_line(parts: &[String]) -> Option<String> {
+    (!parts.is_empty()).then(|| {
+        format!(
+            "copyleft: {} (their licenses ask for the source to be available)",
+            parts.join(", ")
+        )
+    })
+}
 
 /// Whole days from a `YYYY-MM-DD…` time to now, if it parses.
 #[cfg(target_os = "linux")]
@@ -2315,6 +2330,19 @@ mod tests {
     use super::*;
 
     #[cfg(target_os = "linux")]
+    #[test]
+    fn copyleft_parts_are_listed_on_one_line() {
+        assert_eq!(super::copyleft_line(&[]), None);
+        assert_eq!(
+            super::copyleft_line(&["libc6 2.41-12".into(), "libstdc++6 14.2.0-19".into()])
+                .as_deref(),
+            Some(
+                "copyleft: libc6 2.41-12, libstdc++6 14.2.0-19 (their licenses ask for the \
+                 source to be available)"
+            )
+        );
+    }
+
     #[test]
     fn days_since_counts_whole_days() {
         assert_eq!(

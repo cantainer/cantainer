@@ -559,6 +559,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                 name: r.canfile.name.clone(),
                 version: r.canfile.version.clone(),
                 license: None,
+                license_file: None,
                 prefix: app_in_can.clone(),
             }];
             (own, packages)
@@ -603,7 +604,13 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
             ),
             name: name.to_string(),
             version: pin.version.clone(),
+            // Debian's copyright files list licenses file by file, often as free text: the
+            // file itself is the license statement (CANS.md §8), shipped in the can.
             license: None,
+            license_file: sys
+                .copyright
+                .contains_key(name)
+                .then(|| format!("usr/share/doc/{name}/copyright")),
             prefix,
         }
     };

@@ -1,8 +1,11 @@
 //! A CycloneDX 1.6 SBOM for a can (spec §6): one component per package that contributed
 //! files, and one `file` component per shipped file with its SHA-256.
 //!
-//! Package ownership comes from the packing machine's package manager (`dpkg-query`, or
-//! `rpm`). Files no package owns are listed without one. Licenses are not filled in yet.
+//! Package ownership comes from `cant build` (the packages it knows), else from the packing
+//! machine's package manager (`dpkg-query`, or `rpm`). Files no package owns are listed
+//! without one. A package's license is its SPDX expression, or a license file in the can
+//! (Debian's copyright files); packages under a copyleft license are marked
+//! (`cantainer:copyleft`), so their source can be pointed to (CANS.md §8).
 
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -26,7 +29,60 @@ pub struct SourcePackage {
     pub version: String,
     /// An SPDX expression, as the package declares it.
     pub license: Option<String>,
+    /// A file in the can that states the package's licenses, when there is no expression
+    /// (Debian's `usr/share/doc/<package>/copyright`).
+    pub license_file: Option<String>,
     pub prefix: String,
+}
+
+/// SPDX license identifiers (by prefix) whose terms ask for the source to be made available
+/// when binaries are distributed: strong and weak copyleft. Errs on the side of listing.
+const COPYLEFT_IDS: &[&str] = &[
+    "AGPL",
+    "GPL",
+    "LGPL",
+    "MPL",
+    "EPL",
+    "EUPL",
+    "CDDL",
+    "OSL",
+    "CPL",
+    "MS-RL",
+    "CC-BY-SA",
+    "Sleepycat",
+];
+
+/// Whether an SPDX expression names a copyleft license anywhere in it (`MIT OR GPL-2.0` too:
+/// which choice a distributor takes isn't recorded, so the source is pointed to anyway).
+pub fn copyleft_expression(expr: &str) -> bool {
+    expr.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '+')))
+        .any(|token| {
+            COPYLEFT_IDS.iter().any(|id| {
+                token.strip_prefix(id).is_some_and(|rest| {
+                    rest.is_empty()
+                        || rest.starts_with(['-', '+', '.'])
+                        || rest.starts_with(char::is_numeric)
+                })
+            })
+        })
+}
+
+/// Whether a license statement in free text (a Debian copyright file) mentions a copyleft
+/// license: a `License:` field naming one, or the license's name in words.
+pub fn copyleft_text(text: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "General Public License",
+        "Mozilla Public License",
+        "Eclipse Public License",
+        "European Union Public Licen",
+        "Common Development and Distribution License",
+        "Sleepycat",
+    ];
+    text.lines().any(|l| {
+        l.strip_prefix("License:").is_some_and(|v| {
+            copyleft_expression(v.replace(" or ", " OR ").replace(" and ", " AND ").trim())
+        })
+    }) || NAMES.iter().any(|n| text.contains(n))
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +201,32 @@ fn parse_rpm_query(text: &str) -> Option<Package> {
     })
 }
 
+/// The SBOM component of a package `cant build` knows: its license (an expression, or the
+/// license file in the can), and whether it is copyleft, from either.
+fn library(p: &SourcePackage, files: &[Shipped<'_>]) -> Value {
+    let mut c = json!({ "type": "library", "bom-ref": p.purl, "name": p.name, "version": p.version, "purl": p.purl });
+    let mut properties = Vec::new();
+    let mut copyleft = p.license.as_deref().is_some_and(copyleft_expression);
+    if let Some(l) = &p.license {
+        c["licenses"] = json!([{ "expression": l }]);
+    } else if let Some(file) = &p.license_file {
+        c["licenses"] = json!([{ "license": { "name": format!("see {file}") } }]);
+        properties.push(json!({ "name": "cantainer:license-file", "value": file }));
+        let text = files
+            .iter()
+            .find(|f| f.path == file)
+            .and_then(|f| std::fs::read(f.host).ok());
+        copyleft |= text.is_some_and(|t| copyleft_text(&String::from_utf8_lossy(&t)));
+    }
+    if copyleft {
+        properties.push(json!({ "name": "cantainer:copyleft", "value": "true" }));
+    }
+    if !properties.is_empty() {
+        c["properties"] = Value::Array(properties);
+    }
+    c
+}
+
 fn purl(p: &Package, distro: &(String, String)) -> String {
     format!(
         "pkg:{}/{}/{}@{}?arch={}&distro={}-{}",
@@ -195,13 +277,9 @@ pub fn build_with(
             .filter(|p| f.path == p.prefix || f.path.starts_with(&format!("{}/", p.prefix)))
             .max_by_key(|p| p.prefix.len());
         if let Some(p) = source {
-            packages.entry(p.purl.clone()).or_insert_with(|| {
-                let mut c = json!({ "type": "library", "bom-ref": p.purl, "name": p.name, "version": p.version, "purl": p.purl });
-                if let Some(l) = &p.license {
-                    c["licenses"] = json!([{ "expression": l }]);
-                }
-                c
-            });
+            packages
+                .entry(p.purl.clone())
+                .or_insert_with(|| library(p, files));
             file["properties"] = json!([{ "name": "cantainer:package", "value": p.purl }]);
         } else if let Some(p) = owner {
             let purl = purl(p, &distro);
@@ -241,6 +319,8 @@ pub struct Summary {
     pub packages: usize,
     /// Of those, how many declare a license.
     pub licensed: usize,
+    /// The copyleft ones, as "name version".
+    pub copyleft: Vec<String>,
     /// When it was packed or built (`metadata.timestamp`), as written.
     pub built: Option<String>,
 }
@@ -279,6 +359,22 @@ impl Summary {
                 .iter()
                 .filter(|c| c["licenses"].as_array().is_some_and(|l| !l.is_empty()))
                 .count();
+            summary.copyleft = libraries
+                .iter()
+                .filter(|c| {
+                    c["properties"].as_array().is_some_and(|p| {
+                        p.iter()
+                            .any(|p| p["name"] == "cantainer:copyleft" && p["value"] == "true")
+                    })
+                })
+                .map(|c| {
+                    format!(
+                        "{} {}",
+                        c["name"].as_str().unwrap_or("?"),
+                        c["version"].as_str().unwrap_or("?")
+                    )
+                })
+                .collect();
             summary.built = sbom["metadata"]["timestamp"].as_str().map(str::to_string);
         }
         Ok(summary)
@@ -363,6 +459,7 @@ mod tests {
                 name: "x".into(),
                 version: "1".into(),
                 license: Some("MIT".into()),
+                license_file: None,
                 prefix: "a".into(),
             },
             super::SourcePackage {
@@ -370,6 +467,7 @@ mod tests {
                 name: "y".into(),
                 version: "1".into(),
                 license: None,
+                license_file: None,
                 prefix: "b".into(),
             },
         ];
@@ -393,12 +491,158 @@ mod tests {
         std::fs::write(dir.path().join("sbom.json"), sbom.to_string()).expect("sbom");
         let s = super::Summary::read(dir.path()).expect("summary");
         assert_eq!((s.packages, s.licensed), (2, 1));
+        assert!(s.copyleft.is_empty());
         assert_eq!(s.built.as_deref(), Some("2026-11-29T00:00:00Z"));
         // The tree is required.
         std::fs::write(dir.path().join("tree.json"), "{").expect("bad");
         assert!(super::Summary::read(dir.path()).is_err());
         std::fs::remove_file(dir.path().join("tree.json")).expect("rm");
         assert!(super::Summary::read(dir.path()).is_err());
+    }
+
+    #[test]
+    fn copyleft_licenses_are_recognised() {
+        use super::{copyleft_expression as e, copyleft_text as t};
+        for yes in [
+            "GPL-3.0-or-later WITH GCC-exception-3.1",
+            "LGPL-2.1+",
+            "MIT OR GPL-2.0",
+            "(Apache-2.0 AND MPL-2.0)",
+            "AGPL-3.0-only",
+            "Sleepycat",
+            "EPL-2.0",
+            "CC-BY-SA-4.0",
+            "GPL2",
+        ] {
+            assert!(e(yes), "{yes}");
+        }
+        for no in [
+            "MIT",
+            "Apache-2.0 AND BSD-3-Clause",
+            "ISC",
+            "CC-BY-4.0",
+            "LicenseRef-GPLish",
+            "MPLX",
+            "",
+        ] {
+            assert!(!e(no), "{no}");
+        }
+        // Debian copyright files: DEP-5 fields, in Debian's lowercase "or"/"and" too, or the
+        // license named in words.
+        assert!(t("Files: *\nLicense: BSD-2-clause or GPL-2\n"));
+        assert!(t("License: LGPL-2.1+\n"));
+        assert!(t(
+            "under the terms of the GNU Lesser General Public License"
+        ));
+        assert!(t(
+            "This is the Debian GNU/Linux prepackaged version of the GNU compiler.\n\
+                   GCC is licensed under the GNU General Public License"
+        ));
+        assert!(!t("Files: *\nLicense: MIT\n\nLicense: BSD-3-clause\n"));
+        assert!(!t("Permission is hereby granted, free of charge"));
+    }
+
+    #[test]
+    fn a_license_file_stands_in_for_an_expression_and_marks_copyleft() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let lgpl = dir.path().join("libc6");
+        std::fs::write(&lgpl, "Format: …\nFiles: *\nLicense: LGPL-2.1+\n").expect("write");
+        let mit = dir.path().join("libfoo");
+        std::fs::write(&mit, "License: MIT\n").expect("write");
+        let other = std::path::Path::new("/nonexistent/x");
+        let files = [
+            super::Shipped {
+                path: "usr/lib/libc.so.6",
+                host: other,
+                digest: "sha256:aa",
+            },
+            super::Shipped {
+                path: "usr/share/doc/libc6/copyright",
+                host: &lgpl,
+                digest: "sha256:bb",
+            },
+            super::Shipped {
+                path: "usr/lib/libfoo.so",
+                host: other,
+                digest: "sha256:cc",
+            },
+            super::Shipped {
+                path: "usr/share/doc/libfoo/copyright",
+                host: &mit,
+                digest: "sha256:dd",
+            },
+            super::Shipped {
+                path: "usr/lib/libbar.so",
+                host: other,
+                digest: "sha256:ee",
+            },
+        ];
+        let deb = |name: &str, lib: &str, file: Option<&str>| super::SourcePackage {
+            purl: format!("pkg:deb/debian/{name}@1"),
+            name: name.into(),
+            version: "1".into(),
+            license: None,
+            license_file: file.map(Into::into),
+            prefix: lib.into(),
+        };
+        let known = [
+            deb(
+                "libc6",
+                "usr/lib/libc.so.6",
+                Some("usr/share/doc/libc6/copyright"),
+            ),
+            deb(
+                "libfoo",
+                "usr/lib/libfoo.so",
+                Some("usr/share/doc/libfoo/copyright"),
+            ),
+            // The license file named but not shipped: no text to read, so not marked.
+            deb(
+                "libbar",
+                "usr/lib/libbar.so",
+                Some("usr/share/doc/libbar/copyright"),
+            ),
+        ];
+        let sbom = super::build_with("can", "1", &files, "t", &known, &Default::default());
+        let lib = |name: &str| {
+            sbom["components"]
+                .as_array()
+                .expect("components")
+                .iter()
+                .find(|c| c["type"] == "library" && c["name"] == name)
+                .expect(name)
+                .clone()
+        };
+        let libc = lib("libc6");
+        assert_eq!(
+            libc["licenses"][0]["license"]["name"],
+            "see usr/share/doc/libc6/copyright"
+        );
+        assert_eq!(
+            libc["properties"],
+            serde_json::json!([
+                { "name": "cantainer:license-file", "value": "usr/share/doc/libc6/copyright" },
+                { "name": "cantainer:copyleft", "value": "true" },
+            ])
+        );
+        assert_eq!(
+            lib("libfoo")["properties"].as_array().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            lib("libbar")["properties"].as_array().map(Vec::len),
+            Some(1)
+        );
+
+        std::fs::write(
+            dir.path().join("tree.json"),
+            r#"{"version": 1, "entrypoint": {"path": "a"}, "entries": []}"#,
+        )
+        .expect("tree");
+        std::fs::write(dir.path().join("sbom.json"), sbom.to_string()).expect("sbom");
+        let s = super::Summary::read(dir.path()).expect("summary");
+        assert_eq!(s.copyleft, ["libc6 1"]);
+        assert_eq!((s.packages, s.licensed), (3, 3));
     }
 
     #[test]
@@ -421,6 +665,7 @@ mod tests {
                 name: name.into(),
                 version: "1".into(),
                 license: license.map(Into::into),
+                license_file: None,
                 prefix: prefix.into(),
             };
         let known = [

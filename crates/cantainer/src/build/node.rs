@@ -223,6 +223,7 @@ pub fn sbom_packages(
         name: "node".into(),
         version: node_version.into(),
         license: Some("MIT".into()),
+        license_file: None,
         prefix: format!("{app_in_can}/bin/node"),
     }];
     for (key, p) in &lock.npm {
@@ -232,6 +233,7 @@ pub fn sbom_packages(
             name: name.into(),
             version: p.version.clone(),
             license: p.license.clone(),
+            license_file: None,
             prefix: format!("{app_in_can}/app/{key}"),
         });
     }

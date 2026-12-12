@@ -250,6 +250,14 @@ component list (for vulnerability audits) and the licenses and source references
 obligations in the publisher's jurisdiction). The SBOM is informative to a runtime; the
 manifest is normative.
 
+Where a package's licenses are stated in a file rather than an expression (Debian's
+`usr/share/doc/<package>/copyright` lists them file by file), the component's license is
+`{"license": {"name": "see <path>"}}` and a property `cantainer:license-file` gives the path in
+the can. A component whose license expression or license file names a copyleft license (GPL,
+LGPL, AGPL, MPL, EPL, EUPL, CDDL, OSL, CPL, MS-RL, CC-BY-SA, Sleepycat) carries the property
+`cantainer:copyleft` = `true`. Each shipped file names its package in the property
+`cantainer:package` (its `purl`, or `unknown`).
+
 ## 7. Signatures
 
 A can SHOULD be signed, and a runtime SHOULD refuse an unsigned can unless its user says
