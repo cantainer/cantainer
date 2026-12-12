@@ -359,6 +359,10 @@
         "No progress output, only the result (and retries, errors)"
        ],
        [
+        "--sources",
+        "Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources"
+       ],
+       [
         "-h, --help",
         "Print help"
        ]

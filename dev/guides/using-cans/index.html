@@ -2272,7 +2272,7 @@ grants, protected paths such as <code>~/.ssh</code> are refused, and nested cant
 </tr>
 <tr>
 <td><code>cant pull HOST/NAME:TAG</code></td>
-<td>Checks the can's signature against your <a href="#trust-policy">trust policy</a>, then downloads the can and installs it, without running it: to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded.</td>
+<td>Checks the can's signature against your <a href="#trust-policy">trust policy</a>, then downloads the can and installs it, without running it: to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. With <code>--sources</code>, it also downloads the sources the can's SBOM points to (the Debian source packages of its libraries, its runtime's sources, copyleft Go modules), each checked against its SHA-256, into <code>./NAME-VERSION-sources</code>.</td>
 </tr>
 <tr>
 <td><code>cant approve REF</code> / <code>cant revoke REF</code></td>
@@ -2280,7 +2280,7 @@ grants, protected paths such as <code>~/.ssh</code> are refused, and nested cant
 </tr>
 <tr>
 <td><code>cant inspect ./NAME.can</code> or <code>cant inspect HOST/NAME:TAG</code></td>
-<td>Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time), then the manifest, the program, the bundled loader and the capabilities. Never downloads: <code>cant pull</code> first.</td>
+<td>Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time) and which of its packages are under a copyleft license, then the manifest, the program, the bundled loader and the capabilities. Never downloads: <code>cant pull</code> first.</td>
 </tr>
 <tr>
 <td><code>cant gc [--dry-run] [--now]</code></td>

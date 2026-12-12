@@ -2014,7 +2014,10 @@ downloaded tool usually leaves open: <em>what exactly is this?</em> and <em>what
   language runtime (Node, CPython) and its packages.</li>
 <li>The manifest: what the program may read, write, run and reach. In a can it's version 2, with
   paths inside the can written as <code>$CAN/...</code>.</li>
-<li>An SBOM listing every package with its version and license.</li>
+<li>An SBOM listing every package with its version and license, and where its source is. The
+  sources aren't copied into the can: the SBOM points to them (Debian's snapshot archive, the
+  upstream release, the Go module proxy) with a SHA-256 for each file, and
+  <code>cant pull --sources</code> downloads them.</li>
 </ul>
 <p>It's stored as an <a href="https://github.com/opencontainers/image-spec">OCI artifact</a>, so any OCI
 registry (GHCR, Docker Hub, Harbor, a local <code>registry:2</code>) holds and serves it, and a
