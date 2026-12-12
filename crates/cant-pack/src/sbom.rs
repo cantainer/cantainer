@@ -50,31 +50,12 @@ fn os_release() -> (String, String) {
 
 /// Owner package of each host path, by asking dpkg (in one call) or rpm.
 fn owners(paths: &[&std::path::Path]) -> BTreeMap<std::path::PathBuf, Package> {
-    let mut out = BTreeMap::new();
     if paths.is_empty() {
-        return out;
+        return BTreeMap::new();
     }
     if let Ok(o) = Command::new("dpkg-query").arg("-S").args(paths).output() {
-        let text = String::from_utf8_lossy(&o.stdout);
-        let mut names: Vec<String> = Vec::new();
-        for line in text.lines() {
-            // "libc6:amd64: /usr/lib/x86_64-linux-gnu/libc.so.6"
-            let Some((pkgs, path)) = line.split_once(": ") else {
-                continue;
-            };
-            let pkg = pkgs.split(", ").next().unwrap_or(pkgs);
-            let (name, arch) = pkg.split_once(':').unwrap_or((pkg, ""));
-            names.push(name.to_string());
-            out.insert(
-                std::path::PathBuf::from(path),
-                Package {
-                    name: name.into(),
-                    version: String::new(),
-                    arch: arch.into(),
-                    kind: "deb",
-                },
-            );
-        }
+        let mut out = parse_dpkg_search(&String::from_utf8_lossy(&o.stdout));
+        let mut names: Vec<String> = out.values().map(|p| p.name.clone()).collect();
         names.sort();
         names.dedup();
         if !names.is_empty()
@@ -83,25 +64,13 @@ fn owners(paths: &[&std::path::Path]) -> BTreeMap<std::path::PathBuf, Package> {
                 .args(&names)
                 .output()
         {
-            let text = String::from_utf8_lossy(&v.stdout);
-            let versions: BTreeMap<&str, (&str, &str)> = text
-                .lines()
-                .filter_map(|l| {
-                    let mut p = l.split(' ');
-                    Some((p.next()?, (p.next()?, p.next()?)))
-                })
-                .collect();
-            for pkg in out.values_mut() {
-                if let Some((ver, arch)) = versions.get(pkg.name.as_str()) {
-                    pkg.version = (*ver).to_string();
-                    pkg.arch = (*arch).to_string();
-                }
-            }
+            apply_dpkg_versions(&mut out, &String::from_utf8_lossy(&v.stdout));
         }
         if !out.is_empty() {
             return out;
         }
     }
+    let mut out = BTreeMap::new();
     for path in paths {
         if let Ok(o) = Command::new("rpm")
             .args([
@@ -111,26 +80,69 @@ fn owners(paths: &[&std::path::Path]) -> BTreeMap<std::path::PathBuf, Package> {
             ])
             .arg(path)
             .output()
+            && o.status.success()
+            && let Some(pkg) = parse_rpm_query(&String::from_utf8_lossy(&o.stdout))
         {
-            if !o.status.success() {
-                continue;
-            }
-            let text = String::from_utf8_lossy(&o.stdout);
-            let mut p = text.split_whitespace();
-            if let (Some(n), Some(v), Some(a)) = (p.next(), p.next(), p.next()) {
-                out.insert(
-                    path.to_path_buf(),
-                    Package {
-                        name: n.into(),
-                        version: v.into(),
-                        arch: a.into(),
-                        kind: "rpm",
-                    },
-                );
-            }
+            out.insert(path.to_path_buf(), pkg);
         }
     }
     out
+}
+
+/// `dpkg-query -S` output ("libc6:amd64: /usr/lib/x86_64-linux-gnu/libc.so.6"; a path in
+/// several packages names them all, the first is taken) as path → package, versions empty.
+/// Diversion lines ("diversion by dash from: /bin/sh") name no owner and are skipped.
+fn parse_dpkg_search(text: &str) -> BTreeMap<std::path::PathBuf, Package> {
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with("diversion by ") {
+            continue;
+        }
+        let Some((pkgs, path)) = line.split_once(": ") else {
+            continue;
+        };
+        let pkg = pkgs.split(", ").next().unwrap_or(pkgs);
+        let (name, arch) = pkg.split_once(':').unwrap_or((pkg, ""));
+        out.insert(
+            std::path::PathBuf::from(path),
+            Package {
+                name: name.into(),
+                version: String::new(),
+                arch: arch.into(),
+                kind: "deb",
+            },
+        );
+    }
+    out
+}
+
+/// Fills in versions and architectures from `dpkg-query -W` output ("NAME VERSION ARCH" lines).
+fn apply_dpkg_versions(out: &mut BTreeMap<std::path::PathBuf, Package>, text: &str) {
+    let versions: BTreeMap<&str, (&str, &str)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.split(' ');
+            Some((p.next()?, (p.next()?, p.next()?)))
+        })
+        .collect();
+    for pkg in out.values_mut() {
+        if let Some((ver, arch)) = versions.get(pkg.name.as_str()) {
+            pkg.version = (*ver).to_string();
+            pkg.arch = (*arch).to_string();
+        }
+    }
+}
+
+/// `rpm -qf --queryformat "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}"` output as a package.
+fn parse_rpm_query(text: &str) -> Option<Package> {
+    let mut p = text.split_whitespace();
+    let (n, v, a) = (p.next()?, p.next()?, p.next()?);
+    Some(Package {
+        name: n.into(),
+        version: v.into(),
+        arch: a.into(),
+        kind: "rpm",
+    })
 }
 
 fn purl(p: &Package, distro: &(String, String)) -> String {
@@ -275,6 +287,58 @@ impl Summary {
 
 #[cfg(test)]
 mod tests {
+    use super::{apply_dpkg_versions, parse_dpkg_search, parse_rpm_query};
+
+    #[test]
+    fn dpkg_output_is_read_into_packages() {
+        let mut out = parse_dpkg_search(
+            "libc6:amd64: /usr/lib/x86_64-linux-gnu/libc.so.6\n\
+             diversion by dash from: /bin/sh\n\
+             diversion by dash to: /bin/sh.distrib\n\
+             libfoo1:arm64, libfoo-dev:arm64: /usr/lib/libfoo.so.1\n\
+             coreutils: /usr/bin/cat\n\
+             garbage line\n",
+        );
+        assert_eq!(out.len(), 3, "{out:?}");
+        let libc = &out[std::path::Path::new("/usr/lib/x86_64-linux-gnu/libc.so.6")];
+        assert_eq!(
+            (libc.name.as_str(), libc.arch.as_str(), libc.kind),
+            ("libc6", "amd64", "deb")
+        );
+        assert_eq!(
+            out[std::path::Path::new("/usr/lib/libfoo.so.1")].name,
+            "libfoo1"
+        );
+        assert_eq!(out[std::path::Path::new("/usr/bin/cat")].arch, "");
+        apply_dpkg_versions(
+            &mut out,
+            "libc6 2.41-12 amd64\ncoreutils 9.7-3 arm64\nincomplete 1.0\n",
+        );
+        let libc = &out[std::path::Path::new("/usr/lib/x86_64-linux-gnu/libc.so.6")];
+        assert_eq!(libc.version, "2.41-12");
+        let cat = &out[std::path::Path::new("/usr/bin/cat")];
+        assert_eq!(
+            (cat.version.as_str(), cat.arch.as_str()),
+            ("9.7-3", "arm64")
+        );
+        // A package dpkg didn't list keeps an empty version.
+        assert_eq!(
+            out[std::path::Path::new("/usr/lib/libfoo.so.1")].version,
+            ""
+        );
+    }
+
+    #[test]
+    fn rpm_output_is_read_into_a_package() {
+        let p = parse_rpm_query("glibc 2.41-5.fc42 x86_64\n").expect("parsed");
+        assert_eq!(
+            (p.name.as_str(), p.version.as_str(), p.arch.as_str(), p.kind),
+            ("glibc", "2.41-5.fc42", "x86_64", "rpm")
+        );
+        assert!(parse_rpm_query("").is_none());
+        assert!(parse_rpm_query("glibc 2.41\n").is_none());
+    }
+
     #[test]
     fn summaries_count_files_packages_and_licenses() {
         let dir = tempfile::tempdir().expect("tempdir");

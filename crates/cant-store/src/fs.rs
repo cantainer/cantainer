@@ -277,6 +277,53 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn missing_and_unreadable_objects_are_errors() {
+        let (_d, s) = store();
+        let absent = Digest::of_bytes(b"absent");
+        assert!(matches!(s.get(&absent), Err(StoreError::NotFound(_))));
+        // A shard that is a file, not a directory: opening the object fails with ENOTDIR,
+        // which is an I/O error rather than "not found" (also as root).
+        let shard = s.path_of(&absent).parent().expect("shard").to_path_buf();
+        std::fs::create_dir_all(shard.parent().expect("blobs")).expect("mkdir");
+        std::fs::write(&shard, b"").expect("write");
+        assert!(matches!(s.get(&absent), Err(StoreError::Io(_))));
+        assert!(matches!(s.verify(&absent), Err(StoreError::Io(_))));
+    }
+
+    /// A reader that is interrupted once, returns some bytes, then fails.
+    struct Flaky(u8);
+
+    impl Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0 += 1;
+            match self.0 {
+                1 => Err(io::ErrorKind::Interrupted.into()),
+                2 => {
+                    buf[..5].copy_from_slice(b"hello");
+                    Ok(5)
+                }
+                _ => Err(io::Error::other("disk gone")),
+            }
+        }
+    }
+
+    #[test]
+    fn put_reader_retries_interrupts_and_cleans_up_after_a_read_error() {
+        let (_d, s) = store();
+        match s.put_reader(Flaky(0), None) {
+            Err(StoreError::Io(e)) => assert_eq!(e.to_string(), "disk gone"),
+            other => panic!("expected an I/O error, got {other:?}"),
+        }
+        assert!(!s.has(&Digest::of_bytes(b"hello")));
+        assert_eq!(
+            std::fs::read_dir(s.root().join("tmp"))
+                .expect("tmp")
+                .count(),
+            0
+        );
+    }
+
     /// `put_file` on a store at `root`, with the source next to it: a clone where `root`'s
     /// filesystem can make one. Returns the source, the object and its digest.
     fn put_file_in(root: &Path) -> (PathBuf, PathBuf, Digest) {
