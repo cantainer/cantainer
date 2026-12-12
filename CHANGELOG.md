@@ -17,6 +17,10 @@ Security-relevant changes are listed under **Security**.
 - `cant build --lock` records the Go modules compiled into a `binary` program (from its build
   information, as `go version -m` lists them) with their licenses from deps.dev, in
   `[lock.gomod]`; the SBOM lists them inside the program's component.
+- For the `python` runtime, `cant build --lock` records what python-build-standalone built
+  CPython from (`[lock.bundled]`: the CPython source and the libraries its modules link, such
+  as OpenSSL and Berkeley DB, with source URLs, hashes and licenses); the SBOM lists the
+  libraries inside the `cpython` component.
 
 ## [0.0.29] - 2026-12-12
 

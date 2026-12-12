@@ -19,7 +19,7 @@ use cant_registry::fetch::Expect;
 use serde_json::Value;
 
 use super::archive::{self, Compression, Kind};
-use super::canfile::{ARCHITECTURES, Lock, Pinned, Recipe, Wheel, python_minor};
+use super::canfile::{ARCHITECTURES, Bundled, Lock, Pinned, Recipe, Wheel, python_minor};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
 const RESOLVER: &str =
@@ -107,6 +107,7 @@ pub fn lock(
             },
         );
     }
+    let bundled = lock_bundled(env, &r.canfile.name, py, build, &sums)?;
     let here = cant_pack::layout::this_platform().architecture;
     let tools = tools(env, py, &runtime[&here])?;
     let staged = Staged::new(env, &r.canfile.name)?;
@@ -142,8 +143,124 @@ pub fn lock(
     Ok(Lock {
         runtime,
         pypi,
+        bundled,
         ..Lock::default()
     })
+}
+
+/// The full build of the same CPython, whose `python/PYTHON.json` says which libraries each
+/// module links (the `install_only` archives leave it out).
+fn full_url(version: &str, build: &str, arch: &str) -> Result<String, String> {
+    Ok(format!(
+        "https://github.com/astral-sh/python-build-standalone/releases/download/{build}/\
+         cpython-{version}+{build}-{}-pgo+lto-full.tar.zst",
+        triple(arch)?
+    ))
+}
+
+/// What python-build-standalone built this CPython from, for every architecture: its CPython
+/// source and the libraries its modules link, each with the version, source URL, SHA-256 and
+/// license its `pythonbuild/downloads.json` pins at the release's tag (design/CANS.md §8).
+fn lock_bundled(
+    env: &Env,
+    name: &str,
+    py: &str,
+    build: &str,
+    sums: &str,
+) -> Result<BTreeMap<String, BTreeMap<String, Bundled>>, String> {
+    let downloads_url = format!(
+        "https://raw.githubusercontent.com/astral-sh/python-build-standalone/{build}/pythonbuild/downloads.json"
+    );
+    let got = env.fetch(&downloads_url, &Expect::Anything)?;
+    let text = std::fs::read_to_string(&got.path).map_err(|e| format!("{downloads_url}: {e}"))?;
+    let downloads: Value =
+        serde_json::from_str(&text).map_err(|e| format!("{downloads_url}: {e}"))?;
+    let scratch = Staged::new(env, name)?;
+    let mut out = BTreeMap::new();
+    for a in ARCHITECTURES {
+        let url = full_url(py, build, a)?;
+        let got = env.fetch(&url, &Expect::Anything)?;
+        check_listed(sums, &url, &got.sha256).map_err(|e| format!("{url}: {e}"))?;
+        let dest = scratch.root.join(format!("full-{a}"));
+        archive::unpack(&got.path, Kind::Tar(Compression::Zstd), None, &dest, |p| {
+            p == "python/PYTHON.json"
+        })?;
+        let path = dest.join("python/PYTHON.json");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{url}: PYTHON.json: {e}"))?;
+        let info: Value =
+            serde_json::from_str(&text).map_err(|e| format!("{url}: PYTHON.json: {e}"))?;
+        out.insert((*a).to_string(), bundled(&info, &downloads, py)?);
+    }
+    Ok(out)
+}
+
+/// The sources behind a python-build-standalone CPython: `cpython` itself, and every library
+/// a module links that `downloads.json` names (by its `library_names`); system libraries
+/// (`libc`, `libm`, …) match no entry.
+fn bundled(info: &Value, downloads: &Value, py: &str) -> Result<BTreeMap<String, Bundled>, String> {
+    let entry = |key: &str| -> Result<Bundled, String> {
+        let e = &downloads[key];
+        let field = |f: &str| {
+            e[f].as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("downloads.json: {key} has no {f}"))
+        };
+        let licenses: Vec<&str> = e["licenses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        Ok(Bundled {
+            version: field("version")?,
+            url: field("url")?,
+            sha256: field("sha256")?,
+            license: (!licenses.is_empty()).then(|| licenses.join(" AND ")),
+        })
+    };
+    let mut out = BTreeMap::new();
+    out.insert(
+        "cpython".to_string(),
+        entry(&format!("cpython-{}", python_minor(py)))?,
+    );
+    let mut links: Vec<&str> = Vec::new();
+    let build_info = &info["build_info"];
+    for l in build_info["core"]["links"].as_array().into_iter().flatten() {
+        links.extend(l["name"].as_str());
+    }
+    for variants in build_info["extensions"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(_, v)| v)
+    {
+        // The variant this build has: "default", else the first listed.
+        let all = variants.as_array().map(Vec::as_slice).unwrap_or_default();
+        let chosen = all
+            .iter()
+            .find(|v| v["variant"] == "default")
+            .or(all.first());
+        for l in chosen
+            .and_then(|v| v["links"].as_array())
+            .into_iter()
+            .flatten()
+        {
+            links.extend(l["name"].as_str());
+        }
+    }
+    for (key, e) in downloads.as_object().into_iter().flatten() {
+        let names: Vec<&str> = e["library_names"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if names.iter().any(|n| links.contains(n)) {
+            out.insert(key.clone(), entry(key)?);
+        }
+    }
+    Ok(out)
 }
 
 /// Debug builds can resolve from a local index (`CANT_BUILD_PYPI_FIND_LINKS`, a directory of
@@ -547,7 +664,21 @@ pub fn sbom_packages(
         version: format!("{py}+{build}"),
         license: Some("Python-2.0".into()),
         license_file: None,
-        embedded: Vec::new(),
+        // The libraries its modules link, compiled in (the CPython source is the package
+        // itself).
+        embedded: lock
+            .bundled
+            .get(arch)
+            .into_iter()
+            .flatten()
+            .filter(|(name, _)| *name != "cpython")
+            .map(|(name, b)| cant_pack::sbom::Embedded {
+                purl: format!("pkg:generic/{name}@{}?download_url={}", b.version, b.url),
+                name: name.clone(),
+                version: b.version.clone(),
+                license: b.license.clone(),
+            })
+            .collect(),
         prefix: format!("{app_in_can}/python"),
     }];
     let minor = python_minor(py);
@@ -610,6 +741,47 @@ pub fn sbom_packages(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_sources_are_the_linked_libraries_that_downloads_json_names() {
+        let downloads = serde_json::json!({
+            "cpython-3.12": {"version": "3.12.16", "url": "https://python.org/P.tar.xz", "sha256": "aa", "licenses": ["Python-2.0", "CNRI-Python"]},
+            "bdb": {"version": "6.0.19", "url": "https://mirror/db.tar.gz", "sha256": "bb", "library_names": ["db"], "licenses": ["Sleepycat"]},
+            "openssl-3.5": {"version": "3.5.4", "url": "https://openssl/o.tar.gz", "sha256": "cc", "library_names": ["crypto", "ssl"], "licenses": ["Apache-2.0"]},
+            "zlib": {"version": "1.3.1", "url": "https://zlib/z.tar.gz", "sha256": "dd", "library_names": ["z"]},
+            "readline": {"version": "8.2", "url": "https://gnu/r.tar.gz", "sha256": "ee", "library_names": ["readline"], "licenses": ["GPL-3.0-only"]},
+            "binutils": {"version": "2.44", "url": "https://gnu/b.tar.xz", "sha256": "ff"}
+        });
+        let info = serde_json::json!({"build_info": {
+            "core": {"links": [{"name": "dl", "system": true}, {"name": "z", "path_static": "z.a"}]},
+            "extensions": {
+                "_dbm": [{"variant": "default", "links": [{"name": "db", "path_static": "db.a"}]}],
+                "_ssl": [{"variant": "openssl-3.5", "links": [{"name": "ssl"}]}],
+                "readline": [
+                    {"variant": "libedit", "links": [{"name": "edit"}]},
+                    {"variant": "default", "links": [{"name": "edit"}]}
+                ],
+                "_math": [{"variant": "default"}]
+            }
+        }});
+        let b = bundled(&info, &downloads, "3.12.16").expect("bundled");
+        assert_eq!(
+            b.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["bdb", "cpython", "openssl-3.5", "zlib"]
+        );
+        assert_eq!(
+            b["cpython"].license.as_deref(),
+            Some("Python-2.0 AND CNRI-Python")
+        );
+        assert_eq!(b["bdb"].license.as_deref(), Some("Sleepycat"));
+        assert_eq!(b["bdb"].url, "https://mirror/db.tar.gz");
+        assert_eq!(b["zlib"].license, None);
+        // GNU readline isn't linked (libedit is), so it isn't a source of this build.
+        assert!(!b.contains_key("readline"));
+        // An entry without a version, url or sha256 is an error, not a gap.
+        let broken = serde_json::json!({"cpython-3.12": {"version": "3.12.16"}});
+        assert!(bundled(&info, &broken, "3.12.16").is_err());
+    }
 
     #[test]
     fn urls_and_platforms() {

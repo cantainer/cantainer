@@ -171,6 +171,23 @@ pub struct Lock {
     /// then module path: for the SBOM, with the license deps.dev gives.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gomod: BTreeMap<String, BTreeMap<String, GoModule>>,
+    /// What the runtime was built from and links in (python-build-standalone's `cpython` source
+    /// and the libraries its modules link), by architecture, then name: for the SBOM and for
+    /// pointing to their sources.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bundled: BTreeMap<String, BTreeMap<String, Bundled>>,
+}
+
+/// A source the runtime was built from, as its builders pin it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bundled {
+    pub version: String,
+    pub url: String,
+    pub sha256: String,
+    /// An SPDX expression, if the builders give one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
 }
 
 /// A Go module inside a program, as its build information records it.

@@ -394,6 +394,12 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     if !lock.tools.is_empty() {
         pinned.push("strip (binutils) for each".into());
     }
+    for (a, parts) in &lock.bundled {
+        pinned.push(format!(
+            "{} sources the runtime was built from for {a}",
+            parts.len()
+        ));
+    }
     for (a, modules) in &lock.gomod {
         pinned.push(format!(
             "{} Go modules in the program for {a}",
