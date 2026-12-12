@@ -2666,6 +2666,8 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `run` | yes | What to start, relative to the package (`"dist/index.js"`) or the archive (`"github-mcp-server"`); for the python preset, the module to run with `python -m` (`"mcp_server_fetch"`). |
 | `args` | no | Fixed arguments after `run`: `["stdio"]`. They become `entrypoint.args` (shown in the label). |
 | `license` | no | Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file. |
+| `spdx` | no | `binary` only: the program's license as an SPDX expression (`"MPL-2.0"`), for the SBOM. npm and PyPI packages declare their own. |
+| `source_url` | no | `binary` only: where the program's source is, an https URL to an archive (`{version}` is replaced), pinned in the lock. The SBOM points to it; set it when `spdx` is a copyleft license, or `cant push` refuses the can. |
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
@@ -2723,10 +2725,11 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 
 | Table | What |
 |---|---|
-| `[lock.inputs]` | What the lock was made from: `version`, `runtime`, `source` and `license`, as written above the marker. `cant build` refuses a lock whose inputs differ from the human part (a *stale* lock) and `--explain` says what changed. |
+| `[lock.inputs]` | What the lock was made from: `version`, `runtime`, `source`, `license` and `source_url`, as written above the marker. `cant build` refuses a lock whose inputs differ from the human part (a *stale* lock) and `--explain` says what changed. |
 | `[lock.runtime.<arch>]` | `url` and `sha256` of the runtime's official archive, per architecture (not for `binary`). |
 | `[lock.source.<arch>]` | `url` and `sha256` of the `url` source, per architecture. |
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |
+| `[lock.program_source]` | `url` (with the version filled in) and `sha256` of `source_url`, when one is given. |
 | `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
 | `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. |
 | `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org), `sha256`, and `source`, its source package as `<name>_<version>`. None for a static program. See §4.4. |

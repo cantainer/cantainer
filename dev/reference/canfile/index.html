@@ -2498,6 +2498,16 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <td>Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file.</td>
 </tr>
 <tr>
+<td><code>spdx</code></td>
+<td>no</td>
+<td><code>binary</code> only: the program's license as an SPDX expression (<code>"MPL-2.0"</code>), for the SBOM. npm and PyPI packages declare their own.</td>
+</tr>
+<tr>
+<td><code>source_url</code></td>
+<td>no</td>
+<td><code>binary</code> only: where the program's source is, an https URL to an archive (<code>{version}</code> is replaced), pinned in the lock. The SBOM points to it; set it when <code>spdx</code> is a copyleft license, or <code>cant push</code> refuses the can.</td>
+</tr>
+<tr>
 <td><code>include</code></td>
 <td>no</td>
 <td>Extra paths from the package or archive to ship, beyond what the preset keeps.</td>
@@ -2590,7 +2600,7 @@ be written in the Canfile, where a reviewer sees it.</p>
 <tbody>
 <tr>
 <td><code>[lock.inputs]</code></td>
-<td>What the lock was made from: <code>version</code>, <code>runtime</code>, <code>source</code> and <code>license</code>, as written above the marker. <code>cant build</code> refuses a lock whose inputs differ from the human part (a <em>stale</em> lock) and <code>--explain</code> says what changed.</td>
+<td>What the lock was made from: <code>version</code>, <code>runtime</code>, <code>source</code>, <code>license</code> and <code>source_url</code>, as written above the marker. <code>cant build</code> refuses a lock whose inputs differ from the human part (a <em>stale</em> lock) and <code>--explain</code> says what changed.</td>
 </tr>
 <tr>
 <td><code>[lock.runtime.&lt;arch&gt;]</code></td>
@@ -2603,6 +2613,10 @@ be written in the Canfile, where a reviewer sees it.</p>
 <tr>
 <td><code>[lock.license]</code></td>
 <td><code>url</code> and <code>sha256</code> of the <code>license</code> file, when one is given.</td>
+</tr>
+<tr>
+<td><code>[lock.program_source]</code></td>
+<td><code>url</code> (with the version filled in) and <code>sha256</code> of <code>source_url</code>, when one is given.</td>
 </tr>
 <tr>
 <td><code>[lock.npm."&lt;path&gt;"]</code></td>
