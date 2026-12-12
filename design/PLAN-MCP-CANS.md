@@ -736,7 +736,9 @@ rewritten in 10.3a.
   - **Pinning.** `cant build --lock` pins, for each shipped Debian package, its source package
     from the same snapshot: `.dsc`, orig and debian tarballs, from `Sources.xz` checked against
     `InRelease`, with URLs and SHA-256s in `[lock.sources."<src>_<version>"]`. MPL-2.0 Go
-    modules are pinned at their proxy.golang.org zip URLs with the module hash. Existing locks
+    modules are pinned at their proxy.golang.org zip URLs with the module hash. The `python`
+    runtime adds Berkeley DB's and CPython's source URLs, as python-build-standalone's
+    `downloads.json` pins them at the runtime's tag. Existing locks
     then show as stale, and `--lock` remakes them, which is the migration.
   - **Linking.** The can's SBOM lists each source file's URL and SHA-256 (`externalReferences`,
     `source-distribution`).
@@ -771,8 +773,8 @@ rewritten in 10.3a.
 2. Point to sources for every Debian package in a can (recommended: no classification can be
    wrong), or only those flagged copyleft.
 3. Go modules are recorded in any case. MPL-2.0 ones are pointed to (follows from 1).
-4. Berkeley DB (Sleepycat) in the Python runtime's `_dbm`: drop `_dbm` from the `python`
-   preset (recommended).
+4. ~~Berkeley DB in `_dbm`~~ **Decided 2026-12-12: keep `_dbm`, and point to BDB's source**
+   (the URL and SHA-256 that python-build-standalone pins), with CPython's source alongside.
 5. The license gate: which licenses need an override, and who reviews it.
 
 (Phase 10, continued.)

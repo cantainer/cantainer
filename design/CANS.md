@@ -532,8 +532,15 @@ its own version as `v2.4.0+dirty`: upstream built the release from a modified tr
   - `cant push` refuses a can with copyleft parts and no source reference. A can not built by
     `cant build` can give `--source-offer URL` instead, which is recorded and must answer.
 - **Copyleft found outside Debian**:
-  - Berkeley DB in the Python runtime: drop `_dbm` from the `python` preset (recommended: MCP
-    servers have no use for it, and `dbm` falls back to `dbm.dumb`).
+  - Berkeley DB in the Python runtime's `_dbm` (Sleepycat): **kept, and pointed to**
+    (maintainer, 2026-12-12). python-build-standalone pins the source it builds from in its
+    `pythonbuild/downloads.json`: `db-6.0.19.tar.gz` at ftp.osuosl.org (BLFS mirror), SHA-256
+    `2917c28f60903908c2ca4587ded1363b812c4e830a5326aaa77c9879d13ae18e`, 36.5 MB. `--lock` pins
+    the BDB URL, plus CPython's python.org tarball (the software that uses BDB) and the
+    python-build-standalone tag. Sleepycat asks for information on how to obtain the source of
+    BDB and of the software that uses it; every official can is open source. The mirror is
+    less durable than snapshot, so the weekly check covers it and it is bundled if the link
+    breaks.
   - MPL-2.0 Go modules: pointed to at proxy.golang.org, as above.
 - **`cant inspect`** shows the licenses, marks the copyleft parts and says where their source
   is.
