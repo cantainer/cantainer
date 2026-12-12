@@ -607,6 +607,59 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
     );
 }
 
+#[test]
+fn a_binary_programs_own_license_and_source_are_in_the_sbom() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"Mozilla Public License Version 2.0\n");
+    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    let src = f.file("tool-1.0.0.tar.gz", b"the program's source");
+    let canfile = f.canfile(&format!(
+        "spdx = \"MPL-2.0\"\nsource_url = \"file://{}/tool-{{version}}.tar.gz\"",
+        f.root.display()
+    ));
+    let canfile = canfile.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("the program's source"), "{}", out(&o));
+    let text = std::fs::read_to_string(canfile).expect("read");
+    assert!(
+        text.contains(&format!(
+            "[lock.program_source]\nurl = \"file://{}\"\nsha256 = \"{}\"",
+            src.display(),
+            cant_store::Digest::of_bytes(b"the program's source").hex()
+        )),
+        "{text}"
+    );
+    let o = f.cant(&["build", canfile, "-o", "tool.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let sbom = std::fs::read_dir(f.root.join("tool.can/blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("\"bomFormat\":\"CycloneDX\""))
+        .expect("sbom");
+    let sbom: serde_json::Value = serde_json::from_str(&sbom).expect("json");
+    let tool = sbom["components"]
+        .as_array()
+        .expect("components")
+        .iter()
+        .find(|c| c["name"] == "tool")
+        .expect("tool");
+    assert_eq!(tool["licenses"][0]["expression"], "MPL-2.0");
+    assert_eq!(
+        tool["externalReferences"][0]["url"],
+        format!("file://{}", src.display())
+    );
+    assert!(
+        tool["properties"]
+            .as_array()
+            .is_some_and(|p| p.iter().any(|p| p["name"] == "cantainer:copyleft")),
+        "{tool}"
+    );
+}
+
 /// A package's small files travel as one bundle, and a pull doesn't download a bundle whose
 /// files are already in the store. Needs a registry (CANT_TEST_REGISTRY).
 #[test]

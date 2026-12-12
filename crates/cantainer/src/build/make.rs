@@ -354,6 +354,14 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
             sha256: got.sha256,
         });
     }
+    if let Some(template) = &r.canfile.build.source_url {
+        let url = template.replace("{version}", &r.canfile.version);
+        let got = env.fetch(&url, &cant_registry::fetch::Expect::Anything)?;
+        lock.program_source = Some(canfile::Pinned {
+            url,
+            sha256: got.sha256,
+        });
+    }
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let new = canfile::with_lock(&text, &lock).map_err(|e| e.join("; "))?;
     // What gets written must read back as an up-to-date Canfile.
@@ -384,6 +392,9 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     }
     if lock.license.is_some() {
         pinned.push("license".into());
+    }
+    if lock.program_source.is_some() {
+        pinned.push("the program's source".into());
     }
     for (a, libs) in &lock.libs {
         pinned.push(format!(
@@ -596,7 +607,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                 ),
                 name: r.canfile.name.clone(),
                 version: r.canfile.version.clone(),
-                license: None,
+                license: r.canfile.build.spdx.clone(),
                 license_file: None,
                 // A Go program's modules are compiled into it: they are in the SBOM inside
                 // the program's component.
@@ -620,7 +631,14 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                             .collect(),
                     })
                     .collect(),
-                sources: Vec::new(),
+                sources: lock
+                    .program_source
+                    .iter()
+                    .map(|p| cant_pack::sbom::SourceRef {
+                        url: p.url.clone(),
+                        sha256: p.sha256.clone(),
+                    })
+                    .collect(),
                 prefix: app_in_can.clone(),
             }];
             (own, packages)

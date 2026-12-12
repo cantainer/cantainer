@@ -102,6 +102,12 @@ pub struct Build {
     #[serde(default)]
     pub args: Vec<String>,
     pub license: Option<String>,
+    /// The program's license as an SPDX expression (`binary` runtime; npm and PyPI packages
+    /// declare their own).
+    pub spdx: Option<String>,
+    /// Where the program's source is: an archive URL, `{version}` replaced (`binary` runtime),
+    /// pinned by the lock and pointed to from the SBOM.
+    pub source_url: Option<String>,
     /// The Debian snapshot the program's system libraries come from (default [`DEFAULT_BASE`]).
     pub base: Option<String>,
     #[serde(default)]
@@ -156,6 +162,9 @@ pub struct Lock {
     pub source: BTreeMap<String, Pinned>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<Pinned>,
+    /// `build.source_url` with the version filled in, and its SHA-256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_source: Option<Pinned>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub npm: BTreeMap<String, NpmPackage>,
     /// Wheels of a Python package's tree, by architecture, then distribution name.
@@ -257,6 +266,9 @@ pub struct Inputs {
     pub source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// `build.source_url`, as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     /// The Debian snapshot the libraries were resolved in. A lock without it predates pinned
     /// libraries and is stale.
     #[serde(default)]
@@ -489,6 +501,26 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
     }
     if let Some(l) = &canfile.build.license {
         check_url("build.license", l, opts, &mut bad);
+    }
+    let binary = matches!(runtime, Some(Runtime::Binary));
+    if let Some(e) = &canfile.build.spdx {
+        if !binary {
+            bad.push("build.spdx is for the binary runtime (npm and PyPI packages declare their license)".into());
+        } else if e.trim().is_empty()
+            || !e
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " -.+():".contains(c))
+        {
+            bad.push(format!(
+                "build.spdx: `{e}` isn't an SPDX license expression"
+            ));
+        }
+    }
+    if let Some(u) = &canfile.build.source_url {
+        if !binary {
+            bad.push("build.source_url is for the binary runtime".into());
+        }
+        check_url("build.source_url", u, opts, &mut bad);
     }
     if let Some(t) = &canfile.test {
         match (t.mcp, &t.run) {
@@ -988,6 +1020,7 @@ pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
         },
         source,
         license: c.build.license.clone(),
+        source_url: c.build.source_url.clone(),
         base: c
             .build
             .base
@@ -1010,6 +1043,11 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
         "license",
         lock.license.as_deref().unwrap_or("(none)"),
         now.license.as_deref().unwrap_or("(none)"),
+    );
+    cmp(
+        "source_url",
+        lock.source_url.as_deref().unwrap_or("(none)"),
+        now.source_url.as_deref().unwrap_or("(none)"),
     );
     cmp(
         "base",
@@ -1256,6 +1294,64 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             )
         );
         assert_eq!(g.source.url_for("2.3.0", "riscv64"), None);
+    }
+
+    #[test]
+    fn a_binary_program_names_its_license_and_source() {
+        let with = GITHUB.replacen(
+            "run = \"github-mcp-server\"",
+            "run = \"github-mcp-server\"\nspdx = \"MPL-2.0\"\n\
+             source_url = \"https://example.com/src/v{version}.tar.gz\"",
+            1,
+        );
+        let r = ok(&with);
+        assert_eq!(r.canfile.build.spdx.as_deref(), Some("MPL-2.0"));
+        let inputs = inputs(&r.canfile, &r.runtime, &r.source);
+        assert_eq!(
+            inputs.source_url.as_deref(),
+            Some("https://example.com/src/v{version}.tar.gz")
+        );
+        // A changed source_url makes the lock stale.
+        let mut moved = inputs.clone();
+        moved.source_url = Some("https://example.com/other.tar.gz".into());
+        assert_eq!(
+            diff_inputs(&moved, &inputs),
+            [
+                "source_url: https://example.com/other.tar.gz -> https://example.com/src/v{version}.tar.gz"
+            ]
+        );
+        for (from, to, why) in [
+            (
+                "spdx = \"MPL-2.0\"",
+                "spdx = \"MPL-2.0; rm\"",
+                "isn't an SPDX license expression",
+            ),
+            (
+                "spdx = \"MPL-2.0\"",
+                "spdx = \" \"",
+                "isn't an SPDX license expression",
+            ),
+            (
+                "https://example.com/src",
+                "http://example.com/src",
+                "must be an https:// URL",
+            ),
+        ] {
+            let e = err(&with.replacen(from, to, 1));
+            assert!(e.contains(why), "{to}: {e}");
+        }
+        // npm and PyPI packages declare their own license.
+        let node = MEMORY.replacen(
+            "run = \"dist/index.js\"",
+            "run = \"dist/index.js\"\nspdx = \"MIT\"\nsource_url = \"https://x/y.tgz\"",
+            1,
+        );
+        let e = err(&node);
+        assert!(e.contains("build.spdx is for the binary runtime"), "{e}");
+        assert!(
+            e.contains("build.source_url is for the binary runtime"),
+            "{e}"
+        );
     }
 
     #[test]
