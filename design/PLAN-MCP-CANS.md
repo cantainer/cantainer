@@ -731,35 +731,33 @@ rewritten in 10.3a.
   - **`cant inspect REF`** lists the licenses, marks the copyleft components, and says where
     their source is.
   - Tests: the copyright parser (DEP-5 and free-form) and the build-info reader, on fixtures.
-- [ ] **10.3c Sources, pinned and pushed:**
+- [ ] **10.3c Sources, pinned and pointed to** (decided 2026-12-12: point, and bundle only if
+  asked; CANS.md §8):
   - **Pinning.** `cant build --lock` pins, for each shipped Debian package, its source package
     from the same snapshot: `.dsc`, orig and debian tarballs, from `Sources.xz` checked against
-    `InRelease`. They go in `[lock.sources."<src>_<version>"]` with SHA-256s. Existing locks
+    `InRelease`, with URLs and SHA-256s in `[lock.sources."<src>_<version>"]`. MPL-2.0 Go
+    modules are pinned at their proxy.golang.org zip URLs with the module hash. Existing locks
     then show as stale, and `--lock` remakes them, which is the migration.
-  - **Publishing.** `cant push` publishes each source package once, as an OCI artifact of its
-    own (artifactType `application/vnd.cantainer.sources.v1`, one layer per file) under
-    `<namespace>/sources:<src>-<version>`. Blobs are mounted, not uploaded twice, so `glibc` is
-    stored once for all 12 cans.
-  - **Linking.** The can's SBOM names the artifact by digest (`externalReferences`,
+  - **Linking.** The can's SBOM lists each source file's URL and SHA-256 (`externalReferences`,
     `source-distribution`).
-  - Recommended over referrers attached to each can (CANS.md §8's earlier idea): it dedupes,
-    needs no referrers API, and keeps cosign's tags untouched.
-  - **`cant pull --sources REF`** fetches and verifies them.
-  - **`cant push` refuses** a can with copyleft components and no published source. The way
+  - **`cant pull --sources REF`** downloads them and checks the hashes.
+  - **`cant push` refuses** a can with copyleft components and no source reference. The way
     out is `--source-offer URL` for cans not built by `cant build` (host-packed). The offer is
     recorded in the can and checked to answer.
-  - Tests: lock and build against the test mirror (`CANT_BUILD_DEBIAN_MIRROR`), and a push and
-    pull against the test registry (`CANT_TEST_REGISTRY`).
+  - **Bundling when asked** is a documented procedure, not code yet: push the files into the
+    can's GHCR package as `sources-…` tags, and point the SBOM there in the next build.
+  - Tests: lock and build against the test mirror (`CANT_BUILD_DEBIAN_MIRROR`), and
+    `--sources` against a local HTTP server.
 - [ ] **10.3d The cans CI** (`cantainer/cans`):
   - recipes relocked on the new release;
-  - sources pushed before the cans;
+  - a weekly check that every published can's source URLs answer with the right hash (red =
+    bundle that source, CANS.md §8);
   - a license gate: a PR fails on an unknown or non-redistributable license unless the
     Canfile names a reviewed override, with a reason;
-  - a check that every can's SBOM source references resolve.
 
   `socksio`'s "UNKNOWN" is settled there.
 - [ ] **10.3e Public:**
-  - the maintainer switches the GHCR packages (the 16 cans and `sources`) to public, in the UI
+  - the maintainer switches the 16 GHCR packages to public, in the UI
     if the API can't (10.3a);
   - a CI job pulls and runs a can **without a token**;
   - the docs drop "private": `canx.md`, the MCP page, the comparisons ("the official cans are
@@ -767,18 +765,15 @@ rewritten in 10.3a.
   - then 10.4 (the MCP docs, demo, README, 0.1.0) and Phase 14.
 
 **Decisions for the maintainer (at 10.3a's review).**
-1. Where sources live: one `sources` repository shared by every can (recommended), or
-   referrers attached to each can.
-2. Push sources for **every** Debian package in a can (recommended: today that is three source
-   packages, and no classification can be wrong), or only those flagged copyleft.
-3. Go modules: record them (in any case). 10.3a found MPL-2.0 modules in three of the four Go
-   cans and no GPL ones. Either publish their module zips to `sources` (recommended: one rule,
-   "the source comes from the same place"), or point at proxy.golang.org.
-6. Berkeley DB (Sleepycat) in the Python runtime's `_dbm`: drop `_dbm` from the `python`
-   preset (recommended), or publish BDB's source.
-4. The license gate: which licenses need an override, and who reviews it.
-5. How long sources are kept: never deleted while any published can references them, and the
-   cans CI never collects them (recommended).
+1. ~~Where sources live~~ **Decided 2026-12-12: point to them** (snapshot.debian.org,
+   proxy.golang.org) with URLs and hashes in the SBOM. Bundle into the can's own package only
+   if asked, or if a URL stops answering.
+2. Point to sources for every Debian package in a can (recommended: no classification can be
+   wrong), or only those flagged copyleft.
+3. Go modules are recorded in any case. MPL-2.0 ones are pointed to (follows from 1).
+4. Berkeley DB (Sleepycat) in the Python runtime's `_dbm`: drop `_dbm` from the `python`
+   preset (recommended).
+5. The license gate: which licenses need an override, and who reviews it.
 
 (Phase 10, continued.)
 

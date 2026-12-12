@@ -510,21 +510,31 @@ its own version as `v2.4.0+dirty`: upstream built the release from a modified tr
   - Go modules: one component each from the build info (`pkg:golang/…`), with the license
     recorded at `--lock` time.
   - npm and PyPI: as now, from the lock.
-- **Sources**:
-  - `cant build --lock` pins each shipped Debian package's source package (`.dsc`, orig,
-    debian tarballs) from the snapshot, with SHA-256s, in `[lock.sources]`.
-  - `cant push` publishes each source package once as `<namespace>/sources:<src>-<version>`
-    (artifactType `application/vnd.cantainer.sources.v1`). The can's SBOM names it by digest.
-  - `cant pull --sources REF` fetches and verifies the sources.
-  - `cant push` refuses a can with copyleft parts and no source.
-  - Cans not built by `cant build` can give `--source-offer URL` instead. That URL is recorded,
-    and it must answer.
+- **Sources: pointed to, not bundled** (maintainer, 2026-12-12: "Point. If asked - we'll
+  bundle").
+  - `cant build --lock` pins, for each shipped Debian package, its source package (`.dsc`,
+    orig, debian tarballs) at its snapshot.debian.org URL, with SHA-256s, in `[lock.sources]`.
+    MPL-2.0 Go modules are pinned at their proxy.golang.org zip URL, with the module hash.
+  - The can's SBOM records each source file's URL and SHA-256 (`externalReferences`,
+    `source-distribution`). These are the "clear directions" that GPLv3 §6(d) asks for. The
+    "or later" in glibc's and libxcrypt's LGPL-2.1-or-later licenses lets the same clause
+    apply to them. MPL-2.0 §3.2 asks only that recipients be told how to get the source.
+  - `cant pull --sources REF` downloads them from those URLs and checks the hashes.
+  - A weekly job in `cantainer/cans` checks that every published can's source URLs still
+    answer with the right hash.
+  - **If asked** (by a recipient or a copyright holder), or if a source URL stops answering, we
+    bundle: the source files go into that can's own GHCR package as `sources-…` tags, and the
+    SBOM of the next build points there.
+  - Accepted exposure: we stay responsible for availability, while the files sit on servers we
+    don't control. A file removed upstream (snapshot deletes only for legal reasons) couldn't
+    be re-bundled from our side. GPLv3 §8's 30-day cure after a first notice limits the
+    consequence.
+  - `cant push` refuses a can with copyleft parts and no source reference. A can not built by
+    `cant build` can give `--source-offer URL` instead, which is recorded and must answer.
 - **Copyleft found outside Debian**:
   - Berkeley DB in the Python runtime: drop `_dbm` from the `python` preset (recommended: MCP
-    servers have no use for it, and `dbm` falls back to `dbm.dumb`), or publish BDB's source.
-  - MPL-2.0 Go modules: publish their module zips (from proxy.golang.org, checked against the
-    `go.sum` hash) to the same `sources` repository, or point at the Go module proxy. MPL-2.0
-    §3.2 asks that the source be available, and that recipients be told how to get it.
+    servers have no use for it, and `dbm` falls back to `dbm.dumb`).
+  - MPL-2.0 Go modules: pointed to at proxy.golang.org, as above.
 - **`cant inspect`** shows the licenses, marks the copyleft parts and says where their source
   is.
 - **Not in scope:** license compatibility analysis, patents, EULAs. `cant pack` warns that
