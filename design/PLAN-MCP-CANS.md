@@ -720,7 +720,23 @@ rewritten in 10.3a.
   - **The licence texts:** what the GPL-3/LGPL-2.1 "same place" rule (GPLv3 §6(d), LGPL-2.1
     §6) asks of a registry that serves both the can and its sources, and for how long the
     sources must stay available.
-- [ ] **10.3b Licenses in the SBOM** (`cant build`, every can):
+- [x] **10.3b Licenses in the SBOM** (`cant build`, every can). **Done 2026-12-12** (48d1c09,
+  0ca52d5, e5d68cb):
+  - Debian packages: the SBOM names their copyright file, `cantainer:license-file`.
+  - A `cantainer:copyleft` mark, which `cant inspect` lists.
+  - Go modules in `[lock.gomod]`: build info plus deps.dev, nested in the program's component.
+    The real terraform recipe has 57 per architecture.
+  - The python runtime's sources and linked libraries in `[lock.bundled]`: `PYTHON.json` from
+    the full archive plus `downloads.json`, nested in `cpython`. The real fetch recipe has 18,
+    Berkeley DB among them.
+
+  Deviations from the steps below:
+  - The copyleft mark comes from the license expression or the copyright file's text, as
+    planned. Debian packages get no SPDX expression, by design (CANS.md §8).
+  - The python runtime's license sources come from python-build-standalone's own metadata,
+    not a list kept in cant.
+
+  The planned steps:
   - **Debian packages:** an SPDX expression where the copyright file is DEP-5; otherwise a
     `LicenseRef` that points at the file inside the can. Either way, a conservative *copyleft*
     flag: any GPL, LGPL, AGPL, MPL or EPL text sets it, so a misread errs toward publishing
