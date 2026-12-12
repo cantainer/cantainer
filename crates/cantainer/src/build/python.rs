@@ -677,8 +677,24 @@ pub fn sbom_packages(
                 name: name.clone(),
                 version: b.version.clone(),
                 license: b.license.clone(),
+                sources: vec![cant_pack::sbom::SourceRef {
+                    url: b.url.clone(),
+                    sha256: b.sha256.clone(),
+                }],
             })
             .collect(),
+        // CPython's own source, as python-build-standalone pins it.
+        sources: lock
+            .bundled
+            .get(arch)
+            .and_then(|b| b.get("cpython"))
+            .map(|b| {
+                vec![cant_pack::sbom::SourceRef {
+                    url: b.url.clone(),
+                    sha256: b.sha256.clone(),
+                }]
+            })
+            .unwrap_or_default(),
         prefix: format!("{app_in_can}/python"),
     }];
     let minor = python_minor(py);
@@ -721,6 +737,7 @@ pub fn sbom_packages(
                 license: w.license.clone(),
                 license_file: None,
                 embedded: Vec::new(),
+                sources: Vec::new(),
                 prefix: format!("{app_in_can}/{site_rel}/{path}"),
             });
         }
@@ -732,6 +749,7 @@ pub fn sbom_packages(
             license: w.license.clone(),
             license_file: None,
             embedded: Vec::new(),
+            sources: Vec::new(),
             prefix: format!("{app_in_can}/{site_rel}/{dir}"),
         });
     }

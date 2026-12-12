@@ -35,7 +35,30 @@ pub struct SourcePackage {
     /// Packages compiled into this one's files (a Go program's modules): listed inside its
     /// component, owning no file of their own.
     pub embedded: Vec<Embedded>,
+    /// Where its source is (design/CANS.md §8): written as `source-distribution` references.
+    pub sources: Vec<SourceRef>,
     pub prefix: String,
+}
+
+/// A file of a package's source, by URL and SHA-256 (lowercase hex).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceRef {
+    pub url: String,
+    pub sha256: String,
+}
+
+/// CycloneDX `externalReferences` for a package's sources.
+fn source_references(sources: &[SourceRef]) -> Value {
+    sources
+        .iter()
+        .map(|s| {
+            json!({
+                "type": "source-distribution",
+                "url": s.url,
+                "hashes": [{ "alg": "SHA-256", "content": s.sha256 }],
+            })
+        })
+        .collect()
 }
 
 /// A package compiled into another (a Go module in a Go program).
@@ -46,6 +69,8 @@ pub struct Embedded {
     pub version: String,
     /// An SPDX expression, if known.
     pub license: Option<String>,
+    /// Where its source is.
+    pub sources: Vec<SourceRef>,
 }
 
 /// SPDX license identifiers (by prefix) whose terms ask for the source to be made available
@@ -237,6 +262,9 @@ fn library(p: &SourcePackage, files: &[Shipped<'_>]) -> Value {
     if !properties.is_empty() {
         c["properties"] = Value::Array(properties);
     }
+    if !p.sources.is_empty() {
+        c["externalReferences"] = source_references(&p.sources);
+    }
     if !p.embedded.is_empty() {
         c["components"] = p
             .embedded
@@ -248,6 +276,9 @@ fn library(p: &SourcePackage, files: &[Shipped<'_>]) -> Value {
                     if copyleft_expression(l) {
                         m["properties"] = json!([{ "name": "cantainer:copyleft", "value": "true" }]);
                     }
+                }
+                if !e.sources.is_empty() {
+                    m["externalReferences"] = source_references(&e.sources);
                 }
                 m
             })
@@ -497,6 +528,7 @@ mod tests {
                 license: Some("MIT".into()),
                 license_file: None,
                 embedded: Vec::new(),
+                sources: Vec::new(),
                 prefix: "a".into(),
             },
             super::SourcePackage {
@@ -506,6 +538,7 @@ mod tests {
                 license: None,
                 license_file: None,
                 embedded: Vec::new(),
+                sources: Vec::new(),
                 prefix: "b".into(),
             },
         ];
@@ -622,6 +655,7 @@ mod tests {
             license: None,
             license_file: file.map(Into::into),
             embedded: Vec::new(),
+            sources: Vec::new(),
             prefix: lib.into(),
         };
         let known = [
@@ -698,6 +732,14 @@ mod tests {
             name: name.into(),
             version: "v1".into(),
             license: license.map(Into::into),
+            sources: if license.is_some_and(super::copyleft_expression) {
+                vec![super::SourceRef {
+                    url: format!("https://proxy.golang.org/{name}/@v/v1.zip"),
+                    sha256: "ab".repeat(32),
+                }]
+            } else {
+                Vec::new()
+            },
         };
         let known = [super::SourcePackage {
             purl: "pkg:generic/tool@1".into(),
@@ -710,6 +752,10 @@ mod tests {
                 module("golang.org/x/sys", Some("BSD-3-Clause")),
                 module("example.com/unknown", None),
             ],
+            sources: vec![super::SourceRef {
+                url: "https://example.com/tool-1.tar.gz".into(),
+                sha256: "cd".repeat(32),
+            }],
             prefix: "opt/can/t".into(),
         }];
         let sbom = super::build_with("can", "1", &files, "t", &known, &Default::default());
@@ -723,6 +769,19 @@ mod tests {
         );
         assert_eq!(nested[0]["licenses"][0]["expression"], "MPL-2.0");
         assert_eq!(nested[0]["properties"][0]["name"], "cantainer:copyleft");
+        assert_eq!(
+            nested[0]["externalReferences"],
+            serde_json::json!([{
+                "type": "source-distribution",
+                "url": "https://proxy.golang.org/github.com/hashicorp/go-version/@v/v1.zip",
+                "hashes": [{ "alg": "SHA-256", "content": "ab".repeat(32) }],
+            }])
+        );
+        assert!(nested[1]["externalReferences"].is_null());
+        assert_eq!(
+            tool["externalReferences"][0]["url"],
+            "https://example.com/tool-1.tar.gz"
+        );
         assert!(nested[1]["properties"].is_null());
         assert!(nested[2]["licenses"].is_null());
         std::fs::write(
@@ -758,6 +817,7 @@ mod tests {
                 license: license.map(Into::into),
                 license_file: None,
                 embedded: Vec::new(),
+                sources: Vec::new(),
                 prefix: prefix.into(),
             };
         let known = [

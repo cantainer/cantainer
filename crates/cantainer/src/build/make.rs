@@ -394,6 +394,12 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     if !lock.tools.is_empty() {
         pinned.push("strip (binutils) for each".into());
     }
+    if !lock.sources.is_empty() {
+        pinned.push(format!(
+            "where the sources of {} Debian source packages are",
+            lock.sources.len()
+        ));
+    }
     for (a, parts) in &lock.bundled {
         pinned.push(format!(
             "{} sources the runtime was built from for {a}",
@@ -463,6 +469,14 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
         )?;
         lock.tools.insert(a.clone(), tools);
     }
+    // Where the shipped packages' sources are (not the tools': they aren't shipped).
+    let keys: std::collections::BTreeSet<String> = lock
+        .libs
+        .values()
+        .flat_map(|pins| pins.values())
+        .filter_map(|p| p.source.clone())
+        .collect();
+    lock.sources = debian::lock_sources(env, &base, &keys)?;
     Ok(())
 }
 
@@ -596,8 +610,10 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                         name: path.clone(),
                         version: m.version.clone(),
                         license: m.license.clone(),
+                        sources: Vec::new(),
                     })
                     .collect(),
+                sources: Vec::new(),
                 prefix: app_in_can.clone(),
             }];
             (own, packages)
@@ -650,6 +666,21 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                 .contains_key(name)
                 .then(|| format!("usr/share/doc/{name}/copyright")),
             embedded: Vec::new(),
+            // Its Debian source package, on the snapshot.
+            sources: pin
+                .source
+                .as_ref()
+                .and_then(|k| lock.sources.get(k))
+                .map(|s| {
+                    s.files
+                        .iter()
+                        .map(|f| cant_pack::sbom::SourceRef {
+                            url: f.url.clone(),
+                            sha256: f.sha256.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             prefix,
         }
     };

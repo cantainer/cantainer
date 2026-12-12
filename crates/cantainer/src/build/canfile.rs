@@ -176,6 +176,10 @@ pub struct Lock {
     /// pointing to their sources.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bundled: BTreeMap<String, BTreeMap<String, Bundled>>,
+    /// The Debian source packages of the system libraries the can ships, by `<name>_<version>`:
+    /// where their sources are (design/CANS.md §8: pointed to, not bundled).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, SourcePin>,
 }
 
 /// A source the runtime was built from, as its builders pin it.
@@ -219,6 +223,25 @@ pub struct Wheel {
 #[serde(deny_unknown_fields)]
 pub struct DebPin {
     pub version: String,
+    pub url: String,
+    pub sha256: String,
+    /// Its source package, as `<name>_<version>` (a key of `[lock.sources]`), for the
+    /// packages the can ships.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// A Debian source package: the files its `.dsc` names, and the `.dsc` itself, on the snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourcePin {
+    pub files: Vec<SourceFile>,
+}
+
+/// One file of a source, by URL and SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceFile {
     pub url: String,
     pub sha256: String,
 }

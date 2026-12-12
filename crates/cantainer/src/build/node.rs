@@ -225,6 +225,7 @@ pub fn sbom_packages(
         license: Some("MIT".into()),
         license_file: None,
         embedded: Vec::new(),
+        sources: Vec::new(),
         prefix: format!("{app_in_can}/bin/node"),
     }];
     for (key, p) in &lock.npm {
@@ -236,6 +237,7 @@ pub fn sbom_packages(
             license: p.license.clone(),
             license_file: None,
             embedded: Vec::new(),
+            sources: Vec::new(),
             prefix: format!("{app_in_can}/app/{key}"),
         });
     }

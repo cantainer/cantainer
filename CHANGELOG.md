@@ -21,6 +21,10 @@ Security-relevant changes are listed under **Security**.
   CPython from (`[lock.bundled]`: the CPython source and the libraries its modules link, such
   as OpenSSL and Berkeley DB, with source URLs, hashes and licenses); the SBOM lists the
   libraries inside the `cpython` component.
+- A can's SBOM says where the source of each package is (`source-distribution` references
+  with SHA-256): the Debian source packages of its system libraries (pinned by `cant build
+  --lock` from the snapshot's `Sources` index, `[lock.sources]`) and the sources the Python
+  runtime was built from.
 
 ## [0.0.29] - 2026-12-12
 

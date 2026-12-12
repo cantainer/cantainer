@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use cant_registry::fetch::Expect;
 
-use super::canfile::{Base, DebPin};
+use super::canfile::{Base, DebPin, SourceFile, SourcePin};
 use super::deb;
 use super::make::Env;
 
@@ -65,6 +65,8 @@ struct Pkg {
     version: String,
     filename: String,
     sha256: String,
+    /// Its source package as `<name>_<version>`.
+    source: String,
 }
 
 /// What the snapshot offers for one architecture.
@@ -110,12 +112,22 @@ fn parse_packages(text: &str) -> HashMap<String, Pkg> {
             field("Filename"),
             field("SHA256"),
         ) {
+            // `Source: gcc-14 (14.2.0-19)` when the versions differ, `Source: glibc` when they
+            // don't, nothing when the source has the package's own name.
+            let source = match field("Source") {
+                Some(s) => match s.split_once(' ') {
+                    Some((n, v)) => format!("{n}_{}", v.trim_matches(|c| c == '(' || c == ')')),
+                    None => format!("{s}_{version}"),
+                },
+                None => format!("{name}_{version}"),
+            };
             out.insert(
                 name,
                 Pkg {
                     version,
                     filename,
                     sha256,
+                    source,
                 },
             );
         }
@@ -183,6 +195,82 @@ fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
     Ok(Index { packages, owners })
 }
 
+/// The files of each source package in a `Sources` index, by `<name>_<version>`: the
+/// `Checksums-Sha256` entries, at the stanza's `Directory`.
+fn parse_sources(text: &str, base: &Base) -> HashMap<String, SourcePin> {
+    let mut out = HashMap::new();
+    for stanza in text.split("\n\n") {
+        let field = |k: &str| {
+            stanza
+                .lines()
+                .find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix(": ")))
+        };
+        let (Some(name), Some(version), Some(dir)) =
+            (field("Package"), field("Version"), field("Directory"))
+        else {
+            continue;
+        };
+        let mut files = Vec::new();
+        let mut in_sums = false;
+        for line in stanza.lines() {
+            if !line.starts_with(' ') {
+                in_sums = line.trim_end() == "Checksums-Sha256:";
+                continue;
+            }
+            if in_sums {
+                let mut f = line.split_whitespace();
+                if let (Some(h), Some(_size), Some(file)) = (f.next(), f.next(), f.next())
+                    && h.len() == 64
+                {
+                    files.push(SourceFile {
+                        url: archive_url(base, &format!("{dir}/{file}")),
+                        sha256: h.to_string(),
+                    });
+                }
+            }
+        }
+        if !files.is_empty() {
+            out.insert(format!("{name}_{version}"), SourcePin { files });
+        }
+    }
+    out
+}
+
+/// Where the sources of `keys` (`<name>_<version>`) are on the snapshot, from its `Sources`
+/// index (checked against `InRelease`, as `Packages` is).
+pub fn lock_sources(
+    env: &Env,
+    base: &Base,
+    keys: &std::collections::BTreeSet<String>,
+) -> Result<BTreeMap<String, SourcePin>, String> {
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let release_url = archive_url(base, &format!("dists/{}/InRelease", base.suite));
+    let got = env.fetch(&release_url, &Expect::Anything)?;
+    let release = std::fs::read_to_string(&got.path).map_err(|e| format!("{release_url}: {e}"))?;
+    let name = "main/source/Sources.xz";
+    let sha = listed_sha256(&release, name)
+        .ok_or_else(|| format!("{release_url} doesn't list {name}"))?;
+    let url = archive_url(base, &format!("dists/{}/{name}", base.suite));
+    let got = env.fetch(&url, &Expect::Sha256(sha))?;
+    let mut text = String::new();
+    lzma_rust2::XzReader::new(
+        std::fs::File::open(&got.path).map_err(|e| format!("{url}: {e}"))?,
+        true,
+    )
+    .read_to_string(&mut text)
+    .map_err(|e| format!("{url}: {e}"))?;
+    let mut all = parse_sources(&text, base);
+    keys.iter()
+        .map(|k| {
+            all.remove(k)
+                .map(|p| (k.clone(), p))
+                .ok_or_else(|| format!("the source package {k} isn't in Debian {}", base.suite))
+        })
+        .collect()
+}
+
 /// Downloads a pinned package (checked against its SHA-256) and unpacks it into `scratch`.
 fn unpack(env: &Env, name: &str, pin: &DebPin, scratch: &Path) -> Result<deb::Deb, String> {
     let got = env.fetch(&pin.url, &Expect::Sha256(pin.sha256.clone()))?;
@@ -242,6 +330,7 @@ pub fn lock(
             version: p.version.clone(),
             url: archive_url(base, &p.filename),
             sha256: p.sha256.clone(),
+            source: Some(p.source.clone()),
         };
         let d = unpack(env, name, &pin, &scratch.join("debs"))?;
         place_all(&d, &root)?;
@@ -341,6 +430,42 @@ pub fn sysroot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_packages_are_read_from_both_indexes() {
+        let base = Base::parse("debian:trixie@20261101T000000Z").expect("base");
+        let packages = parse_packages(
+            "Package: libc6\nSource: glibc\nVersion: 2.41-12\nFilename: pool/l.deb\nSHA256: aa\n\n\
+             Package: libstdc++6\nSource: gcc-14 (14.2.0-19)\nVersion: 14.2.0-19+b1\n\
+             Filename: pool/s.deb\nSHA256: bb\n\n\
+             Package: zlib1g\nVersion: 1:1.3\nFilename: pool/z.deb\nSHA256: cc\n",
+        );
+        assert_eq!(packages["libc6"].source, "glibc_2.41-12");
+        assert_eq!(packages["libstdc++6"].source, "gcc-14_14.2.0-19");
+        assert_eq!(packages["zlib1g"].source, "zlib1g_1:1.3");
+        let h = "d".repeat(64);
+        let sources = parse_sources(
+            &format!(
+                "Package: glibc\nVersion: 2.41-12\nDirectory: pool/main/g/glibc\n\
+                 Files:\n 0123 10 glibc_2.41-12.dsc\nChecksums-Sha256:\n {h} 10 glibc_2.41-12.dsc\n \
+                 {h} 99 glibc_2.41.orig.tar.xz\n short 1 bad\nPriority: optional\n\n\
+                 Package: nodir\nVersion: 1\nChecksums-Sha256:\n {h} 1 x.dsc\n\n\
+                 Package: nofiles\nVersion: 1\nDirectory: pool\n"
+            ),
+            &base,
+        );
+        assert_eq!(sources.len(), 1);
+        let glibc = &sources["glibc_2.41-12"].files;
+        assert_eq!(glibc.len(), 2);
+        assert!(
+            glibc[1]
+                .url
+                .ends_with("/pool/main/g/glibc/glibc_2.41.orig.tar.xz"),
+            "{}",
+            glibc[1].url
+        );
+        assert_eq!(glibc[0].sha256, h);
+    }
 
     #[test]
     fn triplets_and_tools() {

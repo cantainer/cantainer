@@ -107,7 +107,17 @@ fn debian_mirror() -> Option<String> {
             std::fs::create_dir_all(&pool).expect("mkdir");
             let mut index = String::new();
             let mut contents = String::new();
+            let mut sources = String::new();
             for (name, (path, host)) in &packages {
+                // Its source package: one `.dsc` in the pool.
+                let dsc = format!("Source: {name}\nVersion: 1.0-1\n");
+                std::fs::write(pool.join(format!("{name}_1.0-1.dsc")), &dsc).expect("write");
+                sources.push_str(&format!(
+                    "Package: {name}\nVersion: 1.0-1\nDirectory: pool\nChecksums-Sha256:\n \
+                     {} {} {name}_1.0-1.dsc\n\n",
+                    cant_store::Digest::of_bytes(dsc.as_bytes()).hex(),
+                    dsc.len()
+                ));
                 let deb = deb_of(&[
                     (path.as_str(), 0o755, std::fs::read(host).expect("read")),
                     (
@@ -130,7 +140,14 @@ fn debian_mirror() -> Option<String> {
             let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
             std::io::Write::write_all(&mut gz, contents.as_bytes()).expect("gz");
             let contents_gz = gz.finish().expect("gz");
-            let mut release = String::from("Origin: Fixture\nSHA256:\n");
+            let sources_xz = xz(sources.as_bytes());
+            std::fs::create_dir_all(dists.join("source")).expect("mkdir");
+            std::fs::write(dists.join("source/Sources.xz"), &sources_xz).expect("write");
+            let mut release = format!(
+                "Origin: Fixture\nSHA256:\n {} {} main/source/Sources.xz\n",
+                cant_store::Digest::of_bytes(&sources_xz).hex(),
+                sources_xz.len()
+            );
             for a in ["amd64", "arm64"] {
                 let bin = dists.join(format!("binary-{a}"));
                 std::fs::create_dir_all(&bin).expect("mkdir");
@@ -463,6 +480,14 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         dynamic,
         "{sbom}"
     );
+    // ... and where their sources are: pinned in the lock, referenced from the SBOM.
+    assert_eq!(lock.contains("[lock.sources.\"fx-"), dynamic, "{lock}");
+    assert_eq!(
+        sbom.contains("\"type\":\"source-distribution\""),
+        dynamic,
+        "{sbom}"
+    );
+    assert_eq!(sbom.contains("_1.0-1.dsc\""), dynamic, "{sbom}");
 }
 
 /// `cant` with a Go module list appended at a 16-byte boundary, as a Go 1.18+ program
