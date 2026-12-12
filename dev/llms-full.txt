@@ -2248,7 +2248,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.28.*
+*Generated from `cant --help`, cant 0.0.29.*
 
 
 ---
@@ -5260,7 +5260,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.28.*
+*Generated from `cant approve --help`, cant 0.0.29.*
 
 
 ---
@@ -5293,7 +5293,7 @@ cant build [OPTIONS] <CANFILE>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.28.*
+*Generated from `cant build --help`, cant 0.0.29.*
 
 
 ---
@@ -5317,7 +5317,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.28.*
+*Generated from `cant check --help`, cant 0.0.29.*
 
 
 ---
@@ -5347,7 +5347,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.28.*
+*Generated from `cant completions --help`, cant 0.0.29.*
 
 
 ---
@@ -5377,7 +5377,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.28.*
+*Generated from `cant diff --help`, cant 0.0.29.*
 
 
 ---
@@ -5403,7 +5403,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.28.*
+*Generated from `cant gc --help`, cant 0.0.29.*
 
 
 ---
@@ -5433,7 +5433,7 @@ cant inspect <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.28.*
+*Generated from `cant inspect --help`, cant 0.0.29.*
 
 
 ---
@@ -5460,7 +5460,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.28.*
+*Generated from `cant install --help`, cant 0.0.29.*
 
 
 ---
@@ -5490,7 +5490,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.28.*
+*Generated from `cant keep --help`, cant 0.0.29.*
 
 
 ---
@@ -5514,7 +5514,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.28.*
+*Generated from `cant list --help`, cant 0.0.29.*
 
 
 ---
@@ -5544,7 +5544,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.28.*
+*Generated from `cant log --help`, cant 0.0.29.*
 
 
 ---
@@ -5575,7 +5575,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.28.*
+*Generated from `cant merge --help`, cant 0.0.29.*
 
 
 ---
@@ -5606,7 +5606,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.28.*
+*Generated from `cant new --help`, cant 0.0.29.*
 
 
 ---
@@ -5637,7 +5637,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.28.*
+*Generated from `cant pack --help`, cant 0.0.29.*
 
 
 ---
@@ -5665,7 +5665,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.28.*
+*Generated from `cant proxy --help`, cant 0.0.29.*
 
 
 ---
@@ -5696,7 +5696,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.28.*
+*Generated from `cant pull --help`, cant 0.0.29.*
 
 
 ---
@@ -5729,7 +5729,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.28.*
+*Generated from `cant push --help`, cant 0.0.29.*
 
 
 ---
@@ -5760,7 +5760,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.28.*
+*Generated from `cant revert --help`, cant 0.0.29.*
 
 
 ---
@@ -5790,7 +5790,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.28.*
+*Generated from `cant revoke --help`, cant 0.0.29.*
 
 
 ---
@@ -5820,7 +5820,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.28.*
+*Generated from `cant rm --help`, cant 0.0.29.*
 
 
 ---
@@ -5857,7 +5857,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.28.*
+*Generated from `cant run --help`, cant 0.0.29.*
 
 
 ---
@@ -5883,7 +5883,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.28.*
+*Generated from `cant setup apparmor --help`, cant 0.0.29.*
 
 
 ---
@@ -5913,7 +5913,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.28.*
+*Generated from `cant setup --help`, cant 0.0.29.*
 
 
 ---
@@ -5943,7 +5943,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.28.*
+*Generated from `cant show --help`, cant 0.0.29.*
 
 
 ---
@@ -5973,7 +5973,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.28.*
+*Generated from `cant verify --help`, cant 0.0.29.*
 
 
 ---
@@ -6011,7 +6011,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.28.*
+*Generated from `cant x --help`, cant 0.0.29.*
 
 
 ---
@@ -6052,4 +6052,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.28.*
+*Generated from `canx --help`, cant 0.0.29.*
