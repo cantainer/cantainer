@@ -547,6 +547,7 @@ pub fn sbom_packages(
         version: format!("{py}+{build}"),
         license: Some("Python-2.0".into()),
         license_file: None,
+        embedded: Vec::new(),
         prefix: format!("{app_in_can}/python"),
     }];
     let minor = python_minor(py);
@@ -588,6 +589,7 @@ pub fn sbom_packages(
                 version: w.version.clone(),
                 license: w.license.clone(),
                 license_file: None,
+                embedded: Vec::new(),
                 prefix: format!("{app_in_can}/{site_rel}/{path}"),
             });
         }
@@ -598,6 +600,7 @@ pub fn sbom_packages(
             version: w.version.clone(),
             license: w.license.clone(),
             license_file: None,
+            embedded: Vec::new(),
             prefix: format!("{app_in_can}/{site_rel}/{dir}"),
         });
     }

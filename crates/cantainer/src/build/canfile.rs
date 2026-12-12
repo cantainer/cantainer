@@ -167,6 +167,23 @@ pub struct Lock {
     /// Debian packages of the tools a build runs (`strip`), by architecture, then package.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tools: BTreeMap<String, BTreeMap<String, DebPin>>,
+    /// The Go modules inside a `binary` program (from its build information), by architecture,
+    /// then module path: for the SBOM, with the license deps.dev gives.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gomod: BTreeMap<String, BTreeMap<String, GoModule>>,
+}
+
+/// A Go module inside a program, as its build information records it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoModule {
+    pub version: String,
+    /// Its `go.sum` hash (`h1:…`), if the build recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sum: Option<String>,
+    /// An SPDX expression, if deps.dev knows one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
 }
 
 /// A pinned wheel (docs/reference/canfile.md §4): https only, by SHA-256.

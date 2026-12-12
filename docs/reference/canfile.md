@@ -147,6 +147,7 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. |
 | `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org), `sha256`. None for a static program. See §4.4. |
 | `[lock.tools.<arch>.<package>]` | The same for the tools a build runs: `binutils-<triplet>` (`strip`) and its libraries. |
+| `[lock.gomod.<arch>."<module>"]` | For a `binary` program built by Go with modules: each module compiled into it, from the build information it carries (what `go version -m` lists), with `version`, `sum` (its `go.sum` hash) and `license` (the SPDX expression [deps.dev](https://deps.dev) gives, when it knows one). A replaced module is its replacement. The SBOM lists them inside the program's component. Locking asks deps.dev once per module; building reads only the lock. |
 
 `[lock.inputs]` also records the `base`; a lock made before system libraries were pinned has
 none, reads as stale, and must be remade.

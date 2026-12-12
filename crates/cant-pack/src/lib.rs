@@ -644,6 +644,7 @@ mod roundtrip {
                 version: "1.0".into(),
                 license: None,
                 license_file: None,
+                embedded: Vec::new(),
                 prefix: "opt/can/grep/app/pkg".into(),
             }],
             ..Default::default()

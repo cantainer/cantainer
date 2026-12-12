@@ -13,6 +13,8 @@ mod deb;
 #[cfg(target_os = "linux")]
 mod debian;
 #[cfg(target_os = "linux")]
+mod gomod;
+#[cfg(target_os = "linux")]
 mod make;
 #[cfg(target_os = "linux")]
 mod node;

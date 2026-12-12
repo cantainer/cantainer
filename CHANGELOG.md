@@ -14,6 +14,9 @@ Security-relevant changes are listed under **Security**.
   from: their copyright file, which ships in the can (`cantainer:license-file`). Packages under
   a copyleft license (GPL, LGPL, MPL, Sleepycat and others) are marked `cantainer:copyleft`,
   and `cant inspect` lists them.
+- `cant build --lock` records the Go modules compiled into a `binary` program (from its build
+  information, as `go version -m` lists them) with their licenses from deps.dev, in
+  `[lock.gomod]`; the SBOM lists them inside the program's component.
 
 ## [0.0.29] - 2026-12-12
 

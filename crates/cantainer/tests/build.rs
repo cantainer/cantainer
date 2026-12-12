@@ -229,7 +229,12 @@ impl Fixture {
             .env("HOME", &self.home)
             .env("PATH", "/usr/bin:/bin")
             .env("LANG", "C")
-            .env("CANT_BUILD_ALLOW_FILE_URLS", "1");
+            .env("CANT_BUILD_ALLOW_FILE_URLS", "1")
+            // deps.dev, for Go modules' licenses: a directory that answers the tests' modules.
+            .env(
+                "CANT_BUILD_DEPSDEV",
+                format!("file://{}/depsdev", self.root.display()),
+            );
         if !self.online
             && let Some(mirror) = debian_mirror()
         {
@@ -458,6 +463,108 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         dynamic,
         "{sbom}"
     );
+}
+
+/// `cant` with a Go module list appended at a 16-byte boundary, as a Go 1.18+ program
+/// carries it in `.go.buildinfo` (`go version -m`): still a runnable ELF for this machine.
+fn go_program(dir: &Path, info: &str) -> PathBuf {
+    let mut b = std::fs::read(CANT).expect("read cant");
+    b.resize(b.len().next_multiple_of(16), 0);
+    b.extend_from_slice(b"\xff Go buildinf:");
+    b.extend_from_slice(&[8, 2]);
+    b.extend_from_slice(&[0u8; 16]);
+    let framed = format!("{}{info}{}", "0".repeat(16), "1".repeat(16));
+    for s in ["go1.25.3", framed.as_str()] {
+        let mut n = s.len();
+        loop {
+            let byte = (n & 0x7f) as u8;
+            n >>= 7;
+            b.push(if n == 0 { byte } else { byte | 0x80 });
+            if n == 0 {
+                break;
+            }
+        }
+        b.extend_from_slice(s.as_bytes());
+    }
+    let p = dir.join("go-tool");
+    std::fs::write(&p, b).expect("write");
+    std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    p
+}
+
+#[test]
+fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let program = go_program(
+        &f.root,
+        "path\texample.com/tool/cmd/tool\n\
+         mod\texample.com/tool\t(devel)\t\n\
+         dep\tgithub.com/hashicorp/go-version\tv1.9.0\th1:ver=\n\
+         dep\tgolang.org/x/sys\tv0.30.0\th1:sys=\n\
+         dep\texample.com/unknown\tv0.1.0\th1:unk=\n",
+    );
+    // deps.dev knows two of the three modules.
+    let answer = |module: &str, version: &str, licenses: &str| {
+        let dir = f.root.join(format!(
+            "depsdev/v3/systems/go/packages/{}/versions",
+            module.replace('/', "%2F")
+        ));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join(version), format!("{{\"licenses\":{licenses}}}")).expect("write");
+    };
+    answer(
+        "github.com/hashicorp/go-version",
+        "v1.9.0",
+        r#"["MPL-2.0"]"#,
+    );
+    answer("golang.org/x/sys", "v0.30.0", r#"["BSD-3-Clause"]"#);
+    let license = f.file("LICENSE", b"MIT\n");
+    f.archive(&[("tool", &program), ("LICENSE", &license)]);
+    let canfile = f.canfile("");
+    let canfile = canfile.to_str().expect("utf8");
+
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains(&format!("3 Go modules in the program for {}", oci_arch())),
+        "{}",
+        out(&o)
+    );
+    let text = std::fs::read_to_string(canfile).expect("read");
+    let arch = oci_arch();
+    assert!(
+        text.contains(&format!(
+            "[lock.gomod.{arch}.\"github.com/hashicorp/go-version\"]\nversion = \"v1.9.0\"\n\
+             sum = \"h1:ver=\"\nlicense = \"MPL-2.0\"\n"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "[lock.gomod.{arch}.\"example.com/unknown\"]\nversion = \"v0.1.0\"\nsum = \"h1:unk=\"\n\n"
+        )),
+        "{text}"
+    );
+    // The main module built from a checkout has no version: not listed.
+    assert!(!text.contains("\"example.com/tool\""), "{text}");
+
+    let o = f.cant(&["build", canfile, "-o", "tool.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let sbom = std::fs::read_dir(f.root.join("tool.can/blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("\"bomFormat\":\"CycloneDX\""))
+        .expect("sbom");
+    assert!(
+        sbom.contains("\"purl\":\"pkg:golang/github.com/hashicorp/go-version@v1.9.0\""),
+        "{sbom}"
+    );
+    assert!(sbom.contains("\"expression\":\"MPL-2.0\""), "{sbom}");
+    assert!(sbom.contains("\"name\":\"cantainer:copyleft\""), "{sbom}");
 }
 
 /// A package's small files travel as one bundle, and a pull doesn't download a bundle whose

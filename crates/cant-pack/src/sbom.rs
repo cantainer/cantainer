@@ -32,7 +32,20 @@ pub struct SourcePackage {
     /// A file in the can that states the package's licenses, when there is no expression
     /// (Debian's `usr/share/doc/<package>/copyright`).
     pub license_file: Option<String>,
+    /// Packages compiled into this one's files (a Go program's modules): listed inside its
+    /// component, owning no file of their own.
+    pub embedded: Vec<Embedded>,
     pub prefix: String,
+}
+
+/// A package compiled into another (a Go module in a Go program).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Embedded {
+    pub purl: String,
+    pub name: String,
+    pub version: String,
+    /// An SPDX expression, if known.
+    pub license: Option<String>,
 }
 
 /// SPDX license identifiers (by prefix) whose terms ask for the source to be made available
@@ -224,6 +237,22 @@ fn library(p: &SourcePackage, files: &[Shipped<'_>]) -> Value {
     if !properties.is_empty() {
         c["properties"] = Value::Array(properties);
     }
+    if !p.embedded.is_empty() {
+        c["components"] = p
+            .embedded
+            .iter()
+            .map(|e| {
+                let mut m = json!({ "type": "library", "bom-ref": e.purl, "name": e.name, "version": e.version, "purl": e.purl });
+                if let Some(l) = &e.license {
+                    m["licenses"] = json!([{ "expression": l }]);
+                    if copyleft_expression(l) {
+                        m["properties"] = json!([{ "name": "cantainer:copyleft", "value": "true" }]);
+                    }
+                }
+                m
+            })
+            .collect();
+    }
     c
 }
 
@@ -350,10 +379,17 @@ impl Summary {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
         if let Some(sbom) = sbom {
-            let libraries: Vec<&Value> = sbom["components"]
-                .as_array()
-                .map(|c| c.iter().filter(|c| c["type"] == "library").collect())
-                .unwrap_or_default();
+            // Packages, including those compiled into another (nested components).
+            fn walk<'a>(list: &'a Value, out: &mut Vec<&'a Value>) {
+                for c in list.as_array().into_iter().flatten() {
+                    if c["type"] == "library" {
+                        out.push(c);
+                        walk(&c["components"], out);
+                    }
+                }
+            }
+            let mut libraries: Vec<&Value> = Vec::new();
+            walk(&sbom["components"], &mut libraries);
             summary.packages = libraries.len();
             summary.licensed = libraries
                 .iter()
@@ -460,6 +496,7 @@ mod tests {
                 version: "1".into(),
                 license: Some("MIT".into()),
                 license_file: None,
+                embedded: Vec::new(),
                 prefix: "a".into(),
             },
             super::SourcePackage {
@@ -468,6 +505,7 @@ mod tests {
                 version: "1".into(),
                 license: None,
                 license_file: None,
+                embedded: Vec::new(),
                 prefix: "b".into(),
             },
         ];
@@ -583,6 +621,7 @@ mod tests {
             version: "1".into(),
             license: None,
             license_file: file.map(Into::into),
+            embedded: Vec::new(),
             prefix: lib.into(),
         };
         let known = [
@@ -646,6 +685,58 @@ mod tests {
     }
 
     #[test]
+    fn compiled_in_modules_are_nested_and_counted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let host = std::path::Path::new("/nonexistent/x");
+        let files = [super::Shipped {
+            path: "opt/can/t/tool",
+            host,
+            digest: "sha256:aa",
+        }];
+        let module = |name: &str, license: Option<&str>| super::Embedded {
+            purl: format!("pkg:golang/{name}@v1"),
+            name: name.into(),
+            version: "v1".into(),
+            license: license.map(Into::into),
+        };
+        let known = [super::SourcePackage {
+            purl: "pkg:generic/tool@1".into(),
+            name: "tool".into(),
+            version: "1".into(),
+            license: None,
+            license_file: None,
+            embedded: vec![
+                module("github.com/hashicorp/go-version", Some("MPL-2.0")),
+                module("golang.org/x/sys", Some("BSD-3-Clause")),
+                module("example.com/unknown", None),
+            ],
+            prefix: "opt/can/t".into(),
+        }];
+        let sbom = super::build_with("can", "1", &files, "t", &known, &Default::default());
+        let tool = &sbom["components"][0];
+        assert_eq!(tool["name"], "tool");
+        let nested = tool["components"].as_array().expect("nested");
+        assert_eq!(nested.len(), 3);
+        assert_eq!(
+            nested[0]["purl"],
+            "pkg:golang/github.com/hashicorp/go-version@v1"
+        );
+        assert_eq!(nested[0]["licenses"][0]["expression"], "MPL-2.0");
+        assert_eq!(nested[0]["properties"][0]["name"], "cantainer:copyleft");
+        assert!(nested[1]["properties"].is_null());
+        assert!(nested[2]["licenses"].is_null());
+        std::fs::write(
+            dir.path().join("tree.json"),
+            r#"{"version": 1, "entrypoint": {"path": "a"}, "entries": []}"#,
+        )
+        .expect("tree");
+        std::fs::write(dir.path().join("sbom.json"), sbom.to_string()).expect("sbom");
+        let s = super::Summary::read(dir.path()).expect("summary");
+        assert_eq!((s.packages, s.licensed), (4, 2));
+        assert_eq!(s.copyleft, ["github.com/hashicorp/go-version v1"]);
+    }
+
+    #[test]
     fn known_packages_and_pedigree_are_recorded() {
         let host = std::path::Path::new("/nonexistent/x");
         let shipped = |path| super::Shipped {
@@ -666,6 +757,7 @@ mod tests {
                 version: "1".into(),
                 license: license.map(Into::into),
                 license_file: None,
+                embedded: Vec::new(),
                 prefix: prefix.into(),
             };
         let known = [

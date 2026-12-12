@@ -1,10 +1,11 @@
 //! Locking and building (Linux): downloads, staging, stripping, packing.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::canfile::{self, LockState, Options, Recipe, Runtime, Source};
-use super::{allow_file_urls, archive, binary, debian, node, python, read};
+use super::{allow_file_urls, archive, binary, debian, gomod, node, python, read};
 
 /// Where downloads are cached and builds are staged.
 pub struct Env {
@@ -393,6 +394,12 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     if !lock.tools.is_empty() {
         pinned.push("strip (binutils) for each".into());
     }
+    for (a, modules) in &lock.gomod {
+        pinned.push(format!(
+            "{} Go modules in the program for {a}",
+            modules.len()
+        ));
+    }
     Ok(pinned.join(", "))
 }
 
@@ -405,6 +412,7 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
         Runtime::Node { .. } | Runtime::Python { .. } => lock.runtime.keys().cloned().collect(),
         Runtime::Binary => lock.source.keys().cloned().collect(),
     };
+    let mut go_licenses = BTreeMap::new();
     for a in &archs {
         let dest = scratch.root.join(format!("program-{a}"));
         let elfs = match &r.runtime {
@@ -414,6 +422,16 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
                 let elf = program_for_lock(r, lock, a, env, &dest)?;
                 // Its libraries are resolved for `a`, so it must be a program for `a`.
                 check_elf(&elf, a)?;
+                if matches!(r.runtime, Runtime::Binary) {
+                    let bytes =
+                        std::fs::read(&elf).map_err(|e| format!("{}: {e}", elf.display()))?;
+                    if let Some(info) = gomod::read(&bytes) {
+                        let modules = gomod::lock(env, &info, &mut go_licenses)?;
+                        if !modules.is_empty() {
+                            lock.gomod.insert(a.clone(), modules);
+                        }
+                    }
+                }
                 vec![elf]
             }
         };
@@ -560,6 +578,20 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                 version: r.canfile.version.clone(),
                 license: None,
                 license_file: None,
+                // A Go program's modules are compiled into it: they are in the SBOM inside
+                // the program's component.
+                embedded: lock
+                    .gomod
+                    .get(&arch)
+                    .into_iter()
+                    .flatten()
+                    .map(|(path, m)| cant_pack::sbom::Embedded {
+                        purl: format!("pkg:golang/{path}@{}", m.version),
+                        name: path.clone(),
+                        version: m.version.clone(),
+                        license: m.license.clone(),
+                    })
+                    .collect(),
                 prefix: app_in_can.clone(),
             }];
             (own, packages)
@@ -611,6 +643,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                 .copyright
                 .contains_key(name)
                 .then(|| format!("usr/share/doc/{name}/copyright")),
+            embedded: Vec::new(),
             prefix,
         }
     };
