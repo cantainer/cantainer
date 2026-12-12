@@ -2620,6 +2620,10 @@ be written in the Canfile, where a reviewer sees it.</p>
 <td><code>[lock.tools.&lt;arch&gt;.&lt;package&gt;]</code></td>
 <td>The same for the tools a build runs: <code>binutils-&lt;triplet&gt;</code> (<code>strip</code>) and its libraries.</td>
 </tr>
+<tr>
+<td><code>[lock.gomod.&lt;arch&gt;."&lt;module&gt;"]</code></td>
+<td>For a <code>binary</code> program built by Go with modules: each module compiled into it, from the build information it carries (what <code>go version -m</code> lists), with <code>version</code>, <code>sum</code> (its <code>go.sum</code> hash) and <code>license</code> (the SPDX expression <a href="https://deps.dev">deps.dev</a> gives, when it knows one). A replaced module is its replacement. The SBOM lists them inside the program's component. Locking asks deps.dev once per module; building reads only the lock.</td>
+</tr>
 </tbody>
 </table>
 <p><code>[lock.inputs]</code> also records the <code>base</code>; a lock made before system libraries were pinned has
