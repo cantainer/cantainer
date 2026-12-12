@@ -367,6 +367,39 @@ pub fn build_with(
     })
 }
 
+/// Every `source-distribution` reference in an SBOM (nested components too), once each, in
+/// order: where the sources of the can's packages are (design/CANS.md §8). References without
+/// an https URL or a SHA-256 are left out.
+pub fn source_refs(sbom: &Value) -> Vec<SourceRef> {
+    fn walk(list: &Value, out: &mut Vec<SourceRef>) {
+        for c in list.as_array().into_iter().flatten() {
+            for r in c["externalReferences"].as_array().into_iter().flatten() {
+                if r["type"] != "source-distribution" {
+                    continue;
+                }
+                let sha = r["hashes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|h| h["alg"] == "SHA-256")
+                    .and_then(|h| h["content"].as_str());
+                if let (Some(url), Some(sha)) = (r["url"].as_str(), sha)
+                    && !out.iter().any(|s| s.url == url)
+                {
+                    out.push(SourceRef {
+                        url: url.to_string(),
+                        sha256: sha.to_string(),
+                    });
+                }
+            }
+            walk(&c["components"], out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(&sbom["components"], &mut out);
+    out
+}
+
 /// What `cant inspect` says about an installed can's contents, from its `sbom.json` and
 /// `tree.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -778,6 +811,23 @@ mod tests {
             }])
         );
         assert!(nested[1]["externalReferences"].is_null());
+        // All of them, once each: the program's, then the nested module's.
+        let refs = super::source_refs(&sbom);
+        assert_eq!(
+            refs.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(),
+            [
+                "https://example.com/tool-1.tar.gz",
+                "https://proxy.golang.org/github.com/hashicorp/go-version/@v/v1.zip"
+            ]
+        );
+        assert!(super::source_refs(&serde_json::json!({})).is_empty());
+        assert!(
+            super::source_refs(&serde_json::json!({"components": [{"externalReferences": [
+                {"type": "website", "url": "https://x"},
+                {"type": "source-distribution", "url": "https://y"}
+            ]}]}))
+            .is_empty()
+        );
         assert_eq!(
             tool["externalReferences"][0]["url"],
             "https://example.com/tool-1.tar.gz"

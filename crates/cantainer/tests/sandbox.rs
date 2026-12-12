@@ -2205,8 +2205,14 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let local = push("");
     let user = Fixture::new();
     user.trust_unsigned_from(&reference);
-    let o = user.cant(&["pull", "-q", &reference]);
+    // --sources: a can packed from this machine points to no sources.
+    let o = user.cant(&["pull", "-q", "--sources", &reference]);
     assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("\nsources: its SBOM points to none\n"),
+        "{}",
+        stdout(&o)
+    );
 
     // inspect: the pin, the signature, what it may do, what it holds, whether it may run.
     let o = user.cant(&["inspect", &reference]);

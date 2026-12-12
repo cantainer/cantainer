@@ -25,6 +25,8 @@ Security-relevant changes are listed under **Security**.
   with SHA-256): the Debian source packages of its system libraries (pinned by `cant build
   --lock` from the snapshot's `Sources` index, `[lock.sources]`) and the sources the Python
   runtime was built from, and the Go module proxy's zip of each copyleft Go module.
+- `cant pull --sources` also downloads the sources a can's SBOM points to, each checked
+  against its SHA-256, into `./NAME-VERSION-sources`.
 
 ## [0.0.29] - 2026-12-12
 

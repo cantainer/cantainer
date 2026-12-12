@@ -14,7 +14,10 @@ downloaded tool usually leaves open: *what exactly is this?* and *what may it do
   language runtime (Node, CPython) and its packages.
 - The manifest: what the program may read, write, run and reach. In a can it's version 2, with
   paths inside the can written as `$CAN/...`.
-- An SBOM listing every package with its version and license.
+- An SBOM listing every package with its version and license, and where its source is. The
+  sources aren't copied into the can: the SBOM points to them (Debian's snapshot archive, the
+  upstream release, the Go module proxy) with a SHA-256 for each file, and
+  `cant pull --sources` downloads them.
 
 It's stored as an [OCI artifact](https://github.com/opencontainers/image-spec), so any OCI
 registry (GHCR, Docker Hub, Harbor, a local `registry:2`) holds and serves it, and a

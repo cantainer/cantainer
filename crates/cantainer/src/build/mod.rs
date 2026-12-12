@@ -30,7 +30,7 @@ use canfile::{Addition, LockState, Options, Recipe, Runtime, Source};
 
 /// Whether `file://` sources are accepted: only in debug builds, and only when asked, so tests
 /// can build from local files and a released `cant` never does.
-fn allow_file_urls() -> bool {
+pub(crate) fn allow_file_urls() -> bool {
     cfg!(debug_assertions) && std::env::var_os("CANT_BUILD_ALLOW_FILE_URLS").is_some()
 }
 

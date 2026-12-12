@@ -145,6 +145,10 @@ enum Command {
         /// No progress output, only the result (and retries, errors)
         #[arg(short, long)]
         quiet: bool,
+        /// Also download the sources its SBOM points to (each checked against its SHA-256),
+        /// into ./NAME-VERSION-sources
+        #[arg(long)]
+        sources: bool,
     },
     /// Approve a can from a registry: what it may do, as its manifest says, for this repository
     /// and signer. `cant run` and `canx` ask on the terminal the first time; this approves
@@ -510,7 +514,11 @@ fn main() -> ExitCode {
             tags,
             quiet,
         } => push(&can, &reference, &tags, quiet, &mut out),
-        Command::Pull { reference, quiet } => pull(&reference, quiet, &mut out),
+        Command::Pull {
+            reference,
+            quiet,
+            sources,
+        } => pull(&reference, quiet, sources, &mut out),
         Command::Show { cant } => show(&cant, &mut out),
         Command::List => list(&mut out),
         Command::New { program, force } => new(&program, force, &mut out),
@@ -719,6 +727,16 @@ fn installed_or_pulled(
 /// Pulls a can (verifying its signature) and says what happened, one line each.
 #[cfg(target_os = "linux")]
 fn fetch_can(reference: &str, home: &Path, quiet: bool) -> Result<Vec<String>, Failure> {
+    pull_can(reference, home, quiet).map(|(lines, _)| lines)
+}
+
+/// Pulls a can: what to print, and the installed can.
+#[cfg(target_os = "linux")]
+fn pull_can(
+    reference: &str,
+    home: &Path,
+    quiet: bool,
+) -> Result<(Vec<String>, cant_pack::install::Installed), Failure> {
     let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
     let data = data_dir(home);
     let policy = cant_registry::trust::Policy::load(home).map_err(Failure::new)?;
@@ -762,7 +780,7 @@ fn fetch_can(reference: &str, home: &Path, quiet: bool) -> Result<Vec<String>, F
              Check it first: cant inspect {reference}"
         ));
     }
-    Ok(lines)
+    Ok((lines, pulled.can))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -2052,12 +2070,93 @@ fn push(
 }
 
 #[cfg(target_os = "linux")]
-fn pull(reference: &str, quiet: bool, out: &mut String) -> Result<ExitCode, Failure> {
+fn pull(
+    reference: &str,
+    quiet: bool,
+    sources: bool,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
     let home = canonical_home()?;
-    for line in fetch_can(reference, &home, quiet)? {
+    let (lines, can) = pull_can(reference, &home, quiet)?;
+    for line in lines {
         outln!(out, "{line}");
     }
+    if sources {
+        let sbom: serde_json::Value = std::fs::read(can.dir.join("sbom.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .ok_or_else(|| Failure::new(format!("{reference} has no readable SBOM")))?;
+        let dest = std::env::current_dir()
+            .map_err(|e| Failure::new(format!("the current directory: {e}")))?
+            .join(format!(
+                "{}-{}-sources",
+                can.manifest.name, can.manifest.version
+            ));
+        let cache = cache_dir(&home).join("sources");
+        let (files, bytes) = download_sources(&sbom, &dest, &cache, build::allow_file_urls())
+            .map_err(Failure::new)?;
+        if files == 0 {
+            outln!(out, "sources: its SBOM points to none");
+        } else {
+            outln!(
+                out,
+                "sources: {files} files, {}, in {} (each checked against the SHA-256 in its SBOM)",
+                progress::size(bytes),
+                display_path(&dest, &home)
+            );
+        }
+    }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The user's cache: `$XDG_CACHE_HOME/cantainer` (when absolute), else `~/.cache/cantainer`.
+#[cfg(target_os = "linux")]
+fn cache_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".cache"))
+        .join("cantainer")
+}
+
+/// Downloads every source an SBOM points to into `dest`, each checked against its SHA-256 (and
+/// kept in `cache`), under its URL's last path segment. Returns how many files, and their size.
+#[cfg(target_os = "linux")]
+fn download_sources(
+    sbom: &serde_json::Value,
+    dest: &Path,
+    cache: &Path,
+    allow_file_urls: bool,
+) -> Result<(usize, u64), String> {
+    let refs = cant_pack::sbom::source_refs(sbom);
+    if refs.is_empty() {
+        return Ok((0, 0));
+    }
+    std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    let opts = cant_registry::fetch::Options {
+        allow_file_urls,
+        ..Default::default()
+    };
+    let mut bytes = 0;
+    for r in &refs {
+        let name = r
+            .url
+            .rsplit('/')
+            .next()
+            .filter(|n| !n.is_empty() && *n != "." && *n != ".." && !n.contains('\\'))
+            .ok_or_else(|| format!("{}: no file name to save it as", r.url))?;
+        let got = cant_registry::fetch::fetch(
+            &r.url,
+            &cant_registry::fetch::Expect::Sha256(r.sha256.clone()),
+            cache,
+            opts,
+        )
+        .map_err(|e| format!("source {}: {e}", r.url))?;
+        let to = dest.join(name);
+        std::fs::copy(&got.path, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+        bytes += got.size;
+    }
+    Ok((refs.len(), bytes))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -2072,7 +2171,12 @@ fn push(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn pull(_reference: &str, _quiet: bool, _out: &mut String) -> Result<ExitCode, Failure> {
+fn pull(
+    _reference: &str,
+    _quiet: bool,
+    _sources: bool,
+    _out: &mut String,
+) -> Result<ExitCode, Failure> {
     Err(Failure::new("cans can be pulled on Linux only"))
 }
 
@@ -2328,6 +2432,61 @@ fn check(out: &mut String) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sources_are_downloaded_checked_and_named_by_their_url() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let src = dir.path().join("upstream");
+        std::fs::create_dir_all(&src).expect("mkdir");
+        std::fs::write(src.join("glibc_2.41.orig.tar.xz"), b"glibc source").expect("write");
+        std::fs::write(src.join("x.dsc"), b"dsc").expect("write");
+        let sha = |b: &[u8]| cant_store::Digest::of_bytes(b).hex();
+        let url = |n: &str| format!("file://{}/{n}", src.display());
+        let sbom = |refs: serde_json::Value| serde_json::json!({"components": [{"externalReferences": refs}]});
+        let reference = |u: String, h: String| {
+            serde_json::json!({
+                "type": "source-distribution", "url": u, "hashes": [{"alg": "SHA-256", "content": h}]
+            })
+        };
+        let dest = dir.path().join("out");
+        let cache = dir.path().join("cache");
+        let good = sbom(serde_json::json!([
+            reference(url("glibc_2.41.orig.tar.xz"), sha(b"glibc source")),
+            reference(url("x.dsc"), sha(b"dsc")),
+        ]));
+        assert_eq!(
+            super::download_sources(&good, &dest, &cache, true).expect("downloaded"),
+            (2, 15)
+        );
+        assert_eq!(
+            std::fs::read(dest.join("glibc_2.41.orig.tar.xz")).expect("read"),
+            b"glibc source"
+        );
+        // Nothing to download: no directory made.
+        let none = dir.path().join("none");
+        assert_eq!(
+            super::download_sources(&serde_json::json!({}), &none, &cache, true).expect("none"),
+            (0, 0)
+        );
+        assert!(!none.exists());
+        // A file that doesn't match its SHA-256 is refused.
+        let wrong = sbom(serde_json::json!([reference(url("x.dsc"), sha(b"other"))]));
+        let e = super::download_sources(&wrong, &dest, &cache, true).expect_err("mismatch");
+        assert!(e.starts_with(&format!("source {}", url("x.dsc"))), "{e}");
+        // A URL without a file name to save it as.
+        let nameless = sbom(serde_json::json!([reference(
+            format!("file://{}/", src.display()),
+            sha(b"")
+        )]));
+        let e = super::download_sources(&nameless, &dest, &cache, true).expect_err("nameless");
+        assert!(e.contains("no file name"), "{e}");
+        // Released builds fetch https only (a file already in the cache, found by its hash,
+        // is used as it is).
+        let fresh = dir.path().join("fresh-cache");
+        let e = super::download_sources(&good, &dest, &fresh, false).expect_err("https only");
+        assert!(e.contains("only https://"), "{e}");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
