@@ -2260,7 +2260,7 @@ grants, protected paths such as <code>~/.ssh</code> are refused, and nested cant
 </tr>
 <tr>
 <td><code>cant push DIR HOST/NAME:TAG [--tag TAG]...</code></td>
-<td>Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each <code>--tag</code> points another tag of the same repository at the same can, one request each (<code>ghcr.io/you/grep:3.11 --tag 3 --tag latest</code>).</td>
+<td>Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each <code>--tag</code> points another tag of the same repository at the same can, one request each (<code>ghcr.io/you/grep:3.11 --tag 3 --tag latest</code>). It refuses a can whose SBOM marks a package copyleft (GPL, LGPL, MPL…) without saying where its source is; <code>cant build</code> points to every such source.</td>
 </tr>
 <tr>
 <td><code>cant run HOST/NAME:TAG ARGS...</code></td>
