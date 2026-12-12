@@ -360,6 +360,109 @@ mod tests {
     }
 
     #[test]
+    fn entries_with_the_wrong_fields_for_their_kind_are_refused() {
+        let with = |mut e: Entry, edit: &dyn Fn(&mut Entry)| {
+            edit(&mut e);
+            e
+        };
+        let bundle = || BundleRef {
+            digest: D.into(),
+            offset: 0,
+            length: 3,
+        };
+        let cases: Vec<(Entry, &str)> = vec![
+            (with(file("usr/bin/a"), &|e| e.size = None), "missing size"),
+            (
+                with(file("usr/bin/a"), &|e| e.target = Some("x".into())),
+                "a file has no target",
+            ),
+            (
+                with(file("usr/bin/a"), &|e| {
+                    e.bundle = Some(BundleRef {
+                        length: 4,
+                        ..bundle()
+                    })
+                }),
+                "invalid bundle reference",
+            ),
+            (
+                with(file("usr/bin/a"), &|e| {
+                    e.bundle = Some(BundleRef {
+                        digest: "sha256:short".into(),
+                        ..bundle()
+                    })
+                }),
+                "invalid bundle reference",
+            ),
+            (
+                with(dir("usr/d"), &|e| e.mode = Some("0700".into())),
+                "directory mode must be 0755",
+            ),
+            (
+                with(dir("usr/d"), &|e| e.size = Some(1)),
+                "a directory has only a mode",
+            ),
+            (
+                with(dir("usr/d"), &|e| e.bundle = Some(bundle())),
+                "a directory has only a mode",
+            ),
+            (
+                with(link("usr/l", "bin/x"), &|e| e.mode = Some("0755".into())),
+                "a symlink has only a target",
+            ),
+            (
+                with(link("usr/l", "bin/x"), &|e| e.target = None),
+                "stay inside the can",
+            ),
+            (link("usr/l", "a\0b"), "stay inside the can"),
+            (file("usr/bin/nul\0"), "contains NUL"),
+            (file(""), "empty path"),
+            (file("usr/bin/"), "relative"),
+        ];
+        for (entry, word) in cases {
+            let shown = format!("{entry:?}");
+            let errs = tree(vec![entry])
+                .validate(&Limits::default())
+                .expect_err(&shown);
+            assert!(errs.iter().any(|e| e.contains(word)), "{shown}: {errs:?}");
+        }
+        // A bundled file whose reference is right is fine.
+        let ok = with(file("usr/bin/a"), &|e| e.bundle = Some(bundle()));
+        assert_eq!(tree(vec![ok]).validate(&Limits::default()), Ok(()));
+    }
+
+    #[test]
+    fn version_size_path_length_loader_and_library_dirs_are_checked() {
+        let mut t = tree(vec![]);
+        t.version = 2;
+        let e = t.validate(&Limits::default()).expect_err("version");
+        assert!(e.iter().any(|e| e.contains("version 2")), "{e:?}");
+        let tiny = Limits {
+            max_total_size: 5,
+            ..Limits::default()
+        };
+        let e = tree(vec![]).validate(&tiny).expect_err("size");
+        assert!(e.iter().any(|e| e.contains("bytes in total")), "{e:?}");
+        let short = Limits {
+            max_path_len: 6,
+            ..Limits::default()
+        };
+        let e = tree(vec![]).validate(&short).expect_err("path");
+        assert!(e.iter().any(|e| e.contains("longer than 6")), "{e:?}");
+        let mut t = tree(vec![]);
+        t.entrypoint.loader = Some("usr/bin".into());
+        let e = t.validate(&Limits::default()).expect_err("loader");
+        assert!(e.iter().any(|e| e.starts_with("loader")), "{e:?}");
+        let mut t = tree(vec![]);
+        t.entrypoint.library_path = vec!["usr/bin/x".into()];
+        let e = t.validate(&Limits::default()).expect_err("library dir");
+        assert!(
+            e.iter().any(|e| e.starts_with("library directory")),
+            "{e:?}"
+        );
+    }
+
+    #[test]
     fn files_cannot_be_created_through_a_symlinked_directory() {
         // `usr/sub` is a link, so `usr/sub/a` would be written outside the can.
         let t = tree(vec![link("usr/sub", "../.."), file("usr/sub/a")]);
