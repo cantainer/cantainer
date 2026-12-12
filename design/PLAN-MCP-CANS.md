@@ -770,12 +770,14 @@ rewritten in 10.3a.
 1. ~~Where sources live~~ **Decided 2026-12-12: point to them** (snapshot.debian.org,
    proxy.golang.org) with URLs and hashes in the SBOM. Bundle into the can's own package only
    if asked, or if a URL stops answering.
-2. Point to sources for every Debian package in a can (recommended: no classification can be
-   wrong), or only those flagged copyleft.
+2. **Decided 2026-12-12:** point to sources for every Debian package in a can, not only those
+   flagged copyleft.
 3. Go modules are recorded in any case. MPL-2.0 ones are pointed to (follows from 1).
 4. ~~Berkeley DB in `_dbm`~~ **Decided 2026-12-12: keep `_dbm`, and point to BDB's source**
    (the URL and SHA-256 that python-build-standalone pins), with CPython's source alongside.
-5. The license gate: which licenses need an override, and who reviews it.
+5. **Decided 2026-12-12:** the license gate fails on "UNKNOWN", "SEE LICENSE IN…" and any
+   license not on a known list, unless the Canfile records a reviewed exception with a reason;
+   the maintainer reviews each one in the PR.
 
 (Phase 10, continued.)
 
