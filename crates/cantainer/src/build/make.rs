@@ -610,7 +610,14 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                         name: path.clone(),
                         version: m.version.clone(),
                         license: m.license.clone(),
-                        sources: Vec::new(),
+                        sources: m
+                            .source
+                            .iter()
+                            .map(|f| cant_pack::sbom::SourceRef {
+                                url: f.url.clone(),
+                                sha256: f.sha256.clone(),
+                            })
+                            .collect(),
                     })
                     .collect(),
                 sources: Vec::new(),

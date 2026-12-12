@@ -24,7 +24,7 @@ Security-relevant changes are listed under **Security**.
 - A can's SBOM says where the source of each package is (`source-distribution` references
   with SHA-256): the Debian source packages of its system libraries (pinned by `cant build
   --lock` from the snapshot's `Sources` index, `[lock.sources]`) and the sources the Python
-  runtime was built from.
+  runtime was built from, and the Go module proxy's zip of each copyleft Go module.
 
 ## [0.0.29] - 2026-12-12
 

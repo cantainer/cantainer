@@ -205,6 +205,9 @@ pub struct GoModule {
     /// An SPDX expression, if deps.dev knows one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// Where its source is, for a copyleft module: its zip on the Go module proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceFile>,
 }
 
 /// A pinned wheel (docs/reference/canfile.md §4): https only, by SHA-256.

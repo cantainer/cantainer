@@ -770,6 +770,11 @@ rewritten in 10.3a.
   - recipes relocked on the new release;
   - a weekly check that every published can's source URLs answer with the right hash (red =
     bundle that source, CANS.md §8);
+  - **the program's own license and source, for `binary` recipes.** Found in 10.3c:
+    `terraform-mcp-server` is itself MPL-2.0. The `binary` preset records only the program's
+    LICENSE file, with no expression and no source. Proposed: optional `[build]` fields for
+    the program's SPDX license and its source archive (pinned in the lock). The gate then
+    requires the source when that license is copyleft.
   - a license gate: a PR fails on an unknown or non-redistributable license unless the
     Canfile names a reviewed override, with a reason;
 

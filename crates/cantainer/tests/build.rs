@@ -251,6 +251,10 @@ impl Fixture {
             .env(
                 "CANT_BUILD_DEPSDEV",
                 format!("file://{}/depsdev", self.root.display()),
+            )
+            .env(
+                "CANT_BUILD_GOPROXY",
+                format!("file://{}/goproxy", self.root.display()),
             );
         if !self.online
             && let Some(mirror) = debian_mirror()
@@ -547,6 +551,10 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
         r#"["MPL-2.0"]"#,
     );
     answer("golang.org/x/sys", "v0.30.0", r#"["BSD-3-Clause"]"#);
+    // The MPL module's source on the module proxy.
+    let zip = f.root.join("goproxy/github.com/hashicorp/go-version/@v");
+    std::fs::create_dir_all(&zip).expect("mkdir");
+    std::fs::write(zip.join("v1.9.0.zip"), b"PK fixture").expect("write");
     let license = f.file("LICENSE", b"MIT\n");
     f.archive(&[("tool", &program), ("LICENSE", &license)]);
     let canfile = f.canfile("");
@@ -564,7 +572,10 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
     assert!(
         text.contains(&format!(
             "[lock.gomod.{arch}.\"github.com/hashicorp/go-version\"]\nversion = \"v1.9.0\"\n\
-             sum = \"h1:ver=\"\nlicense = \"MPL-2.0\"\n"
+             sum = \"h1:ver=\"\nlicense = \"MPL-2.0\"\n\n\
+             [lock.gomod.{arch}.\"github.com/hashicorp/go-version\".source]\n\
+             url = \"file://{}/goproxy/github.com/hashicorp/go-version/@v/v1.9.0.zip\"\n",
+            f.root.display()
         )),
         "{text}"
     );
@@ -590,6 +601,10 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
     );
     assert!(sbom.contains("\"expression\":\"MPL-2.0\""), "{sbom}");
     assert!(sbom.contains("\"name\":\"cantainer:copyleft\""), "{sbom}");
+    assert!(
+        sbom.contains("/goproxy/github.com/hashicorp/go-version/@v/v1.9.0.zip\""),
+        "{sbom}"
+    );
 }
 
 /// A package's small files travel as one bundle, and a pull doesn't download a bundle whose

@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use super::canfile::GoModule;
+use super::canfile::{GoModule, SourceFile};
 use super::make::Env;
 
 const MAGIC: &[u8] = b"\xff Go buildinf:";
@@ -170,22 +170,69 @@ fn licenses_of(json: &str) -> Option<String> {
     }
 }
 
-/// The lock's record of a Go program's modules, with licenses; `known` holds the licenses
-/// already looked up for other architectures, so each module is asked about once.
+/// The Go module proxy. Debug builds can read a local directory instead
+/// (`CANT_BUILD_GOPROXY=file:///…`, with `CANT_BUILD_ALLOW_FILE_URLS`).
+fn goproxy_base() -> String {
+    match std::env::var("CANT_BUILD_GOPROXY") {
+        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => m.trim_end_matches('/').to_string(),
+        _ => "https://proxy.golang.org".into(),
+    }
+}
+
+/// The proxy's case encoding: each capital letter becomes `!` and its lowercase.
+fn proxy_escape(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_uppercase() {
+                format!("!{}", c.to_ascii_lowercase())
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
+/// Where a module's source is on the Go module proxy (its zip), with the zip's SHA-256.
+fn source(env: &Env, path: &str, version: &str) -> Result<SourceFile, String> {
+    let url = format!(
+        "{}/{}/@v/{}.zip",
+        goproxy_base(),
+        proxy_escape(path),
+        proxy_escape(version)
+    );
+    let got = env.fetch(&url, &cant_registry::fetch::Expect::Anything)?;
+    Ok(SourceFile {
+        url,
+        sha256: got.sha256,
+    })
+}
+
+/// What `--lock` learns about a module, once for every architecture.
+type Known = BTreeMap<(String, String), (Option<String>, Option<SourceFile>)>;
+
+/// The lock's record of a Go program's modules: licenses, and for copyleft ones where their
+/// source is (design/CANS.md §8). `known` holds what was looked up for other architectures,
+/// so each module is asked about once.
 pub fn lock(
     env: &Env,
     info: &BuildInfo,
-    known: &mut BTreeMap<(String, String), Option<String>>,
+    known: &mut Known,
 ) -> Result<BTreeMap<String, GoModule>, String> {
     let mut out = BTreeMap::new();
     for (path, version, sum) in &info.modules {
         let key = (path.clone(), version.clone());
-        let license = match known.get(&key) {
-            Some(l) => l.clone(),
+        let (license, source) = match known.get(&key) {
+            Some(k) => k.clone(),
             None => {
                 let l = license(env, path, version)?;
-                known.insert(key, l.clone());
-                l
+                let s = match &l {
+                    Some(l) if cant_pack::sbom::copyleft_expression(l) => {
+                        Some(source(env, path, version)?)
+                    }
+                    _ => None,
+                };
+                known.insert(key, (l.clone(), s.clone()));
+                (l, s)
             }
         };
         out.insert(
@@ -194,6 +241,7 @@ pub fn lock(
                 version: version.clone(),
                 sum: sum.clone(),
                 license,
+                source,
             },
         );
     }
@@ -308,5 +356,10 @@ mod tests {
         assert_eq!(licenses_of("not json"), None);
         assert_eq!(segment("github.com/a/b"), "github.com%2Fa%2Fb");
         assert_eq!(segment("v2.4.0+dirty"), "v2.4.0%2Bdirty");
+        assert_eq!(
+            proxy_escape("github.com/BurntSushi/toml"),
+            "github.com/!burnt!sushi/toml"
+        );
+        assert_eq!(proxy_escape("v1.0.0-RC1"), "v1.0.0-!r!c1");
     }
 }
