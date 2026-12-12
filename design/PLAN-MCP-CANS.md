@@ -643,7 +643,131 @@ out of experimental.
    verdict, label in plain words and contents; `cant gc` (pins and 14 days of use keep a can;
    store lock; leftovers) and `cant rm REF`. Deviations in CANS.md "Inspect and gc".
 3. Licensing (step 6): GPL/LGPL sources as referrers (glibc, libstdc++ are in every Node can),
-   licenses in the SBOM. Then make the GHCR packages public.
+   licenses in the SBOM. Then make the GHCR packages public. **Plan written 2026-12-12 (10.3a-e
+   below); propose each step before building it.**
+
+### 10.3 Licensing, then public cans (plan, 2026-12-12)
+
+**Goal.** Every official can carries what redistribution requires: license notices, licenses
+in its SBOM, and, for copyleft parts, the corresponding source, published from the same place
+as the can (GHCR). Then the GHCR packages go public, so `canx server-memory` works for anyone,
+and Phase 14 (Can Hub) can start. This is a design, not legal advice: the maintainer decides
+what is enough. CANS.md §8 described an earlier design (`cant pack` asking the host's dpkg/rpm,
+`apt-get source`). Since 0.0.10, official cans take their system libraries from pinned Debian
+snapshot packages, so the sources can come from the same snapshot, pinned the same way. §8 gets
+rewritten in 10.3a.
+
+**What the 16 recipes ship (read from their locks, 2026-12-12).**
+- **Debian packages** (from `snapshot.debian.org`, pinned in `[lock.libs.<arch>]`). These come
+  from three source packages: `glibc` (LGPL-2.1+ and others), `gcc-14` (GPL-3+ with the GCC
+  Runtime Library Exception) and `libxcrypt` (LGPL-2.1+). They are the only copyleft binaries
+  found so far.
+
+  | Package | Cans that ship it |
+  |---|---|
+  | `libc6` | 12 |
+  | `libgcc-s1` | 12 |
+  | `libstdc++6` | 10 |
+  | `libcrypt1` | 2 |
+
+  Their `usr/share/doc/<pkg>/copyright` files are already in each can (`make.rs`). In the
+  SBOM, the Debian packages have `license: None`.
+- **Runtimes:**
+  - **Node.js:** 20 lock entries (10 recipes × 2 architectures). The official build is recorded
+    as `"MIT"`. The licenses of what Node bundles are listed in its own LICENSE file.
+  - **python-build-standalone:** 4 lock entries (2 recipes × 2 architectures). The components
+    it bundles and their licenses are to verify.
+  - **Static upstream binaries:** 8 lock entries (4 Go programs × 2 architectures). The
+    program's own license is in the can. Its Go modules are **not** recorded in the SBOM.
+- **npm and PyPI dependencies:** about 820 locked packages, with their licenses already in the
+  lock and the SBOM. Most are MIT, BSD, Apache-2.0 or ISC. The others:
+  - MPL-2.0: `certifi`, shipped as Python source, so its source form is the shipped file;
+  - "SEE LICENSE IN LICENSE": three `@modelcontextprotocol` packages, where the license file is
+    fetched through `build.license`;
+  - "UNKNOWN": `socksio`, to check.
+
+**Steps** (each with tests, `dev/check.sh`, CI green and docs; part of the next release):
+- [ ] **10.3a Research, then CANS.md §8 rewritten.** Each item is checked against primary
+  sources:
+  - **Go modules.** List each Go can's modules from its build info (`go version -m`, or our own
+    ELF reader), and their licenses via deps.dev or the modules' LICENSE files. Is there any
+    copyleft module? MPL-2.0 is common in HashiCorp code (`terraform-mcp-server` is MPL-2.0).
+    MPL asks that recipients be told where the source is. GPL would need the module sources
+    pushed too.
+  - **python-build-standalone:** what it bundles, with licenses. Its docs list the components,
+    and some may be GPL.
+  - **Node.js:** confirm its official binary bundles nothing copyleft.
+  - **Debian copyright files:** which of the shipped packages' files are machine-readable
+    (DEP-5). glibc's and gcc's may not be.
+  - **GHCR:**
+    - whether it serves the OCI referrers API or only the tag fallback, and how that tag
+      coexists with cosign 3's signature bundles on the same digest;
+    - whether `mount_blob` works across repositories in the org;
+    - whether making a package public is possible through the API or only in the web UI.
+  - **Sizes:** the source packages (`gcc-14`'s orig tarball is large; measure it) and the total
+    on GHCR. Public packages are free, but check the documented limits.
+  - **The licence texts:** what the GPL-3/LGPL-2.1 "same place" rule (GPLv3 §6(d), LGPL-2.1
+    §6) asks of a registry that serves both the can and its sources, and for how long the
+    sources must stay available.
+- [ ] **10.3b Licenses in the SBOM** (`cant build`, every can):
+  - **Debian packages:** an SPDX expression where the copyright file is DEP-5; otherwise a
+    `LicenseRef` that points at the file inside the can. Either way, a conservative *copyleft*
+    flag: any GPL, LGPL, AGPL, MPL or EPL text sets it, so a misread errs toward publishing
+    source.
+  - **Runtimes:** licenses for the runtime and what it bundles, as found in 10.3a.
+  - **Go modules:** one component per module, from the binary's build info. This is generic: any
+    Go binary in any can benefits.
+  - **`cant inspect REF`** lists the licenses, marks the copyleft components, and says where
+    their source is.
+  - Tests: the copyright parser (DEP-5 and free-form) and the build-info reader, on fixtures.
+- [ ] **10.3c Sources, pinned and pushed:**
+  - **Pinning.** `cant build --lock` pins, for each shipped Debian package, its source package
+    from the same snapshot: `.dsc`, orig and debian tarballs, from `Sources.xz` checked against
+    `InRelease`. They go in `[lock.sources."<src>_<version>"]` with SHA-256s. Existing locks
+    then show as stale, and `--lock` remakes them, which is the migration.
+  - **Publishing.** `cant push` publishes each source package once, as an OCI artifact of its
+    own (artifactType `application/vnd.cantainer.sources.v1`, one layer per file) under
+    `<namespace>/sources:<src>-<version>`. Blobs are mounted, not uploaded twice, so `glibc` is
+    stored once for all 12 cans.
+  - **Linking.** The can's SBOM names the artifact by digest (`externalReferences`,
+    `source-distribution`).
+  - Recommended over referrers attached to each can (CANS.md §8's earlier idea): it dedupes,
+    needs no referrers API, and keeps cosign's tags untouched.
+  - **`cant pull --sources REF`** fetches and verifies them.
+  - **`cant push` refuses** a can with copyleft components and no published source. The way
+    out is `--source-offer URL` for cans not built by `cant build` (host-packed). The offer is
+    recorded in the can and checked to answer.
+  - Tests: lock and build against the test mirror (`CANT_BUILD_DEBIAN_MIRROR`), and a push and
+    pull against the test registry (`CANT_TEST_REGISTRY`).
+- [ ] **10.3d The cans CI** (`cantainer/cans`):
+  - recipes relocked on the new release;
+  - sources pushed before the cans;
+  - a license gate: a PR fails on an unknown or non-redistributable license unless the
+    Canfile names a reviewed override, with a reason;
+  - a check that every can's SBOM source references resolve.
+
+  `socksio`'s "UNKNOWN" is settled there.
+- [ ] **10.3e Public:**
+  - the maintainer switches the GHCR packages (the 16 cans and `sources`) to public, in the UI
+    if the API can't (10.3a);
+  - a CI job pulls and runs a can **without a token**;
+  - the docs drop "private": `canx.md`, the MCP page, the comparisons ("the official cans are
+    private"), the README and CLAUDE.md;
+  - then 10.4 (the MCP docs, demo, README, 0.1.0) and Phase 14.
+
+**Decisions for the maintainer (at 10.3a's review).**
+1. Where sources live: one `sources` repository shared by every can (recommended), or
+   referrers attached to each can.
+2. Push sources for **every** Debian package in a can (recommended: today that is three source
+   packages, and no classification can be wrong), or only those flagged copyleft.
+3. Go modules: record them (recommended in any case); push module sources only if 10.3a finds
+   copyleft modules.
+4. The license gate: which licenses need an override, and who reviews it.
+5. How long sources are kept: never deleted while any published can references them, and the
+   cans CI never collects them (recommended).
+
+(Phase 10, continued.)
+
 4. `docs/MCP.md`, the demo (an agent tries to read `~/.ssh` through an MCP can and fails),
    README, 0.1.0 (step 7). Then the community pieces: a can directory with label cards, the
    "add a can" contributor guide, the "break the can" challenge.
