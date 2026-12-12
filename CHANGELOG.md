@@ -18,6 +18,11 @@ Security-relevant changes are listed under **Security**.
   sandboxes, MCP runners (ToolHive, Wassette) and WebAssembly. Their side-by-side examples are
   run by `scripts/docs/check-comparisons.sh`, with the tested versions and review dates.
 
+### Fixed
+
+- A can's SBOM no longer lists a package named "diversion by …" when a packed file is
+  diverted by dpkg on the build host.
+
 ## [0.0.28] - 2026-12-10
 
 ### Added
