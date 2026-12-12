@@ -747,8 +747,22 @@ rewritten in 10.3a.
   - **`cant inspect REF`** lists the licenses, marks the copyleft components, and says where
     their source is.
   - Tests: the copyright parser (DEP-5 and free-form) and the build-info reader, on fixtures.
-- [ ] **10.3c Sources, pinned and pointed to** (decided 2026-12-12: point, and bundle only if
-  asked; CANS.md §8):
+- [x] **10.3c Sources, pinned and pointed to** (decided 2026-12-12: point, and bundle only if
+  asked; CANS.md §8). **Done 2026-12-13** (976059e, ea2f224, 9a4bcc7 and the push check):
+  - `[lock.sources]` from the snapshot's `Sources` index. The real server-memory recipe gives
+    glibc and gcc-14, six files.
+  - Copyleft Go modules' proxy zips. The real terraform recipe has five MPL modules.
+  - Python runtime sources from `[lock.bundled]`.
+  - `source-distribution` references in the SBOM.
+  - `cant pull --sources`, which writes to `./NAME-VERSION-sources`.
+  - `cant push` refuses a copyleft package without a source, checking every platform's build.
+
+  Deviations:
+  - **No `--source-offer`:** host-packed cans get no license data from dpkg, so they are never
+    marked copyleft and the check never stops them. Add the flag when something needs it.
+  - The program's own license and source for `binary` recipes moved to 10.3d.
+
+  The planned steps:
   - **Pinning.** `cant build --lock` pins, for each shipped Debian package, its source package
     from the same snapshot: `.dsc`, orig and debian tarballs, from `Sources.xz` checked against
     `InRelease`, with URLs and SHA-256s in `[lock.sources."<src>_<version>"]`. MPL-2.0 Go

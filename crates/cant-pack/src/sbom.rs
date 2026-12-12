@@ -400,6 +400,34 @@ pub fn source_refs(sbom: &Value) -> Vec<SourceRef> {
     out
 }
 
+/// The packages an SBOM marks copyleft (`cantainer:copyleft`) without saying where their
+/// source is (no `source-distribution` reference), as "name version": a can that mustn't be
+/// published as it is (design/CANS.md §8).
+pub fn copyleft_without_source(sbom: &Value) -> Vec<String> {
+    fn walk(list: &Value, out: &mut Vec<String>) {
+        for c in list.as_array().into_iter().flatten() {
+            let copyleft = c["properties"].as_array().is_some_and(|p| {
+                p.iter()
+                    .any(|p| p["name"] == "cantainer:copyleft" && p["value"] == "true")
+            });
+            let has_source = c["externalReferences"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|r| r["type"] == "source-distribution"));
+            if copyleft && !has_source {
+                out.push(format!(
+                    "{} {}",
+                    c["name"].as_str().unwrap_or("?"),
+                    c["version"].as_str().unwrap_or("?")
+                ));
+            }
+            walk(&c["components"], out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(&sbom["components"], &mut out);
+    out
+}
+
 /// What `cant inspect` says about an installed can's contents, from its `sbom.json` and
 /// `tree.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -821,6 +849,22 @@ mod tests {
             ]
         );
         assert!(super::source_refs(&serde_json::json!({})).is_empty());
+        // Every copyleft package here says where its source is.
+        assert!(super::copyleft_without_source(&sbom).is_empty());
+        let missing = serde_json::json!({"components": [
+            {"type": "library", "name": "libc6", "version": "2.41",
+             "properties": [{"name": "cantainer:copyleft", "value": "true"}]},
+            {"type": "library", "name": "tool", "version": "1", "components": [
+                {"type": "library", "name": "m", "version": "v1",
+                 "properties": [{"name": "cantainer:copyleft", "value": "true"}],
+                 "externalReferences": [{"type": "website", "url": "https://x"}]}
+            ]},
+            {"type": "library", "name": "mit", "version": "1"}
+        ]});
+        assert_eq!(
+            super::copyleft_without_source(&missing),
+            ["libc6 2.41", "m v1"]
+        );
         assert!(
             super::source_refs(&serde_json::json!({"components": [{"externalReferences": [
                 {"type": "website", "url": "https://x"},

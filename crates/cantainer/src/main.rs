@@ -2029,6 +2029,7 @@ fn push(
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
     let r = cant_registry::parse(reference).map_err(|e| Failure::new(e.to_string()))?;
+    check_sources(can)?;
     let meter = progress::Meter::new(
         format!("pushing {} to {reference}", can.display()),
         "uploading",
@@ -2107,6 +2108,40 @@ fn pull(
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Refuses to publish a can whose SBOM marks a package copyleft without saying where its
+/// source is, in any of its builds (design/CANS.md §8). `cant build` points to every such
+/// source; a can that fails this was made some other way, or by an older `cant`.
+#[cfg(target_os = "linux")]
+fn check_sources(can: &Path) -> Result<(), Failure> {
+    let reader = cant_pack::layout::Reader::open(can)
+        .map_err(|e| Failure::new(format!("{}: {e}", can.display())))?;
+    let sboms = reader
+        .sboms()
+        .map_err(|e| Failure::new(format!("{}: {e}", can.display())))?;
+    for (platform, bytes) in sboms {
+        let sbom: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| Failure::new(format!("{}: the SBOM of {platform}: {e}", can.display())))?;
+        let missing = cant_pack::sbom::copyleft_without_source(&sbom);
+        if !missing.is_empty() {
+            return Err(Failure::new(sources_refusal(can, &platform, &missing)));
+        }
+    }
+    Ok(())
+}
+
+/// Why `cant push` won't publish a can: copyleft packages whose source it doesn't point to.
+#[cfg(target_os = "linux")]
+fn sources_refusal(can: &Path, platform: &str, missing: &[String]) -> String {
+    format!(
+        "won't push {}: in its {platform} build, {} {} under a copyleft license, and its SBOM \
+         doesn't say where the source is; build it again with this cant (cant build --lock, \
+         then cant build), which points to every source",
+        can.display(),
+        missing.join(", "),
+        if missing.len() == 1 { "is" } else { "are" }
+    )
 }
 
 /// The user's cache: `$XDG_CACHE_HOME/cantainer` (when absolute), else `~/.cache/cantainer`.
@@ -2436,6 +2471,24 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn sources_are_downloaded_checked_and_named_by_their_url() {
+        assert_eq!(
+            super::sources_refusal(
+                std::path::Path::new("x.can"),
+                "linux/arm64",
+                &["libc6 2.41".into()]
+            ),
+            "won't push x.can: in its linux/arm64 build, libc6 2.41 is under a copyleft license, \
+             and its SBOM doesn't say where the source is; build it again with this cant \
+             (cant build --lock, then cant build), which points to every source"
+        );
+        assert!(
+            super::sources_refusal(
+                std::path::Path::new("x.can"),
+                "p",
+                &["a 1".into(), "b 2".into()]
+            )
+            .contains("a 1, b 2 are under")
+        );
         let dir = tempfile::tempdir().expect("tempdir");
         let src = dir.path().join("upstream");
         std::fs::create_dir_all(&src).expect("mkdir");

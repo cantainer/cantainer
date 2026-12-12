@@ -27,6 +27,8 @@ Security-relevant changes are listed under **Security**.
   runtime was built from, and the Go module proxy's zip of each copyleft Go module.
 - `cant pull --sources` also downloads the sources a can's SBOM points to, each checked
   against its SHA-256, into `./NAME-VERSION-sources`.
+- `cant push` refuses a can whose SBOM marks a package copyleft without saying where its
+  source is, in any of its builds.
 
 ## [0.0.29] - 2026-12-12
 

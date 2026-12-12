@@ -501,6 +501,43 @@ impl Reader {
     }
 }
 
+impl Reader {
+    /// The SBOM of every platform's build, as (platform, SBOM bytes): for checks that must hold
+    /// for every build (`cant push`'s source check), not only this machine's.
+    pub fn sboms(&self) -> Result<Vec<(String, Vec<u8>)>, Error> {
+        let index_path = self.dir.join("index.json");
+        let top_bytes = std::fs::read(&index_path).map_err(|e| io_err(&index_path, e))?;
+        let top: ImageIndex = Self::parse(&top_bytes, "index.json")?;
+        let [entry] = top.manifests.as_slice() else {
+            return Err(Error::Invalid(vec![
+                "index.json must point at exactly one can".into(),
+            ]));
+        };
+        let manifests = match entry.media_type.as_str() {
+            INDEX_MEDIA_TYPE => {
+                let index: ImageIndex = Self::parse(&self.read_doc(entry)?, "can index")?;
+                index.manifests
+            }
+            _ => vec![entry.clone()],
+        };
+        let mut out = Vec::with_capacity(manifests.len());
+        for m in &manifests {
+            let doc: ImageManifest = Self::parse(&self.read_doc(m)?, "manifest")?;
+            let sbom = doc
+                .layers
+                .iter()
+                .find(|l| l.media_type == SBOM_MEDIA_TYPE)
+                .ok_or_else(|| Error::Invalid(vec!["a can needs an SBOM".into()]))?;
+            let platform = m.platform.as_ref().map_or_else(
+                || "this platform".to_string(),
+                |p| format!("{}/{}", p.os, p.architecture),
+            );
+            out.push((platform, self.read_doc(sbom)?));
+        }
+        Ok(out)
+    }
+}
+
 /// Refuses a can whose platforms carry different manifests (configs), so what a can may do
 /// can't depend on the machine it runs on (spec §2.1).
 pub fn same_config(config_digests: &[String]) -> Result<(), Error> {

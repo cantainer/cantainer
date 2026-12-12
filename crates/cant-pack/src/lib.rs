@@ -653,6 +653,39 @@ mod roundtrip {
         (m, opts)
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_builds_sbom_is_read_for_the_source_check() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let (m, mut opts) = stage_package(&tmp);
+        // A copyleft package that doesn't say where its source is.
+        opts.packages[0].license = Some("GPL-2.0-only".into());
+        let packed = crate::pack::pack_with(&m, &tmp, &tmp.join("b.can"), &opts).expect("pack");
+        let reader = crate::layout::Reader::open(&packed.dir).expect("open");
+        let sboms = reader.sboms().expect("sboms");
+        let platform = crate::layout::this_platform();
+        assert_eq!(sboms.len(), 1);
+        assert_eq!(
+            sboms[0].0,
+            format!("{}/{}", platform.os, platform.architecture)
+        );
+        let sbom: serde_json::Value = serde_json::from_slice(&sboms[0].1).expect("json");
+        assert_eq!(crate::sbom::copyleft_without_source(&sbom), ["pkg 1.0"]);
+        // With its source pointed to, nothing is missing.
+        opts.packages[0].sources = vec![crate::sbom::SourceRef {
+            url: "https://example.com/pkg-1.0.tar.gz".into(),
+            sha256: "ab".repeat(32),
+        }];
+        let packed = crate::pack::pack_with(&m, &tmp, &tmp.join("c.can"), &opts).expect("pack");
+        let sboms = crate::layout::Reader::open(&packed.dir)
+            .expect("open")
+            .sboms()
+            .expect("sboms");
+        let sbom: serde_json::Value = serde_json::from_slice(&sboms[0].1).expect("json");
+        assert!(crate::sbom::copyleft_without_source(&sbom).is_empty());
+    }
+
     /// Rewrites the image manifest of the single-platform can `dir` with `edit`, which may add
     /// blobs with [`blob`]; the index and index.json above it follow.
     fn edit_manifest(dir: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
