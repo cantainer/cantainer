@@ -2614,7 +2614,11 @@ be written in the Canfile, where a reviewer sees it.</p>
 </tr>
 <tr>
 <td><code>[lock.libs.&lt;arch&gt;.&lt;package&gt;]</code></td>
-<td>The Debian packages of the program's system libraries: <code>version</code>, <code>url</code> (on snapshot.debian.org), <code>sha256</code>. None for a static program. See §4.4.</td>
+<td>The Debian packages of the program's system libraries: <code>version</code>, <code>url</code> (on snapshot.debian.org), <code>sha256</code>, and <code>source</code>, its source package as <code>&lt;name&gt;_&lt;version&gt;</code>. None for a static program. See §4.4.</td>
+</tr>
+<tr>
+<td><code>[lock.sources."&lt;name&gt;_&lt;version&gt;"]</code></td>
+<td>Where the source of each Debian source package the can ships is: <code>files</code>, a list of <code>url</code> (on the same snapshot) and <code>sha256</code>, from the snapshot's <code>Sources</code> index. The SBOM points to them; they aren't copied into the can.</td>
 </tr>
 <tr>
 <td><code>[lock.tools.&lt;arch&gt;.&lt;package&gt;]</code></td>
