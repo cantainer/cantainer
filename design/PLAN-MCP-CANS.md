@@ -1344,7 +1344,7 @@ CI green and docs):
   A host-built binary also needs the can's glibc (Debian trixie, 2.41) or older: the VM's
   Ubuntu 26.04 build needed `GLIBC_2.43`. Upstream's archives are built on older systems.
 
-- [ ] 13.2b **`binary` preset: libraries next to the program, links in archives, `include`'s
+- [x] 13.2b **`binary` preset: libraries next to the program, links in archives, `include`'s
   ELF files** (maintainer 2026-12-13; issue #132). Found in 13.2's end-to-end check; needed
   for 13.3, which uses llama.cpp's upstream archives (13.1 decision 5).
   1. `$ORIGIN` directories inside the can's own files resolve there, not in the Debian
