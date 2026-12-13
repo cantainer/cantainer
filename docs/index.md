@@ -61,9 +61,8 @@ OCI artifact, so a tool or an MCP server arrives with its permissions attached.
 ## Status
 
 Cantainer is **experimental** and has not had a security audit. It runs on Linux 6.2 or later,
-x86_64 and aarch64. The official cans at `ghcr.io/cantainer` are private for now, until the
-sources of the GPL and LGPL programs inside them are published alongside; their recipes are
-public in [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the
+x86_64 and aarch64. The official cans at `ghcr.io/cantainer` are public and signed; their
+recipes are in [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the
 identical can from one. Read the [security page](security/index.md) before relying on it.
 
 Cantainer is dual-licensed under MIT and Apache-2.0, on

@@ -23,12 +23,9 @@ can, checks its signature against your [trust policy](guides/using-cans.md#trust
 you to [approve](guides/using-cans.md#approval) its label; later runs use the pinned digest and
 need no network.
 
-!!! note "The official cans are private for now"
-    Until the sources of the GPL and LGPL programs inside them are published alongside, the
-    cans at `ghcr.io/cantainer` are private, so `canx server-memory` can't pull them yet. Build
-    them from the public recipes in [cantainer/cans](https://github.com/cantainer/cans) and run
-    the result with `cant run ./server-memory.can`, or push your builds to your own registry and
-    run them with `canx ghcr.io/you/server-memory:2.2.1`.
+The official cans at `ghcr.io/cantainer` are public: no account or token is needed. Their
+recipes are in [cantainer/cans](https://github.com/cantainer/cans); a can of your own runs the
+same way from any registry, `canx ghcr.io/you/server-memory:2.2.1`.
 
 ## Compared with `npx` and `uvx`
 

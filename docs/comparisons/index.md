@@ -22,7 +22,7 @@ examples were run as shown ([methodology](methodology.md)).
 !!! info "Cantainer's status"
     Cantainer is **experimental** and hasn't had a security audit. Everything on these pages
     marked as Cantainer's is in **0.0.28** unless it says *planned*. The official cans at
-    `ghcr.io/cantainer` are private for now; their recipes are public in
+    `ghcr.io/cantainer` are public; their recipes are in
     [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the same can
     from one.
 

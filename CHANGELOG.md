@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- The official cans at `ghcr.io/cantainer` are public: `canx server-memory` pulls one without
+  an account or token. The docs no longer say they are private.
+
 ## [0.0.32] - 2026-12-13
 
 0.0.31 was tagged but never published: a test of its release build failed (the Go build

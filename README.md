@@ -87,8 +87,8 @@ Most MCP servers start as `npx -y some-server`: whatever npm resolves that day, 
 all your rights. As a can, a server gets only the files, hosts and variables its label declares,
 and the kernel holds it to that: GitHub's server reaches only `api.github.com` and a few related
 hosts, so your token can't go anywhere else. Recipes for sixteen servers are in
-[cantainer/cans](https://github.com/cantainer/cans); the published cans are private for now, and
-`cant build` makes the identical can from a recipe.
+[cantainer/cans](https://github.com/cantainer/cans); the published cans are public (`canx server-memory`),
+and `cant build` makes the identical can from a recipe.
 [MCP servers in a can](https://cantainer.github.io/cantainer/latest/mcp/) shows how to use them with Claude Code and other
 clients.
 

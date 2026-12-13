@@ -40,12 +40,6 @@ cant run ./server-memory.can                         # an MCP server on stdio
 **Pull it from a registry.** `canx server-memory` pulls `ghcr.io/cantainer/server-memory`,
 checks its signature and asks you to approve its label on first use.
 
-!!! note "The official cans are private for now"
-    The packages at `ghcr.io/cantainer` are private until the sources of the GPL and LGPL
-    programs inside them are published alongside. Until then, build them from the public
-    recipes as above, or push your builds to your own registry
-    ([Using cans](../guides/using-cans.md)).
-
 **Pack your own.** A server distributed as a static binary can be packed with `cant pack` and a
 manifest; Node and Python servers need a Canfile, which pins their runtime and packages
 ([the Canfile reference](../reference/canfile.md)).

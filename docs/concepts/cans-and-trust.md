@@ -91,8 +91,7 @@ The cans at `ghcr.io/cantainer` (MCP servers such as memory, filesystem, fetch, 
 Terraform and Kubernetes) are built, signed and tested on amd64 and arm64 by the
 [cantainer/cans](https://github.com/cantainer/cans) repository.
 
-!!! note "Private for now"
-    These packages are private until the sources of the GPL and LGPL programs inside them are
-    published alongside. Their recipes are public in
-    [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the identical
-    can, digest for digest, from a recipe there.
+These packages are public. Each can's SBOM names every package's license and points to the
+sources of the copyleft ones (`cant pull --sources`). Their recipes are in
+[cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the identical can,
+digest for digest, from a recipe there.

@@ -30,7 +30,7 @@ programs it declares, pinned to a digest and checked against a signature.
 | Signatures | npm provenance and registry signatures, checked with `npm audit signatures`; PyPI attestations | Sigstore bundle verified on every pull, against a trust policy; no skip flag |
 | Permissions shown to the user | none | the can's rights, approved on first run; changes asked again |
 | Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2 |
-| Programs available | every package on npm and PyPI | programs built as cans (official cans private for now) |
+| Programs available | every package on npm and PyPI | programs built as cans (16 official MCP cans) |
 
 uvx's isolation is of **dependencies**: "Tools are installed into temporary, isolated
 environments" ([uv docs](https://docs.astral.sh/uv/guides/tools/)), so the tool doesn't see
@@ -101,9 +101,8 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 
 - **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
   as a can: from the [recipes](https://github.com/cantainer/cans) (16 MCP servers), or your own
-  Canfile. Packaging a server takes a few lines
-  ([Canfile](../reference/canfile.md)); the official cans are private until their GPL and LGPL
-  sources are published alongside.
+  Canfile; packaging a server takes a few lines ([Canfile](../reference/canfile.md)). The
+  official ones are public: `canx server-memory`.
 - **What you trust.** With npx, you trust the package, every dependency, their install scripts,
   and whatever version resolves today. With a can, you trust the program's code with the rights
   you approved; the kernel enforces the rest.

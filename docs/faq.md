@@ -49,10 +49,9 @@ description: >-
 
 **How are cans distributed?**
 :   As OCI artifacts in any OCI registry, signed with Sigstore. The official cans at
-    `ghcr.io/cantainer` are private for now, until the sources of the GPL and LGPL programs in
-    them are published alongside; their recipes are public in
-    [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the identical can
-    from one.
+    `ghcr.io/cantainer` are public, with each package's license and the sources of the copyleft
+    ones in their SBOMs; their recipes are in [cantainer/cans](https://github.com/cantainer/cans),
+    and `cant build` makes the identical can from one.
 
 **How are signatures verified?**
 :   Against your trust policy, which names who must have signed each repository's cans (a CI

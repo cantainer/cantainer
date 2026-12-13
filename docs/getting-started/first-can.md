@@ -76,8 +76,8 @@ the label comes the full manifest.
   from this machine's files, for example Node and Python MCP servers.
 - [MCP servers](../mcp/index.md): running MCP servers as cans.
 
-!!! note "The official cans are private for now"
-    The cans at `ghcr.io/cantainer` (MCP servers and tools) are private until the sources of
-    the GPL and LGPL programs inside them are published alongside them. Their recipes are
-    public in [cantainer/cans](https://github.com/cantainer/cans): `cant build` makes the same
-    can, with the identical digest, from a recipe there.
+!!! note "The official cans"
+    The cans at `ghcr.io/cantainer` (MCP servers) are public: `canx server-memory` pulls one,
+    checks its signature and asks you to approve its label. Their recipes are in
+    [cantainer/cans](https://github.com/cantainer/cans): `cant build` makes the same can, with
+    the identical digest, from a recipe there.

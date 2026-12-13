@@ -132,7 +132,7 @@ A Canfile without `[test]` is refused in `cantainer/cans`.
 - **Why moving tags are safe enough:** downgrade protection compares signed times, not version
   strings (spec §9), so a rebuild is newer than the build it replaces. And a rebuild that asks
   for more than the approved label is caught by the approval prompt, which shows only the
-  difference ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5). Until signing and approval exist, the packages stay private.
+  difference ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5).
 
 ## 4. The generated part: `[lock]`
 

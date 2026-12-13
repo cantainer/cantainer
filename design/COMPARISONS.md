@@ -115,8 +115,8 @@ Sources: `docs/security/index.md`, `docs/concepts/*`, `docs/reference/manifest.m
 - **SBOM.** Each can carries an SBOM. There is no `cant audit` (OSV) yet; it is planned.
 - **Store.** A content-addressed store in `~/.local/share/cantainer`, read-only for cants and
   verified on install. composefs and fs-verity are planned.
-- **The official cans** at `ghcr.io/cantainer` are private for now, until the GPL and LGPL
-  sources are published alongside. Their recipes are public in cantainer/cans.
+- **The official cans** at `ghcr.io/cantainer` are public (2026-12-13), with licenses and
+  copyleft sources in their SBOMs. Their recipes are in cantainer/cans.
 - **Status.** Experimental and not audited.
 
 ## Other projects (read 2026-12-11)

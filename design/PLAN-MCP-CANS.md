@@ -780,7 +780,8 @@ rewritten in 10.3a.
     can's GHCR package as `sources-…` tags, and point the SBOM there in the next build.
   - Tests: lock and build against the test mirror (`CANT_BUILD_DEBIAN_MIRROR`), and
     `--sources` against a local HTTP server.
-- [ ] **10.3d The cans CI** (`cantainer/cans`):
+- [x] **10.3d The cans CI** (`cantainer/cans`). **Done 2026-12-13** (cantainer/cans#8, merged;
+  all 16 cans relocked on 0.0.32, pushed and signed; 13 reviewed license exceptions):
   - recipes relocked on the new release;
   - a weekly check that every published can's source URLs answer with the right hash (red =
     bundle that source, CANS.md §8);
@@ -793,7 +794,10 @@ rewritten in 10.3a.
     Canfile names a reviewed override, with a reason;
 
   `socksio`'s "UNKNOWN" is settled there.
-- [ ] **10.3e Public:**
+- [x] **10.3e Public:** **Done 2026-12-13**: the maintainer made the 16 packages public (the
+  hand-packed `grep` and `git` stay private, 10.5); after each push the cans CI pulls and runs
+  the can through `canx` without a token (cantainer/cans#9); `server-memory` checked by hand
+  the same way. The planned items:
   - the maintainer switches the 16 GHCR packages to public, in the UI
     if the API can't (10.3a);
   - a CI job pulls and runs a can **without a token**;
