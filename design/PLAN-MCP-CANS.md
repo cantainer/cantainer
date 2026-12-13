@@ -1240,7 +1240,7 @@ CI green and docs):
   - Deliverables: an assessment and an architecture proposal in AI-CANS.md, ADRs in
     ARCHITECTURE.md, measurable acceptance criteria for 13.2-13.3, and the decisions the
     maintainer needs to make (below).
-- [ ] 13.2 **Generic resources in Canfiles and cans** (only what 13.1 shows is needed).
+- [x] 13.2 **Generic resources in Canfiles and cans** (only what 13.1 shows is needed).
   Several pinned remote resources per Canfile (`url`, `sha256` required, a destination path),
   fetched and cached at build time, recorded in `[lock]` and the SBOM (upstream identity and
   license). Large incompressible files in their own layer (uncompressed or a fast codec), so
