@@ -42,6 +42,17 @@ pub fn lock(
     })
 }
 
+/// Whether an archive member is `build.run` or under a `build.include` path: what the build
+/// unpacks besides license files, and what `--lock` reads libraries for.
+pub fn from_source(r: &Recipe, p: &str) -> bool {
+    p == r.canfile.build.run
+        || r.canfile
+            .build
+            .include
+            .iter()
+            .any(|i| p == i || p.starts_with(&format!("{i}/")))
+}
+
 /// Stages this architecture's build under `staged.app`.
 pub fn stage(
     r: &Recipe,
@@ -66,10 +77,7 @@ pub fn stage(
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned());
             let u = archive::unpack(&got.path, kind, None, &staged.app, |p| {
-                p == run
-                    || include
-                        .iter()
-                        .any(|i| p == i || p.starts_with(&format!("{i}/")))
+                from_source(r, p)
                     || (is_license_name(p) && {
                         let dir = Path::new(p)
                             .parent()

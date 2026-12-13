@@ -287,11 +287,16 @@ fn place_all(d: &deb::Deb, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// What a closure still lacks: library names, and the loader as a merged path.
-fn missing(elfs: &[PathBuf], root: &Path) -> Result<Vec<(String, Option<String>)>, String> {
+/// What a closure still lacks: library names, and the loader as a merged path. Libraries the
+/// programs ship themselves (in `own`, found through their `RUNPATH`) aren't lacking.
+fn missing(
+    elfs: &[PathBuf],
+    root: &Path,
+    own: Option<&Path>,
+) -> Result<Vec<(String, Option<String>)>, String> {
     let mut out = Vec::new();
     for elf in elfs {
-        let r = cant_launch::resolve_libraries_in(elf, root).map_err(|e| e.to_string())?;
+        let r = cant_launch::resolve_libraries_in(elf, root, own).map_err(|e| e.to_string())?;
         if let (Some(literal), None) = (&r.interpreter_literal, &r.interpreter) {
             let path = deb::merged(literal.to_string_lossy().trim_start_matches('/'));
             out.push((literal.to_string_lossy().into_owned(), Some(path)));
@@ -304,19 +309,21 @@ fn missing(elfs: &[PathBuf], root: &Path) -> Result<Vec<(String, Option<String>)
 }
 
 /// Resolves what `elfs` need (and, if given, a tool from a package) to packages of the
-/// snapshot, for one architecture. `scratch` is an empty directory to work in.
+/// snapshot, for one architecture. `own` is where the programs' own files are unpacked
+/// (libraries they ship need no package). `scratch` is an empty directory to work in.
 pub fn lock(
     env: &Env,
     base: &Base,
     arch: &str,
     elfs: &[PathBuf],
+    own: Option<&Path>,
     tool: Option<(&str, &str)>,
     scratch: &Path,
 ) -> Result<BTreeMap<String, DebPin>, String> {
     let triplet = triplet(arch)?;
     let root = scratch.join("root");
     std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
-    if tool.is_none() && missing(elfs, &root)?.is_empty() {
+    if tool.is_none() && missing(elfs, &root, own)?.is_empty() {
         return Ok(BTreeMap::new()); // static: nothing to pin, no index to read
     }
     let idx = index(env, base, arch)?;
@@ -347,7 +354,7 @@ pub fn lock(
         elfs.push(exe);
     }
     for _ in 0..MAX_ROUNDS {
-        let lacking = missing(&elfs, &root)?;
+        let lacking = missing(&elfs, &root, own)?;
         if lacking.is_empty() {
             return Ok(pins);
         }

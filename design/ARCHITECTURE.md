@@ -469,6 +469,30 @@ source does that); `{arch}` in resource URLs, copyleft resources and OCI-blob so
 recipe needs them; Docker's or ModelPack's media types for the layer (a raw layer is already
 named by the file's digest in all three, so the blob is shared anyway).
 
+### Release archives with their own libraries (2026-12-13, Phase 13.2b)
+
+Upstream builds such as llama.cpp's ship libraries next to their programs (found through
+`RUNPATH $ORIGIN…`), soname links between them, and plugins loaded with `dlopen`. The `binary`
+preset refused all three: the library resolver only looked in the Debian sysroot, archives with
+links were refused, and only `run` got its libraries resolved.
+
+- **`$ORIGIN` resolves in the program's own files:** the sysroot resolver takes a second
+  directory (the unpacked source at `--lock`, the staging root at build time); a `RUNPATH`
+  entry that expands inside it is searched there, as the loader does at run time, and a file
+  found there counts. Nothing else searches it, and a link out of both directories is still
+  missing.
+- **Links become copies:** a wanted link is written as a regular copy of the unpacked file it
+  ends at (followed like the `.deb` reader's links: relative to the link, at most 40 hops).
+  Same bytes, same blob, so a copy costs nothing in the can, and the tree, the packer and the
+  launcher stay without links.
+- **`include` is an ELF root:** every ELF file under `include` (checked to be for the
+  architecture) has its libraries pinned at `--lock` and packed at build time.
+
+Rejected: symbolic links in cans (a tree format and launcher change, and links are what lets an
+archive point outside itself); searching the whole app directory for libraries (the real
+loader doesn't, so the can would work only by accident); following a link's target when the
+recipe didn't ask for the target (an unasked file appearing in the can).
+
 ### Packing large files: sample first, clone into the store (2026-12-09, Phase 13.1 R2-R3)
 
 A 640 MB model went through a full xz pass (5-8 minutes, about 680 MiB of memory) whose result

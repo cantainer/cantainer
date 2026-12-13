@@ -427,8 +427,12 @@ fn expand_origin(entry: &str, origin: &Path) -> Option<PathBuf> {
 enum Search<'a> {
     /// This machine: `/etc/ld.so.conf` and the system directories.
     Host,
-    /// Only inside this directory (canonical), laid out like Debian's merged `/usr`.
-    Root(&'a Path),
+    /// Only inside `root` (canonical), laid out like Debian's merged `/usr`, and inside
+    /// `own` (canonical), the program's own files, where its `RUNPATH` (`$ORIGIN`) may point.
+    Root {
+        root: &'a Path,
+        own: Option<&'a Path>,
+    },
 }
 
 /// The path under a merged-`/usr` root of an absolute path as a program names it:
@@ -457,7 +461,7 @@ impl Search<'_> {
     fn dirs(&self, kind: Option<Kind>) -> Vec<PathBuf> {
         match self {
             Search::Host => system_dirs().to_vec(),
-            Search::Root(root) => {
+            Search::Root { root, .. } => {
                 let t = triplet(kind.map_or(0, |k| k.machine));
                 [format!("usr/lib/{t}"), "usr/lib64".into(), "usr/lib".into()]
                     .iter()
@@ -472,7 +476,7 @@ impl Search<'_> {
     fn place(&self, path: &str) -> PathBuf {
         match self {
             Search::Host => PathBuf::from(path),
-            Search::Root(root) => in_merged_usr(root, path),
+            Search::Root { root, .. } => in_merged_usr(root, path),
         }
     }
 
@@ -481,7 +485,9 @@ impl Search<'_> {
         let c = std::fs::canonicalize(p).ok()?;
         match self {
             Search::Host => Some(c),
-            Search::Root(root) => c.starts_with(root).then_some(c),
+            Search::Root { root, own } => {
+                (c.starts_with(root) || own.is_some_and(|o| c.starts_with(o))).then_some(c)
+            }
         }
     }
 }
@@ -494,14 +500,30 @@ pub fn resolve(binary: &Path) -> Result<Resolved, ElfError> {
 /// Like [`resolve`], but only inside `root`, a sysroot laid out like Debian's merged `/usr`
 /// (`cant build` unpacks pinned packages there): nothing is looked up on this machine. The
 /// interpreter is found at `<root>/usr/lib/…` for a `/lib/…` `PT_INTERP`, and
-/// `interpreter_literal` stays as written in the program. Files that resolve outside `root`
-/// (a symlink pointing out) count as missing.
-pub fn resolve_in(binary: &Path, root: &Path) -> Result<Resolved, ElfError> {
-    let root = std::fs::canonicalize(root).map_err(|source| ElfError::Io {
-        path: root.to_path_buf(),
-        source,
-    })?;
-    resolve_with(binary, &Search::Root(&root))
+/// `interpreter_literal` stays as written in the program.
+///
+/// `own`, if given, holds the program's own files (an unpacked release archive): a `RUNPATH`
+/// or `RPATH` entry that expands (`$ORIGIN`) inside it is searched there, as the loader
+/// would, and libraries found there count. Files that resolve outside `root` and `own` (a
+/// symlink pointing out) count as missing.
+pub fn resolve_in(binary: &Path, root: &Path, own: Option<&Path>) -> Result<Resolved, ElfError> {
+    let canonical = |p: &Path| {
+        std::fs::canonicalize(p).map_err(|source| ElfError::Io {
+            path: p.to_path_buf(),
+            source,
+        })
+    };
+    let root = canonical(root)?;
+    let own = own.map(canonical).transpose()?;
+    // Canonical, so its `$ORIGIN` compares with `own`.
+    let binary = canonical(binary)?;
+    resolve_with(
+        &binary,
+        &Search::Root {
+            root: &root,
+            own: own.as_deref(),
+        },
+    )
 }
 
 fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError> {
@@ -512,7 +534,7 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
         let placed = search.place(interp);
         out.interpreter = match search {
             Search::Host => Some(std::fs::canonicalize(&placed).unwrap_or(placed)),
-            Search::Root(_) => search.canonical(&placed),
+            Search::Root { .. } => search.canonical(&placed),
         };
         out.interpreter_literal = Some(PathBuf::from(interp));
     }
@@ -539,13 +561,13 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
         for e in &info.runpath {
             dirs.extend(expand_origin(e, &origin));
         }
-        if let Search::Root(root) = search {
-            // `$ORIGIN` entries are already inside the root; other absolute entries name
-            // directories of the target system.
+        if let Search::Root { root, own } = search {
+            // `$ORIGIN` entries are already inside the root or the program's own files;
+            // other absolute entries name directories of the target system.
             dirs = dirs
                 .into_iter()
                 .map(|d| {
-                    if d.starts_with(root) {
+                    if d.starts_with(root) || own.is_some_and(|o| d.starts_with(o)) {
                         d
                     } else {
                         search.place(&d.to_string_lossy())
@@ -584,7 +606,7 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
             }
             let canonical = match search {
                 Search::Host => std::fs::canonicalize(&found).unwrap_or_else(|_| found.clone()),
-                Search::Root(_) => match search.canonical(&found) {
+                Search::Root { .. } => match search.canonical(&found) {
                     Some(c) => c,
                     None => {
                         out.missing.push(name.clone());
@@ -622,7 +644,7 @@ mod tests {
 
         // Nothing there: nothing is found, and nothing comes from the host.
         std::fs::create_dir_all(&root).expect("mkdir");
-        let empty = resolve_in(&cat, &root).expect("resolve_in");
+        let empty = resolve_in(&cat, &root, None).expect("resolve_in");
         assert!(empty.interpreter.is_none(), "{empty:?}");
         assert!(
             !empty.missing.is_empty() && empty.libs.is_empty(),
@@ -641,7 +663,7 @@ mod tests {
             let name = found.file_name().expect("name");
             std::fs::copy(canonical, lib_dir.join(name)).expect("copy lib");
         }
-        let r = resolve_in(&cat, &root).expect("resolve_in");
+        let r = resolve_in(&cat, &root, None).expect("resolve_in");
         assert!(r.missing.is_empty(), "{r:?}");
         let canonical_root = std::fs::canonicalize(&root).expect("canonical");
         assert!(
@@ -659,7 +681,7 @@ mod tests {
         let name = first.file_name().expect("name");
         std::fs::remove_file(lib_dir.join(name)).expect("rm");
         std::os::unix::fs::symlink(first, lib_dir.join(name)).expect("symlink");
-        let r = resolve_in(&cat, &root).expect("resolve_in");
+        let r = resolve_in(&cat, &root, None).expect("resolve_in");
         assert!(
             r.missing.contains(&name.to_string_lossy().into_owned()),
             "{r:?}"
@@ -1073,7 +1095,7 @@ mod tests {
         std::os::unix::fs::symlink(&outside, root.join(format!("usr/lib/{t}/libout.so")))
             .expect("symlink");
 
-        let r = resolve_in(&prog, &root).expect("resolve_in");
+        let r = resolve_in(&prog, &root, None).expect("resolve_in");
         assert_eq!(r.missing, ["libgone.so", "libout.so"], "{r:?}");
         assert_eq!(
             r.interpreter.as_deref(),
@@ -1094,6 +1116,66 @@ mod tests {
         let expected: Vec<PathBuf> = expected.iter().map(|p| root.join(p)).collect();
         assert_eq!(r.libs, expected);
         assert_eq!(r.found.len(), 5, "{r:?}"); // every DT_NEEDED found, not the hwcaps one
+    }
+
+    #[test]
+    fn the_programs_own_files_are_searched_where_its_runpath_points() {
+        // An unpacked release archive (`own`) beside the sysroot, as `cant build` has them:
+        // the program finds `libhello` next to it through `$ORIGIN/../lib`; `libhello`
+        // finds `libsys` in the sysroot.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = std::fs::canonicalize(dir.path()).expect("canonical");
+        let (root, own) = (base.join("root"), base.join("own"));
+        let t = triplet(HOST);
+        let write = |p: PathBuf, s: Synth| {
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&p, s.build().bytes).expect("write");
+            p
+        };
+        let prog = write(
+            own.join("bin/prog"),
+            Synth {
+                needed: vec!["libhello.so.1", "libescape.so"],
+                runpath: Some("$ORIGIN/../lib"),
+                ..Synth::default()
+            },
+        );
+        write(
+            own.join("lib/libhello.so.1"),
+            Synth {
+                needed: vec!["libsys.so"],
+                ..Synth::default()
+            },
+        );
+        write(
+            root.join(format!("usr/lib/{t}/libsys.so")),
+            Synth::default(),
+        );
+        // A link from the program's files to outside both directories: missing.
+        let outside = write(base.join("elsewhere/libescape.so"), Synth::default());
+        std::os::unix::fs::symlink(&outside, own.join("lib/libescape.so")).expect("symlink");
+
+        let r = resolve_in(&prog, &root, Some(&own)).expect("resolve_in");
+        assert_eq!(r.missing, ["libescape.so"], "{r:?}");
+        assert_eq!(
+            r.libs,
+            [
+                own.join("lib/libhello.so.1"),
+                root.join(format!("usr/lib/{t}/libsys.so"))
+            ]
+        );
+        // A non-canonical path to the program works the same.
+        let roundabout = own.join("lib/../bin/prog");
+        let again = resolve_in(&roundabout, &root, Some(&own)).expect("resolve_in");
+        assert_eq!(again.libs, r.libs);
+
+        // Without `own`, the library next to the program is missing, as before.
+        let r = resolve_in(&prog, &root, None).expect("resolve_in");
+        assert_eq!(r.missing, ["libhello.so.1", "libescape.so"], "{r:?}");
+
+        // An `own` that doesn't exist is an error naming it.
+        let e = resolve_in(&prog, &root, Some(&base.join("gone"))).expect_err("gone");
+        assert!(e.to_string().contains("gone"), "{e}");
     }
 
     #[test]

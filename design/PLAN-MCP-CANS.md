@@ -1359,6 +1359,27 @@ CI green and docs):
   package provides, still fails clearly; tests and coverage for each; the 16 published recipes
   relock unchanged.
 
+  **Built 2026-12-13** (unreleased, part of 0.0.34), as planned (ADR "Release archives with
+  their own libraries"), with these differences:
+  - *Packing:* an ELF root inside an included path (a binary's `include` within its app
+    directory) wasn't treated as one: `cant pack` only knew roots equal to or outside an
+    `include`. Roots are now checked file by file (path components, not string prefixes).
+    Found by the integration test: libz was pinned but not packed.
+  - *Plain sources:* a plain or compressed source unpacks nothing, so it has no own files;
+    passing the empty directory failed `kubernetes-mcp-server`'s relock. Found by the relock
+    comparison, fixed before commit.
+  - *Tests:* the resolver test uses the existing synthetic ELF builder, not `cc`; the
+    integration test compiles with `cc` (a library beside the program through a soname link,
+    and a `dlopen`ed plugin that needs libz) and runs the plugin in the can.
+
+  *Checks:* all 16 published recipes relock identically with this `cant` and with 0.0.33
+  (`diff -r`, VM, arm64). End to end: llama.cpp's upstream `llama-b13171-bin-ubuntu-arm64`
+  archive by its release URL, `run = "llama-b13171/llama-completion"`,
+  `include = ["llama-b13171"]`, `GGML_BACKEND_PATH` pinning `armv8.2_1`, and the Qwen3
+  resource: locks in 21 s (7 Debian packages, none for llama.cpp's own libraries), builds in
+  20 s (72 files), and prints the same greedy text as native. Without `GGML_BACKEND_PATH` it
+  loads no backend (F7), as expected.
+
 - [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
   the existing CI.

@@ -1534,3 +1534,173 @@ fn a_python_mcp_server_is_locked_built_and_answers() {
     let text = mcp_tools(&mut child);
     assert!(text.contains("\"name\":\"fetch\""), "{text}");
 }
+
+/// Compiles C with this machine's `cc`; false (with a SKIP line) where there's none.
+fn cc(args: &[&str], cwd: &Path) -> bool {
+    match Command::new("cc").args(args).current_dir(cwd).output() {
+        Ok(o) if o.status.success() => true,
+        Ok(o) => panic!("cc {args:?}: {}", out(&o)),
+        Err(_) => {
+            eprintln!("SKIP: no cc");
+            false
+        }
+    }
+}
+
+/// An archive laid out like llama.cpp's releases: the program finds its own library next to
+/// it (`RUNPATH $ORIGIN/../lib`) through a soname link, and a plugin it loads with `dlopen`
+/// needs a system library the program doesn't. The lock pins that system library and nothing
+/// for the program's own; the can holds the plugin, the link as a copy, and the system library;
+/// and the plugin loads in the can.
+#[test]
+fn an_archive_with_libraries_beside_the_program_and_plugins() {
+    let Some(_) = debian_mirror() else {
+        eprintln!("SKIP: no strip for the local Debian mirror");
+        return;
+    };
+    // The mirror has this machine's libz through `strip`; the test program doesn't link it.
+    let Some(libz) = ["/usr/bin/strip", "/bin/strip"]
+        .iter()
+        .find_map(|s| cant_launch::resolve_libraries(&std::fs::canonicalize(s).ok()?).ok())
+        .and_then(|r| {
+            r.found
+                .into_iter()
+                .find(|(f, _)| f.file_name().is_some_and(|n| n == "libz.so.1"))
+        })
+        .map(|(f, _)| f)
+    else {
+        eprintln!("SKIP: this machine's strip doesn't use libz");
+        return;
+    };
+    let f = Fixture::new();
+    let src = f.root.join("src");
+    for d in ["bin", "lib/plugins"] {
+        std::fs::create_dir_all(src.join(d)).expect("mkdir");
+    }
+    f.file(
+        "hello.c",
+        b"#include <stdio.h>\nvoid hello(void) { puts(\"hello from libhello\"); }\n",
+    );
+    f.file(
+        "plug.c",
+        b"#include <stdio.h>\nvoid hello(void);\nconst char *zlibVersion(void);\n\
+          void plug(void) { hello(); printf(\"plugin: zlib %s\\n\", zlibVersion()); }\n",
+    );
+    f.file(
+        "prog.c",
+        b"#include <dlfcn.h>\n#include <stdio.h>\nvoid hello(void);\n\
+          int main(int argc, char **argv) {\n  hello();\n  if (argc < 2) return 0;\n\
+            void *h = dlopen(argv[1], RTLD_NOW);\n\
+            if (!h) { fprintf(stderr, \"%s\\n\", dlerror()); return 2; }\n\
+            ((void (*)(void))dlsym(h, \"plug\"))();\n  return 0;\n}\n",
+    );
+    let root = f.root.to_str().expect("utf8").to_string();
+    let libz = libz.to_str().expect("utf8");
+    if !cc(
+        &[
+            "-shared",
+            "-fPIC",
+            "-Wl,-soname,libhello.so.1",
+            "-o",
+            "src/lib/libhello.so.1",
+            "hello.c",
+        ],
+        &f.root,
+    ) {
+        return;
+    }
+    std::os::unix::fs::symlink("libhello.so.1", src.join("lib/libhello.so")).expect("symlink");
+    assert!(cc(
+        &[
+            "-shared",
+            "-fPIC",
+            "-o",
+            "src/lib/plugins/libplug.so",
+            "plug.c",
+            "-Lsrc/lib",
+            "-lhello",
+            libz,
+            "-Wl,--enable-new-dtags,-rpath,$ORIGIN/..",
+        ],
+        &f.root,
+    ));
+    assert!(cc(
+        &[
+            "-o",
+            "src/bin/prog",
+            "prog.c",
+            "-Lsrc/lib",
+            "-lhello",
+            "-Wl,--enable-new-dtags,-rpath,$ORIGIN/../lib",
+        ],
+        &f.root,
+    ));
+    f.file("src/bin/LICENSE", b"MIT\n");
+    // The archive keeps the link as a link.
+    let dist = f.root.join("dist");
+    std::fs::create_dir_all(&dist).expect("mkdir");
+    let archive = dist.join(format!("tool_Linux_{}.tar.gz", arch_name()));
+    let gz = flate2::write::GzEncoder::new(
+        std::fs::File::create(&archive).expect("create"),
+        flate2::Compression::fast(),
+    );
+    let mut b = tar::Builder::new(gz);
+    b.follow_symlinks(false);
+    b.append_dir_all("tool", &src).expect("append");
+    b.into_inner().expect("tar").finish().expect("gz");
+
+    let canfile = |include: &str| {
+        let path = f.root.join("Canfile");
+        std::fs::write(
+            &path,
+            format!(
+                "canfile_version = 0\nname = \"tool\"\nversion = \"1.0.0\"\n\
+                 description = \"a test tool\"\n\n[build]\nruntime = \"binary\"\n\
+                 url = \"file://{root}/dist/tool_Linux_{{arch}}.tar.gz\"\n\
+                 arch = {{ {} = \"{}\" }}\nrun = \"tool/bin/prog\"\n{include}\n\
+                 args = [\"$CAN/opt/can/tool/tool/lib/plugins/libplug.so\"]\n\n\
+                 [capabilities]\nnetwork = false\n",
+                oci_arch(),
+                arch_name()
+            ),
+        )
+        .expect("write");
+        path.to_str().expect("utf8").to_string()
+    };
+
+    // Without `include`, the program's own library isn't there: the lock says which.
+    let c = canfile("");
+    let o = f.cant(&["build", "--lock", &c]);
+    assert!(!o.status.success());
+    assert!(out(&o).contains("libhello.so.1"), "{}", out(&o));
+
+    let c = canfile("include = [\"tool/lib\"]");
+    let o = f.cant(&["build", "--lock", &c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let lock = std::fs::read_to_string(&c).expect("read");
+    assert!(
+        lock.contains("libz-so-1"),
+        "the plugin's libz is pinned: {lock}"
+    );
+    assert!(
+        !lock.contains("libhello"),
+        "the program's own isn't: {lock}"
+    );
+
+    let o = f.cant(&["build", &c, "-o", "tool.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let (tree, _) = tree_and_sbom(&f.root.join("tool.can"));
+    for p in [
+        "opt/can/tool/tool/lib/libhello.so.1",
+        "opt/can/tool/tool/lib/libhello.so",
+        "opt/can/tool/tool/lib/plugins/libplug.so",
+        "libz.so.1",
+    ] {
+        assert!(tree.contains(p), "{p}: {tree}");
+    }
+    let o = f.cant(&["run", f.root.join("tool.can").to_str().expect("utf8")]);
+    assert!(o.status.success(), "{}", out(&o));
+    let text = out(&o);
+    assert!(text.contains("hello from libhello"), "{text}");
+    assert!(text.contains("plugin: zlib "), "{text}");
+}

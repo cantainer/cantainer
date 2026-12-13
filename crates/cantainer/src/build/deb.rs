@@ -14,12 +14,10 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use super::archive::{LIMITS, Limits, normalize};
+use super::archive::{LIMITS, Limits, MAX_HOPS, link_target, normalize};
 
 /// Largest `.deb` read into memory.
 const MAX_DEB: u64 = 512 << 20;
-/// Most symlinks followed for one path.
-const MAX_HOPS: usize = 40;
 
 /// A package's files, unpacked into a scratch directory.
 #[derive(Debug)]
@@ -181,23 +179,7 @@ fn write_new(to: &Path, from: &mut impl Read, executable: bool) -> Result<(), St
 /// Joins a link target to the link's directory and normalizes it lexically, in merged form;
 /// None if it climbs above the root.
 fn follow(link: &str, target: &str) -> Option<String> {
-    let base: Vec<&str> = if target.starts_with('/') {
-        Vec::new()
-    } else {
-        link.rsplit_once('/')
-            .map_or(Vec::new(), |(dir, _)| dir.split('/').collect())
-    };
-    let mut parts: Vec<&str> = base;
-    for p in target.split('/') {
-        match p {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            p => parts.push(p),
-        }
-    }
-    Some(merged(&parts.join("/")))
+    link_target(link, target).map(|p| merged(&p))
 }
 
 impl Deb {

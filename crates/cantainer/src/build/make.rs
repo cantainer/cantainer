@@ -257,7 +257,7 @@ fn strip(
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
     let (_, exe) = debian::strip_tool(arch)?;
     let exe = tools.join(exe);
-    let r = cant_launch::resolve_libraries_in(&exe, tools).map_err(|e| e.to_string())?;
+    let r = cant_launch::resolve_libraries_in(&exe, tools, None).map_err(|e| e.to_string())?;
     let loader = match (&r.interpreter, r.missing.is_empty()) {
         (Some(l), true) => l.clone(),
         _ => {
@@ -499,7 +499,9 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
                         }
                     }
                 }
-                vec![elf]
+                let mut elfs = vec![elf];
+                elfs.extend(included_elfs(r, &dest, a)?);
+                elfs
             }
         };
         let libs = debian::lock(
@@ -507,6 +509,8 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
             &base,
             a,
             &elfs,
+            // A plain or compressed source unpacks nothing there: no own files.
+            dest.is_dir().then_some(dest.as_path()),
             None,
             &scratch.root.join(format!("libs-{a}")),
         )?;
@@ -519,6 +523,7 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
             &base,
             a,
             &[],
+            None,
             Some((&package, &path)),
             &scratch.root.join(format!("tools-{a}")),
         )?;
@@ -535,8 +540,39 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
     Ok(())
 }
 
-/// The program of one architecture, unpacked from its pinned source under `dest`, to read
-/// which libraries it needs.
+/// The ELF files under `build.include`, unpacked under `dest` with the program: programs and
+/// libraries (loaded with `dlopen` too) whose libraries the can needs. Each must be built for
+/// `arch`.
+fn included_elfs(r: &Recipe, dest: &Path, arch: &str) -> Result<Vec<PathBuf>, String> {
+    use std::io::Read as _;
+    let mut out = Vec::new();
+    for i in &r.canfile.build.include {
+        let at = dest.join(i);
+        let files = if at.is_dir() {
+            archive::walk(&at)?
+                .into_iter()
+                .map(|f| at.join(f))
+                .collect()
+        } else {
+            vec![at]
+        };
+        for f in files {
+            let mut magic = [0u8; 4];
+            let elf = std::fs::File::open(&f)
+                .and_then(|mut h| h.read_exact(&mut magic))
+                .is_ok()
+                && &magic == b"\x7fELF";
+            if elf {
+                check_elf(&f, arch).map_err(|e| format!("build.include: {e}"))?;
+                out.push(f);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The program of one architecture, unpacked from its pinned source under `dest` with
+/// `build.include`, to read which libraries they need.
 fn program_for_lock(
     r: &Recipe,
     lock: &canfile::Lock,
@@ -571,7 +607,7 @@ fn program_for_lock(
                     Ok(program)
                 }
                 kind => {
-                    archive::unpack(&got.path, kind, None, dest, |p| p == run)?;
+                    archive::unpack(&got.path, kind, None, dest, |p| binary::from_source(r, p))?;
                     let program = dest.join(run);
                     if !program.is_file() {
                         return Err(format!("the source has no `{run}` (build.run)"));
@@ -782,10 +818,18 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         .expect("a Canfile's entrypoint is in the can")
         .trim_start_matches('/');
     m.entrypoint.path = staged.root.join(rest).to_string_lossy().into_owned();
-    // Native extensions need their libraries in the can too, not only the interpreter's.
+    // Native extensions need their libraries in the can too, not only the interpreter's; so
+    // do a binary's included programs and libraries (`dlopen`ed plugins among them).
     let elf_roots = match r.runtime {
         Runtime::Python { .. } => vec![staged.app.to_string_lossy().into_owned()],
-        _ => Vec::new(),
+        Runtime::Binary => r
+            .canfile
+            .build
+            .include
+            .iter()
+            .map(|i| staged.app.join(i).to_string_lossy().into_owned())
+            .collect(),
+        Runtime::Node { .. } => Vec::new(),
     };
     m.pack = Some(cant_manifest::PackSpec {
         include,

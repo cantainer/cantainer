@@ -194,7 +194,7 @@ impl Files {
     /// The program's or a library's closure.
     fn closure(&mut self, elf: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
         let r = match &self.sysroot {
-            Some(root) => cant_launch::resolve_libraries_in(elf, root),
+            Some(root) => cant_launch::resolve_libraries_in(elf, root, self.stage_root.as_deref()),
             None => cant_launch::resolve_libraries(elf),
         }
         .map_err(|e| Error::Invalid(vec![e.to_string()]))?;
@@ -235,8 +235,14 @@ impl Files {
         }
     }
 
-    /// Everything under `path`, following symlinks; ELF files' libraries too if `elf`.
-    fn include(&mut self, path: &Path, elf: bool, budget: &mut usize) -> Result<(), Error> {
+    /// Everything under `path`, following symlinks; the libraries of ELF files under one of
+    /// `elf_roots` too.
+    fn include(
+        &mut self,
+        path: &Path,
+        elf_roots: &[PathBuf],
+        budget: &mut usize,
+    ) -> Result<(), Error> {
         let meta = std::fs::metadata(path).map_err(|e| Error::Io {
             path: path.to_path_buf(),
             source: e,
@@ -252,7 +258,7 @@ impl Files {
                 .collect();
             names.sort();
             for n in names {
-                self.include(&path.join(n), elf, budget)?;
+                self.include(&path.join(n), elf_roots, budget)?;
             }
             return Ok(());
         }
@@ -269,7 +275,7 @@ impl Files {
         *budget -= 1;
         let executable = meta.permissions().mode() & 0o111 != 0;
         self.add(path, path, if executable { "0755" } else { "0644" })?;
-        if elf && is_elf(path) {
+        if elf_roots.iter().any(|r| path.starts_with(r)) && is_elf(path) {
             // Best effort: helpers with missing libraries are noted, not fatal.
             if let Err(e) = self.closure(path) {
                 self.notes.push(e.to_string());
@@ -429,16 +435,15 @@ pub fn pack_with(
     let program_rel = files.rel(&program)?;
     let launch = files.closure(&canonical)?;
     let mut budget = MAX_INCLUDED;
+    // An ELF root may be an included path, inside one (a binary's `include` within its app
+    // directory), or outside them all.
+    let elf_roots: Vec<PathBuf> = pack.elf_roots.iter().map(PathBuf::from).collect();
     for raw in &pack.include {
-        files.include(
-            Path::new(raw),
-            pack.elf_roots.iter().any(|r| raw.starts_with(r.as_str())),
-            &mut budget,
-        )?;
+        files.include(Path::new(raw), &elf_roots, &mut budget)?;
     }
-    for raw in &pack.elf_roots {
-        if !pack.include.iter().any(|i| raw.starts_with(i.as_str())) {
-            files.include(Path::new(raw), true, &mut budget)?;
+    for root in &elf_roots {
+        if !pack.include.iter().any(|i| root.starts_with(i)) {
+            files.include(root, &elf_roots, &mut budget)?;
         }
     }
 

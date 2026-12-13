@@ -1,8 +1,12 @@
 //! Unpacking release archives for `cant build`, carefully: an archive is untrusted input even
 //! when its hash is pinned (the hash says it's the file upstream published, not that upstream
 //! is careful). Only regular files are written, only under the destination, only with plain
-//! modes; links, devices and paths that leave the destination are refused or skipped.
+//! modes; devices and paths that leave the destination are refused or skipped. A wanted link
+//! (a soname link such as `libx.so -> libx.so.1`) is written as a copy of the unpacked file it
+//! ends at; a link that leaves the archive, loops, or ends at a directory, a missing member or
+//! one that isn't unpacked is refused.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -88,6 +92,31 @@ fn decompress<'a>(c: Compression, r: impl Read + 'a) -> Result<Box<dyn Read + 'a
     })
 }
 
+/// Most links followed for one path.
+pub(crate) const MAX_HOPS: usize = 40;
+
+/// Where a link written at `link` (a relative path) with `target` points, as a relative path:
+/// a relative target from the link's directory, an absolute one from the top. `None` if it
+/// climbs above the top.
+pub(crate) fn link_target(link: &str, target: &str) -> Option<String> {
+    let mut parts: Vec<&str> = if target.starts_with('/') {
+        Vec::new()
+    } else {
+        link.rsplit_once('/')
+            .map_or(Vec::new(), |(dir, _)| dir.split('/').collect())
+    };
+    for p in target.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            p => parts.push(p),
+        }
+    }
+    Some(parts.join("/"))
+}
+
 /// What [`unpack`] wrote and what it left out.
 #[derive(Debug, Default)]
 pub struct Unpacked {
@@ -124,6 +153,7 @@ fn unpack_with(
         limits,
         total: 0,
         unpacked: Unpacked::default(),
+        members: BTreeMap::new(),
     };
     match kind {
         Kind::Tar(c) => unpack_tar(&mut out, c, &wanted)?,
@@ -132,7 +162,22 @@ fn unpack_with(
             return Err(format!("{} is not an archive", archive.display()));
         }
     }
+    out.links(&wanted)?;
     Ok(out.unpacked)
+}
+
+/// A member of the archive, by its (stripped) path.
+#[derive(Debug, Clone)]
+enum Member {
+    File {
+        written: bool,
+        executable: bool,
+    },
+    Dir,
+    /// A symbolic link's target as written.
+    Symlink(String),
+    /// A hard link's target: an archive path, `None` if it isn't one this unpacking sees.
+    HardLink(Option<String>),
 }
 
 /// Where an archive's members go, and what has been written so far.
@@ -143,6 +188,7 @@ struct Out<'a> {
     limits: Limits,
     total: u64,
     unpacked: Unpacked,
+    members: BTreeMap<String, Member>,
 }
 
 impl Out<'_> {
@@ -150,8 +196,9 @@ impl Out<'_> {
         format!("{}: {e}", self.archive.display())
     }
 
-    /// The relative path a member named `raw` is written to, or `None` to leave it out.
-    fn path(&self, raw: &Path, wanted: &impl Fn(&str) -> bool) -> Result<Option<String>, String> {
+    /// The relative path a member named `raw` is written to, or `None` if it's outside the
+    /// stripped top directory.
+    fn path(&self, raw: &Path) -> Result<Option<String>, String> {
         let Some(path) = normalize(raw) else {
             return Err(self.err(format!(
                 "the member `{}` would leave the destination",
@@ -165,12 +212,86 @@ impl Out<'_> {
             },
             None => path,
         };
-        Ok((!path.is_empty() && wanted(&path)).then_some(path))
+        Ok((!path.is_empty()).then_some(path))
     }
 
-    fn link(&self, path: &str) -> String {
+    /// Remembers a member (wanted or not): links are resolved through all of them.
+    fn record(&mut self, path: String, m: Member) -> Result<(), String> {
+        // Members, wanted or not: ten times the files that may be written.
+        if self.members.len() >= self.limits.files.saturating_mul(10) {
+            return Err(self.err("has too many members"));
+        }
+        self.members.insert(path, m);
+        Ok(())
+    }
+
+    /// Writes every wanted link as a copy of the unpacked file it ends at.
+    fn links(&mut self, wanted: &impl Fn(&str) -> bool) -> Result<(), String> {
+        let links: Vec<String> = self
+            .members
+            .iter()
+            .filter(|(p, m)| {
+                matches!(m, Member::Symlink(_) | Member::HardLink(_)) && wanted(p.as_str())
+            })
+            .map(|(p, _)| p.clone())
+            .collect();
+        for link in links {
+            let (at, executable) = self.end_of(&link)?;
+            let from = self.dest.join(&at);
+            let (size, mut f) = std::fs::File::open(&from)
+                .and_then(|f| Ok((f.metadata()?.len(), f)))
+                .map_err(|e| format!("{}: {e}", from.display()))?;
+            self.file(link, size, executable, &mut f)?;
+        }
+        Ok(())
+    }
+
+    /// The unpacked file a link ends at, and whether it's executable.
+    fn end_of(&self, link: &str) -> Result<(String, bool), String> {
+        let mut at = link.to_string();
+        for _ in 0..MAX_HOPS {
+            at = match self.members.get(&at) {
+                Some(Member::Symlink(t)) => (!t.starts_with('/'))
+                    .then(|| link_target(&at, t))
+                    .flatten()
+                    .ok_or_else(|| {
+                        self.err(format!("`{link}` links to `{t}`, outside the archive"))
+                    })?,
+                Some(Member::HardLink(t)) => t.clone().ok_or_else(|| {
+                    self.err(format!(
+                        "`{link}` is a hard link to a file outside the archive"
+                    ))
+                })?,
+                Some(Member::File {
+                    written: true,
+                    executable,
+                }) => return Ok((at, *executable)),
+                Some(Member::File { written: false, .. }) => {
+                    return Err(self.err(format!(
+                        "`{link}` links to `{at}`, which isn't unpacked (add it to build.include)"
+                    )));
+                }
+                Some(Member::Dir) => return Err(self.dir_link(link, &at)),
+                None if self
+                    .members
+                    .keys()
+                    .any(|k| k.starts_with(&format!("{at}/"))) =>
+                {
+                    return Err(self.dir_link(link, &at));
+                }
+                None => {
+                    return Err(self.err(format!(
+                        "`{link}` links to `{at}`, which isn't in the archive"
+                    )));
+                }
+            };
+        }
+        Err(self.err(format!("`{link}`: too many levels of links")))
+    }
+
+    fn dir_link(&self, link: &str, at: &str) -> String {
         self.err(format!(
-            "`{path}` is a link; links in a can's sources aren't supported"
+            "`{link}` links to the directory `{at}`; links to directories aren't supported"
         ))
     }
 
@@ -217,27 +338,55 @@ fn unpack_tar(
     for entry in tar.entries().map_err(|e| out.err(e))? {
         let mut entry = entry.map_err(|e| out.err(e))?;
         let raw = entry.path().map_err(|e| out.err(e))?.into_owned();
-        let Some(path) = out.path(&raw, wanted)? else {
+        let Some(path) = out.path(&raw)? else {
             continue;
         };
         let kind = entry.header().entry_type();
         if kind.is_dir() {
-            continue; // directories are made for the files in them
+            // Directories are made for the files in them.
+            out.record(path, Member::Dir)?;
+            continue;
+        }
+        if kind.is_symlink() || kind.is_hard_link() {
+            let target = entry
+                .link_name()
+                .map_err(|e| out.err(e))?
+                .ok_or_else(|| out.err(format!("`{path}` is a link without a target")))?
+                .into_owned();
+            let m = if kind.is_symlink() {
+                Member::Symlink(target.to_string_lossy().into_owned())
+            } else {
+                Member::HardLink(out.path(&target).ok().flatten())
+            };
+            out.record(path, m)?;
+            continue;
         }
         // A GNU sparse file is a regular file with holes; the reader fills them in.
         if !kind.is_file() && !kind.is_gnu_sparse() {
-            if kind.is_symlink() || kind.is_hard_link() {
-                return Err(out.link(&path));
+            if wanted(&path) {
+                out.skip(&path);
             }
-            out.skip(&path);
             continue;
         }
         let size = entry.size();
         let executable = entry.header().mode().unwrap_or(0) & 0o111 != 0;
-        out.file(path, size, executable, &mut entry)?;
+        let written = wanted(&path);
+        if written {
+            out.file(path.clone(), size, executable, &mut entry)?;
+        }
+        out.record(
+            path,
+            Member::File {
+                written,
+                executable,
+            },
+        )?;
     }
     Ok(())
 }
+
+/// The longest link target read from a zip member (Linux's `PATH_MAX`).
+const MAX_LINK_TARGET: u64 = 4096;
 
 /// The largest LZMA dictionary a zip member may ask for (the decoder allocates it).
 const MAX_LZMA_DICT: u32 = 1 << 30;
@@ -250,18 +399,30 @@ fn unpack_zip(out: &mut Out<'_>, wanted: &impl Fn(&str) -> bool) -> Result<(), S
         // Raw: the members are decompressed here, each checked against its CRC-32.
         let mut member = zip.by_index_raw(i).map_err(|e| out.err(e))?;
         let raw = member.name().map_err(|e| out.err(e))?.into_owned();
-        let Some(path) = out.path(Path::new(&raw), wanted)? else {
+        let Some(path) = out.path(Path::new(&raw))? else {
             continue;
         };
         if member.is_dir() {
+            out.record(path, Member::Dir)?;
             continue;
         }
-        if member.is_symlink() {
-            return Err(out.link(&path));
-        }
+        let link = member.is_symlink();
         let mode = member.unix_mode().unwrap_or(0);
-        if !matches!(mode & 0o170_000, 0 | 0o100_000) {
-            out.skip(&path);
+        if !link && !matches!(mode & 0o170_000, 0 | 0o100_000) {
+            if wanted(&path) {
+                out.skip(&path);
+            }
+            continue;
+        }
+        let executable = mode & 0o111 != 0;
+        if !link && !wanted(&path) {
+            out.record(
+                path,
+                Member::File {
+                    written: false,
+                    executable,
+                },
+            )?;
             continue;
         }
         if member.encrypted() {
@@ -289,10 +450,25 @@ fn unpack_zip(out: &mut Out<'_>, wanted: &impl Fn(&str) -> bool) -> Result<(), S
             inner: data,
             hasher: crc32fast::Hasher::new(),
         };
-        out.file(path.clone(), size, mode & 0o111 != 0, &mut checked)?;
+        let m = if link {
+            // A zip symlink's data is its target.
+            let mut target = Vec::new();
+            (&mut checked)
+                .take(MAX_LINK_TARGET)
+                .read_to_end(&mut target)
+                .map_err(|e| out.err(format!("`{path}`: {e}")))?;
+            Member::Symlink(String::from_utf8_lossy(&target).into_owned())
+        } else {
+            out.file(path.clone(), size, executable, &mut checked)?;
+            Member::File {
+                written: true,
+                executable,
+            }
+        };
         if checked.hasher.finalize() != crc {
             return Err(out.err(format!("`{path}` doesn't match its CRC-32")));
         }
+        out.record(path, m)?;
     }
     Ok(())
 }
@@ -410,13 +586,25 @@ pub(crate) mod tests {
     use super::*;
 
     /// A `.tar.gz` with the given members: (path, mode, contents), or a symlink when the
-    /// contents start with `->`.
+    /// contents start with `->`, a hard link when they start with `=>`, a directory when the
+    /// path ends with `/`.
     pub fn tar_gz(members: &[(&str, u32, &[u8])]) -> Vec<u8> {
         let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         let mut b = tar::Builder::new(gz);
         for (path, mode, data) in members {
             let mut h = tar::Header::new_gnu();
-            if let Some(target) = data.strip_prefix(b"->") {
+            if path.ends_with('/') {
+                h.set_entry_type(tar::EntryType::Directory);
+                h.set_size(0);
+                h.set_mode(*mode);
+                b.append_data(&mut h, path, std::io::empty()).expect("dir");
+            } else if let Some(target) = data.strip_prefix(b"=>") {
+                h.set_entry_type(tar::EntryType::Link);
+                h.set_size(0);
+                h.set_mode(*mode);
+                b.append_link(&mut h, path, std::str::from_utf8(target).expect("utf8"))
+                    .expect("hard link");
+            } else if let Some(target) = data.strip_prefix(b"->") {
                 h.set_entry_type(tar::EntryType::Symlink);
                 h.set_size(0);
                 h.set_mode(*mode);
@@ -481,7 +669,115 @@ pub(crate) mod tests {
         std::fs::write(&a, tar_gz(&[("tool", 0o755, b"->/etc/passwd")])).expect("write");
         let e =
             unpack(&a, Kind::Tar(Compression::Gzip), None, &dest, |_| true).expect_err("refused");
-        assert!(e.contains("is a link"), "{e}");
+        assert!(e.contains("`tool` links to `/etc/passwd`, outside"), "{e}");
+    }
+
+    #[test]
+    fn wanted_links_become_copies_of_the_files_they_end_at() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = dir.path().join("a.tar.gz");
+        std::fs::write(
+            &a,
+            tar_gz(&[
+                ("top/lib/", 0o755, b""),
+                // A link before its target, a chain, a hard link, an absolute-looking
+                // directory part that stays inside.
+                ("top/lib/libx.so", 0o777, b"->libx.so.1"),
+                ("top/lib/libx.so.1", 0o777, b"->libx.so.1.2.3"),
+                ("top/lib/libx.so.1.2.3", 0o755, b"\x7fELF x"),
+                ("top/bin/tool", 0o755, b"#!tool"),
+                ("top/bin/tool-alias", 0o755, b"=>top/bin/tool"),
+                ("top/bin/lib-link", 0o777, b"->./../lib/./libx.so"),
+                // Not wanted: neither written nor resolved.
+                ("top/other/ln", 0o777, b"->/etc/passwd"),
+            ]),
+        )
+        .expect("write");
+        let dest = dir.path().join("out");
+        let u = unpack(&a, Kind::Tar(Compression::Gzip), Some("top"), &dest, |p| {
+            !p.starts_with("other/")
+        })
+        .expect("unpack");
+        assert_eq!(
+            u.files,
+            [
+                "lib/libx.so.1.2.3",
+                "bin/tool",
+                // The links, in path order.
+                "bin/lib-link",
+                "bin/tool-alias",
+                "lib/libx.so",
+                "lib/libx.so.1",
+            ]
+        );
+        use std::os::unix::fs::PermissionsExt;
+        for (p, bytes) in [
+            ("lib/libx.so", &b"\x7fELF x"[..]),
+            ("lib/libx.so.1", b"\x7fELF x"),
+            ("bin/lib-link", b"\x7fELF x"),
+            ("bin/tool-alias", b"#!tool"),
+        ] {
+            let at = dest.join(p);
+            let meta = std::fs::symlink_metadata(&at).expect("meta");
+            assert!(meta.is_file(), "{p} is a regular file, not a link");
+            assert_eq!(meta.permissions().mode() & 0o777, 0o755, "{p}");
+            assert_eq!(std::fs::read(&at).expect("read"), bytes, "{p}");
+        }
+        assert!(!dest.join("other").exists());
+    }
+
+    #[test]
+    fn links_that_leave_loop_or_miss_are_refused_naming_them() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let refused = |members: &[(&str, u32, &[u8])], strip: Option<&str>, want: &str| {
+            let a = dir.path().join("a.tar.gz");
+            std::fs::write(&a, tar_gz(members)).expect("write");
+            let dest = dir.path().join(format!("out-{}", want.len()));
+            let wanted = |p: &str| !p.starts_with("unwanted/");
+            let e = unpack(&a, Kind::Tar(Compression::Gzip), strip, &dest, wanted).expect_err(want);
+            assert!(e.contains(want), "{e}: {want}");
+        };
+        refused(
+            &[("top/ln", 0o777, b"->../../etc/passwd")],
+            Some("top"),
+            "`ln` links to `../../etc/passwd`, outside the archive",
+        );
+        // Out of the stripped top directory is out of the archive too.
+        refused(
+            &[("top/ln", 0o777, b"->../x"), ("x", 0o644, b"x")],
+            Some("top"),
+            "`ln` links to `../x`, outside the archive",
+        );
+        refused(
+            &[("top/ln", 0o777, b"=>x"), ("x", 0o644, b"x")],
+            Some("top"),
+            "`ln` is a hard link to a file outside the archive",
+        );
+        refused(
+            &[("a", 0o777, b"->b"), ("b", 0o777, b"->a")],
+            None,
+            "`a`: too many levels of links",
+        );
+        refused(
+            &[("ln", 0o777, b"->d"), ("d/", 0o755, b"")],
+            None,
+            "`ln` links to the directory `d`",
+        );
+        refused(
+            &[("ln", 0o777, b"->e"), ("e/f", 0o644, b"f")],
+            None,
+            "`ln` links to the directory `e`",
+        );
+        refused(
+            &[("ln", 0o777, b"->gone")],
+            None,
+            "`ln` links to `gone`, which isn't in the archive",
+        );
+        refused(
+            &[("ln", 0o777, b"->unwanted/f"), ("unwanted/f", 0o644, b"f")],
+            None,
+            "`ln` links to `unwanted/f`, which isn't unpacked (add it to build.include)",
+        );
     }
 
     #[test]
@@ -517,6 +813,21 @@ pub(crate) mod tests {
         )
         .expect_err("files");
         assert!(e.contains("too large to unpack"), "{e}");
+        // Members that aren't written count too, up to ten times the files.
+        let dirs: Vec<String> = (0..11).map(|i| format!("d{i}/")).collect();
+        let members: Vec<(&str, u32, &[u8])> =
+            dirs.iter().map(|d| (d.as_str(), 0o755, &b""[..])).collect();
+        std::fs::write(&a, tar_gz(&members)).expect("write");
+        let e = unpack_with(
+            &a,
+            Kind::Tar(Compression::Gzip),
+            None,
+            &dir.path().join("o3"),
+            |_| true,
+            one,
+        )
+        .expect_err("members");
+        assert!(e.contains("has too many members"), "{e}");
     }
 
     #[test]
@@ -856,7 +1167,7 @@ pub(crate) mod tests {
         let a = dir.path().join("a.zip");
         std::fs::write(&a, zip(members)).expect("write");
         let r = unpack(&a, Kind::Zip, None, &dir.path().join("out"), |p| {
-            p != "skip/me"
+            !p.starts_with("skip/")
         });
         (dir, r)
     }
@@ -874,12 +1185,19 @@ pub(crate) mod tests {
         members.push(zip_file("bin/tool", 0o100_755, 8, b"\x7fELF"));
         members.push(zip_file("bin/", 0o40_755, 0, b""));
         members.push(zip_file("skip/me", 0o100_644, 0, b"x"));
+        members.push(zip_file("skip/fifo", 0o10_644, 0, b""));
         members.push(zip_file("fifo", 0o10_644, 0, b""));
+        // A link (deflated, as zip tools store them), a copy of its target.
+        members.push(zip_file("bin/alias", 0o120_777, 8, b"tool"));
         let (dir, r) = unzip(&members);
         let u = r.expect("unzip");
         let mut want = names.clone();
-        want.push("bin/tool".into());
+        want.extend(["bin/tool".into(), "bin/alias".into()]);
         assert_eq!(u.files, want);
+        assert_eq!(
+            std::fs::read(dir.path().join("out/bin/alias")).expect("read"),
+            b"\x7fELF"
+        );
         assert_eq!(u.notes, ["skipped `fifo` (not a regular file)"]);
         let out = dir.path().join("out");
         for n in &names {
@@ -919,7 +1237,15 @@ pub(crate) mod tests {
             zip_file("../a", 0o100_644, 0, b"x"),
             "would leave the destination",
         );
-        refused(zip_file("ln", 0o120_777, 0, b"/etc/passwd"), "is a link");
+        refused(
+            zip_file("ln", 0o120_777, 0, b"/etc/passwd"),
+            "`ln` links to `/etc/passwd`, outside the archive",
+        );
+        let bad_link_crc = ZipMember {
+            crc: 1,
+            ..zip_file("ln", 0o120_777, 8, b"target")
+        };
+        refused(bad_link_crc, "doesn't match its CRC-32");
         refused(zip_file("a", 0o100_644, 98, b"x"), "isn't supported");
         refused(
             ZipMember {

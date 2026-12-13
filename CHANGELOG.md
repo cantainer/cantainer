@@ -14,6 +14,16 @@ Security-relevant changes are listed under **Security**.
   or datasets, for any preset. Each is checked against the SHA-256 the Canfile names, pinned in
   `[lock.resources]`, placed byte for byte (never stripped), listed in the SBOM, and may be up to
   64 GiB; a large file that doesn't compress is its own layer, shared by every can that uses it.
+- `cant build`, `binary` preset: release archives that ship libraries next to the program
+  (`RUNPATH $ORIGIN…`, as llama.cpp's do) and soname links. A link `run` or `include` asks
+  for is written as a copy of the file it ends at (links leaving the archive, looping or
+  ending at a directory are refused), and every ELF file under `include` (plugins loaded with
+  `dlopen` too) gets its system libraries pinned and packed.
+
+### Changed
+
+- `cant_launch::resolve_libraries_in` takes the program's own directory, searched where its
+  `RUNPATH` points.
 
 ### Fixed
 
