@@ -1311,7 +1311,7 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant push DIR HOST/NAME:TAG [--tag TAG]...` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each `--tag` points another tag of the same repository at the same can, one request each (`ghcr.io/you/grep:3.11 --tag 3 --tag latest`). It refuses a can whose SBOM marks a package copyleft (GPL, LGPL, MPL…) without saying where its source is; `cant build` points to every such source. |
 | `cant run HOST/NAME:TAG ARGS...` | Runs a can from a registry: pulls it the first time (below), checks that your trust policy still accepts its signature and that you [approved](#approval) it, then runs it. `HOST/NAME@sha256:…` pins a digest. |
 | `canx REF ARGS...` | The same, by its reference or a short name (below). |
-| `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it, without running it: to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. With `--sources`, it also downloads the sources the can's SBOM points to (the Debian source packages of its libraries, its runtime's sources, copyleft Go modules), each checked against its SHA-256, into `./NAME-VERSION-sources`. |
+| `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it, without running it: to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. With `--sources`, it also downloads the sources the can's SBOM points to (the Debian source packages of its libraries, its runtime's sources, copyleft Go modules and npm or PyPI packages), each checked against its SHA-256, into `./NAME-VERSION-sources`. |
 | `cant approve REF` / `cant revoke REF` | Approves what a can asks for (pulling it first if needed), or forgets the approval for its repository. |
 | `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time) and which of its packages are under a copyleft license, then the manifest, the program, the bundled loader and the capabilities. Never downloads: `cant pull` first. |
 | `cant gc [--dry-run] [--now]` | Removes what the store no longer needs; see [Cleaning up](#cleaning-up). |
@@ -2251,7 +2251,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.29.*
+*Generated from `cant --help`, cant 0.0.30.*
 
 
 ---
@@ -2730,8 +2730,8 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.source.<arch>]` | `url` and `sha256` of the `url` source, per architecture. |
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |
 | `[lock.program_source]` | `url` (with the version filled in) and `sha256` of `source_url`, when one is given. |
-| `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
-| `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. |
+| `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, `source` for a copyleft package (its tarball's `url` and `sha256`, which the SBOM points to; not passed to npm), and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
+| `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. A copyleft wheel also has `source`: its source distribution on PyPI (`url`, `sha256`, checked against what PyPI lists), or the wheel itself when it is pure Python and PyPI has none; the SBOM points to it. A compiled copyleft wheel without a source distribution can't be locked. |
 | `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org), `sha256`, and `source`, its source package as `<name>_<version>`. None for a static program. See §4.4. |
 | `[lock.sources."<name>_<version>"]` | Where the source of each Debian source package the can ships is: `files`, a list of `url` (on the same snapshot) and `sha256`, from the snapshot's `Sources` index. The SBOM points to them; they aren't copied into the can. |
 | `[lock.tools.<arch>.<package>]` | The same for the tools a build runs: `binutils-<triplet>` (`strip`) and its libraries. |
@@ -5269,7 +5269,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.29.*
+*Generated from `cant approve --help`, cant 0.0.30.*
 
 
 ---
@@ -5302,7 +5302,7 @@ cant build [OPTIONS] <CANFILE>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.29.*
+*Generated from `cant build --help`, cant 0.0.30.*
 
 
 ---
@@ -5326,7 +5326,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.29.*
+*Generated from `cant check --help`, cant 0.0.30.*
 
 
 ---
@@ -5356,7 +5356,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.29.*
+*Generated from `cant completions --help`, cant 0.0.30.*
 
 
 ---
@@ -5386,7 +5386,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.29.*
+*Generated from `cant diff --help`, cant 0.0.30.*
 
 
 ---
@@ -5412,7 +5412,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.29.*
+*Generated from `cant gc --help`, cant 0.0.30.*
 
 
 ---
@@ -5442,7 +5442,7 @@ cant inspect <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.29.*
+*Generated from `cant inspect --help`, cant 0.0.30.*
 
 
 ---
@@ -5469,7 +5469,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.29.*
+*Generated from `cant install --help`, cant 0.0.30.*
 
 
 ---
@@ -5499,7 +5499,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.29.*
+*Generated from `cant keep --help`, cant 0.0.30.*
 
 
 ---
@@ -5523,7 +5523,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.29.*
+*Generated from `cant list --help`, cant 0.0.30.*
 
 
 ---
@@ -5553,7 +5553,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.29.*
+*Generated from `cant log --help`, cant 0.0.30.*
 
 
 ---
@@ -5584,7 +5584,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.29.*
+*Generated from `cant merge --help`, cant 0.0.30.*
 
 
 ---
@@ -5615,7 +5615,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.29.*
+*Generated from `cant new --help`, cant 0.0.30.*
 
 
 ---
@@ -5646,7 +5646,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.29.*
+*Generated from `cant pack --help`, cant 0.0.30.*
 
 
 ---
@@ -5674,7 +5674,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.29.*
+*Generated from `cant proxy --help`, cant 0.0.30.*
 
 
 ---
@@ -5706,7 +5706,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.29.*
+*Generated from `cant pull --help`, cant 0.0.30.*
 
 
 ---
@@ -5739,7 +5739,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.29.*
+*Generated from `cant push --help`, cant 0.0.30.*
 
 
 ---
@@ -5770,7 +5770,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.29.*
+*Generated from `cant revert --help`, cant 0.0.30.*
 
 
 ---
@@ -5800,7 +5800,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.29.*
+*Generated from `cant revoke --help`, cant 0.0.30.*
 
 
 ---
@@ -5830,7 +5830,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.29.*
+*Generated from `cant rm --help`, cant 0.0.30.*
 
 
 ---
@@ -5867,7 +5867,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.29.*
+*Generated from `cant run --help`, cant 0.0.30.*
 
 
 ---
@@ -5893,7 +5893,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.29.*
+*Generated from `cant setup apparmor --help`, cant 0.0.30.*
 
 
 ---
@@ -5923,7 +5923,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.29.*
+*Generated from `cant setup --help`, cant 0.0.30.*
 
 
 ---
@@ -5953,7 +5953,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.29.*
+*Generated from `cant show --help`, cant 0.0.30.*
 
 
 ---
@@ -5983,7 +5983,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.29.*
+*Generated from `cant verify --help`, cant 0.0.30.*
 
 
 ---
@@ -6021,7 +6021,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.29.*
+*Generated from `cant x --help`, cant 0.0.30.*
 
 
 ---
@@ -6062,4 +6062,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.29.*
+*Generated from `canx --help`, cant 0.0.30.*

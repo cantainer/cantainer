@@ -2620,11 +2620,11 @@ be written in the Canfile, where a reviewer sees it.</p>
 </tr>
 <tr>
 <td><code>[lock.npm."&lt;path&gt;"]</code></td>
-<td>One table per package in the tree, keyed by its <code>node_modules/…</code> path: <code>version</code>, <code>resolved</code> (https only), <code>integrity</code> (sha512 only), <code>license</code>, and what <code>npm ci</code> needs to rebuild the tree, spelled as npm spells them: <code>dependencies</code>, <code>optionalDependencies</code>, <code>peerDependencies</code>, <code>peerDependenciesMeta</code>, <code>optional</code>, <code>peer</code>, <code>os</code>, <code>cpu</code>, <code>bin</code>. Dependency maps are written as sub-tables (<code>[lock.npm."node_modules/x".dependencies]</code>). Keys outside <code>node_modules</code>, links and non-https sources are refused.</td>
+<td>One table per package in the tree, keyed by its <code>node_modules/…</code> path: <code>version</code>, <code>resolved</code> (https only), <code>integrity</code> (sha512 only), <code>license</code>, <code>source</code> for a copyleft package (its tarball's <code>url</code> and <code>sha256</code>, which the SBOM points to; not passed to npm), and what <code>npm ci</code> needs to rebuild the tree, spelled as npm spells them: <code>dependencies</code>, <code>optionalDependencies</code>, <code>peerDependencies</code>, <code>peerDependenciesMeta</code>, <code>optional</code>, <code>peer</code>, <code>os</code>, <code>cpu</code>, <code>bin</code>. Dependency maps are written as sub-tables (<code>[lock.npm."node_modules/x".dependencies]</code>). Keys outside <code>node_modules</code>, links and non-https sources are refused.</td>
 </tr>
 <tr>
 <td><code>[lock.pypi.&lt;arch&gt;."&lt;name&gt;"]</code></td>
-<td>One table per wheel of the tree, per architecture (native wheels differ): <code>version</code>, <code>url</code> (https only), <code>sha256</code>, <code>license</code> (the package's SPDX expression, when it gives one). Wheels only, never source distributions.</td>
+<td>One table per wheel of the tree, per architecture (native wheels differ): <code>version</code>, <code>url</code> (https only), <code>sha256</code>, <code>license</code> (the package's SPDX expression, when it gives one). Wheels only, never source distributions. A copyleft wheel also has <code>source</code>: its source distribution on PyPI (<code>url</code>, <code>sha256</code>, checked against what PyPI lists), or the wheel itself when it is pure Python and PyPI has none; the SBOM points to it. A compiled copyleft wheel without a source distribution can't be locked.</td>
 </tr>
 <tr>
 <td><code>[lock.libs.&lt;arch&gt;.&lt;package&gt;]</code></td>
