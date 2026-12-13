@@ -86,9 +86,51 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `source_url` | no | `binary` only: where the program's source is, an https URL to an archive (`{version}` is replaced), pinned in the lock. The SBOM points to it; set it when `spdx` is a copyleft license, or `cant push` refuses the can. |
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
+| `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.
+
+### 3.2.1 Resources: `[[build.resources]]`
+
+A resource is a file the program needs but its source doesn't contain: a model's weights next to
+an inference engine, a dictionary, a dataset. Each one is fetched over HTTPS, checked against the
+`sha256` the Canfile names, pinned in the lock and placed in the can byte for byte. (Since
+`cant` 0.0.34.)
+
+```toml
+[[build.resources]]
+name = "qwen3-0.6b-q8_0"
+url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<revision>/Qwen3-0.6B-Q8_0.gguf"
+sha256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+path = "models/Qwen3-0.6B-Q8_0.gguf"
+spdx = "Apache-2.0"
+license = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<revision>/LICENSE"
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | Lowercase letters, digits, `.`, `_` and `-`, starting with a letter or digit; unique. Used in messages, in the SBOM, and for the license file's directory. |
+| `url` | yes | An https URL to the file itself (no archive is unpacked). No `{version}` or `{arch}`: one file serves every architecture. |
+| `sha256` | yes | The file's SHA-256, lowercase hex. `cant build --lock` and every build refuse a file that doesn't match. |
+| `path` | yes | Where it goes, relative to the app directory (`/opt/can/<name>/`), so the manifest reaches it as `$CAN/opt/can/<name>/<path>`. A plain relative path, not named like a license file, not overlapping another resource. |
+| `spdx` | no | The resource's license as an SPDX expression, for the SBOM. |
+| `license` | no | An https URL to its license text, pinned in the lock and shipped at `licenses/<name>/LICENSE` under the app directory. |
+
+What a build does with them:
+
+- **Byte for byte.** A resource is never stripped, even if it is an ELF file, and a `build.exclude`
+  pattern that matches one fails the build instead of dropping it. A resource can't replace a
+  file from the source: a path that is already there fails the build.
+- **Large files.** A resource may be up to 64 GiB (other downloads stop at 2 GiB); it is streamed
+  to the build cache and hashed on the way. A large file that doesn't compress is stored in the
+  can as it is, as its own layer named by its SHA-256 (the [can format](can-format.md)), so the
+  same weights in two cans, two versions or two architectures are one blob, pulled once.
+- **SBOM.** Each resource is a component, `pkg:generic/<name>?checksum=sha256:…&download_url=…`,
+  with its license, owning its file.
+
+Not supported yet: per-architecture resources, copyleft resources (there is no field for their
+source yet, so `cant push` would refuse the can), and resources taken from an OCI registry.
 
 ### 3.3 The label: `[capabilities]`, `[args]`, `[env]`
 
@@ -141,10 +183,11 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 
 | Table | What |
 |---|---|
-| `[lock.inputs]` | What the lock was made from: `version`, `runtime`, `source`, `license` and `source_url`, as written above the marker. `cant build` refuses a lock whose inputs differ from the human part (a *stale* lock) and `--explain` says what changed. |
+| `[lock.inputs]` | What the lock was made from: `version`, `runtime`, `source`, `license`, `source_url` and `resources`, as written above the marker. `cant build` refuses a lock whose inputs differ from the human part (a *stale* lock) and `--explain` says what changed. |
 | `[lock.runtime.<arch>]` | `url` and `sha256` of the runtime's official archive, per architecture (not for `binary`). |
 | `[lock.source.<arch>]` | `url` and `sha256` of the `url` source, per architecture. |
 | `[lock.license]` | `url` and `sha256` of the `license` file, when one is given. |
+| `[lock.resources."<name>"]` | Each resource: `url`, `sha256`, `size` in bytes, and `license` (`url`, `sha256`) when one is given. |
 | `[lock.program_source]` | `url` (with the version filled in) and `sha256` of `source_url`, when one is given. |
 | `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, `source` for a copyleft package (its tarball's `url` and `sha256`, which the SBOM points to; not passed to npm), and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
 | `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. A copyleft wheel also has `source`: its source distribution on PyPI (`url`, `sha256`, checked against what PyPI lists), or the wheel itself when it is pure Python and PyPI has none; the SBOM points to it. A compiled copyleft wheel without a source distribution can't be locked. |
@@ -378,6 +421,61 @@ What is known (2026-11-29, from the release archive, not from running it): the a
 the binary reads `GITHUB_PERSONAL_ACCESS_TOKEN` and `GITHUB_MCP_*` variables. **Not yet
 verified:** that it starts in a can, which files it reads (CA certificates, a config file in
 `~`), and whether `tools/list` answers with a dummy token and no network. Phase 5 runs it.
+
+### A program and a model (resources, `cant` 0.0.34)
+
+An engine from a release archive, with a model file next to it as a
+[resource](#321-resources-buildresources). The model is fetched and checked against its
+`sha256`, placed byte for byte, and listed in the SBOM with its own license.
+
+```toml
+canfile_version = 0
+name = "qwen3"
+version = "1.0.0"
+description = "Qwen3 0.6B (Q8_0) on llama.cpp, CPU"
+
+[build]
+runtime = "binary"
+url = "https://example.com/llama-completion-{arch}.tar.gz"   # the engine: bin/llama-completion, LICENSE
+arch = { amd64 = "x86_64", arm64 = "arm64" }
+run = "bin/llama-completion"
+args = ["-m", "$CAN/opt/can/qwen3/models/Qwen3-0.6B-Q8_0.gguf", "-no-cnv", "--no-display-prompt"]
+spdx = "MIT"
+
+[[build.resources]]
+name = "qwen3-0.6b-q8_0"
+url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<commit>/Qwen3-0.6B-Q8_0.gguf"
+sha256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+path = "models/Qwen3-0.6B-Q8_0.gguf"
+spdx = "Apache-2.0"
+license = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<commit>/LICENSE"
+
+[args.options]
+"-p" = "value"
+"-n" = "value"
+"--temp" = "value"
+
+[capabilities]
+network = false
+
+[test]
+run = ["-p", "The capital of France is", "-n", "8", "--temp", "0"]
+
+# --- generated by `cant build --lock`; do not edit below this line ---
+[lock.resources."qwen3-0.6b-q8_0"]
+url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<commit>/Qwen3-0.6B-Q8_0.gguf"
+sha256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+size = 639446688
+[lock.resources."qwen3-0.6b-q8_0".license]
+url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<commit>/LICENSE"
+sha256 = "…"
+# … the engine's source, libraries and inputs as in the examples above
+```
+
+The model doesn't compress, so it is stored raw as its own layer whose digest is its `sha256`
+(building this can takes seconds, not minutes), and two cans or versions that use the same
+model share that one blob. The engine's archive URL is a placeholder: the published recipe is
+step 13.3.
 
 ## 8. Decisions (2026-11-29)
 

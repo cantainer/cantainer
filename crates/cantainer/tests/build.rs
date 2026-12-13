@@ -239,6 +239,11 @@ impl Fixture {
     }
 
     fn cant(&self, args: &[&str]) -> Output {
+        self.cant_with(args, &[])
+    }
+
+    /// [`Fixture::cant`] with extra environment variables.
+    fn cant_with(&self, args: &[&str], vars: &[(&str, &str)]) -> Output {
         let mut c = Command::new(CANT);
         c.args(args)
             .current_dir(&self.root)
@@ -256,6 +261,7 @@ impl Fixture {
                 "CANT_BUILD_GOPROXY",
                 format!("file://{}/goproxy", self.root.display()),
             );
+        c.envs(vars.iter().copied());
         if !self.online
             && let Some(mirror) = debian_mirror()
         {
@@ -492,6 +498,252 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         "{sbom}"
     );
     assert_eq!(sbom.contains("_1.0-1.dsc\""), dynamic, "{sbom}");
+}
+
+/// The can's tree (path -> digest) and SBOM, as text.
+fn tree_and_sbom(can: &Path) -> (String, String) {
+    let docs: Vec<String> = std::fs::read_dir(can.join("blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| {
+            let p = e.ok()?.path();
+            // Skip the big raw blobs: only documents are read.
+            (std::fs::metadata(&p).ok()?.len() < 16 << 20)
+                .then(|| std::fs::read_to_string(p).ok())
+                .flatten()
+        })
+        .collect();
+    let find = |needle: &str| {
+        docs.iter()
+            .find(|t| t.contains(needle))
+            .cloned()
+            .expect(needle)
+    };
+    (find("\"entries\""), find("\"bomFormat\":\"CycloneDX\""))
+}
+
+/// Bytes xz can't shrink (xorshift).
+fn noise(n: usize) -> Vec<u8> {
+    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+    (0..n)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x.to_le_bytes()[0]
+        })
+        .collect()
+}
+
+#[test]
+fn resources_are_pinned_placed_byte_for_byte_and_listed() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"MIT\n");
+    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    let words = f.file("words.txt", b"alpha\nbeta\n");
+    let words_sha = cant_store::Digest::of_file(&words).expect("digest");
+    let words_license = f.file("words-license.txt", b"Apache License 2.0\n");
+    // An ELF file with a symbol table as a resource: the build strips the program but must
+    // keep this one. Without its debug sections, so packing it stays quick.
+    let helper = f.root.join("helper");
+    let o = Command::new("strip")
+        .args(["--strip-debug", "-o"])
+        .arg(&helper)
+        .arg(CANT)
+        .output()
+        .expect("strip");
+    assert!(o.status.success(), "{}", out(&o));
+    let elf_sha = cant_store::Digest::of_file(&helper).expect("digest");
+    let big = f.file("big.bin", &noise(70 << 20));
+    let big_sha = cant_store::Digest::of_file(&big).expect("digest");
+    let resources = |words_hash: &str, extra: &str| {
+        format!(
+            "{extra}\n[[build.resources]]\nname = \"words\"\nurl = \"file://{}\"\n\
+             sha256 = \"{words_hash}\"\npath = \"data/words.txt\"\nspdx = \"Apache-2.0\"\n\
+             license = \"file://{}\"\n\
+             \n[[build.resources]]\nname = \"helper\"\nurl = \"file://{}\"\n\
+             sha256 = \"{}\"\npath = \"bin/helper\"\n\
+             \n[[build.resources]]\nname = \"big\"\nurl = \"file://{}\"\n\
+             sha256 = \"{}\"\npath = \"data/big.bin\"\n",
+            words.display(),
+            words_license.display(),
+            helper.display(),
+            elf_sha.hex(),
+            big.display(),
+            big_sha.hex(),
+        )
+    };
+    let canfile = f.canfile(&resources(&words_sha.hex(), ""));
+    let canfile = canfile.to_str().expect("utf8");
+
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("3 resources ("), "{}", out(&o));
+    let lock = std::fs::read_to_string(canfile).expect("read");
+    assert!(lock.contains("[lock.resources.words]"), "{lock}");
+    assert!(lock.contains("[lock.resources.words.license]"), "{lock}");
+    assert!(lock.contains(&format!("size = {}", 70u64 << 20)), "{lock}");
+
+    // Built twice at the same source time: the same can (compared below).
+    let epoch = [("SOURCE_DATE_EPOCH", "1765584000")];
+    for name in ["r1.can", "r2.can"] {
+        let o = f.cant_with(&["build", canfile, "-o", name], &epoch);
+        assert!(o.status.success(), "{}", out(&o));
+        assert!(
+            out(&o).contains("(1 stripped)"),
+            "only the program: {}",
+            out(&o)
+        );
+    }
+    let (tree, sbom) = tree_and_sbom(&f.root.join("r1.can"));
+    for (path, digest) in [
+        ("opt/can/tool/data/words.txt", words_sha.hex()),
+        ("opt/can/tool/bin/helper", elf_sha.hex()),
+        ("opt/can/tool/data/big.bin", big_sha.hex()),
+    ] {
+        assert!(tree.contains(path), "{path}: {tree}");
+        assert!(
+            tree.contains(&format!("sha256:{digest}")),
+            "{path} keeps its bytes: {tree}"
+        );
+    }
+    assert!(
+        tree.contains("opt/can/tool/licenses/words/LICENSE"),
+        "{tree}"
+    );
+    // The incompressible resource is its own raw blob, named by its sha256.
+    assert!(
+        f.root
+            .join("r1.can/blobs/sha256")
+            .join(big_sha.hex())
+            .is_file(),
+        "raw blob"
+    );
+    // The SBOM lists each resource, owning its file, with its license.
+    assert!(
+        sbom.contains(&format!(
+            "pkg:generic/words?checksum=sha256:{}&download_url=file://",
+            words_sha.hex()
+        )),
+        "{sbom}"
+    );
+    assert!(sbom.contains("\"Apache-2.0\""), "{sbom}");
+    let doc: serde_json::Value = serde_json::from_str(&sbom).expect("json");
+    let license = doc["components"]
+        .as_array()
+        .expect("components")
+        .iter()
+        .find(|c| c["name"] == "opt/can/tool/licenses/words/LICENSE")
+        .expect("the resource's license file");
+    assert!(
+        license["properties"][0]["value"]
+            .as_str()
+            .is_some_and(|p| p.starts_with("pkg:generic/words?")),
+        "the license file belongs to the resource: {license}"
+    );
+    let digest = |name: &str| {
+        let o = f.cant(&["inspect", name]);
+        out(&o)
+            .lines()
+            .find(|l| l.starts_with("manifest:"))
+            .map(str::to_owned)
+            .unwrap_or_default()
+            .replace(name, "")
+    };
+    assert_eq!(digest("./r1.can"), digest("./r2.can"));
+    // The can runs, and sees its resources at $CAN/opt/can/tool/....
+    let o = f.cant(&[
+        "run",
+        f.root.join("r1.can").to_str().expect("utf8"),
+        "--version",
+    ]);
+    assert!(o.status.success(), "{}", out(&o));
+
+    // A wrong hash fails the lock, naming the resource.
+    let canfile2 = f.canfile(&resources(&"0".repeat(64), ""));
+    let o = f.cant(&["build", "--lock", canfile2.to_str().expect("utf8")]);
+    assert!(!o.status.success());
+    assert!(out(&o).contains("resource words:"), "{}", out(&o));
+
+    // An exclude pattern that would drop a resource fails the build.
+    let c = f.canfile(&resources(&words_sha.hex(), "exclude = [\"**/*.txt\"]"));
+    let c = c.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", c, "-o", "x.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("resource words: build.exclude"),
+        "{}",
+        out(&o)
+    );
+
+    // A resource can't replace a file from the source.
+    let c = f.canfile(&format!(
+        "\n[[build.resources]]\nname = \"clash\"\nurl = \"file://{}\"\nsha256 = \"{}\"\npath = \"tool\"\n",
+        words.display(),
+        words_sha.hex()
+    ));
+    let c = c.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", c, "-o", "y.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("resource clash: `tool` is already in the can"),
+        "{}",
+        out(&o)
+    );
+
+    // After the lock, a resource or its license that changed fails the build, naming it
+    // (with an empty download cache, so the build fetches them again).
+    let cache = f.home.join(".cache/cantainer/build/downloads");
+    let c = f.canfile(&resources(&words_sha.hex(), ""));
+    let c = c.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let build_fails_with = |want: &str| {
+        std::fs::remove_dir_all(&cache).expect("clear the cache");
+        let o = f.cant(&["build", c, "-o", "z.can"]);
+        assert!(!o.status.success());
+        assert!(out(&o).contains(want), "{want}: {}", out(&o));
+    };
+    std::fs::write(&words_license, b"changed\n").expect("write");
+    build_fails_with("resource words's license:");
+    std::fs::write(&words_license, b"Apache License 2.0\n").expect("write");
+    std::fs::write(&words, b"changed\n").expect("write");
+    build_fails_with("resource words:");
+    std::fs::write(&words, b"alpha\nbeta\n").expect("write");
+
+    // A lock whose resource table was removed by hand.
+    let text = std::fs::read_to_string(c).expect("read");
+    let mut skip = false;
+    let edited: String = text
+        .lines()
+        .filter(|l| {
+            if l.starts_with('[') {
+                skip = l.starts_with("[lock.resources.words");
+            }
+            !skip
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(c, edited).expect("write");
+    let o = f.cant(&["build", c, "-o", "z.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("the lock has no resource words"),
+        "{}",
+        out(&o)
+    );
+
+    // A license that can't be fetched fails the lock, naming the resource.
+    std::fs::remove_file(&words_license).expect("rm");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(!o.status.success());
+    assert!(out(&o).contains("resource words's license:"), "{}", out(&o));
 }
 
 /// `cant` with a Go module list appended at a 16-byte boundary, as a Go 1.18+ program

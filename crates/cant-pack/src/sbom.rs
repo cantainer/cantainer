@@ -21,7 +21,8 @@ pub struct Shipped<'a> {
 }
 
 /// A package the can's files come from, as `cant build` knows it: every file at or under
-/// `prefix` (a path in the can) belongs to it, unless a longer prefix claims it.
+/// `prefix` (a path in the can) belongs to it, unless a longer prefix claims it; its
+/// `license_file` belongs to it wherever it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourcePackage {
     pub purl: String,
@@ -334,8 +335,13 @@ pub fn build_with(
         }
         let source = known
             .iter()
-            .filter(|p| f.path == p.prefix || f.path.starts_with(&format!("{}/", p.prefix)))
-            .max_by_key(|p| p.prefix.len());
+            .find(|p| p.license_file.as_deref() == Some(f.path))
+            .or_else(|| {
+                known
+                    .iter()
+                    .filter(|p| f.path == p.prefix || f.path.starts_with(&format!("{}/", p.prefix)))
+                    .max_by_key(|p| p.prefix.len())
+            });
         if let Some(p) = source {
             packages
                 .entry(p.purl.clone())
@@ -902,6 +908,7 @@ mod tests {
             shipped("opt/can/m/app/node_modules/zod/index.js"),
             shipped("opt/can/m/app/node_modules/zod/node_modules/x/y.js"),
             shipped("opt/can/m/LICENSE"),
+            shipped("opt/can/m/licenses/res/LICENSE"),
         ];
         let pkg =
             |purl: &str, name: &str, prefix: &str, license: Option<&str>| super::SourcePackage {
@@ -914,7 +921,15 @@ mod tests {
                 sources: Vec::new(),
                 prefix: prefix.into(),
             };
+        let mut res = pkg(
+            "pkg:generic/res",
+            "res",
+            "opt/can/m/data/res.bin",
+            Some("Apache-2.0"),
+        );
+        res.license_file = Some("opt/can/m/licenses/res/LICENSE".into());
         let known = [
+            res,
             pkg(
                 "pkg:generic/node@1",
                 "node",
@@ -951,6 +966,11 @@ mod tests {
             "the longest prefix wins"
         );
         assert_eq!(owner("opt/can/m/LICENSE"), "unknown");
+        assert_eq!(
+            owner("opt/can/m/licenses/res/LICENSE"),
+            "pkg:generic/res",
+            "a package's license file is its own, outside its prefix too"
+        );
         let node = by("file:opt/can/m/bin/node");
         assert_eq!(
             node["pedigree"]["ancestors"][0]["hashes"][0]["content"],

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use super::canfile::{self, LockState, Options, Recipe, Runtime, Source};
 use super::{allow_file_urls, archive, binary, debian, gomod, node, python, read};
 
+pub use super::canfile::is_license_name;
+
 /// Where downloads are cached and builds are staged.
 pub struct Env {
     pub cache: PathBuf,
@@ -34,9 +36,33 @@ impl Env {
         url: &str,
         expect: &cant_registry::fetch::Expect,
     ) -> Result<cant_registry::fetch::Fetched, String> {
+        self.fetch_with(
+            url,
+            expect,
+            cant_registry::fetch::Options::default().max_bytes,
+        )
+    }
+
+    /// [`Env::fetch`] for a resource: its hash is known before the download, so files up to
+    /// [`MAX_RESOURCE`] are accepted (2 GiB otherwise).
+    pub fn fetch_resource(
+        &self,
+        url: &str,
+        sha256: &str,
+    ) -> Result<cant_registry::fetch::Fetched, String> {
+        let expect = cant_registry::fetch::Expect::Sha256(sha256.to_string());
+        self.fetch_with(url, &expect, MAX_RESOURCE)
+    }
+
+    fn fetch_with(
+        &self,
+        url: &str,
+        expect: &cant_registry::fetch::Expect,
+        max_bytes: u64,
+    ) -> Result<cant_registry::fetch::Fetched, String> {
         let opts = cant_registry::fetch::Options {
             allow_file_urls: allow_file_urls(),
-            ..Default::default()
+            max_bytes,
         };
         let report = |e: cant_registry::Event| {
             if let Some(line) = retry_line(&e) {
@@ -53,6 +79,9 @@ impl Env {
         .map_err(|e| e.to_string())
     }
 }
+
+/// Largest resource file `cant build` downloads (`build.resources`).
+pub const MAX_RESOURCE: u64 = 64 << 30;
 
 /// What `cant build` prints when a download is retried (as `cant push` and `pull` do).
 fn retry_line(e: &cant_registry::Event) -> Option<String> {
@@ -224,6 +253,7 @@ fn strip(
     staged: &Staged,
     tools: &Path,
     arch: &str,
+    keep: &[String],
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
     let (_, exe) = debian::strip_tool(arch)?;
     let exe = tools.join(exe);
@@ -256,6 +286,10 @@ fn strip(
     // The upstream digest of every file stripped, by its path in the can, for the SBOM.
     let mut pedigree = std::collections::BTreeMap::new();
     for rel in archive::walk(&staged.app)? {
+        // Resources are pinned files, kept byte for byte.
+        if keep.iter().any(|k| Path::new(k) == rel.as_path()) {
+            continue;
+        }
         let file = staged.app.join(&rel);
         let Some((_, kind)) = elf_header(&file) else {
             continue;
@@ -362,6 +396,7 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
             sha256: got.sha256,
         });
     }
+    lock.resources = lock_resources(&r.canfile.build.resources, &env)?;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let new = canfile::with_lock(&text, &lock).map_err(|e| e.join("; "))?;
     // What gets written must read back as an up-to-date Canfile.
@@ -395,6 +430,15 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     }
     if lock.program_source.is_some() {
         pinned.push("the program's source".into());
+    }
+    if !lock.resources.is_empty() {
+        let bytes: u64 = lock.resources.values().map(|p| p.size).sum();
+        pinned.push(format!(
+            "{} resource{} ({})",
+            lock.resources.len(),
+            if lock.resources.len() == 1 { "" } else { "s" },
+            crate::progress::size(bytes)
+        ));
     }
     for (a, libs) in &lock.libs {
         pinned.push(format!(
@@ -644,6 +688,9 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
             (own, packages)
         }
     };
+    let resources = place_resources(&r, &lock, &env, &staged)?;
+    let mut packages = packages;
+    packages.extend(resource_packages(&r, &lock, &app_in_can));
     add_license(&r, &lock, &env, &staged, &own)?;
 
     // System libraries and the strip tool: only the pinned Debian packages, never the host's.
@@ -661,7 +708,6 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         )
     })?;
     let tools = debian::sysroot(&env, tool_pins, &staged.root.join(".tools"))?;
-    let mut packages = packages;
     let mut include = vec![staged.app.to_string_lossy().into_owned()];
     let doc_dir = staged.root.join("usr/share/doc");
     for (name, file) in &sys.copyright {
@@ -724,7 +770,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     for name in sys.copyright.keys() {
         packages.push(deb(name, format!("usr/share/doc/{name}")));
     }
-    let pedigree = strip(&staged, &tools.root, &arch)?;
+    let pedigree = strip(&staged, &tools.root, &arch, &resources)?;
     let stripped = pedigree.len();
 
     // The pack manifest: the can's label, with the program at its staged path.
@@ -912,6 +958,146 @@ fn https_url(remote: &str) -> Option<String> {
 /// Puts the license file in place: the one fetched from `build.license`, or the program's own,
 /// looked for directly in `own` (the archive's top and the program's directory, or the npm
 /// package's directory; a dependency's license is not the program's).
+/// Fetches every `build.resources` entry (and its license) and pins it.
+fn lock_resources(
+    resources: &[canfile::Resource],
+    env: &Env,
+) -> Result<BTreeMap<String, canfile::PinnedResource>, String> {
+    let mut out = BTreeMap::new();
+    for res in resources {
+        let got = env
+            .fetch_resource(&res.url, &res.sha256)
+            .map_err(|e| format!("resource {}: {e}", res.name))?;
+        let license = match &res.license {
+            Some(url) => {
+                let l = env
+                    .fetch(url, &cant_registry::fetch::Expect::Anything)
+                    .map_err(|e| format!("resource {}'s license: {e}", res.name))?;
+                Some(canfile::Pinned {
+                    url: url.clone(),
+                    sha256: l.sha256,
+                })
+            }
+            None => None,
+        };
+        out.insert(
+            res.name.clone(),
+            canfile::PinnedResource {
+                url: res.url.clone(),
+                sha256: got.sha256,
+                size: got.size,
+                license,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// Places every pinned resource at its path under the app directory (mode 0644) and its
+/// license at `licenses/<name>/LICENSE`. Returns the resources' paths, relative to the app
+/// directory, which the build keeps byte for byte.
+fn place_resources(
+    r: &Recipe,
+    lock: &canfile::Lock,
+    env: &Env,
+    staged: &Staged,
+) -> Result<Vec<String>, String> {
+    let app_in_can = canfile::stage_dir(&r.canfile.name)
+        .trim_start_matches('/')
+        .to_string();
+    let mut kept = Vec::new();
+    for res in &r.canfile.build.resources {
+        let pin = lock.resources.get(&res.name).ok_or_else(|| {
+            format!(
+                "the lock has no resource {}; remake it: cant build --lock",
+                res.name
+            )
+        })?;
+        let in_can = format!("{app_in_can}/{}", res.path);
+        if let Some(p) = r
+            .canfile
+            .build
+            .exclude
+            .iter()
+            .find(|p| cant_pack::glob::matches(p, &in_can))
+        {
+            return Err(format!(
+                "resource {}: build.exclude `{p}` would drop it; remove the pattern or the resource",
+                res.name
+            ));
+        }
+        let to = staged.app.join(&res.path);
+        if to.symlink_metadata().is_ok() {
+            return Err(format!(
+                "resource {}: `{}` is already in the can (from the {} source)",
+                res.name,
+                res.path,
+                r.runtime.preset()
+            ));
+        }
+        let got = env
+            .fetch_resource(&pin.url, &pin.sha256)
+            .map_err(|e| format!("resource {}: {e}", res.name))?;
+        place_file(&got.path, &to)?;
+        if let Some(l) = &pin.license {
+            let got = env
+                .fetch(
+                    l.url.as_str(),
+                    &cant_registry::fetch::Expect::Sha256(l.sha256.clone()),
+                )
+                .map_err(|e| format!("resource {}'s license: {e}", res.name))?;
+            place_file(
+                &got.path,
+                &staged.app.join("licenses").join(&res.name).join("LICENSE"),
+            )?;
+        }
+        kept.push(res.path.clone());
+    }
+    Ok(kept)
+}
+
+fn place_file(from: &Path, to: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::copy(from, to)
+        .and_then(|_| std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o644)))
+        .map_err(|e| format!("{}: {e}", to.display()))
+}
+
+/// One SBOM component per resource, owning its file.
+fn resource_packages(
+    r: &Recipe,
+    lock: &canfile::Lock,
+    app_in_can: &str,
+) -> Vec<cant_pack::sbom::SourcePackage> {
+    r.canfile
+        .build
+        .resources
+        .iter()
+        .filter_map(|res| {
+            let pin = lock.resources.get(&res.name)?;
+            Some(cant_pack::sbom::SourcePackage {
+                purl: format!(
+                    "pkg:generic/{}?checksum=sha256:{}&download_url={}",
+                    res.name, pin.sha256, pin.url
+                ),
+                name: res.name.clone(),
+                version: String::new(),
+                license: res.spdx.clone(),
+                license_file: pin
+                    .license
+                    .as_ref()
+                    .map(|_| format!("{app_in_can}/licenses/{}/LICENSE", res.name)),
+                embedded: Vec::new(),
+                sources: Vec::new(),
+                prefix: format!("{app_in_can}/{}", res.path),
+            })
+        })
+        .collect()
+}
+
 fn add_license(
     r: &Recipe,
     lock: &canfile::Lock,
@@ -946,14 +1132,6 @@ fn add_license(
             r.canfile.name
         )),
     }
-}
-
-/// `LICENSE`, `COPYING` or `NOTICE`, with any extension (`LICENSE.md`, `COPYING-GPL`).
-pub fn is_license_name(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_uppercase();
-    ["LICENSE", "LICENCE", "COPYING", "NOTICE"]
-        .iter()
-        .any(|p| name.starts_with(p))
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 pub mod gc;
 #[cfg(target_os = "linux")]
-mod glob;
+pub mod glob;
 pub mod layout;
 #[cfg(target_os = "linux")]
 pub mod sbom;

@@ -8,6 +8,18 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant build`: `[[build.resources]]` adds pinned files to a can, such as model weights, dictionaries
+  or datasets, for any preset. Each is checked against the SHA-256 the Canfile names, pinned in
+  `[lock.resources]`, placed byte for byte (never stripped), listed in the SBOM, and may be up to
+  64 GiB; a large file that doesn't compress is its own layer, shared by every can that uses it.
+
+### Fixed
+
+- SBOM: a package's license file belongs to that package even when it lies outside the
+  package's directory.
+
 ## [0.0.33] - 2026-12-13
 
 ### Changed

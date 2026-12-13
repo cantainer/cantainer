@@ -114,6 +114,28 @@ pub struct Build {
     pub include: Vec<String>,
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// Extra pinned files for the can (model weights, dictionaries, data), each placed at its
+    /// `path` under the app directory, byte for byte.
+    #[serde(default)]
+    pub resources: Vec<Resource>,
+}
+
+/// One `[[build.resources]]` entry, as written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Resource {
+    /// `[a-z0-9][a-z0-9._-]*`: messages, the SBOM, the license file's directory.
+    pub name: String,
+    pub url: String,
+    /// The file the author means (lowercase hex), checked at `--lock` and at build time.
+    pub sha256: String,
+    /// Where it goes, relative to the app directory (`/opt/can/<name>/`).
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spdx: Option<String>,
+    /// Its license text, pinned at `--lock` and shipped at `licenses/<name>/LICENSE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -165,6 +187,9 @@ pub struct Lock {
     /// `build.source_url` with the version filled in, and its SHA-256.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_source: Option<Pinned>,
+    /// `build.resources`, by name: what was fetched, its size, and its license if any.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resources: BTreeMap<String, PinnedResource>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub npm: BTreeMap<String, NpmPackage>,
     /// Wheels of a Python package's tree, by architecture, then distribution name.
@@ -277,6 +302,9 @@ pub struct Inputs {
     /// libraries and is stale.
     #[serde(default)]
     pub base: String,
+    /// `build.resources`, as written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<Resource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +312,17 @@ pub struct Inputs {
 pub struct Pinned {
     pub url: String,
     pub sha256: String,
+}
+
+/// A resource as the lock pins it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinnedResource {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<Pinned>,
 }
 
 /// One package of an npm tree, with what `npm ci` needs to rebuild it offline: npm's own
@@ -514,11 +553,7 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
     if let Some(e) = &canfile.build.spdx {
         if !binary {
             bad.push("build.spdx is for the binary runtime (npm and PyPI packages declare their license)".into());
-        } else if e.trim().is_empty()
-            || !e
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || " -.+():".contains(c))
-        {
+        } else if !is_spdx_expression(e) {
             bad.push(format!(
                 "build.spdx: `{e}` isn't an SPDX license expression"
             ));
@@ -530,6 +565,7 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         }
         check_url("build.source_url", u, opts, &mut bad);
     }
+    check_resources(&canfile.build.resources, opts, &mut bad);
     if let Some(t) = &canfile.test {
         match (t.mcp, &t.run) {
             (true, Some(_)) => bad.push("test: choose `mcp = true` or `run`, not both".into()),
@@ -1034,6 +1070,7 @@ pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
             .base
             .clone()
             .unwrap_or_else(|| DEFAULT_BASE.to_string()),
+        resources: c.build.resources.clone(),
     }
 }
 
@@ -1066,7 +1103,103 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
         },
         &now.base,
     );
+    let names = |r: &[Resource]| -> Vec<String> { r.iter().map(|x| x.name.clone()).collect() };
+    for r in &now.resources {
+        match lock.resources.iter().find(|l| l.name == r.name) {
+            None => out.push(format!("resources: {} added", r.name)),
+            Some(l) if l != r => out.push(format!("resources: {} changed", r.name)),
+            Some(_) => {}
+        }
+    }
+    let now_names = names(&now.resources);
+    for l in &lock.resources {
+        if !now_names.contains(&l.name) {
+            out.push(format!("resources: {} removed", l.name));
+        }
+    }
     out
+}
+
+/// `LICENSE`, `COPYING` or `NOTICE`, with any extension (`LICENSE.md`, `COPYING-GPL`).
+pub fn is_license_name(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_uppercase();
+    ["LICENSE", "LICENCE", "COPYING", "NOTICE"]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
+/// The problems with `build.resources`, one per line.
+fn check_resources(resources: &[Resource], opts: Options, bad: &mut Vec<String>) {
+    let mut names: Vec<&str> = Vec::new();
+    let mut paths: Vec<&str> = Vec::new();
+    for (i, r) in resources.iter().enumerate() {
+        let at = format!("build.resources[{i}]");
+        let name_ok = r
+            .name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && r.name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c));
+        if !name_ok {
+            bad.push(format!(
+                "{at}.name: `{}` must be lowercase letters, digits, `.`, `_` or `-`, starting with a letter or digit",
+                r.name
+            ));
+        } else if names.contains(&r.name.as_str()) {
+            bad.push(format!("{at}.name: `{}` is used twice", r.name));
+        }
+        names.push(&r.name);
+        check_url(&format!("{at}.url"), &r.url, opts, bad);
+        if r.sha256.len() != 64
+            || !r
+                .sha256
+                .chars()
+                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+        {
+            bad.push(format!(
+                "{at}.sha256: `{}` must be 64 lowercase hex digits",
+                r.sha256
+            ));
+        }
+        if !is_inside(&r.path) {
+            bad.push(format!(
+                "{at}.path: `{}` must be a relative path inside the app directory",
+                r.path
+            ));
+        } else if is_license_name(&r.path) {
+            bad.push(format!(
+                "{at}.path: `{}` is named like a license file; give the license with `license`",
+                r.path
+            ));
+        } else {
+            for p in &paths {
+                if *p == r.path
+                    || r.path.starts_with(&format!("{p}/"))
+                    || p.starts_with(&format!("{}/", r.path))
+                {
+                    bad.push(format!("{at}.path: `{}` overlaps `{p}`", r.path));
+                }
+            }
+            paths.push(&r.path);
+        }
+        if let Some(e) = &r.spdx
+            && !is_spdx_expression(e)
+        {
+            bad.push(format!("{at}.spdx: `{e}` isn't an SPDX license expression"));
+        }
+        if let Some(l) = &r.license {
+            check_url(&format!("{at}.license"), l, opts, bad);
+        }
+    }
+}
+
+/// Characters an SPDX expression is made of; not a full parser.
+fn is_spdx_expression(e: &str) -> bool {
+    !e.trim().is_empty()
+        && e.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " -.+():".contains(c))
 }
 
 #[cfg(test)]
@@ -1678,5 +1811,172 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
         assert_eq!(preset_additions("node").expect("node").len(), 2);
         assert_eq!(preset_additions("binary"), Some(Vec::new()));
         assert_eq!(preset_additions("other"), None);
+    }
+
+    const HASH: &str = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031";
+
+    fn with_resources(entries: &str) -> String {
+        GITHUB.replacen(
+            "args = [\"stdio\"]\n",
+            &format!("args = [\"stdio\"]\n{entries}"),
+            1,
+        )
+    }
+
+    fn resource(name: &str, path: &str) -> String {
+        format!(
+            "\n[[build.resources]]\nname = \"{name}\"\n\
+             url = \"https://example.com/{name}.bin\"\nsha256 = \"{HASH}\"\npath = \"{path}\"\n"
+        )
+    }
+
+    #[test]
+    fn resources_parse_and_reach_the_lock_inputs() {
+        let text = with_resources(&format!(
+            "{}spdx = \"Apache-2.0\"\nlicense = \"https://example.com/LICENSE\"\n{}",
+            resource("qwen3-0.6b-q8_0", "models/q.gguf"),
+            resource("words", "data/words.txt")
+        ));
+        let r = ok(&text);
+        let res = &r.canfile.build.resources;
+        assert_eq!(res.len(), 2);
+        assert_eq!(res[0].spdx.as_deref(), Some("Apache-2.0"));
+        assert_eq!(
+            res[0].license.as_deref(),
+            Some("https://example.com/LICENSE")
+        );
+        assert_eq!(res[1].license, None);
+        assert_eq!(inputs(&r.canfile, &r.runtime, &r.source).resources, *res);
+        // Without resources, the inputs (and so the lock) don't mention them.
+        let plain = ok(GITHUB);
+        let i = inputs(&plain.canfile, &plain.runtime, &plain.source);
+        assert!(i.resources.is_empty());
+        let lock = Lock {
+            inputs: i,
+            ..Lock::default()
+        };
+        assert!(
+            !with_lock(GITHUB, &lock)
+                .expect("lock")
+                .contains("resources")
+        );
+    }
+
+    #[test]
+    fn bad_resources_are_refused() {
+        let cases = [
+            (
+                resource("Model", "m.bin"),
+                "name: `Model` must be lowercase",
+            ),
+            (resource("-m", "m.bin"), "starting with a letter or digit"),
+            (
+                format!("{}{}", resource("m", "a.bin"), resource("m", "b.bin")),
+                "`m` is used twice",
+            ),
+            (
+                resource("m", "m.bin").replace(HASH, "abc"),
+                "must be 64 lowercase hex digits",
+            ),
+            (
+                resource("m", "m.bin").replace(HASH, &HASH.to_uppercase()),
+                "must be 64 lowercase hex digits",
+            ),
+            (
+                resource("m", "m.bin").replace("https://", "http://"),
+                "url: `http://example.com/m.bin` must be an https:// URL",
+            ),
+            (resource("m", "../m.bin"), "must be a relative path inside"),
+            (resource("m", "/m.bin"), "must be a relative path inside"),
+            (resource("m", "LICENSE.txt"), "named like a license file"),
+            (
+                format!("{}{}", resource("a", "x.bin"), resource("b", "x.bin")),
+                "`x.bin` overlaps `x.bin`",
+            ),
+            (
+                format!("{}{}", resource("a", "d"), resource("b", "d/x.bin")),
+                "`d/x.bin` overlaps `d`",
+            ),
+            (
+                format!("{}{}", resource("a", "d/x.bin"), resource("b", "d")),
+                "`d` overlaps `d/x.bin`",
+            ),
+            (
+                format!("{}spdx = \"MIT; rm\"\n", resource("m", "m.bin")),
+                "isn't an SPDX license expression",
+            ),
+            (
+                format!("{}license = \"ftp://x/L\"\n", resource("m", "m.bin")),
+                "license: `ftp://x/L` must be an https:// URL",
+            ),
+            (
+                format!("{}size = 1\n", resource("m", "m.bin")),
+                "unknown field",
+            ),
+        ];
+        for (entries, want) in cases {
+            let e = err(&with_resources(&entries));
+            assert!(e.contains(want), "{want:?} not in {e:?}");
+        }
+    }
+
+    #[test]
+    fn editing_a_resource_makes_the_lock_stale() {
+        let text = with_resources(&format!(
+            "{}{}",
+            resource("a", "a.bin"),
+            resource("b", "b.bin")
+        ));
+        let r = ok(&text);
+        let lock = Lock {
+            inputs: inputs(&r.canfile, &r.runtime, &r.source),
+            resources: BTreeMap::from([(
+                "a".to_string(),
+                PinnedResource {
+                    url: "https://example.com/a.bin".into(),
+                    sha256: HASH.into(),
+                    size: 3,
+                    license: Some(Pinned {
+                        url: "https://example.com/L".into(),
+                        sha256: HASH.into(),
+                    }),
+                },
+            )]),
+            ..Lock::default()
+        };
+        let locked = with_lock(&text, &lock).expect("lock");
+        let parsed = ok(&locked);
+        assert_eq!(parsed.lock_state, LockState::UpToDate);
+        assert_eq!(parsed.lock.as_ref(), Some(&lock), "the lock reads back");
+        let stale = |t: &str| match ok(t).lock_state {
+            LockState::Stale(c) => c,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            stale(&locked.replacen("a.bin\"\n", "a2.bin\"\n", 2)),
+            ["resources: a changed"]
+        );
+        let other = "0".repeat(64);
+        assert_eq!(
+            stale(&locked.replacen(HASH, &other, 1)),
+            ["resources: a changed"]
+        );
+        let human = text.replacen(&resource("b", "b.bin"), &resource("c", "c.bin"), 1);
+        assert_eq!(
+            stale(&with_lock(&human, &lock).expect("lock")),
+            ["resources: c added", "resources: b removed"]
+        );
+    }
+
+    #[test]
+    fn a_real_lock_reads_back_and_writes_out_byte_for_byte() {
+        // A published recipe's lock as cant 0.0.32 wrote it (a copy of dev/repro/Canfile before
+        // it gained a resource): a cant that knows resources must leave it exactly as it was.
+        let text = include_str!("testdata/server-memory.Canfile");
+        let r = ok(text);
+        assert_eq!(r.lock_state, LockState::UpToDate);
+        let lock = r.lock.expect("locked");
+        assert!(lock.resources.is_empty() && lock.inputs.resources.is_empty());
+        assert_eq!(with_lock(text, &lock).expect("lock"), text);
     }
 }

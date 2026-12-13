@@ -1316,6 +1316,34 @@ CI green and docs):
   *Done when:* the above passes with `dev/check.sh`, `dev/docs.sh check` and CI green, coverage
   raised, and it ships in the next release; 13.3's recipe then uses it.
 
+  **Built 2026-12-13** (unreleased, part of 0.0.34), as planned, with these differences:
+  - *Merge test:* not written. The raw blob is named by the file's sha256, which the test
+    checks; a merged can and a second can reference that same blob by construction.
+  - *SBOM:* a package's `license_file` now belongs to it wherever it is
+    (`cant_pack::sbom`), since a resource's license (`licenses/<name>/LICENSE`) is outside
+    its path prefix. Found in the end-to-end check, where it was attributed to the program.
+  - *`dev/repro/Canfile`* gained a small resource (the servers repository's README); its
+    relock also moved two npm dependencies (2.4.0 -> 2.5.0). The published lock it was
+    copied from is kept as `crates/cantainer/src/build/testdata/server-memory.Canfile` for
+    the byte-for-byte round-trip test.
+
+  *End to end (VM, arm64):* a `binary` Canfile with llama.cpp's `llama-completion` (built
+  static against ggml in a Debian trixie container) and the Qwen3 0.6B Q8_0 GGUF as a
+  resource locked in 32 s (the model fetched once), built in 7 s (the model stored raw, blob
+  named by its sha256), and with `-p "The capital of France is" -n 8 --temp 0` printed the
+  same text as the native binary. The SBOM lists the model with Apache-2.0, owning its file
+  and its license file.
+
+  *Found for 13.3, not fixed here (`binary` preset gaps, all pre-existing; no published
+  recipe hits them):*
+  1. Libraries next to the program (`RUNPATH=$ORIGIN`, as in llama.cpp's upstream
+     archives) aren't found: the resolver maps `$ORIGIN` into the sysroot and requires
+     files inside it, so `--lock` asks Debian for `libllama…so`.
+  2. Archives with symbolic links are refused (upstream's have soname links).
+  3. `--lock` looks only at `run`'s libraries, not at ELF files under `include`.
+  A host-built binary also needs the can's glibc (Debian trixie, 2.41) or older: the VM's
+  Ubuntu 26.04 build needed `GLIBC_2.43`. Upstream's archives are built on older systems.
+
 - [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
   the existing CI.

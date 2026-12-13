@@ -445,6 +445,30 @@ Docker's and ModelPack's formats, so the blob is shared anyway); downloading wei
 time; GPU access by opening devices wholesale. Prior art and the open choices (resources in
 Canfiles, the engine's CPU backend) are in AI-CANS.md "13.1 assessment".
 
+### Resources in Canfiles (2026-12-13, Phase 13.2)
+
+A Canfile had one source, so a recipe couldn't take an inference engine and a model (or a tool
+and its dictionary). `[[build.resources]]` adds pinned files to any preset: each is fetched over
+HTTPS, checked against the `sha256` written in the Canfile, pinned in `[lock.resources]`, placed
+under the app directory byte for byte (never stripped; an `exclude` that matches one fails the
+build; it can't replace a source file), and listed in the SBOM as its own component.
+
+- **Files, not a layer kind:** a large file that doesn't compress is already stored raw as its
+  own layer named by its SHA-256 (R2), which is what a separate "resource layer" would give;
+  so the can format doesn't change, and an older `cant` runs cans with resources.
+- **The hash is in the human part**, unlike a `url` source, which `--lock` pins on first fetch:
+  a resource is usually a file someone publishes with its hash (Hugging Face shows the LFS
+  SHA-256), and naming it makes a swapped file fail the lock instead of being pinned.
+- **64 GiB per resource**, against 2 GiB for other downloads: the hash is known before the
+  download, which is streamed to disk.
+- **Compatible:** the new lock fields are skipped when empty, so existing locks are byte for byte
+  what they were; a Canfile with resources needs a `cant` that knows them.
+
+Rejected: AI-specific fields (a "model" table); unpacking archives as resources (the `url`
+source does that); `{arch}` in resource URLs, copyleft resources and OCI-blob sources until a
+recipe needs them; Docker's or ModelPack's media types for the layer (a raw layer is already
+named by the file's digest in all three, so the blob is shared anyway).
+
 ### Packing large files: sample first, clone into the store (2026-12-09, Phase 13.1 R2-R3)
 
 A 640 MB model went through a full xz pass (5-8 minutes, about 680 MiB of memory) whose result
