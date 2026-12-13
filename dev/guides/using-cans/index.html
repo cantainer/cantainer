@@ -2583,20 +2583,26 @@ every host and where it came from, and a refusal says how to allow the host.</p>
 <h2 id="limitations-today">Limitations today<a class="headerlink" href="#limitations-today" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>cant push</code> doesn't sign</strong>; cosign does (<code>cosign sign</code>, version 3).</li>
-<li><strong><code>/proc/self/exe</code> is the loader.</strong> Programs that check it refuse to run, for example Ubuntu
-  26.04's coreutils (uutils <code>cat</code>, <code>head</code>, …). GNU coreutils (Ubuntu 24.04, Fedora) and static
-  programs are fine.</li>
-<li><strong>Bundled helper programs.</strong> When a can's program starts <em>another</em> program from the can (git's
-  <code>git-remote-https</code>, for example), that helper uses the host's loader, which isn't granted, so
-  it fails with "Permission denied". Most git commands are built in and work.</li>
-<li><strong>Linux only</strong>, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
+<li><strong>Where user namespaces don't work</strong>, a dynamic can's program starts through the can's
+  loader, as before <code>cant</code> 0.0.35. There:</li>
+<li><code>/proc/self/exe</code> is the loader, so programs that look for files next to themselves or
+    check their own name misbehave: Ubuntu 26.04's uutils <code>cat</code>, or llama.cpp's CPU code;</li>
+<li>a helper the program starts from the can (git's <code>git-remote-https</code>) fails with
+    "Permission denied".</li>
+</ul>
+<p>A can that needs its own <code>/proc/self/exe</code> says so (<code>own_exe</code>) and is refused there, with the
+  fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's <code>.deb</code> or <code>cant setup apparmor</code>), the
+  program starts itself: <code>cant run --explain</code> shows which (<code>start:</code>). In Docker, cans start
+  through the loader for now, even with <code>cant-seccomp.json</code>: it allows network namespaces only.
+- <strong>Host programs.</strong> A can's program can't run programs from the host (they'd need the host's
+  libraries, which aren't the can's).
+- <strong>Linux only</strong>, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
   so pack on each architecture and <code>cant merge</code> the builds; one tag then serves both, and
   <code>cant pull</code> and <code>cant run</code> pick this machine's.
-  <code>cant audit</code> (known vulnerabilities, closure age) isn't there yet.</li>
-<li><strong>Licenses:</strong> packing GPL or LGPL programs (which includes glibc) and publishing the cans makes
+  <code>cant audit</code> (known vulnerabilities, closure age) isn't there yet.
+- <strong>Licenses:</strong> packing GPL or LGPL programs (which includes glibc) and publishing the cans makes
   you a distributor. Publish the sources too. <code>cant</code> will help with this (design: <a href="https://github.com/cantainer/cantainer/blob/main/design/CANS.md">CANS.md</a> §8);
-  today it doesn't.</li>
-</ul>
+  today it doesn't.</p>
 <h2 id="official-cans">Official cans<a class="headerlink" href="#official-cans" title="Permanent link">&para;</a></h2>
 <p><a href="https://github.com/cantainer/cans">cantainer/cans</a> builds MCP servers from Canfiles, tests them
 on amd64 and arm64, and publishes them to <code>ghcr.io/cantainer/&lt;name&gt;</code>, signed by its build

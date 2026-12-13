@@ -1592,12 +1592,19 @@ every host and where it came from, and a refusal says how to allow the host.
 ## Limitations today
 
 - **`cant push` doesn't sign**; cosign does (`cosign sign`, version 3).
-- **`/proc/self/exe` is the loader.** Programs that check it refuse to run, for example Ubuntu
-  26.04's coreutils (uutils `cat`, `head`, …). GNU coreutils (Ubuntu 24.04, Fedora) and static
-  programs are fine.
-- **Bundled helper programs.** When a can's program starts *another* program from the can (git's
-  `git-remote-https`, for example), that helper uses the host's loader, which isn't granted, so
-  it fails with "Permission denied". Most git commands are built in and work.
+- **Where user namespaces don't work**, a dynamic can's program starts through the can's
+  loader, as before `cant` 0.0.35. There:
+  - `/proc/self/exe` is the loader, so programs that look for files next to themselves or
+    check their own name misbehave: Ubuntu 26.04's uutils `cat`, or llama.cpp's CPU code;
+  - a helper the program starts from the can (git's `git-remote-https`) fails with
+    "Permission denied".
+
+  A can that needs its own `/proc/self/exe` says so (`own_exe`) and is refused there, with the
+  fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's `.deb` or `cant setup apparmor`), the
+  program starts itself: `cant run --explain` shows which (`start:`). In Docker, cans start
+  through the loader for now, even with `cant-seccomp.json`: it allows network namespaces only.
+- **Host programs.** A can's program can't run programs from the host (they'd need the host's
+  libraries, which aren't the can's).
 - **Linux only**, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
   so pack on each architecture and `cant merge` the builds; one tag then serves both, and
   `cant pull` and `cant run` pick this machine's.
@@ -2239,7 +2246,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.33.*
+*Generated from `cant --help`, cant 0.0.34.*
 
 
 ---
@@ -2319,6 +2326,7 @@ pass = ["TERM", "LANG", "LC_*", "HOME"]
 |---|---|---|
 | `path` | yes | An absolute path, `~/...` (a tool installed in your home, such as `~/.cargo/bin/cargo`), or a bare program name. Bare names are looked up in a fixed list of system directories (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin`, `/sbin`), **never** in the caller's `$PATH`. |
 | `args` | no | Arguments always placed before the user's arguments. In a can (`manifest_version = 2`), an argument that is exactly `$CAN` or starts with `$CAN/` becomes that path inside the can, so an interpreter can be given its script: `args = ["$CAN/app/server.js"]`. Nothing else is expanded (`~`, `$CWD` and `--opt=$CAN/x` stay literal). |
+| `own_exe` | no | In a can: `true` when the program needs `/proc/self/exe` to be itself. A dynamic can's program starts itself, with the can's loader as its interpreter, wherever user namespaces work (`cant` 0.0.35); elsewhere it starts through the loader, so `/proc/self/exe` is the loader. A can with `own_exe = true` is refused there, with the fix. Default `false`. |
 
 The program must be a native ELF executable. Scripts (`#!`) are not supported yet.
 `argv[0]` is the name as found (`vim`), even when the file is a symlink (`vim.basic`).
@@ -2659,6 +2667,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. For `binary`, the ELF files there (libraries, plugins loaded with `dlopen`, helper programs) get their system libraries too (§5, `cant` 0.0.34). |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
+| `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it finds files next to itself (llama.cpp's CPU code) or checks its own name. Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.
@@ -3187,7 +3196,7 @@ URL: https://cantainer.github.io/cantainer/dev/security/
 |---|---|---|
 | **The Linux kernel: Landlock** | which paths a cant may read, write or execute; TCP ports (ABI 4+); signals and abstract sockets to other processes (ABI 6+); Unix socket paths (ABI 9+) | Inherited by every process the cant starts; nothing inside can lift it. |
 | **The Linux kernel: seccomp** | no IP sockets without network rights, no Unix sockets without socket rights, no `ptrace`, `io_uring`, `bpf`, namespace creation, `TIOCSTI` and other rarely needed interfaces | A deny list: system calls not listed are allowed. x86_64, aarch64 and riscv64. |
-| **The Linux kernel: namespaces** | host allow lists (a private network whose only way out is `cant`'s proxy); read-only `node_modules` and `.venv` for cants that write the project | Only where unprivileged user namespaces work. |
+| **The Linux kernel: namespaces** | host allow lists (a private network whose only way out is `cant`'s proxy); read-only `node_modules` and `.venv` for cants that write the project; a dynamic can's program starting itself, with the can's loader bound over its interpreter path (`cant` 0.0.35) | Only where unprivileged user namespaces work. |
 | **`cant` itself** | building the policy (the program's libraries, the powerbox, protected paths, attenuation); the host check in its proxy; signature verification and the trust policy; approval; the store's digests | Runs before the sandbox starts, as you. |
 | **Your configuration** | what manifests, trust policy entries and approvals allow | A manifest that grants `network = true` is honoured. |
 | **Nothing** | see [Known limitations](#known-limitations) | |
@@ -3205,6 +3214,7 @@ URL: https://cantainer.github.io/cantainer/dev/security/
 | A registry can that isn't approved, without a terminal | Refused (exit 125), saying to run `cant approve`. |
 | A host allow list where user namespaces don't work | `cant run`: limited to the list's ports, with a warning on every run. `canx`: refused unless `--allow-ports-only`. |
 | Read-only package trees where user namespaces don't work | They stay writable, with a warning. |
+| A dynamic can where user namespaces don't work | Its program starts through the can's loader, as before 0.0.35 (`/proc/self/exe` is then the loader). A can that needs its own `/proc/self/exe` (`own_exe`) is refused, with the fix. |
 | Kernel without Landlock ABI 6 or 9 | Signal, abstract-socket and socket-path scoping are missing; `cant check` shows the ABI. |
 
 ## Threat model
@@ -5371,7 +5381,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.33.*
+*Generated from `cant approve --help`, cant 0.0.34.*
 
 
 ---
@@ -5404,7 +5414,7 @@ cant build [OPTIONS] <CANFILE>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.33.*
+*Generated from `cant build --help`, cant 0.0.34.*
 
 
 ---
@@ -5428,7 +5438,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.33.*
+*Generated from `cant check --help`, cant 0.0.34.*
 
 
 ---
@@ -5458,7 +5468,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.33.*
+*Generated from `cant completions --help`, cant 0.0.34.*
 
 
 ---
@@ -5488,7 +5498,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.33.*
+*Generated from `cant diff --help`, cant 0.0.34.*
 
 
 ---
@@ -5514,7 +5524,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.33.*
+*Generated from `cant gc --help`, cant 0.0.34.*
 
 
 ---
@@ -5544,7 +5554,7 @@ cant inspect <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.33.*
+*Generated from `cant inspect --help`, cant 0.0.34.*
 
 
 ---
@@ -5571,7 +5581,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.33.*
+*Generated from `cant install --help`, cant 0.0.34.*
 
 
 ---
@@ -5601,7 +5611,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.33.*
+*Generated from `cant keep --help`, cant 0.0.34.*
 
 
 ---
@@ -5625,7 +5635,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.33.*
+*Generated from `cant list --help`, cant 0.0.34.*
 
 
 ---
@@ -5655,7 +5665,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.33.*
+*Generated from `cant log --help`, cant 0.0.34.*
 
 
 ---
@@ -5686,7 +5696,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.33.*
+*Generated from `cant merge --help`, cant 0.0.34.*
 
 
 ---
@@ -5717,7 +5727,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.33.*
+*Generated from `cant new --help`, cant 0.0.34.*
 
 
 ---
@@ -5748,7 +5758,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.33.*
+*Generated from `cant pack --help`, cant 0.0.34.*
 
 
 ---
@@ -5776,7 +5786,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.33.*
+*Generated from `cant proxy --help`, cant 0.0.34.*
 
 
 ---
@@ -5808,7 +5818,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.33.*
+*Generated from `cant pull --help`, cant 0.0.34.*
 
 
 ---
@@ -5841,7 +5851,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.33.*
+*Generated from `cant push --help`, cant 0.0.34.*
 
 
 ---
@@ -5872,7 +5882,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.33.*
+*Generated from `cant revert --help`, cant 0.0.34.*
 
 
 ---
@@ -5902,7 +5912,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.33.*
+*Generated from `cant revoke --help`, cant 0.0.34.*
 
 
 ---
@@ -5932,7 +5942,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.33.*
+*Generated from `cant rm --help`, cant 0.0.34.*
 
 
 ---
@@ -5969,7 +5979,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.33.*
+*Generated from `cant run --help`, cant 0.0.34.*
 
 
 ---
@@ -5995,7 +6005,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.33.*
+*Generated from `cant setup apparmor --help`, cant 0.0.34.*
 
 
 ---
@@ -6025,7 +6035,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.33.*
+*Generated from `cant setup --help`, cant 0.0.34.*
 
 
 ---
@@ -6055,7 +6065,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.33.*
+*Generated from `cant show --help`, cant 0.0.34.*
 
 
 ---
@@ -6085,7 +6095,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.33.*
+*Generated from `cant verify --help`, cant 0.0.34.*
 
 
 ---
@@ -6123,7 +6133,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.33.*
+*Generated from `cant x --help`, cant 0.0.34.*
 
 
 ---
@@ -6164,4 +6174,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.33.*
+*Generated from `canx --help`, cant 0.0.34.*

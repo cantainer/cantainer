@@ -2020,7 +2020,7 @@ that matters. Report vulnerabilities privately (below).</p>
 </tr>
 <tr>
 <td><strong>The Linux kernel: namespaces</strong></td>
-<td>host allow lists (a private network whose only way out is <code>cant</code>'s proxy); read-only <code>node_modules</code> and <code>.venv</code> for cants that write the project</td>
+<td>host allow lists (a private network whose only way out is <code>cant</code>'s proxy); read-only <code>node_modules</code> and <code>.venv</code> for cants that write the project; a dynamic can's program starting itself, with the can's loader bound over its interpreter path (<code>cant</code> 0.0.35)</td>
 <td>Only where unprivileged user namespaces work.</td>
 </tr>
 <tr>
@@ -2077,6 +2077,10 @@ that matters. Report vulnerabilities privately (below).</p>
 <tr>
 <td>Read-only package trees where user namespaces don't work</td>
 <td>They stay writable, with a warning.</td>
+</tr>
+<tr>
+<td>A dynamic can where user namespaces don't work</td>
+<td>Its program starts through the can's loader, as before 0.0.35 (<code>/proc/self/exe</code> is then the loader). A can that needs its own <code>/proc/self/exe</code> (<code>own_exe</code>) is refused, with the fix.</td>
 </tr>
 <tr>
 <td>Kernel without Landlock ABI 6 or 9</td>

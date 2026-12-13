@@ -2567,6 +2567,11 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <td>Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of <code>[[build.resources]]</code> tables (§3.2.1). Any preset.</td>
 </tr>
 <tr>
+<td><code>own_exe</code></td>
+<td>no</td>
+<td><code>true</code> when the program needs <code>/proc/self/exe</code> to be itself: it finds files next to itself (llama.cpp's CPU code) or checks its own name. Becomes the manifest's <code>entrypoint.own_exe</code>: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older <code>cant</code> refuses such a can. Default <code>false</code> (<code>cant</code> 0.0.35).</td>
+</tr>
+<tr>
 <td><code>base</code></td>
 <td>no</td>
 <td>Where the program's system libraries (loader, <code>libc</code>, <code>libstdc++</code>, …) come from: a Debian suite at a snapshot time, <code>"debian:trixie@20261101T000000Z"</code>. Default: the one <code>cant</code> names (<code>DEFAULT_BASE</code>), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4.</td>

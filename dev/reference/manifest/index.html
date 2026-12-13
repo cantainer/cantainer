@@ -2251,6 +2251,11 @@ another cant's manifest.</p>
 <td>no</td>
 <td>Arguments always placed before the user's arguments. In a can (<code>manifest_version = 2</code>), an argument that is exactly <code>$CAN</code> or starts with <code>$CAN/</code> becomes that path inside the can, so an interpreter can be given its script: <code>args = ["$CAN/app/server.js"]</code>. Nothing else is expanded (<code>~</code>, <code>$CWD</code> and <code>--opt=$CAN/x</code> stay literal).</td>
 </tr>
+<tr>
+<td><code>own_exe</code></td>
+<td>no</td>
+<td>In a can: <code>true</code> when the program needs <code>/proc/self/exe</code> to be itself. A dynamic can's program starts itself, with the can's loader as its interpreter, wherever user namespaces work (<code>cant</code> 0.0.35); elsewhere it starts through the loader, so <code>/proc/self/exe</code> is the loader. A can with <code>own_exe = true</code> is refused there, with the fix. Default <code>false</code>.</td>
+</tr>
 </tbody>
 </table>
 <p>The program must be a native ELF executable. Scripts (<code>#!</code>) are not supported yet.
