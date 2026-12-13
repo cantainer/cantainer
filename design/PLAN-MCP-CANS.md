@@ -1380,6 +1380,12 @@ CI green and docs):
   20 s (72 files), and prints the same greedy text as native. Without `GGML_BACKEND_PATH` it
   loads no backend (F7), as expected.
 
+- [ ] 13.3a **A true `/proc/self/exe` in cans** (Decision C v2; maintainer 2026-12-13; issue
+  #109). Needed by 13.3: a merged llama.cpp can can't pin one CPU variant (the file name differs
+  per architecture, `cant merge` needs one manifest). Spike done 2026-12-13 (CANS.md "Decision C
+  v2: spike results", branch `spike/exe-launch`): mount-namespace launch recommended, with today's
+  launch as the fallback; waiting for the maintainer's decision, then its own build plan.
+
 - [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
   the existing CI.
