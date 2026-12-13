@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.34] - 2026-12-13
+
 ### Added
 
 - `cant build`: `[[build.resources]]` adds pinned files to a can, such as model weights, dictionaries
@@ -737,7 +739,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.33...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.34...HEAD
+[0.0.34]: https://github.com/cantainer/cantainer/compare/v0.0.33...v0.0.34
 [0.0.33]: https://github.com/cantainer/cantainer/compare/v0.0.32...v0.0.33
 [0.0.32]: https://github.com/cantainer/cantainer/compare/v0.0.30...v0.0.32
 [0.0.30]: https://github.com/cantainer/cantainer/compare/v0.0.29...v0.0.30
