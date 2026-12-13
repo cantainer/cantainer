@@ -127,6 +127,12 @@ Prepare `crates/cantainer` to publish as `cantainer` 0.0.1 with real, working fu
 
 ## How to work on this project
 - Propose a plan and wait for the maintainer's OK before building larger pieces.
+- **Work is tracked in the org project [Cantainer](https://github.com/orgs/cantainer/projects/1)**
+  (since 2026-12-13): one issue per phase with sub-issues per step, issues in `cantainer/cantainer`
+  and `cantainer/cans`, fields Status (Todo, In Progress, Waiting on maintainer, Deferred, Done),
+  Phase and Release. Move an item to In Progress when starting it, close its issue when done;
+  new work gets an issue on the board. Design and decisions stay in `design/`. `gh` needs the
+  maintainer's login: `env -u GITHUB_TOKEN gh …` (scopes include `project`).
 - When a library or kernel limitation forces a design change, **stop and say so**; never work
   around it quietly.
 - Prefer boring, explicit code. This is security software: correctness and clear errors beat cleverness.
@@ -187,6 +193,9 @@ the git cant are documented limitations for 0.1.0, both backlogged (CANS.md §14
 CI: check the run after every push (`gh run list`); it was red unnoticed after d45a30c.
 
 ## Next steps (as of 2026-11-29)
+
+**Since 2026-12-13 the board is the status: https://github.com/orgs/cantainer/projects/1.** The
+paragraphs below are history up to that date.
 
 **MCP servers as cans: follow [design/PLAN-MCP-CANS.md](design/PLAN-MCP-CANS.md).** It is the
 execution plan (phases, done criteria, decisions, open questions, working notes) and supersedes

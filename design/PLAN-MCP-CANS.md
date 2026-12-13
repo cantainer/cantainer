@@ -4,10 +4,24 @@ The execution plan for getting MCP servers (Node, Python, Go) into cans and buil
 around contributed cans. Background, survey and measurements: [MCP-RUNTIMES.md](MCP-RUNTIMES.md).
 Format design: [CANS.md](CANS.md), [spec/can-format.md](../spec/can-format.md).
 
-**How to use this file:** it is the single source of truth for this work. Before starting any
-step, read its entry, propose the step's plan to the maintainer and wait for an OK (CLAUDE.md).
-When a step is done, tick it here in the same commit series, with the commit hashes. If reality
-forces a change, change this file first and say so; don't drift from it silently.
+**How to use this file** (changed 2026-12-13): this file keeps the **design**: goals, plans,
+decisions, findings and deviations. The **status** of the work is tracked in the org project
+[Cantainer](https://github.com/orgs/cantainer/projects/1): one issue per phase (label `phase`)
+with a sub-issue per open step, plus maintenance items. Before starting a step, read its entry
+here and its issue, propose the step's plan to the maintainer and wait for an OK (CLAUDE.md).
+When a step is done, close its issue (the commits or PR named in it) and record findings and
+deviations here; the checkboxes below are no longer updated. If reality forces a change, change
+this file first and say so; don't drift from it silently.
+
+| Phase | Issue | | Phase | Issue |
+|---|---|---|---|---|
+| 0-5 (done) | #2-#7 | | 10 public | #13 |
+| 6 network allow lists | #9 | | 11 canx, npm, PyPI (done) | #8 |
+| 7 can reports | #10 | | 12 macOS | #14 |
+| 8 install scripts | #11 | | 13 AI in a Can | #15 |
+| 9 Canfile stable | #12 | | 14 Can Hub | #16 |
+
+(Issue numbers are in cantainer/cantainer.)
 
 Status as of 2026-12-02: **Phases 0-4 and Phase 5 steps 5.0-5.2 done; batches A-D published except mcp-server-git. 0.0.16 (download retries) and 0.0.17 (xz cans, format 4; zip, bzip2, zstd sources; `[test] home` and `grant`) released 2026-12-01. The cans CI on 0.0.17 (run 46741673926) publishes and tests 16 servers. Next: Phase 6 (network host allowlists, maintainer 2026-12-03; 6.1-6.3 done, 0.0.18 released 2026-12-03, next 6.4); Phase 5's leftovers (mcp-server-git, the README table) are its step 6.8, after the network steps. Coverage 91.70% of lines (0.0.17).**
 
