@@ -542,6 +542,11 @@ its own version as `v2.4.0+dirty`: upstream built the release from a modified tr
     less durable than snapshot, so the weekly check covers it and it is bundled if the link
     breaks.
   - MPL-2.0 Go modules: pointed to at proxy.golang.org, as above.
+  - Copyleft PyPI and npm packages (found 2026-12-13: certifi, MPL-2.0, in mcp-server-fetch;
+    0.0.30's `cant push` refused that can): a wheel points to its source distribution on
+    PyPI (checked against the SHA-256 PyPI lists), or to itself when it is pure Python and
+    PyPI has none; an npm package points to its registry tarball, by SHA-256. A compiled wheel
+    with no source distribution can't be locked.
 - **`cant inspect`** shows the licenses, marks the copyleft parts and says where their source
   is.
 - **Not in scope:** license compatibility analysis, patents, EULAs. `cant pack` warns that

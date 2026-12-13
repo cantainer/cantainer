@@ -8,6 +8,16 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant build --lock` points to the source of copyleft PyPI and npm packages too, so
+  `cant push` no longer refuses their cans: a wheel's source distribution on PyPI (checked
+  against the SHA-256 PyPI lists), or the wheel itself when it is pure Python and PyPI has
+  none; an npm package's registry tarball. They are pinned as `source` in `[lock.pypi]` and
+  `[lock.npm]` and listed in the SBOM, and `cant pull --sources` downloads them. A compiled
+  copyleft wheel without a source distribution can't be locked. (0.0.30 refused the
+  `mcp-server-fetch` can for certifi, MPL-2.0.)
+
 ## [0.0.30] - 2026-12-12
 
 ### Added

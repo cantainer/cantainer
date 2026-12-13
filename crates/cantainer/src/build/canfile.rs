@@ -228,6 +228,10 @@ pub struct Wheel {
     pub sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// Where its source is, for a copyleft wheel: its source distribution on PyPI, or the wheel
+    /// itself when it is pure Python and PyPI has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceFile>,
 }
 
 /// A pinned Debian package.
@@ -292,6 +296,10 @@ pub struct NpmPackage {
     pub integrity: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
+    /// Where its source is, for a copyleft package: its tarball (`resolved`), by SHA-256 as the
+    /// SBOM records sources. Not part of npm's lockfile: left out of the one `npm ci` reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceFile>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

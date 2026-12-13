@@ -19,7 +19,9 @@ use cant_registry::fetch::Expect;
 use serde_json::Value;
 
 use super::archive::{self, Compression, Kind};
-use super::canfile::{ARCHITECTURES, Bundled, Lock, Pinned, Recipe, Wheel, python_minor};
+use super::canfile::{
+    ARCHITECTURES, Bundled, Lock, Pinned, Recipe, SourceFile, Wheel, python_minor,
+};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
 const RESOLVER: &str =
@@ -140,6 +142,16 @@ pub fn lock(
         let json: Value = serde_json::from_str(&text).map_err(|e| format!("pip report: {e}"))?;
         pypi.insert((*a).to_string(), wheels(&json)?);
     }
+    let fetch = |url: &str| {
+        env.fetch(url, &Expect::Anything)
+            .map(|got| (got.path, got.sha256))
+    };
+    wheel_sources(
+        &fetch,
+        &pypi_base(),
+        crate::build::allow_file_urls(),
+        &mut pypi,
+    )?;
     Ok(Lock {
         runtime,
         pypi,
@@ -316,10 +328,112 @@ pub fn wheels(report: &Value) -> Result<BTreeMap<String, Wheel>, String> {
                 url: url.into(),
                 sha256: sha256.to_ascii_lowercase(),
                 license: license(meta),
+                source: None,
             },
         );
     }
     Ok(out)
+}
+
+/// Debug builds can read PyPI's JSON API from elsewhere (`CANT_BUILD_PYPI_JSON`, a base URL
+/// such as `file:///…`), so tests don't need the network; a released `cant` always asks PyPI.
+fn pypi_base() -> String {
+    match std::env::var("CANT_BUILD_PYPI_JSON") {
+        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => m.trim_end_matches('/').to_string(),
+        _ => "https://pypi.org".into(),
+    }
+}
+
+/// A release's source distribution in PyPI's JSON for it (`/pypi/<name>/<version>/json`):
+/// its URL and SHA-256, if it has one.
+fn sdist(release: &Value) -> Option<(String, String)> {
+    release["urls"].as_array()?.iter().find_map(|u| {
+        (u["packagetype"].as_str() == Some("sdist")).then_some(())?;
+        let url = u["url"].as_str()?;
+        let sha = u["digests"]["sha256"].as_str()?;
+        Some((url.to_string(), sha.to_ascii_lowercase()))
+    })
+}
+
+/// Where a copyleft wheel's source is (design/CANS.md §8): its source distribution on PyPI,
+/// downloaded and checked against the SHA-256 PyPI gives; or, when PyPI has none, the wheel
+/// itself if it is pure Python (`-none-any.whl`: its files are the source).
+fn wheel_source(
+    fetch: Fetch,
+    base: &str,
+    allow_file_urls: bool,
+    name: &str,
+    w: &Wheel,
+) -> Result<SourceFile, String> {
+    let url = format!("{base}/pypi/{name}/{}/json", w.version);
+    let (path, _) = fetch(&url)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{url}: {e}"))?;
+    let release: Value = serde_json::from_str(&text).map_err(|e| format!("{url}: {e}"))?;
+    match sdist(&release) {
+        Some((sdist_url, want)) => {
+            let https = sdist_url.starts_with("https://")
+                || (allow_file_urls && sdist_url.starts_with("file:///"));
+            if !https {
+                return Err(format!(
+                    "{url}: the source of {name} isn't on https: {sdist_url}"
+                ));
+            }
+            let (_, got) = fetch(&sdist_url)?;
+            if got != want {
+                return Err(format!("{sdist_url}: SHA-256 {got} but PyPI lists {want}"));
+            }
+            Ok(SourceFile {
+                url: sdist_url,
+                sha256: want,
+            })
+        }
+        None if w.url.ends_with("-none-any.whl") => Ok(SourceFile {
+            url: w.url.clone(),
+            sha256: w.sha256.clone(),
+        }),
+        None => Err(format!(
+            "{name} {} is under a copyleft license ({}), but PyPI has no source distribution \
+             for it and its wheel isn't pure Python",
+            w.version,
+            w.license.as_deref().unwrap_or_default()
+        )),
+    }
+}
+
+/// Downloads a URL (to the build cache): the file and its SHA-256.
+type Fetch<'a> = &'a dyn Fn(&str) -> Result<(PathBuf, String), String>;
+
+/// Pins the source of every copyleft wheel, each release looked up once for all
+/// architectures.
+fn wheel_sources(
+    fetch: Fetch,
+    base: &str,
+    allow_file_urls: bool,
+    pypi: &mut BTreeMap<String, BTreeMap<String, Wheel>>,
+) -> Result<(), String> {
+    let mut known: BTreeMap<(String, String), SourceFile> = BTreeMap::new();
+    for wheels in pypi.values_mut() {
+        for (name, w) in wheels.iter_mut() {
+            if !w
+                .license
+                .as_deref()
+                .is_some_and(cant_pack::sbom::copyleft_expression)
+            {
+                continue;
+            }
+            let key = (name.clone(), w.version.clone());
+            let source = match known.get(&key) {
+                Some(s) => s.clone(),
+                None => {
+                    let s = wheel_source(fetch, base, allow_file_urls, name, w)?;
+                    known.insert(key, s.clone());
+                    s
+                }
+            };
+            w.source = Some(source);
+        }
+    }
+    Ok(())
 }
 
 /// A package's license as an SPDX expression, if its metadata gives one: `License-Expression`,
@@ -724,6 +838,14 @@ pub fn sbom_packages(
             normalize(wheel_name).replace('_', "-"),
             w.version
         );
+        let sources: Vec<cant_pack::sbom::SourceRef> = w
+            .source
+            .iter()
+            .map(|f| cant_pack::sbom::SourceRef {
+                url: f.url.clone(),
+                sha256: f.sha256.clone(),
+            })
+            .collect();
         let record = std::fs::read_to_string(e.path().join("RECORD")).unwrap_or_default();
         for line in record.lines() {
             let path = line.split(',').next().unwrap_or("");
@@ -737,7 +859,7 @@ pub fn sbom_packages(
                 license: w.license.clone(),
                 license_file: None,
                 embedded: Vec::new(),
-                sources: Vec::new(),
+                sources: sources.clone(),
                 prefix: format!("{app_in_can}/{site_rel}/{path}"),
             });
         }
@@ -749,7 +871,7 @@ pub fn sbom_packages(
             license: w.license.clone(),
             license_file: None,
             embedded: Vec::new(),
-            sources: Vec::new(),
+            sources,
             prefix: format!("{app_in_can}/{site_rel}/{dir}"),
         });
     }
@@ -907,6 +1029,285 @@ mod tests {
         assert_eq!(
             license(&serde_json::json!({"license": "Apache-2.0"})).as_deref(),
             Some("Apache-2.0")
+        );
+    }
+
+    /// A fake download: the files under `dir`, by URL, with their SHA-256; counts requests.
+    struct Fake {
+        dir: tempfile::TempDir,
+        files: std::cell::RefCell<BTreeMap<String, PathBuf>>,
+        asked: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Fake {
+        fn new() -> Self {
+            Fake {
+                dir: tempfile::tempdir().expect("tempdir"),
+                files: Default::default(),
+                asked: Default::default(),
+            }
+        }
+        fn serve(&self, url: &str, body: &[u8]) -> String {
+            let n = self.files.borrow().len();
+            let path = self.dir.path().join(n.to_string());
+            std::fs::write(&path, body).expect("write");
+            self.files.borrow_mut().insert(url.into(), path);
+            cant_store::Digest::of_bytes(body).hex()
+        }
+        fn fetch(&self, url: &str) -> Result<(PathBuf, String), String> {
+            self.asked.borrow_mut().push(url.into());
+            let path = self
+                .files
+                .borrow()
+                .get(url)
+                .cloned()
+                .ok_or_else(|| format!("{url}: HTTP 404"))?;
+            let body = std::fs::read(&path).expect("read");
+            Ok((path, cant_store::Digest::of_bytes(&body).hex()))
+        }
+    }
+
+    fn wheel(url: &str, license: &str) -> Wheel {
+        Wheel {
+            version: "1.0".into(),
+            url: url.into(),
+            sha256: "e".repeat(64),
+            license: Some(license.into()),
+            source: None,
+        }
+    }
+
+    #[test]
+    fn copyleft_wheels_point_to_their_source_distribution() {
+        let fake = Fake::new();
+        let sdist = "https://files.pythonhosted.org/s/certifi-1.0.tar.gz";
+        let sha = fake.serve(sdist, b"the source");
+        let release = serde_json::json!({"urls": [
+            {"packagetype": "bdist_wheel", "url": "https://w", "digests": {"sha256": "1".repeat(64)}},
+            {"packagetype": "sdist", "url": sdist, "digests": {"sha256": sha.to_uppercase()}},
+        ]});
+        fake.serve(
+            "https://pypi.test/pypi/certifi/1.0/json",
+            release.to_string().as_bytes(),
+        );
+        let arch = |w: Vec<(&str, Wheel)>| {
+            w.into_iter()
+                .map(|(n, w)| (n.to_string(), w))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let mut pypi: BTreeMap<String, BTreeMap<String, Wheel>> = BTreeMap::new();
+        for a in ["amd64", "arm64"] {
+            pypi.insert(
+                a.into(),
+                arch(vec![
+                    (
+                        "certifi",
+                        wheel("https://w/certifi-1.0-py3-none-any.whl", "MPL-2.0"),
+                    ),
+                    (
+                        "idna",
+                        wheel("https://w/idna-1.0-py3-none-any.whl", "BSD-3-Clause"),
+                    ),
+                ]),
+            );
+        }
+        wheel_sources(&|u| fake.fetch(u), "https://pypi.test", false, &mut pypi).expect("sources");
+        for a in ["amd64", "arm64"] {
+            let s = pypi[a]["certifi"].source.as_ref().expect("source");
+            assert_eq!((s.url.as_str(), s.sha256.as_str()), (sdist, sha.as_str()));
+            assert_eq!(pypi[a]["idna"].source, None, "permissive: no source pinned");
+        }
+        // Each release once, for both architectures; nothing for the permissive one.
+        assert_eq!(
+            *fake.asked.borrow(),
+            ["https://pypi.test/pypi/certifi/1.0/json", sdist]
+        );
+    }
+
+    #[test]
+    fn a_copyleft_wheel_without_a_source_distribution() {
+        let fake = Fake::new();
+        fake.serve("https://pypi.test/pypi/pure/1.0/json", br#"{"urls": []}"#);
+        fake.serve("https://pypi.test/pypi/native/1.0/json", br#"{"urls": []}"#);
+        fake.serve("https://pypi.test/pypi/broken/1.0/json", b"not json");
+        let one = |name: &str, w: Wheel| {
+            let mut pypi =
+                BTreeMap::from([("amd64".to_string(), BTreeMap::from([(name.to_string(), w)]))]);
+            wheel_sources(&|u| fake.fetch(u), "https://pypi.test", false, &mut pypi)
+                .map(|()| pypi["amd64"][name].source.clone())
+        };
+        // Pure Python: the wheel's files are the source.
+        let pure = "https://w/pure-1.0-py3-none-any.whl";
+        let s = one("pure", wheel(pure, "LGPL-3.0-or-later"))
+            .expect("pure")
+            .expect("source");
+        assert_eq!((s.url.as_str(), s.sha256), (pure, "e".repeat(64)));
+        // Compiled: no source to point to.
+        let err = one(
+            "native",
+            wheel(
+                "https://w/native-1.0-cp312-cp312-manylinux_2_17_x86_64.whl",
+                "GPL-3.0-only",
+            ),
+        )
+        .expect_err("native");
+        assert!(err.contains("no source distribution"), "{err}");
+        assert!(err.contains("GPL-3.0-only"), "{err}");
+        let err = one("broken", wheel(pure, "MPL-2.0")).expect_err("broken");
+        assert!(err.contains("/pypi/broken/1.0/json"), "{err}");
+        let err = one("missing", wheel(pure, "MPL-2.0")).expect_err("missing");
+        assert!(err.contains("HTTP 404"), "{err}");
+    }
+
+    #[test]
+    fn a_source_distribution_must_be_on_https_and_match_its_hash() {
+        let fake = Fake::new();
+        let release = |url: &str, sha: &str| {
+            serde_json::json!({"urls": [{"packagetype": "sdist", "url": url, "digests": {"sha256": sha}}]})
+                .to_string()
+        };
+        let good = fake.serve("https://s/a.tar.gz", b"a");
+        fake.serve(
+            "https://pypi.test/pypi/plain/1.0/json",
+            release("http://s/a.tar.gz", &good).as_bytes(),
+        );
+        fake.serve(
+            "https://pypi.test/pypi/swapped/1.0/json",
+            release("https://s/a.tar.gz", &"0".repeat(64)).as_bytes(),
+        );
+        let local = fake.serve("file:///s/b.tar.gz", b"b");
+        fake.serve(
+            "https://pypi.test/pypi/local/1.0/json",
+            release("file:///s/b.tar.gz", &local).as_bytes(),
+        );
+        let one = |name: &str, allow_file_urls: bool| {
+            let mut pypi = BTreeMap::from([(
+                "amd64".to_string(),
+                BTreeMap::from([(
+                    name.to_string(),
+                    wheel("https://w/x-1.0-py3-none-any.whl", "MPL-2.0"),
+                )]),
+            )]);
+            wheel_sources(
+                &|u| fake.fetch(u),
+                "https://pypi.test",
+                allow_file_urls,
+                &mut pypi,
+            )
+            .map(|()| pypi["amd64"][name].source.clone().expect("source").url)
+        };
+        assert!(
+            one("plain", false)
+                .expect_err("http")
+                .contains("isn't on https")
+        );
+        assert!(
+            one("swapped", false)
+                .expect_err("hash")
+                .contains("but PyPI lists")
+        );
+        assert!(
+            one("local", false)
+                .expect_err("file")
+                .contains("isn't on https")
+        );
+        assert_eq!(one("local", true).expect("allowed"), "file:///s/b.tar.gz");
+        assert_eq!(sdist(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn sbom_packages_point_copyleft_wheels_to_their_sources() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let staged = Staged {
+            root: dir.path().into(),
+            app: dir.path().join("app"),
+            notes: Default::default(),
+        };
+        let site = staged.app.join("python/lib/python3.12/site-packages");
+        for (dist, file) in [
+            ("certifi-1.0.dist-info", "certifi/cacert.pem"),
+            ("idna-1.0.dist-info", "idna/core.py"),
+        ] {
+            std::fs::create_dir_all(site.join(dist)).expect("mkdir");
+            std::fs::write(
+                site.join(dist).join("RECORD"),
+                format!("{file},sha256=x,1\n../../bin/x,,\n"),
+            )
+            .expect("record");
+        }
+        std::fs::create_dir_all(site.join("not-a-dist")).expect("mkdir");
+        let mut certifi = wheel("https://w/certifi-1.0-py3-none-any.whl", "MPL-2.0");
+        certifi.source = Some(SourceFile {
+            url: "https://s/certifi-1.0.tar.gz".into(),
+            sha256: "5".repeat(64),
+        });
+        let lock = Lock {
+            runtime: [(
+                "amd64".to_string(),
+                Pinned {
+                    url: "https://p/cpython.tar.gz".into(),
+                    sha256: "0".repeat(64),
+                },
+            )]
+            .into(),
+            bundled: [(
+                "amd64".to_string(),
+                BTreeMap::from([
+                    (
+                        "cpython".to_string(),
+                        Bundled {
+                            version: "3.12.9".into(),
+                            url: "https://python.org/Python-3.12.9.tar.xz".into(),
+                            sha256: "1".repeat(64),
+                            license: Some("Python-2.0".into()),
+                        },
+                    ),
+                    (
+                        "bdb".to_string(),
+                        Bundled {
+                            version: "6.2.32".into(),
+                            url: "https://x/db-6.2.32.tar.gz".into(),
+                            sha256: "2".repeat(64),
+                            license: Some("Sleepycat".into()),
+                        },
+                    ),
+                ]),
+            )]
+            .into(),
+            pypi: [(
+                "amd64".to_string(),
+                BTreeMap::from([
+                    ("certifi".to_string(), certifi),
+                    (
+                        "idna".to_string(),
+                        wheel("https://w/idna-1.0-py3-none-any.whl", "BSD-3-Clause"),
+                    ),
+                ]),
+            )]
+            .into(),
+            ..Lock::default()
+        };
+        let p = sbom_packages(&lock, &staged, "3.12.9", "20261201", "amd64", "opt/can/f");
+        assert_eq!(
+            p[0].sources[0].url,
+            "https://python.org/Python-3.12.9.tar.xz"
+        );
+        assert_eq!(p[0].embedded[0].name, "bdb");
+        let certifi: Vec<_> = p.iter().filter(|x| x.name == "certifi").collect();
+        assert_eq!(certifi.len(), 2, "its file and its dist-info");
+        assert!(certifi.iter().all(|x| x.sources.len() == 1 && x.sources[0].url == "https://s/certifi-1.0.tar.gz"));
+        assert!(
+            p.iter()
+                .filter(|x| x.name == "idna")
+                .all(|x| x.sources.is_empty())
+        );
+        assert!(p.iter().any(
+            |x| x.prefix == "opt/can/f/python/lib/python3.12/site-packages/certifi/cacert.pem"
+        ));
+        // No packages for an architecture the lock doesn't have.
+        assert_eq!(
+            sbom_packages(&lock, &staged, "3.12.9", "20261201", "arm64", "opt/can/f").len(),
+            1
         );
     }
 }

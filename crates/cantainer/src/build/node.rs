@@ -13,7 +13,7 @@ use cant_registry::fetch::Expect;
 use serde_json::{Value, json};
 
 use super::archive::{self, Compression, Kind};
-use super::canfile::{ARCHITECTURES, Lock, NpmPackage, PeerMeta, Pinned, Recipe};
+use super::canfile::{ARCHITECTURES, Lock, NpmPackage, PeerMeta, Pinned, Recipe, SourceFile};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
 /// Files a program needs to resolve host names (as the network cants grant them).
@@ -98,11 +98,38 @@ pub fn lock(
     let text = std::fs::read_to_string(project.join("package-lock.json"))
         .map_err(|e| format!("npm wrote no package-lock.json: {e}"))?;
     let json: Value = serde_json::from_str(&text).map_err(|e| format!("package-lock.json: {e}"))?;
+    let mut npm = npm_entries(&json)?;
+    npm_sources(
+        &|url: &str| env.fetch(url, &Expect::Anything).map(|got| got.sha256),
+        &mut npm,
+    )?;
     Ok(Lock {
         runtime,
-        npm: npm_entries(&json)?,
+        npm,
         ..Lock::default()
     })
+}
+
+/// Pins the source of every copyleft package (design/CANS.md §8): its tarball, which is the
+/// package's source as npm publishes it, by SHA-256 (npm pins it by SHA-512 only).
+fn npm_sources(
+    sha256_of: &dyn Fn(&str) -> Result<String, String>,
+    entries: &mut BTreeMap<String, NpmPackage>,
+) -> Result<(), String> {
+    for p in entries.values_mut() {
+        if !p
+            .license
+            .as_deref()
+            .is_some_and(cant_pack::sbom::copyleft_expression)
+        {
+            continue;
+        }
+        p.source = Some(SourceFile {
+            url: p.resolved.clone(),
+            sha256: sha256_of(&p.resolved)?,
+        });
+    }
+    Ok(())
 }
 
 /// Stages Node and the package's tree for `arch` under `staged.app`.
@@ -237,7 +264,14 @@ pub fn sbom_packages(
             license: p.license.clone(),
             license_file: None,
             embedded: Vec::new(),
-            sources: Vec::new(),
+            sources: p
+                .source
+                .iter()
+                .map(|f| cant_pack::sbom::SourceRef {
+                    url: f.url.clone(),
+                    sha256: f.sha256.clone(),
+                })
+                .collect(),
             prefix: format!("{app_in_can}/app/{key}"),
         });
     }
@@ -412,6 +446,7 @@ pub fn npm_entries(lock: &Value) -> Result<BTreeMap<String, NpmPackage>, String>
                 resolved,
                 integrity,
                 license: s("license"),
+                source: None,
                 dependencies: map("dependencies"),
                 optional_dependencies: map("optionalDependencies"),
                 peer_dependencies: map("peerDependencies"),
@@ -453,8 +488,12 @@ pub fn rebuilt_lock(
     );
     for (key, p) in entries {
         let mut e = serde_json::to_value(p).unwrap_or_default();
-        if let (Some(obj), Some(path)) = (e.as_object_mut(), local.get(key)) {
-            obj.insert("resolved".into(), format!("file:{}", path.display()).into());
+        if let Some(obj) = e.as_object_mut() {
+            // Ours, not npm's.
+            obj.remove("source");
+            if let Some(path) = local.get(key) {
+                obj.insert("resolved".into(), format!("file:{}", path.display()).into());
+            }
         }
         packages.insert(key.clone(), e);
     }
@@ -683,5 +722,57 @@ mod tests {
             package_json("@m/s", "1.0.0")["dependencies"]["@m/s"],
             "1.0.0"
         );
+    }
+
+    #[test]
+    fn copyleft_npm_packages_point_to_their_tarball() {
+        let json: Value = serde_json::from_str(LOCK).expect("json");
+        let mut entries = npm_entries(&json).expect("entries");
+        let (key, first) = entries.iter_mut().next().expect("a package");
+        let key = key.clone();
+        first.license = Some("LGPL-3.0-or-later".into());
+        let resolved = first.resolved.clone();
+        let asked = std::cell::RefCell::new(Vec::new());
+        npm_sources(
+            &|url: &str| {
+                asked.borrow_mut().push(url.to_string());
+                Ok("7".repeat(64))
+            },
+            &mut entries,
+        )
+        .expect("sources");
+        assert_eq!(
+            *asked.borrow(),
+            std::slice::from_ref(&resolved),
+            "only the copyleft one"
+        );
+        let s = entries[&key].source.clone().expect("source");
+        assert_eq!((s.url, s.sha256), (resolved, "7".repeat(64)));
+        assert!(
+            entries
+                .iter()
+                .filter(|(k, _)| **k != key)
+                .all(|(_, p)| p.source.is_none())
+        );
+
+        // The SBOM points to it; npm's own lockfile doesn't carry it.
+        let lock = Lock {
+            npm: entries.clone(),
+            ..Lock::default()
+        };
+        let p = sbom_packages(&lock, "24.22.3", "arm64", "opt/can/m");
+        let name = key.rsplit("node_modules/").next().expect("name");
+        let pkg = p.iter().find(|x| x.name == name).expect("package");
+        assert_eq!(pkg.sources.len(), 1);
+        let rebuilt = rebuilt_lock("x", "1", &entries, &BTreeMap::new());
+        assert!(
+            rebuilt["packages"][&key].get("source").is_none(),
+            "{rebuilt}"
+        );
+        assert_eq!(rebuilt["packages"][&key]["license"], "LGPL-3.0-or-later");
+
+        let err = npm_sources(&|url: &str| Err(format!("{url}: HTTP 404")), &mut entries)
+            .expect_err("download fails");
+        assert!(err.contains("HTTP 404"), "{err}");
     }
 }
