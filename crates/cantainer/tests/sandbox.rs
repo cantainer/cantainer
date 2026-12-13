@@ -3445,9 +3445,11 @@ fn extra_tags_cost_one_request_each() {
 }
 
 /// Speed: a can with hundreds of blobs must move concurrently. Through a link that adds 20 ms
-/// to every request, the push and the pull must each keep several connections busy at once
-/// (counted by the proxy, so a slow CI runner can't make this flaky) and finish faster than one
-/// blob at a time could (`blobs × requests × 20 ms`; they take about a tenth of that).
+/// to every request, the push and the pull must each keep several connections busy at once,
+/// counted by the proxy. The times are printed next to what one blob at a time would take
+/// (`blobs × requests × 20 ms`; they take about a tenth of that), but not asserted: a busy CI
+/// runner made the push take twice that with four connections at once (seven CI failures by
+/// 2026-12-13).
 #[test]
 fn many_blobs_move_concurrently_over_a_slow_link() {
     if !library_ready(&["grep"]) {
@@ -3501,10 +3503,6 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
         "push: {push:?}, {peak} connections at once (one at a time: at least {sequential_push:?})"
     );
     assert!(peak >= 4, "push used at most {peak} connections at once");
-    assert!(
-        push < sequential_push,
-        "push took {push:?}; one blob at a time would take {sequential_push:?}"
-    );
 
     let user = Fixture::new();
     user.trust_unsigned_from(&reference);
@@ -3518,10 +3516,6 @@ fn many_blobs_move_concurrently_over_a_slow_link() {
         "pull: {pull:?}, {peak} connections at once (one at a time: at least {sequential_pull:?})"
     );
     assert!(peak >= 4, "pull used at most {peak} connections at once");
-    assert!(
-        pull < sequential_pull,
-        "pull took {pull:?}; one blob at a time would take {sequential_pull:?}"
-    );
     user.approve(&reference);
     user.works(&[&reference, "hello", "notes.txt"], "hello\n");
 }
