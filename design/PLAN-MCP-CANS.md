@@ -820,7 +820,21 @@ rewritten in 10.3a.
    README, 0.1.0 (step 7). Then the community pieces: a can directory with label cards, the
    "add a can" contributor guide, the "break the can" challenge.
 
-### 10.5 Debian programs as recipes (plan, 2026-12-13; awaiting the maintainer's OK)
+### 10.5 Debian programs as recipes (plan, 2026-12-13; **deferred by the maintainer, 2026-12-13**)
+
+**Deferred (maintainer, 2026-12-13: too much work for now).** The hand-packed `grep` and `git`
+cans stay private and unrefreshed. Conclusions reached before deferring, for when it's picked up:
+- Make it "Debian packages in a recipe": the main program for `binary`, and additions to any
+  preset (`debs = ["git"]`). Then `mcp-server-git` can carry its own git and point GitPython
+  at it, which removes 6.8's `cant-launch` change (granting a host program's libraries).
+- No `deb_extra` until a recipe needs one. git reads the host's trust store (a label question,
+  to verify on fedora:42) rather than shipping certificates; its helpers are in `git` itself.
+- The git can starts with local repositories and HTTPS. SSH waits until one can execs another
+  cleanly (ssh as its own cant, never `~/.ssh` in git's label).
+- Official cans stay MCP-first; jq and ripgrep don't need this (static upstream binaries,
+  plain `binary` recipes); more programs belong in Can Hub (Phase 14).
+- Separately, and not deferred with this: a scheduled snapshot bump in the cans repo (move
+  `base`, relock, open a PR), since every public can's libc is frozen at its snapshot.
 
 **Why.** Recipes take a program from npm, PyPI or an upstream release archive (`binary`). Many
 programs have none of these: GNU grep, git, jq's distro builds, coreutils ship source only.
