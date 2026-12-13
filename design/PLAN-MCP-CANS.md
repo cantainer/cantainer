@@ -1273,6 +1273,12 @@ CI green and docs):
   attenuation and approval. Model output never grants rights; delegation and audit trails as
   designs first.
 
+**Decided 2026-12-13 (13.1's review, all as recommended in AI-CANS.md "13.1 assessment"):** 13.2
+and 13.3 next, then Phase 7, then Phase 12, Phase 8 on demand; Qwen3-0.6B Q8_0 from Qwen's
+repository; no new layer kind (resources are files, raw when incompressible); short names as
+arguments to one model can first; llama.cpp's upstream archive with a CPU variant pinned per
+architecture, and an upstream request for a run-time search directory in parallel.
+
 **Decisions for the maintainer (at 13.1's review).**
 1. Where it sits relative to Phases 7, 8 and 12.
 2. The first model and quantization, and whether its license allows redistribution (Qwen3 is

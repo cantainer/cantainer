@@ -515,6 +515,8 @@ Tracked in the project under 13.1 (#38): findings F1-F7 are #113-#119, these dec
 the upstream request #108; the planned steps' issues (13.2 #39, 13.3 cantainer/cans#14, 13.4 #40,
 13.6 #42) carry the proposal and acceptance criteria above.
 
+**All five approved by the maintainer on 2026-12-13, as recommended.**
+
 The four from the plan, with a recommendation each, and one new:
 
 1. **Order relative to Phases 7, 8 and 12.** Recommended: 13.2 and 13.3 next (small, and they
