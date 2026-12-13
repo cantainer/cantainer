@@ -820,6 +820,89 @@ rewritten in 10.3a.
    README, 0.1.0 (step 7). Then the community pieces: a can directory with label cards, the
    "add a can" contributor guide, the "break the can" challenge.
 
+### 10.5 Debian programs as recipes (plan, 2026-12-13; awaiting the maintainer's OK)
+
+**Why.** Recipes take a program from npm, PyPI or an upstream release archive (`binary`). Many
+programs have none of these: GNU grep, git, jq's distro builds, coreutils ship source only.
+`cant pack` still packs any program on the machine (getting-started/first-can.md), but that
+can depends on the packing machine: it doesn't rebuild to the same digest, and no source is
+pinned. That's why `ghcr.io/cantainer/grep:3.11` and `git:2.56.1` (packed by hand on
+2026-11-16) can't be refreshed by the cans CI. Most of what's needed exists already:
+`cant build` downloads, checks and pins Debian packages for system libraries, with their
+source packages (`debian.rs`, 5.1 and 10.3c). This step takes the program itself from the same
+snapshot.
+
+**The Canfile** (`docs/reference/canfile.md` §3.2, §5):
+
+```toml
+name = "grep"
+version = "3.11"                 # upstream version; the lock checks Debian's matches
+[build]
+runtime = "binary"
+deb = "grep"                     # a binary package of the base's suite (a fourth source)
+run = "usr/bin/grep"             # a path inside the package
+# include = ["usr/lib/git-core"] # more of the package, as for archives
+# base = "debian:trixie@…"       # which snapshot: also what moves the version
+```
+
+- `deb` is one source among `npm`, `pypi`, `url` (exactly one), with `runtime = "binary"`.
+  No `arch` table: Debian's `amd64`/`arm64` are the OCI names.
+- **Version.** Debian's version (`1:2.47.3-1+deb13u1`) is set by the snapshot, not the
+  Canfile. `--lock` refuses when its upstream part (epoch and revision dropped) isn't
+  `version`, so moving `base` to a newer snapshot shows up as a version change in review.
+  `version` stays what the tags say (`3.11`), and the Debian version goes into the lock and a
+  label annotation.
+
+**What `--lock` and a build do.**
+1. `--lock`: look `deb` up in the snapshot's `Packages` index (already read for libraries,
+   checked against `InRelease`), pin it in `[lock.source.<arch>]` with its Debian version and
+   source package, unpack it, check `run` is an ELF for the architecture, and resolve its
+   library closure from the snapshot as today. Its source package joins `[lock.sources]` like
+   every library's, so `cant push` accepts a GPL program without `spdx` or `source_url`.
+2. Build: unpack exactly the pinned package with `deb.rs`'s rules (regular files only, links
+   followed inside the package, merged `/usr`), keep `run`, `include` and the package's
+   `usr/share/doc/<pkg>/copyright`; strip; libraries from the sysroot as today.
+3. Only ELF dependencies are followed, never Debian's `Depends`. What a program needs at
+   runtime that isn't a library (helpers, data, scripts' interpreters, certificates) comes
+   through `include`, or through extra packages (`deb_extra = ["openssh-client"]`: an open
+   question below). That keeps cans small and their contents explicit.
+4. SBOM: the package is the program's component, with its copyright file and copyleft mark
+   (10.3b's Debian rules) and its source pointer.
+
+**Fedora and other distributions.** The can carries its own loader and libraries, so it runs
+anywhere `cant` does (checked today by cantainer's `cans-*` jobs). What a Debian program adds
+is Debian's built-in paths, which a recipe must handle and test:
+- data under `/usr/share/<pkg>` and helpers under `/usr/lib/<pkg>`: point the program at its
+  copy in the can through `env.set` with `$CAN` (manifest.md: `GIT_EXEC_PATH =
+  "$CAN/…/usr/lib/git-core"`), or `entrypoint.args`;
+- certificates: Debian's libcurl/OpenSSL look for `/etc/ssl/certs/ca-certificates.crt`, which
+  Fedora doesn't have under that name (to verify on fedora:42); the recipe sets the
+  program's CA variable or ships `ca-certificates` (open question);
+- locales: Debian's paths; without them a program falls back to the C locale.
+
+**Steps** (tests, `dev/check.sh`, CI, docs, part of the next release):
+- [ ] **10.5a `deb` source in `cant build`.** Canfile field and validation; lock and stage in
+  `binary.rs` reusing `debian.rs`'s index, pins and unpacking; the version check; SBOM entry.
+  Tests against the test mirror (`CANT_BUILD_DEBIAN_MIRROR`): lock, build, reproducible
+  digest, a version mismatch, a missing package, a `run` that isn't in the package or isn't
+  ELF, `include`, and the source pin. Docs: canfile.md §3.2, §5 `binary`, an example (§7).
+- [ ] **10.5b A Fedora test in the cans CI.** Each can's `[test]` runs today on Ubuntu runners
+  only; add a job that runs it in `fedora:42` (both architectures), for every recipe, not only
+  `deb` ones.
+- [ ] **10.5c Recipes:** `grep` first (no helpers, no network), then `git` (`GIT_EXEC_PATH`,
+  templates, `ssh` for SSH remotes, HTTPS certificates; the `git config` limitation in
+  CANS.md §14 stays documented). Both tested on Ubuntu and Fedora before publishing, with
+  labels matching the built-in `grep` and `git` cants. The old hand-packed tags are then
+  replaced by the recipes' builds (same repositories, new digests).
+
+**Open questions for the maintainer.**
+1. Extra packages in one can (`deb_extra`), for git's `ssh` and certificates, or one package
+   per can, with `ssh` as its own can that git's label lets it `exec`.
+2. Whether `mcp-server-git` (6.8, decided 2026-12-02: the host's git) could use the git can
+   instead, once it exists.
+3. Which non-MCP cans to publish beyond grep and git (jq, ripgrep, coreutils), or keep the
+   cans repo MCP-first and add these as examples.
+
 ## Phase 11: `canx`, and `cant` through npm and PyPI (maintainer, 2026-12-06; runs before Phases 7-8)
 
 **Goal.** `canx REF`, `npx -y … canx REF` and `uvx canx REF` all run the same static `cant`
