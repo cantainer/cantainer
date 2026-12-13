@@ -2554,7 +2554,7 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <tr>
 <td><code>include</code></td>
 <td>no</td>
-<td>Extra paths from the package or archive to ship, beyond what the preset keeps.</td>
+<td>Extra paths from the package or archive to ship, beyond what the preset keeps. For <code>binary</code>, the ELF files there (libraries, plugins loaded with <code>dlopen</code>, helper programs) get their system libraries too (§5, <code>cant</code> 0.0.34).</td>
 </tr>
 <tr>
 <td><code>exclude</code></td>
@@ -2782,9 +2782,11 @@ same wherever it's built:</p>
 <ol>
 <li><strong><code>--lock</code></strong> reads the snapshot's <code>InRelease</code>, then <code>Packages</code> and <code>Contents</code> for each
    architecture (each checked against the SHA-256 <code>InRelease</code> lists). It unpacks each
-   architecture's program and resolves its closure in a sysroot that grows one package at a
-   time: every library name still missing is looked up in <code>Contents</code>, its package is unpacked,
-   until nothing is missing. Those packages are <code>[lock.libs.&lt;arch&gt;]</code>. The program must be an ELF
+   architecture's program (and, for <code>binary</code>, the ELF files under <code>include</code>) and resolves its
+   closure in a sysroot that grows one package at a time: every library name still missing is
+   looked up in <code>Contents</code>, its package is unpacked, until nothing is missing. A library the
+   program ships itself, found where its <code>RUNPATH</code> points inside the unpacked source
+   (<code>$ORIGIN/../lib</code>), needs no package. Those packages are <code>[lock.libs.&lt;arch&gt;]</code>. The program must be an ELF
    file for that architecture, so a wrong file is refused here already.</li>
 <li><strong>A build</strong> downloads exactly the locked packages (each checked against its SHA-256), unpacks
    them into a sysroot laid out like Debian's merged <code>/usr</code>, and <code>cant pack</code> takes the loader and
@@ -2836,11 +2838,18 @@ real servers (<a href="https://github.com/cantainer/cantainer/blob/main/design/M
    members stored or compressed with deflate, bzip2, LZMA, xz or zstd, each checked against its
    CRC-32), one compressed program (<code>.gz</code>, <code>.xz</code>, <code>.bz2</code>, <code>.zst</code>), or anything else: the
    program itself. Archives are unpacked with the same rules whatever their format: regular
-   files only, no links, nothing outside the destination, at most 4 GiB and 100,000 files, and
-   every member exactly the size it claims. (Formats other than <code>.tar.gz</code>, <code>.tar.xz</code> and plain
-   files: 2026-12-01, <code>cant</code> 0.0.17.)</li>
+   files only, nothing outside the destination, at most 4 GiB and 100,000 files, and every
+   member exactly the size it claims. A link that <code>run</code> or <code>include</code> asks for (a soname link
+   such as <code>libllama.so -&gt; libllama.so.0</code>) is written as a copy of the file it ends at, which
+   must be unpacked too; a link that leaves the archive, loops, or ends at a directory or at a
+   missing member is refused, naming it. A can holds no links. (Formats other than <code>.tar.gz</code>,
+   <code>.tar.xz</code> and plain files: 2026-12-01, <code>cant</code> 0.0.17; links: <code>cant</code> 0.0.34.)</li>
 <li><code>run</code> must be an ELF executable for that architecture. A static one runs directly; a dynamic
-   one gets its library closure from the base's pinned packages (§4.4).</li>
+   one gets its library closure from the base's pinned packages (§4.4). So does every ELF file
+   under <code>include</code>, each of which must be built for that architecture too: libraries the
+   program loads with <code>dlopen</code> (plugins, CPU variants) need theirs. Libraries shipped next to
+   the program, which it finds through its <code>RUNPATH</code> (<code>$ORIGIN</code>, <code>$ORIGIN/../lib</code>), are taken
+   from the archive (list their directory in <code>include</code>). (<code>cant</code> 0.0.34.)</li>
 <li>Stripped (<code>--strip-all</code> for executables, <code>--strip-unneeded</code> for libraries), unless the
    archive is already stripped.</li>
 <li>The archive's license file (<code>LICENSE*</code>, <code>COPYING*</code>) is kept; if there is none, <code>license</code> is
