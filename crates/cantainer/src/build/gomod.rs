@@ -28,9 +28,18 @@ pub struct BuildInfo {
 /// Reads the build information of a Go program, or `None` if `bytes` isn't one (or uses the
 /// pre-1.18 layout).
 pub fn read(bytes: &[u8]) -> Option<BuildInfo> {
-    let start = (0..bytes.len().saturating_sub(32))
+    // The marker can also appear elsewhere at a 16-byte boundary (a program that looks for
+    // build information carries it as a constant, as `cant` does): the first one that parses
+    // as build information is the one.
+    (0..bytes.len().saturating_sub(32))
         .step_by(16)
-        .find(|&i| bytes[i..].starts_with(MAGIC))?;
+        .filter(|&i| bytes[i..].starts_with(MAGIC))
+        .find_map(|start| read_at(bytes, start))
+}
+
+/// The build information whose header is at `start`, if it parses as one: inline strings, a
+/// Go version, a module list.
+fn read_at(bytes: &[u8], start: usize) -> Option<BuildInfo> {
     let header = &bytes[start..start + 32];
     let flags = header[15];
     if flags & 2 == 0 {
@@ -38,6 +47,9 @@ pub fn read(bytes: &[u8]) -> Option<BuildInfo> {
     }
     let mut rest = &bytes[start + 32..];
     let go = string(&mut rest)?;
+    if !go.starts_with(b"go") {
+        return None;
+    }
     let info = string(&mut rest)?;
     let info = if info.len() > 2 * SENTINEL && info[info.len() - SENTINEL - 1] == b'\n' {
         &info[SENTINEL..info.len() - SENTINEL]
@@ -283,6 +295,34 @@ mod tests {
         =>\tgithub.com/fork/sys\tv0.31.0\th1:new=\n\
         dep\tgithub.com/nosum/x\tv0.1.0\n\
         build\t-compiler=gc\n";
+
+    #[test]
+    fn an_earlier_copy_of_the_marker_is_skipped() {
+        // The marker as a constant in the program's data, aligned, followed by no build
+        // information (here: zeros, then text that isn't a Go version), before the real one.
+        let mut bytes = vec![0u8; 64];
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&[8, 2]);
+        bytes.extend_from_slice(&[0u8; 16]);
+        bytes.extend_from_slice(b"\x05hello");
+        bytes.resize(bytes.len().next_multiple_of(16), 0);
+        bytes.extend_from_slice(&[0u8; 16]);
+        let at = bytes.len();
+        bytes.extend_from_slice(MAGIC);
+        bytes.push(8);
+        bytes.push(0); // flags without inline strings: not this one either
+        bytes.resize(bytes.len().next_multiple_of(16), 0);
+        bytes.extend_from_slice(&[0u8; 32]);
+        assert!(bytes.len() > at);
+        let n = bytes.len();
+        bytes.extend_from_slice(&blob(0, "go1.25.3", INFO));
+        assert_eq!(n % 16, 0);
+        let info = read(&bytes).expect("the real one");
+        assert_eq!(info.go, "go1.25.3");
+        assert_eq!(info.modules.len(), 4);
+        // Only the decoy: nothing.
+        assert!(read(&bytes[..n]).is_none());
+    }
 
     #[test]
     fn module_lists_are_read_from_go_programs() {

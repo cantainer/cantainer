@@ -8,7 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
-## [0.0.31] - 2026-12-13
+0.0.31 was tagged but never published: a test of its release build failed (the Go build
+information fix below). Its changes ship in 0.0.32.
 
 ### Fixed
 
@@ -19,6 +20,10 @@ Security-relevant changes are listed under **Security**.
   `[lock.npm]` and listed in the SBOM, and `cant pull --sources` downloads them. A compiled
   copyleft wheel without a source distribution can't be locked. (0.0.30 refused the
   `mcp-server-fetch` can for certifi, MPL-2.0.)
+- Go build information is found in a program that also carries its marker elsewhere, at a
+  16-byte boundary (as a constant, the way `cant` does): every copy is tried, and the first
+  that parses as build information is used. Before, the first copy was taken, and its modules
+  were missed.
 
 ## [0.0.30] - 2026-12-12
 
@@ -701,8 +706,7 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.31...HEAD
-[0.0.31]: https://github.com/cantainer/cantainer/compare/v0.0.30...v0.0.31
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.30...HEAD
 [0.0.30]: https://github.com/cantainer/cantainer/compare/v0.0.29...v0.0.30
 [0.0.29]: https://github.com/cantainer/cantainer/compare/v0.0.28...v0.0.29
 [0.0.28]: https://github.com/cantainer/cantainer/compare/v0.0.27...v0.0.28
