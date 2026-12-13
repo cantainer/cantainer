@@ -2583,8 +2583,9 @@ every host and where it came from, and a refusal says how to allow the host.</p>
 <h2 id="limitations-today">Limitations today<a class="headerlink" href="#limitations-today" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong><code>cant push</code> doesn't sign</strong>; cosign does (<code>cosign sign</code>, version 3).</li>
-<li><strong>Where user namespaces don't work</strong>, a dynamic can's program starts through the can's
-  loader, as before <code>cant</code> 0.0.35. There:</li>
+<li><strong>Where user namespaces don't work</strong> (or mounts in them are refused, as Docker's AppArmor
+  profile does), a dynamic can's program starts through the can's loader, as before <code>cant</code>
+  0.0.35. There:</li>
 <li><code>/proc/self/exe</code> is the loader, so programs that look for files next to themselves or
     check their own name misbehave: Ubuntu 26.04's uutils <code>cat</code>, or llama.cpp's CPU code;</li>
 <li>a helper the program starts from the can (git's <code>git-remote-https</code>) fails with
@@ -2593,7 +2594,8 @@ every host and where it came from, and a refusal says how to allow the host.</p>
 <p>A can that needs its own <code>/proc/self/exe</code> says so (<code>own_exe</code>) and is refused there, with the
   fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's <code>.deb</code> or <code>cant setup apparmor</code>), the
   program starts itself: <code>cant run --explain</code> shows which (<code>start:</code>). In Docker, cans start
-  through the loader for now, even with <code>cant-seccomp.json</code>: it allows network namespaces only.
+  through the loader for now, even with <code>cant-seccomp.json</code>: it allows network namespaces only,
+  and <code>docker-default</code> refuses mounts.
 - <strong>Host programs.</strong> A can's program can't run programs from the host (they'd need the host's
   libraries, which aren't the can's).
 - <strong>Linux only</strong>, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
