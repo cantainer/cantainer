@@ -1390,6 +1390,10 @@ CI green and docs):
   - `cant run` predicts from `/proc` whether to try (four values; the full facts only for the
     message), falls back cleanly when `unshare` is refused, and refuses (125) only after a
     half-way failure or for an `own_exe` can. `--explain` shows the start (`start:`).
+  - CI found (5f4f0a5): in a container under `docker-default` AppArmor, `unshare` works and
+    mounts are refused, so a plain can failed. Any failure before the loader is bound now falls
+    back too (the loader launch is sound in a user namespace); only a user namespace left
+    unusable (setgroups or the id maps refused) or a failure after the bind stops the run.
   - The interpreter path's execute grant is added after the bind, so the fallback never grants
     the host's loader; `/etc/ld.so.cache` is hidden (an empty file), as `--inhibit-cache` did.
   - Deviation: Docker with `cant-seccomp.json` still falls back (it allows `CLONE_NEWNET`, not

@@ -34,7 +34,7 @@ description: >-
 | A registry can that isn't approved, without a terminal | Refused (exit 125), saying to run `cant approve`. |
 | A host allow list where user namespaces don't work | `cant run`: limited to the list's ports, with a warning on every run. `canx`: refused unless `--allow-ports-only`. |
 | Read-only package trees where user namespaces don't work | They stay writable, with a warning. |
-| A dynamic can where user namespaces don't work | Its program starts through the can's loader, as before 0.0.35 (`/proc/self/exe` is then the loader). A can that needs its own `/proc/self/exe` (`own_exe`) is refused, with the fix. |
+| A dynamic can where user namespaces don't work, or mounts in them are refused | Its program starts through the can's loader, as before 0.0.35 (`/proc/self/exe` is then the loader). A can that needs its own `/proc/self/exe` (`own_exe`) is refused, with the fix. |
 | Kernel without Landlock ABI 6 or 9 | Signal, abstract-socket and socket-path scoping are missing; `cant check` shows the ABI. |
 
 ## Threat model

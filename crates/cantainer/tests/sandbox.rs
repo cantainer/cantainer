@@ -1984,10 +1984,17 @@ fn a_can_runs_on_its_own_loader_and_libraries() {
     );
 }
 
-/// Whether a can's program starts itself here (a user + mount namespace), as `--explain` says.
-fn starts_itself(f: &Fixture, can: &str) -> bool {
-    let o = f.cant(&["run", "--explain", can]);
-    stdout(&o).contains("start:        the program itself")
+/// Whether a can's program starts itself here (a user + mount namespace with mounts allowed),
+/// from what a packed `readlink /proc/self/exe` prints: `--explain` only predicts it.
+fn starts_itself(f: &Fixture) -> bool {
+    let probe = pack_manifest(
+        f,
+        "probe-self",
+        "[entrypoint]\npath = \"readlink\"\nargs = [\"/proc/self/exe\"]\n\
+         [args]\noperands = \"none\"\n[capabilities]\nnetwork = false\n",
+    );
+    let o = f.cant(&["run", &probe]);
+    o.status.success() && stdout(&o).trim_end().ends_with("/readlink")
 }
 
 /// Packs a can from a version-2 manifest `body` (after the name and version).
@@ -2030,22 +2037,33 @@ fn a_cans_program_is_its_own_exe_where_namespaces_work() {
          [args]\noperands = \"none\"\n[capabilities]\nnetwork = false\n",
     );
     let o = f.cant(&["run", &can]);
-    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
     let exe = stdout(&o);
     let explain = stdout(&f.cant(&["run", "--explain", &can]));
-    if starts_itself(&f, &can) {
-        assert!(exe.trim_end().ends_with("/readlink"), "{exe}");
+    if exe.trim_end().ends_with("/readlink") {
+        assert!(o.status.success(), "{exe}{}", stderr(&o));
         assert!(!exe.contains("ld-linux"), "{exe}");
-        assert!(explain.contains("the can's loader"), "{explain}");
+        assert!(
+            explain.contains("start:        the program itself"),
+            "{explain}"
+        );
         // The loader launch stays as the fallback, and nothing of the host's is granted.
         assert!(explain.contains("--inhibit-cache"), "{explain}");
         let cat = pack(&f, "cat");
         f.works(&[&cat, "notes.txt"], "hello");
     } else {
         eprintln!("SKIP: a can's program doesn't start itself here");
-        assert!(exe.contains("ld-linux"), "{exe}");
+        // Through the loader: GNU readlink names it, uutils refuses to run (the limitation the
+        // direct start removes).
         assert!(
-            explain.contains("start:        through the can's loader"),
+            exe.contains("ld-linux") || stderr(&o).contains("does not match executable name"),
+            "{exe}{}",
+            stderr(&o)
+        );
+        // Predicted, or predicted wrongly (Docker refuses `unshare` or mounts only when tried):
+        // --explain names the fallback either way.
+        assert!(
+            explain.contains("start:        through the can's loader")
+                || explain.contains("where the namespace can't be set up"),
             "{explain}"
         );
     }
@@ -2096,7 +2114,7 @@ fn a_helper_the_program_starts_from_the_can_runs() {
              [capabilities]\nnetwork = false\n"
         ),
     );
-    if !starts_itself(&f, &can) {
+    if !starts_itself(&f) {
         eprintln!("SKIP: a can's program doesn't start itself here");
         return;
     }
@@ -2117,7 +2135,7 @@ fn own_exe_cans_and_allow_lists_start_the_program_itself() {
         "[entrypoint]\npath = \"grep\"\nown_exe = true\n[args]\noperands = \"r\"\n\
          [capabilities]\nnetwork = false\n",
     );
-    if !starts_itself(&f, &can) {
+    if !starts_itself(&f) {
         // Refused, naming why, instead of run with the loader as /proc/self/exe.
         let o = f.cant(&["run", &can, "hello", "notes.txt"]);
         assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
@@ -2163,7 +2181,7 @@ fn a_can_inside_another_cant_starts_through_its_loader() {
     );
     // Installed by a run outside, so the nested cants only read the store.
     f.works(&[&plain, "hello", "notes.txt"], "hello");
-    let own_installed = starts_itself(&f, &own);
+    let own_installed = starts_itself(&f);
     if own_installed {
         f.works(&[&own, "hello", "notes.txt"], "hello");
     }
@@ -2206,8 +2224,9 @@ fn a_can_inside_another_cant_starts_through_its_loader() {
     ));
     assert_eq!(o.status.code(), Some(125), "{}{}", stdout(&o), stderr(&o));
     assert!(
-        stderr(&o)
-            .contains("needs its own /proc/self/exe, which it can't have here: user namespaces"),
+        stderr(&o).contains(
+            "needs its own /proc/self/exe, which it can't have here: unshare(CLONE_NEWUSER)"
+        ),
         "{}",
         stderr(&o)
     );

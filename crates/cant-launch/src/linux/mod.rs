@@ -326,45 +326,60 @@ pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
 
 /// For [`Start::Direct`]: enters (or reuses) a private mount namespace and binds the can's
 /// loader over the program's interpreter path, and an empty file over `/etc/ld.so.cache` (as
-/// the loader launch's `--inhibit-cache`). `Ok(None)` when no user namespace can be made at all
-/// (nothing changed: the caller falls back to the loader launch); `Ok(Some(path))` is the
-/// interpreter path, canonical, which Landlock must let the kernel execute.
+/// the loader launch's `--inhibit-cache`). `Ok(Ok(path))`: the interpreter path, canonical,
+/// which Landlock must let the kernel execute. `Ok(Err(why))`: nothing was bound (`unshare`
+/// refused, or mounts refused, as Docker's AppArmor profile does), so the loader launch is
+/// still sound and the caller falls back. `Err`: the process is left where it can't start the
+/// program either way (a user namespace it can't use, or the loader bound but not the cache).
 fn enter_direct(
     loader: &Path,
     interp: &Path,
     mounted: bool,
     in_userns: bool,
-) -> Result<Option<PathBuf>, String> {
+) -> Result<Result<PathBuf, String>, String> {
     use rustix::mount::{MountPropagationFlags, mount_bind, mount_change};
     if !mounted {
         if in_userns {
             // The allow-list child: already privileged in its own user namespace.
             #[allow(deprecated)] // single-threaded here, see netns::enter
-            rustix::thread::unshare(rustix::thread::UnshareFlags::NEWNS)
-                .map_err(|e| format!("unshare(CLONE_NEWNS): {e}"))?;
+            let entered = rustix::thread::unshare(rustix::thread::UnshareFlags::NEWNS);
+            if let Err(e) = entered {
+                return Ok(Err(format!("unshare(CLONE_NEWNS): {e}")));
+            }
         } else {
             match crate::netns::enter_for_mounts() {
                 Ok(()) => {}
-                // Refused before anything changed: fall back.
-                Err(f) if f.step == crate::netns::Step::Unshare => return Ok(None),
+                Err(f) if f.step == crate::netns::Step::Unshare => return Ok(Err(f.to_string())),
                 Err(f) => return Err(f.to_string()),
             }
         }
-        mount_change(
+        if let Err(e) = mount_change(
             "/",
             MountPropagationFlags::PRIVATE | MountPropagationFlags::REC,
-        )
-        .map_err(|e| format!("making / private: {e}"))?;
+        ) {
+            return Ok(Err(format!("making / private: {e}")));
+        }
     }
-    let target = std::fs::canonicalize(interp)
-        .map_err(|e| format!("{} (the program's interpreter): {e}", interp.display()))?;
-    mount_bind(loader, &target)
-        .map_err(|e| format!("binding the can's loader over {}: {e}", target.display()))?;
+    let target = match std::fs::canonicalize(interp) {
+        Ok(t) => t,
+        Err(e) => {
+            return Ok(Err(format!(
+                "{} (the program's interpreter): {e}",
+                interp.display()
+            )));
+        }
+    };
+    if let Err(e) = mount_bind(loader, &target) {
+        return Ok(Err(format!(
+            "binding the can's loader over {}: {e}",
+            target.display()
+        )));
+    }
     let cache = Path::new("/etc/ld.so.cache");
     if cache.is_file() {
         mount_bind("/dev/null", cache).map_err(|e| format!("hiding {}: {e}", cache.display()))?;
     }
-    Ok(Some(target))
+    Ok(Ok(target))
 }
 
 /// Applies everything before `exec`; true when the program starts itself ([`Start::Direct`]
@@ -396,7 +411,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
     {
         let mounted = !plan.readonly.is_empty() && plan.readonly_lock;
         match enter_direct(loader, interp, mounted, plan.netns_proxy.is_some()) {
-            Ok(Some(target)) => {
+            Ok(Ok(target)) => {
                 // Landlock follows the path the kernel opens: the bind mount's.
                 policy.to_mut().add(Grant {
                     path: target,
@@ -407,11 +422,11 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
                 });
                 direct = true;
             }
-            Ok(None) if !own_exe => {}
-            Ok(None) => {
+            Ok(Err(_)) if !own_exe => {}
+            Ok(Err(why)) => {
                 return Err(LaunchError::OwnExe {
                     cant: plan.cant.clone(),
-                    why: "user namespaces aren't available to this user here".into(),
+                    why,
                 });
             }
             Err(why) => {
@@ -480,7 +495,8 @@ mod tests {
     }
 
     /// Inside a namespace already made (`mounted`), the interpreter path is resolved and bound;
-    /// each failure names the file. Outside one (this test process), the bind is refused.
+    /// each failure names the file, and leaves the loader launch to fall back on. Outside one
+    /// (this test process), the bind is refused.
     #[test]
     fn a_direct_start_names_what_it_could_not_bind() {
         if rustix::process::geteuid().is_root() {
@@ -490,11 +506,15 @@ mod tests {
         let loader = dir.path().join("ld.so");
         std::fs::write(&loader, "loader").expect("write");
         let missing = dir.path().join("missing/ld-linux.so.2");
-        let e = enter_direct(&loader, &missing, true, false).expect_err("missing interpreter");
+        let e = enter_direct(&loader, &missing, true, false)
+            .expect("nothing bound")
+            .expect_err("missing interpreter");
         assert!(e.contains("(the program's interpreter)"), "{e}");
         let interp = dir.path().join("ld-linux.so.2");
         std::fs::write(&interp, "host loader").expect("write");
-        let e = enter_direct(&loader, &interp, true, false).expect_err("no mount namespace");
+        let e = enter_direct(&loader, &interp, true, false)
+            .expect("nothing bound")
+            .expect_err("no mount namespace");
         assert!(e.contains("binding the can's loader over"), "{e}");
         assert_eq!(
             std::fs::read_to_string(&interp).expect("read"),

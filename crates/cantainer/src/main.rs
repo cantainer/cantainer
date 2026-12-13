@@ -1279,7 +1279,7 @@ fn print_explain(
             );
             outln!(
                 out,
-                "              where no user namespace can be made: {} {}",
+                "              where the namespace can't be set up: {} {}",
                 plan.program.display(),
                 show(&plan.args)
             );

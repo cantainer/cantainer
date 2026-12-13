@@ -1104,6 +1104,8 @@ pass = ["LANG", "LC_*"]
             "fs.ensure_dirs = [\"$CWD/.git\"]",
             "fs.ensure_files = [\"$CWD/.envrc\"]",
             "fs.ensure_files = [\"/etc/x\"]",
+            "fs.ensure_dirs = [\"~\"]",
+            "fs.ensure_dirs = [\"\"]",
         ] {
             assert!(Manifest::from_toml_str(&with(bad)).is_err(), "{bad}");
         }
@@ -1386,6 +1388,8 @@ pass = ["*", "LD_PRELOAD", "L*", "9X"]
         assert_eq!(p("LC_*").intersect(&p("LC_ALL")), Some(p("LC_ALL")));
         assert_eq!(p("LC_ALL").intersect(&p("LC_*")), Some(p("LC_ALL")));
         assert_eq!(p("LC_*").intersect(&p("LC_A*")), Some(p("LC_A*")));
+        assert_eq!(p("LC_A*").intersect(&p("LC_*")), Some(p("LC_A*")));
+        assert_eq!(p("LC_*").intersect(&p("XDG_*")), None);
         assert_eq!(p("LANG").intersect(&p("LC_*")), None);
         assert_eq!(p("TERM").intersect(&p("TERM")), Some(p("TERM")));
         assert_eq!(p("TERM").intersect(&p("HOME")), None);
