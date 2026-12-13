@@ -1344,6 +1344,21 @@ CI green and docs):
   A host-built binary also needs the can's glibc (Debian trixie, 2.41) or older: the VM's
   Ubuntu 26.04 build needed `GLIBC_2.43`. Upstream's archives are built on older systems.
 
+- [ ] 13.2b **`binary` preset: libraries next to the program, links in archives, `include`'s
+  ELF files** (maintainer 2026-12-13; issue #132). Found in 13.2's end-to-end check; needed
+  for 13.3, which uses llama.cpp's upstream archives (13.1 decision 5).
+  1. `$ORIGIN` directories inside the can's own files resolve there, not in the Debian
+     sysroot (today `--lock` asks Debian for `libllama…so`, and the build's closure fails).
+  2. Symbolic links that stay inside the archive are kept (upstream's soname links); links
+     that leave it stay refused.
+  3. ELF files under `include` are roots of the system-library closure, as `run` is, and
+     `--lock` unpacks them (a partial diff exists from 13.2).
+
+  *Done when:* llama.cpp's upstream arm64 and amd64 archives lock and build with `run` and
+  `include` alone; a link leaving the archive, or a library outside the can that no Debian
+  package provides, still fails clearly; tests and coverage for each; the 16 published recipes
+  relock unchanged.
+
 - [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
   the existing CI.
