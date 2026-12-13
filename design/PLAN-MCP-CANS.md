@@ -1542,6 +1542,39 @@ tested against a private catalog.
 - Third-party names that shadow official short names.
 - A separate website outside the docs site.
 
+## Phase 15: Can Factory, continuous ecosystem ingestion (maintainer, 2026-12-13)
+
+**Brief:** [design/CAN-FACTORY.md](CAN-FACTORY.md) (kept as written, with a first reading).
+**Goal.** A GitHub Actions-driven factory that discovers packages in external catalogs (MCP
+servers first), generates ordinary Canfiles, builds, qualifies, signs and publishes cans, lists
+them in Can Hub (Phase 14), and keeps them current. Measured by qualified cans maintained
+automatically, not by packages discovered. $0 infrastructure; no paid AI API; AI-assisted
+recipe generation optional and never a trust authority.
+
+**Depends on** Phase 14 (catalog format and `index.json`, at least 14.1-14.2). Its place in the
+order is decided at 15.1.
+
+**Steps** (the brief's phases A-F; propose each before building it; each with tests,
+`dev/check.sh`, CI green and docs):
+- [ ] 15.1 **Research and design** (brief phase A) → design/CAN-FACTORY.md. Catalogs and their
+  licenses (Official MCP Registry, ToolHive, Docker MCP Registry, MCPB, npm, PyPI, Cargo,
+  Nixpkgs, Wolfi); the normalised package record; the lifecycle states and the persistent
+  queue (where state lives, resumability, no retries of unchanged deterministic failures);
+  the trust split between untrusted builds and signing; quotas; which repository holds what.
+- [ ] 15.2 **One MCP catalog adapter, end to end** (B): several cans generated without manual
+  package research.
+- [ ] 15.3 **Scheduled discovery and reconciliation** (C): incremental, rate-limited,
+  checkpointed, deduplicated across catalogs, prioritised.
+- [ ] 15.4 **Qualification, signing, publishing, Can Hub** (D): MCP protocol-level checks,
+  review queue for broad permissions or uncertain licenses, publish only qualified cans.
+- [ ] 15.5 **Continuous maintenance and more adapters** (E): upstream updates, advisories,
+  rebuilds, quarantine, permission expansion needing renewed qualification and approval.
+- [ ] 15.6 **Beyond MCP servers** (F): general-purpose native software.
+
+**Decisions for the maintainer (at 15.1's review):** the place in the order; the repository
+split (`cantainer/cans` vs `cantainer/cantainer`); where queue state lives; the qualification
+criteria for publishing without review; which catalogs to adapt first.
+
 ## Backlog touched by this plan
 
 - **`--approve-if-within` from protected locations only**: done in 11.4b (0.0.26).
