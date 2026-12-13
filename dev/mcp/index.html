@@ -2066,13 +2066,6 @@ as the official one:</p>
 </code></pre></div>
 <p><strong>Pull it from a registry.</strong> <code>canx server-memory</code> pulls <code>ghcr.io/cantainer/server-memory</code>,
 checks its signature and asks you to approve its label on first use.</p>
-<div class="admonition note">
-<p class="admonition-title">The official cans are private for now</p>
-<p>The packages at <code>ghcr.io/cantainer</code> are private until the sources of the GPL and LGPL
-programs inside them are published alongside. Until then, build them from the public
-recipes as above, or push your builds to your own registry
-(<a href="../guides/using-cans/">Using cans</a>).</p>
-</div>
 <p><strong>Pack your own.</strong> A server distributed as a static binary can be packed with <code>cant pack</code> and a
 manifest; Node and Python servers need a Canfile, which pins their runtime and packages
 (<a href="../reference/canfile/">the Canfile reference</a>).</p>

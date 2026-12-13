@@ -2189,7 +2189,7 @@ programs it declares, pinned to a digest and checked against a signature.</p>
 <tr>
 <td>Programs available</td>
 <td>every package on npm and PyPI</td>
-<td>programs built as cans (official cans private for now)</td>
+<td>programs built as cans (16 official MCP cans)</td>
 </tr>
 </tbody>
 </table>
@@ -2246,9 +2246,8 @@ itself (<code>npx -y -p @cantainer/canx cant install</code>, <code>uvx --from ca
 <ul>
 <li><strong>Reach.</strong> npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
   as a can: from the <a href="https://github.com/cantainer/cans">recipes</a> (16 MCP servers), or your own
-  Canfile. Packaging a server takes a few lines
-  (<a href="../../reference/canfile/">Canfile</a>); the official cans are private until their GPL and LGPL
-  sources are published alongside.</li>
+  Canfile; packaging a server takes a few lines (<a href="../../reference/canfile/">Canfile</a>). The
+  official ones are public: <code>canx server-memory</code>.</li>
 <li><strong>What you trust.</strong> With npx, you trust the package, every dependency, their install scripts,
   and whatever version resolves today. With a can, you trust the program's code with the rights
   you approved; the kernel enforces the rest.</li>

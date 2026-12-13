@@ -1,5 +1,5 @@
 {
- "version": "0.0.31",
+ "version": "0.0.32",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",

@@ -2585,7 +2585,7 @@ be written in the Canfile, where a reviewer sees it.</p>
 <li><strong>Why moving tags are safe enough:</strong> downgrade protection compares signed times, not version
   strings (spec §9), so a rebuild is newer than the build it replaces. And a rebuild that asks
   for more than the approved label is caught by the approval prompt, which shows only the
-  difference (<a href="https://github.com/cantainer/cantainer/blob/main/design/CANS.md">CANS.md</a> §5). Until signing and approval exist, the packages stay private.</li>
+  difference (<a href="https://github.com/cantainer/cantainer/blob/main/design/CANS.md">CANS.md</a> §5).</li>
 </ul>
 <h2 id="4-the-generated-part-lock">4. The generated part: <code>[lock]</code><a class="headerlink" href="#4-the-generated-part-lock" title="Permanent link">&para;</a></h2>
 <p>Written by <code>cant build --lock</code>, which resolves the sources, downloads them, checks them (against

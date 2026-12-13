@@ -65,9 +65,8 @@ OCI artifact, so a tool or an MCP server arrives with its permissions attached.
 ## Status
 
 Cantainer is **experimental** and has not had a security audit. It runs on Linux 6.2 or later,
-x86_64 and aarch64. The official cans at `ghcr.io/cantainer` are private for now, until the
-sources of the GPL and LGPL programs inside them are published alongside; their recipes are
-public in [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the
+x86_64 and aarch64. The official cans at `ghcr.io/cantainer` are public and signed; their
+recipes are in [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the
 identical can from one. Read the [security page](security/index.md) before relying on it.
 
 Cantainer is dual-licensed under MIT and Apache-2.0, on
@@ -555,11 +554,11 @@ the label comes the full manifest.
   from this machine's files, for example Node and Python MCP servers.
 - [MCP servers](../mcp/index.md): running MCP servers as cans.
 
-!!! note "The official cans are private for now"
-    The cans at `ghcr.io/cantainer` (MCP servers and tools) are private until the sources of
-    the GPL and LGPL programs inside them are published alongside them. Their recipes are
-    public in [cantainer/cans](https://github.com/cantainer/cans): `cant build` makes the same
-    can, with the identical digest, from a recipe there.
+!!! note "The official cans"
+    The cans at `ghcr.io/cantainer` (MCP servers) are public: `canx server-memory` pulls one,
+    checks its signature and asks you to approve its label. Their recipes are in
+    [cantainer/cans](https://github.com/cantainer/cans): `cant build` makes the same can, with
+    the identical digest, from a recipe there.
 
 
 ---
@@ -1031,11 +1030,10 @@ The cans at `ghcr.io/cantainer` (MCP servers such as memory, filesystem, fetch, 
 Terraform and Kubernetes) are built, signed and tested on amd64 and arm64 by the
 [cantainer/cans](https://github.com/cantainer/cans) repository.
 
-!!! note "Private for now"
-    These packages are private until the sources of the GPL and LGPL programs inside them are
-    published alongside. Their recipes are public in
-    [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the identical
-    can, digest for digest, from a recipe there.
+These packages are public. Each can's SBOM names every package's license and points to the
+sources of the copyleft ones (`cant pull --sources`). Their recipes are in
+[cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the identical can,
+digest for digest, from a recipe there.
 
 
 ---
@@ -1612,9 +1610,8 @@ every host and where it came from, and a refusal says how to allow the host.
 
 [cantainer/cans](https://github.com/cantainer/cans) builds MCP servers from Canfiles, tests them
 on amd64 and arm64, and publishes them to `ghcr.io/cantainer/<name>`, signed by its build
-workflow ([MCP servers in a can](../mcp/index.md)). The packages are **private** for now, until
-the sources of the GPL and LGPL programs inside them are published alongside; the recipes are
-public, and `cant build` makes the identical can from one.
+workflow ([MCP servers in a can](../mcp/index.md)). The packages are public; the recipes are
+too, and `cant build` makes the identical can from one.
 
 
 ---
@@ -1760,12 +1757,6 @@ cant run ./server-memory.can                         # an MCP server on stdio
 
 **Pull it from a registry.** `canx server-memory` pulls `ghcr.io/cantainer/server-memory`,
 checks its signature and asks you to approve its label on first use.
-
-!!! note "The official cans are private for now"
-    The packages at `ghcr.io/cantainer` are private until the sources of the GPL and LGPL
-    programs inside them are published alongside. Until then, build them from the public
-    recipes as above, or push your builds to your own registry
-    ([Using cans](../guides/using-cans.md)).
 
 **Pack your own.** A server distributed as a static binary can be packed with `cant pack` and a
 manifest; Node and Python servers need a Canfile, which pins their runtime and packages
@@ -2140,12 +2131,9 @@ can, checks its signature against your [trust policy](guides/using-cans.md#trust
 you to [approve](guides/using-cans.md#approval) its label; later runs use the pinned digest and
 need no network.
 
-!!! note "The official cans are private for now"
-    Until the sources of the GPL and LGPL programs inside them are published alongside, the
-    cans at `ghcr.io/cantainer` are private, so `canx server-memory` can't pull them yet. Build
-    them from the public recipes in [cantainer/cans](https://github.com/cantainer/cans) and run
-    the result with `cant run ./server-memory.can`, or push your builds to your own registry and
-    run them with `canx ghcr.io/you/server-memory:2.2.1`.
+The official cans at `ghcr.io/cantainer` are public: no account or token is needed. Their
+recipes are in [cantainer/cans](https://github.com/cantainer/cans); a can of your own runs the
+same way from any registry, `canx ghcr.io/you/server-memory:2.2.1`.
 
 ## Compared with `npx` and `uvx`
 
@@ -2251,7 +2239,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.31.*
+*Generated from `cant --help`, cant 0.0.32.*
 
 
 ---
@@ -2716,7 +2704,7 @@ A Canfile without `[test]` is refused in `cantainer/cans`.
 - **Why moving tags are safe enough:** downgrade protection compares signed times, not version
   strings (spec §9), so a rebuild is newer than the build it replaces. And a rebuild that asks
   for more than the approved label is caught by the approval prompt, which shows only the
-  difference ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5). Until signing and approval exist, the packages stay private.
+  difference ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5).
 
 ## 4. The generated part: `[lock]`
 
@@ -3467,7 +3455,7 @@ examples were run as shown ([methodology](methodology.md)).
 !!! info "Cantainer's status"
     Cantainer is **experimental** and hasn't had a security audit. Everything on these pages
     marked as Cantainer's is in **0.0.28** unless it says *planned*. The official cans at
-    `ghcr.io/cantainer` are private for now; their recipes are public in
+    `ghcr.io/cantainer` are public; their recipes are in
     [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the same can
     from one.
 
@@ -3679,7 +3667,7 @@ programs it declares, pinned to a digest and checked against a signature.
 | Signatures | npm provenance and registry signatures, checked with `npm audit signatures`; PyPI attestations | Sigstore bundle verified on every pull, against a trust policy; no skip flag |
 | Permissions shown to the user | none | the can's rights, approved on first run; changes asked again |
 | Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2 |
-| Programs available | every package on npm and PyPI | programs built as cans (official cans private for now) |
+| Programs available | every package on npm and PyPI | programs built as cans (16 official MCP cans) |
 
 uvx's isolation is of **dependencies**: "Tools are installed into temporary, isolated
 environments" ([uv docs](https://docs.astral.sh/uv/guides/tools/)), so the tool doesn't see
@@ -3750,9 +3738,8 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 
 - **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
   as a can: from the [recipes](https://github.com/cantainer/cans) (16 MCP servers), or your own
-  Canfile. Packaging a server takes a few lines
-  ([Canfile](../reference/canfile.md)); the official cans are private until their GPL and LGPL
-  sources are published alongside.
+  Canfile; packaging a server takes a few lines ([Canfile](../reference/canfile.md)). The
+  official ones are public: `canx server-memory`.
 - **What you trust.** With npx, you trust the package, every dependency, their install scripts,
   and whatever version resolves today. With a can, you trust the program's code with the rights
   you approved; the kernel enforces the rest.
@@ -3901,7 +3888,7 @@ Not run for these pages (it needs Docker Desktop).
 | Network | open by default; `--block-network` blocks "forbidden network resources" | off, on, or a per-server host allow list |
 | Secrets | stored by Docker Desktop; secret-carrying requests blocked | environment variables you pass; never `CANT_REGISTRY_*` |
 | Signatures | Docker-signed images, SBOM, verified by default | Sigstore bundles, a trust policy, first-run approval |
-| Catalog | Docker's, including third-party servers | the [cantainer/cans recipes](https://github.com/cantainer/cans) (16 servers; images private for now) |
+| Catalog | Docker's, including third-party servers | the [cantainer/cans recipes](https://github.com/cantainer/cans) (16 servers, public and signed) |
 | Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2 |
 
 ## Where they overlap
@@ -5095,10 +5082,9 @@ URL: https://cantainer.github.io/cantainer/dev/faq/
 
 **How are cans distributed?**
 :   As OCI artifacts in any OCI registry, signed with Sigstore. The official cans at
-    `ghcr.io/cantainer` are private for now, until the sources of the GPL and LGPL programs in
-    them are published alongside; their recipes are public in
-    [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the identical can
-    from one.
+    `ghcr.io/cantainer` are public, with each package's license and the sources of the copyleft
+    ones in their SBOMs; their recipes are in [cantainer/cans](https://github.com/cantainer/cans),
+    and `cant build` makes the identical can from one.
 
 **How are signatures verified?**
 :   Against your trust policy, which names who must have signed each repository's cans (a CI
@@ -5269,7 +5255,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.31.*
+*Generated from `cant approve --help`, cant 0.0.32.*
 
 
 ---
@@ -5302,7 +5288,7 @@ cant build [OPTIONS] <CANFILE>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.31.*
+*Generated from `cant build --help`, cant 0.0.32.*
 
 
 ---
@@ -5326,7 +5312,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.31.*
+*Generated from `cant check --help`, cant 0.0.32.*
 
 
 ---
@@ -5356,7 +5342,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.31.*
+*Generated from `cant completions --help`, cant 0.0.32.*
 
 
 ---
@@ -5386,7 +5372,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.31.*
+*Generated from `cant diff --help`, cant 0.0.32.*
 
 
 ---
@@ -5412,7 +5398,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.31.*
+*Generated from `cant gc --help`, cant 0.0.32.*
 
 
 ---
@@ -5442,7 +5428,7 @@ cant inspect <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.31.*
+*Generated from `cant inspect --help`, cant 0.0.32.*
 
 
 ---
@@ -5469,7 +5455,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.31.*
+*Generated from `cant install --help`, cant 0.0.32.*
 
 
 ---
@@ -5499,7 +5485,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.31.*
+*Generated from `cant keep --help`, cant 0.0.32.*
 
 
 ---
@@ -5523,7 +5509,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.31.*
+*Generated from `cant list --help`, cant 0.0.32.*
 
 
 ---
@@ -5553,7 +5539,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.31.*
+*Generated from `cant log --help`, cant 0.0.32.*
 
 
 ---
@@ -5584,7 +5570,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.31.*
+*Generated from `cant merge --help`, cant 0.0.32.*
 
 
 ---
@@ -5615,7 +5601,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.31.*
+*Generated from `cant new --help`, cant 0.0.32.*
 
 
 ---
@@ -5646,7 +5632,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.31.*
+*Generated from `cant pack --help`, cant 0.0.32.*
 
 
 ---
@@ -5674,7 +5660,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.31.*
+*Generated from `cant proxy --help`, cant 0.0.32.*
 
 
 ---
@@ -5706,7 +5692,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.31.*
+*Generated from `cant pull --help`, cant 0.0.32.*
 
 
 ---
@@ -5739,7 +5725,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.31.*
+*Generated from `cant push --help`, cant 0.0.32.*
 
 
 ---
@@ -5770,7 +5756,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.31.*
+*Generated from `cant revert --help`, cant 0.0.32.*
 
 
 ---
@@ -5800,7 +5786,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.31.*
+*Generated from `cant revoke --help`, cant 0.0.32.*
 
 
 ---
@@ -5830,7 +5816,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.31.*
+*Generated from `cant rm --help`, cant 0.0.32.*
 
 
 ---
@@ -5867,7 +5853,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.31.*
+*Generated from `cant run --help`, cant 0.0.32.*
 
 
 ---
@@ -5893,7 +5879,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.31.*
+*Generated from `cant setup apparmor --help`, cant 0.0.32.*
 
 
 ---
@@ -5923,7 +5909,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.31.*
+*Generated from `cant setup --help`, cant 0.0.32.*
 
 
 ---
@@ -5953,7 +5939,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.31.*
+*Generated from `cant show --help`, cant 0.0.32.*
 
 
 ---
@@ -5983,7 +5969,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.31.*
+*Generated from `cant verify --help`, cant 0.0.32.*
 
 
 ---
@@ -6021,7 +6007,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.31.*
+*Generated from `cant x --help`, cant 0.0.32.*
 
 
 ---
@@ -6062,4 +6048,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.31.*
+*Generated from `canx --help`, cant 0.0.32.*

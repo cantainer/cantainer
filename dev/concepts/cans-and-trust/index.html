@@ -2072,13 +2072,10 @@ only if everything it asks for is within a policy you wrote.</p>
 <p>The cans at <code>ghcr.io/cantainer</code> (MCP servers such as memory, filesystem, fetch, GitHub, Grafana,
 Terraform and Kubernetes) are built, signed and tested on amd64 and arm64 by the
 <a href="https://github.com/cantainer/cans">cantainer/cans</a> repository.</p>
-<div class="admonition note">
-<p class="admonition-title">Private for now</p>
-<p>These packages are private until the sources of the GPL and LGPL programs inside them are
-published alongside. Their recipes are public in
-<a href="https://github.com/cantainer/cans">cantainer/cans</a>, and <code>cant build</code> makes the identical
-can, digest for digest, from a recipe there.</p>
-</div>
+<p>These packages are public. Each can's SBOM names every package's license and points to the
+sources of the copyleft ones (<code>cant pull --sources</code>). Their recipes are in
+<a href="https://github.com/cantainer/cans">cantainer/cans</a>, and <code>cant build</code> makes the identical can,
+digest for digest, from a recipe there.</p>
 
 
 

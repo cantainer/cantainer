@@ -1824,10 +1824,9 @@ everything the program starts.</dd>
 <code>--grant</code>.</dd>
 <dt><strong>How are cans distributed?</strong></dt>
 <dd>As OCI artifacts in any OCI registry, signed with Sigstore. The official cans at
-<code>ghcr.io/cantainer</code> are private for now, until the sources of the GPL and LGPL programs in
-them are published alongside; their recipes are public in
-<a href="https://github.com/cantainer/cans">cantainer/cans</a>, and <code>cant build</code> makes the identical can
-from one.</dd>
+<code>ghcr.io/cantainer</code> are public, with each package's license and the sources of the copyleft
+ones in their SBOMs; their recipes are in <a href="https://github.com/cantainer/cans">cantainer/cans</a>,
+and <code>cant build</code> makes the identical can from one.</dd>
 <dt><strong>How are signatures verified?</strong></dt>
 <dd>Against your trust policy, which names who must have signed each repository's cans (a CI
 workflow identity or a key). Every accepted signature has a transparency log entry. There is
