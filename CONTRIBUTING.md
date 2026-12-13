@@ -3,6 +3,26 @@
 Thanks for helping. Cantainer is security software, so correctness and clear errors beat
 cleverness. Boring, explicit code is welcome.
 
+## How work is tracked
+
+All work on Cantainer and [cantainer/cans](https://github.com/cantainer/cans) is managed in one
+GitHub project, [Cantainer](https://github.com/orgs/cantainer/projects/1) (for now visible to
+organization members only). Every piece of work is an issue in one of the two repositories:
+
+- **Phases** are issues with the `phase` label (Phase 13, AI in a Can, is
+  [#15](https://github.com/cantainer/cantainer/issues/15)); each open step of a phase is a
+  sub-issue of it.
+- The project's **Status** field says where each item is: Todo, In Progress, Waiting on
+  maintainer (a decision, an approval or a setting only the maintainer can give), Deferred, or
+  Done. **Phase** and **Release** say where it belongs.
+- **Design stays in [`design/`](design/)**: why and how (plans, decisions, research, findings).
+  [design/PLAN-MCP-CANS.md](design/PLAN-MCP-CANS.md) holds each phase's design and links its
+  issue; it no longer tracks status.
+
+New work starts as an issue. Larger pieces get their plan written down (in the issue, or in
+`design/` for design work) and agreed before they're built. A pull request names the issue it
+closes (`Closes #NN`).
+
 ## Setup
 
 Cantainer runs on Linux (kernel ≥ 6.2, ideally ≥ 6.7). On macOS the workspace compiles, but

@@ -107,7 +107,9 @@ The [documentation](https://cantainer.github.io/cantainer/latest/) covers everyt
 - [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/) with npx and uvx, Docker and Docker MCP
   Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak and others
 
-Design decisions and plans are in [design/](design/ARCHITECTURE.md);
+Work is tracked in the [Cantainer project](https://github.com/orgs/cantainer/projects/1): every
+phase and step is an issue (phases carry the `phase` label). Design decisions and plans are in
+[design/](design/ARCHITECTURE.md);
 [VISION](design/VISION.md) is where this is going: a Linux where every command is a cant.
 
 ## Contributing, security, license

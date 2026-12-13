@@ -9,6 +9,15 @@ description: >-
 The full guide is [CONTRIBUTING.md](https://github.com/cantainer/cantainer/blob/main/CONTRIBUTING.md)
 in the repository. In short:
 
+## How work is tracked
+
+All work is managed in the GitHub project
+[Cantainer](https://github.com/orgs/cantainer/projects/1), for this repository and
+[cantainer/cans](https://github.com/cantainer/cans) together. Every phase and step of the plan is
+an issue; phases carry the
+[`phase` label](https://github.com/cantainer/cantainer/issues?q=label%3Aphase), with a sub-issue
+for each open step. New work starts as an issue, and a pull request names the issue it closes.
+
 ## Build and test
 
 ```sh
