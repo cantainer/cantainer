@@ -430,6 +430,21 @@ see its limits in `/proc/meminfo`. CPUs hot-plugged after launch aren't in the l
 is one Landlock rule per CPU: `cant run cat` went from 1.46 to 1.49 ms on the 12-CPU VM (1000
 runs each, within noise), about 2.5 µs per CPU, so roughly 0.3 ms on a 128-CPU machine.
 
+### AI in a can: a model is a can (2026-12-13, Phase 13.1)
+
+An inference engine and its weights ship as an ordinary can: the engine is the program, the
+weights are files in it, the label says what it may do (no network, files only when named), and
+it is signed, approved and pulled like any other can. The spike ran llama.cpp with Qwen3 0.6B
+this way with no change to `cant`, byte-identical to native and within 1% of native speed at
+equal thread counts (AI-CANS.md). What models needed was generic and went in for every can:
+CPU facts (R4), sampling before compressing and cloning into the store (R2-R3).
+
+Rejected (the brief, §4 and §14, confirmed by the spike): a model daemon; a separate artifact
+type or AI-specific media types (a raw file layer is already named by the file's sha256, as in
+Docker's and ModelPack's formats, so the blob is shared anyway); downloading weights at run
+time; GPU access by opening devices wholesale. Prior art and the open choices (resources in
+Canfiles, the engine's CPU backend) are in AI-CANS.md "13.1 assessment".
+
 ### Packing large files: sample first, clone into the store (2026-12-09, Phase 13.1 R2-R3)
 
 A 640 MB model went through a full xz pass (5-8 minutes, about 680 MiB of memory) whose result

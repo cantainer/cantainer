@@ -1,6 +1,6 @@
 # AI in a Can
 
-**Status: proposed (maintainer, 2026-12-07). Nothing here is implemented yet.** This is the brief
+**Status: 13.1 done 2026-12-13 (assessment below, decisions for the maintainer at its end); the spike's fixes R1-R4 shipped in 0.0.27; 13.2 onward proposed, not built.** This is the brief
 for [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md) Phase 13, which turns it into steps. The brief (the
 second part of this file) is kept as the maintainer wrote it. The first part is a first reading
 of how it meets the code as of 0.0.25. It's to be verified in step 13.1, not relied on.
@@ -318,6 +318,214 @@ fs.ro = ["/sys/devices/system/cpu"]               # cant <= 0.0.26 only (R4); na
 [pack]
 include = ["/opt/models/Qwen3-0.6B-Q8_0.gguf", "/opt/models/LICENSE"]
 ```
+
+## 13.1 assessment (2026-12-13, against 0.0.33)
+
+The rest of 13.1, after the spike and R1-R4: the first reading checked against the code, the
+numbers on a current release, an upstream-engine experiment, licensing, prior art, the proposal
+for 13.2-13.3 with acceptance criteria, and the decisions left to the maintainer. Sources are
+named where they're used; pages were read on 2026-12-13.
+
+### The first reading, checked against the code
+
+| Claim (first reading, 0.0.25) | In 0.0.33 |
+|---|---|
+| A model is a can: program, libraries, files, manifest; per-file store; signed OCI distribution | Holds. The spike packed one with no change to `cant`. |
+| Security defaults: no network, files only where granted, protected paths, environment allow list, `CANT_REGISTRY_*` withheld, exec declared | Holds. The spike's denials (unnamed file, `~/.ssh` as `-m`, sockets) are in "It works, unchanged". |
+| Distribution: signatures, approval, pull on first use, pinned tags, offline later runs | Holds, and since 2026-12-13 the official cans are public (10.3e). |
+| A Canfile has one `url` source (plus a license file) | Still true: `Source` is `Npm`, `Pypi` or `Url` (`build/canfile.rs`). A Canfile can't fetch an engine **and** a model. **This is 13.2's gap.** |
+| Compressing a GGUF costs build and pull time for nothing | Fixed by R2 (0.0.27): files over 64 MiB that don't compress are stored as they are. A raw file is its own layer (`application/vnd.cantainer.can.file.v1`), named by the file's sha256: the same model in two cans, versions or architectures is one blob. |
+| Install should map, not copy | Holds: install hard-links store objects (`install.rs`), `FICLONE` for local cans (R3). |
+| No resource limits | Still true: no `setrlimit` or cgroup code anywhere (13.6). |
+| No hardware capabilities | Still true: the devices a cant may open are `/dev/null`, `zero`, `full`, `random`, `urandom`, `tty` (13.7). |
+| The sandbox untried against an inference engine | Tried: F5, no seccomp rule hit; F3 fixed by R4. |
+
+### Numbers on 0.0.33
+
+The spike's matrix again (`ai-spike.yml`, run 49113236486), with `cant` 0.0.33 on GitHub's
+runners: same llama.cpp (v1.1.1, `1579b02`), same model, median of 5 runs, 4 vCPUs. Raw results:
+`dev/spikes/ai/results/*-0.0.33.txt`.
+
+| | amd64 native | amd64 can | arm64 native | arm64 can |
+|---|---|---|---|---|
+| threads chosen | 2 of 4 | 2 of 4 | 4 of 4 | 4 of 4 |
+| cold, to first token (ms) | 784 | 838 (+7%) | 1970 | 1981 (+1%) |
+| warm, to first token (ms) | 495 | 505 (+2%) | 698 | 696 |
+| warm, to exit, `-n 32` (ms) | 1812 | 1811 | 1273 | 1238 |
+| prompt, pp128 (tokens/s) | 157.6 | 159.7 | 148.4 | 148.3 |
+| generation, tg64 (tokens/s) | 24.3 | 24.3 | 61.9 | 58.8 (-5%) |
+| peak RSS (MiB) | 901 | 900 | 1500 | 1500 |
+| first run: install + run (ms) | | 3732 | | 4618 |
+| second run (ms) | | 554 | | 769 |
+| `cant` itself (`--version`, ms) | 3.54 | 5.14 | 3.27 | 4.62 |
+
+- **R4 shows:** on amd64 the can now picks native's 2 threads (it picked 4 on 0.0.25, F3).
+- **Packing** takes 7-9 s (5-8 minutes on 0.0.25, R2); the model blob is the upstream file.
+- **Correctness and rights** as before: greedy output byte-identical to native for every
+  variant, the unnamed file and `~/.ssh` refused, 2 `AF_UNIX` sockets refused (F5).
+- **Unfavorable, reported as measured:** the can's cold first token is 54 ms (7%) slower on
+  amd64, and its generation is 5% slower in arm64's llama-bench, while its warm run to exit is
+  3% faster on the same runner. Single runs on shared runners; 13.4 repeats them with more runs
+  before any of these is called a cost or noise. `cant`'s own launch is 1.4-1.6 ms.
+
+### F7. An upstream llama.cpp archive in a can loads no CPU backend
+
+llama.cpp publishes CPU builds for Ubuntu on x64 and arm64 with every build tag
+(`llama-b13171-bin-ubuntu-{x64,arm64}.tar.gz`, 24 and 19 MB, GitHub's asset digests but no
+checksum file). They would let 13.3 use the `binary` preset instead of building llama.cpp, but
+they are built with run-time loadable backends: `llama-completion` links `libggml`, and the CPU
+code is in variants (`libggml-cpu-armv8.0_1.so` … `armv9.2_2.so` on arm64), of which ggml loads
+the best one the CPU supports.
+
+- **In a can it loads none** ("no backends are loaded"). ggml looks for variants in a
+  compile-time `GGML_BACKEND_DIR`, the executable's directory and the current directory
+  (`ggml/src/ggml-backend-reg.cpp` at b13171). The executable's directory comes from
+  `/proc/self/exe`, which in a can is the loader (`$CAN/lib`, CANS.md Decision C), so the
+  variants next to the program aren't found. Packing worked (27 files, 676 MB, 7 s).
+- **`GGML_BACKEND_PATH` works around it** (`[env] set`, with `$CAN`): it loads the one file it
+  names. The output was then byte-identical to native. But it pins one variant, and a variant
+  the CPU lacks loads nothing (`armv8.6_2` on the VM), so a portable can must pin a low one.
+- **What pinning costs**, llama-bench (`-p 128 -n 64 -r 3 -t 6`) on the OrbStack VM (Neoverse
+  class, has `asimddp`, `i8mm`, `bf16`), each variant alone:
+
+  | CPU variant | prompt, tokens/s | generation, tokens/s |
+  |---|---|---|
+  | automatic (native) | 1298 | 155 |
+  | `armv8.0_1` (any arm64) | 637 | 153 |
+  | `armv8.2_1` | 1260 | 159 |
+  | `armv8.2_2` | 1309 | 155 |
+
+  The most portable variant halves prompt processing; generation (memory-bound) doesn't care.
+- **Ways out**, for the maintainer (decision 5 below):
+  1. Build llama.cpp ourselves without loadable backends (`GGML_NATIVE=OFF`, as the spike did).
+     Portable, but it's a baseline build too, and `cant build` doesn't compile: the cans CI
+     would need a build step outside the recipe, which breaks "a recipe pins upstream sources".
+  2. Upstream archive with a pinned variant per architecture (which CPUs `armv8.2_1` needs is
+     to read from ggml's variant scores in 13.3; the Raspberry Pi 4, an Armv8.0 core, would be
+     left out). No change anywhere,
+     at most the prompt-speed cost above on CPUs below or above the pin.
+  3. Ask upstream for a run-time search directory (an environment variable next to
+     `GGML_BACKEND_PATH`): small, and useful to every relocating packager (Nix, Flatpak). Needs
+     the maintainer's OK before any external issue or PR.
+  4. Fix Decision C in `cant` (the program, not the loader, as `/proc/self/exe`): planned as
+     "v2, with mount namespaces"; only where user namespaces work, so not a complete answer.
+
+### Licensing (verified 2026-12-13)
+
+- **Qwen3-0.6B and `Qwen/Qwen3-0.6B-GGUF`:** Apache-2.0 in both model cards, with the standard
+  license text in the repository (`Copyright 2024 Alibaba Cloud`), no added terms, and no NOTICE
+  file in the GGUF repository. The GGUF repository has one file, `Qwen3-0.6B-Q8_0.gguf` (639 MB);
+  other quantizations are in third-party repositories, so Q8_0 is the official choice.
+  Redistribution obligations: ship the license text, keep notices.
+- **llama.cpp:** MIT (`The ggml authors`). What it vendors is permissive: `nlohmann/json` MIT,
+  `cpp-httplib` MIT, `wuffs` MIT and Apache-2.0, `miniaudio` public domain or MIT-0,
+  `sheredom/subprocess.h` Unlicense, the hash code BSD-2-Clause (xxhash). Nothing copyleft, so
+  `cant push`'s source check has nothing to ask; the recipe ships `LICENSE` and sets `spdx = "MIT"`.
+- Not legal advice: the maintainer decides (as in 10.3).
+
+### Prior art (read 2026-12-13)
+
+| | What it is | Isolation of the inference process | Model packaging | Signing | Daemon |
+|---|---|---|---|---|---|
+| **llamafile** (mozilla-ai, 0.10.7, Apache-2.0) | llama.cpp + Cosmopolitan in one executable, weights embedded or external | Self-imposed `pledge()` (seccomp) on by default; `unveil()` (Landlock) opt-in (`--confine-reads`); skipped with GPU backends and in the default combined mode | GGUF in the file, or downloaded (`-hf`) before the sandbox starts | None documented | No (optional `--server`) |
+| **Ollama** (0.40.22, MIT) | Model runner with its own library | None documented | Its own registry | Not documented | Yes (REST server) |
+| **Docker Model Runner** | Docker's model runner, llama.cpp, vLLM, Diffusers | A container on Linux; the API is unauthenticated | OCI artifact: config `application/vnd.docker.ai.model.config.v0.1+json`, one raw uncompressed file per layer (`application/vnd.docker.ai.gguf.v3`, `…ai.license`) | Not mentioned | Yes |
+| **CNCF ModelPack** (spec, Apache-2.0) | Vendor-neutral OCI artifact spec for models | n/a (a format) | `artifactType` `application/vnd.cncf.model.manifest.v1+json`; weights `…weight.v1.raw` (recommended uncompressed), `.tar`, `.tar+gzip`, `.tar+zstd`; docs, code, datasets | Not in the spec | n/a |
+| **KitOps** (CNCF, Apache-2.0) | ModelKits: model, data, code, docs as one OCI artifact, `Kitfile` | n/a (packaging) | Its own media types, ModelPack with `--use-model-pack` | cosign, keyless or key; attestations | No |
+| **RamaLama** (0.26.0, MIT) | Runs models in rootless Podman/Docker containers with llama.cpp images | Container: model mounted read-only, `--network=none` for `run`, capabilities dropped | Transports: Ollama, Hugging Face, OCI images | Not documented | No (container engine) |
+| **LocalAI** (5.0.0, MIT) | OpenAI-compatible server, backends as images | None documented for inference | Gallery, `huggingface://`, `ollama://`, `oci://` | Release checksums; "signed OCI galleries" | Yes |
+| **ONNX Runtime** (1.32.0, MIT), **BentoML** (1.4.40, Apache-2.0) | An inference library; a serving framework | n/a | n/a | n/a | BentoML serves |
+
+What this means for 13.2-13.3:
+- **Already done elsewhere, not to redo:** the engines (llama.cpp), the weight format (GGUF), OCI
+  as transport for models (Docker, ModelPack, KitOps), cosign for artifacts (KitOps).
+- **Closest prior art for "a model as an executable":** llamafile. The difference: llamafile's
+  sandbox is the program restricting itself (off with GPUs and in its default mode, reads open
+  unless asked), and a llamafile from an untrusted source isn't verified by anything. A can is
+  confined by a launcher that the program can't skip, with rights shown and approved before the
+  first run, and signed. RamaLama gets network-off and read-only weights from containers, with
+  a container engine.
+- **Not claimed:** that kernel-confined model execution, or OCI-distributed models, are new.
+  What Cantainer adds is the combination: one artifact for the engine, weights and rights;
+  rights declared in a label and approved; per-file grants from the command line; no daemon
+  and no container engine; the same mechanism as the MCP and CLI cans.
+- **Interoperability, for free:** a raw layer's digest is the file's sha256 in all three
+  formats (Docker's and ModelPack's raw layers, a can's raw file). The same GGUF is the same
+  blob, so a registry can mount it across repositories instead of storing it twice, and the
+  can's SBOM can name the upstream file by that digest. **Not proposed:** emitting Docker's or
+  ModelPack's media types for a can, or reading their artifacts as cans; a model can is a can.
+  Possible later: a 13.2 resource whose source is an OCI blob (`oci://REF@sha256:…`) instead
+  of a URL.
+
+### Proposal for 13.2-13.3
+
+**13.2, resources in Canfiles (generic).** A recipe lists extra pinned files next to its one
+source:
+
+```toml
+[[build.resources]]
+url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fef…/Qwen3-0.6B-Q8_0.gguf"
+sha256 = "9465e63a…"                 # required; the build refuses anything else
+path = "models/Qwen3-0.6B-Q8_0.gguf"  # under the can's app directory
+spdx = "Apache-2.0"                   # for the SBOM
+license = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fef…/LICENSE"
+```
+
+- Fetched at `--lock` and build time with the existing verified downloader and cache; pinned in
+  `[lock.resources]`; in the SBOM with its URL, digest and license. The same file for every
+  architecture unless `url` has `{arch}`.
+- **No new layer kind and no format change:** R2 already stores an incompressible file raw as
+  its own layer, named by its sha256. A small compressible resource goes into a bundle as now.
+- Any preset, not only `binary`; nothing AI-specific (dictionaries, fonts and datasets are the
+  same case).
+
+**13.3, the first AI can.** A `binary` recipe: llama.cpp's upstream Ubuntu archive per
+architecture, `llama-completion` (or `llama-cli` if its interactive mode works cleanly under the
+sandbox), plus the Q8_0 GGUF and its license as resources; the CPU backend according to
+decision 5.
+
+**Acceptance criteria.**
+- 13.2: a Canfile with two resources locks, builds and rebuilds to the same digest on Ubuntu and
+  Fedora; a wrong `sha256` fails the build naming the resource; the resource appears in the SBOM
+  with its license; the model blob is shared between the amd64 and arm64 builds after `cant merge`
+  (one blob in the index) and between two cans that use it (one pull).
+- 13.3, in the cans CI on amd64 and arm64:
+  - Greedy output (`--temp 0`, fixed seed) equals the same engine's native output.
+  - Prompt from `-p` and from a file granted with `-f`; output streamed to stdout; exit 0, a
+    non-zero exit for a missing model option, 130 for SIGINT mid-generation.
+  - Denied: a network connection, an unnamed file (`--grammar-file` not in `[args]`),
+    `-m ~/.ssh/id_ed25519` (refused before launch), an environment variable not passed.
+  - A second run with the network off works (pinned, pulled once).
+  - Overhead against native, same thread count, warm: time to first token within 5% and
+    generation tokens/s within 5% (the spike's arm64 numbers were within 1%); with decision 5's
+    option 2, prompt tokens/s reported against native's automatic variant, not hidden.
+  - The can is signed, its SBOM lists llama.cpp (MIT), the model (Apache-2.0) and the Debian
+    libraries, and `cant push`'s source check passes.
+
+### ADRs
+
+Two records go into ARCHITECTURE.md when their steps are built, not before: "Resources in
+Canfiles" (13.2, as proposed above) and the CPU-backend choice (13.3, decision 5). The one
+architectural decision already made, "a model is a can", is recorded now (ARCHITECTURE.md, "AI
+in a can: a model is a can").
+
+### Decisions for the maintainer
+
+The four from the plan, with a recommendation each, and one new:
+
+1. **Order relative to Phases 7, 8 and 12.** Recommended: 13.2 and 13.3 next (small, and they
+   give the README its demo), then 7 (reports), then 12; 8 when someone needs it.
+2. **The first model and quantization.** Recommended: Qwen3-0.6B Q8_0 from `Qwen/Qwen3-0.6B-GGUF`,
+   Apache-2.0, the only quantization Qwen publishes there (639 MB; about 1.5 GB resident on
+   arm64, F4).
+3. **A new layer kind for resources?** Recommended: no; resources are files, raw when they don't
+   compress (R2), so no can format change.
+4. **Short names like `summarize`:** recommended: arguments to one model can at first
+   (`canx qwen3-0.6b -f prompt.txt`); cans of their own (a model plus a prompt template) only
+   when one proves worth a name, since each is a separate signed artifact to keep current.
+5. **(new) The CPU backend** (F7): recommended option 2 now (upstream archive, `armv8.2_1` on
+   arm64 and the corresponding x64 variant, chosen by measurement in 13.3), and option 3 (an
+   upstream request) in parallel, with your OK; option 4 stays Decision C's v2.
 
 ## The brief (maintainer, 2026-12-07)
 

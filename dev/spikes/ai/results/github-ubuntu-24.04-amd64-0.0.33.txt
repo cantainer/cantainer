@@ -1,0 +1,124 @@
+== machine
+date: 2026-12-13T13:09:29Z
+kernel: Linux 7.0.0-1018-aws x86_64
+cpu: Intel(R) Xeon(R) 6975P-C, 4 online for this process, 4 in /proc/cpuinfo
+memory: 15701 MiB
+fs of the data dir: ext4
+cant: cant 0.0.33
+llama.cpp: version: 1.1.1-dev (build 1, commit 1579b02)
+model: 9465e63a22add535… 639446688 bytes
+== pack
+llama: 8.57 s, peak RSS 82 MiB, 616M on disk; 15 files, 662.1 MB (645.6 MB compressed)
+llama-arg: 6.61 s, peak RSS 82 MiB, 6.0M on disk; 14 files, 22.7 MB (6.1 MB compressed)
+llama-bench: 6.69 s, peak RSS 82 MiB, 6.0M on disk; 14 files, 23.0 MB (6.2 MB compressed)
+model blob in the can: 639446688 bytes (raw = 639446688)
+== install
+first run (install + run, -n 1): exit 0, 3732 ms
+second run (-n 1): exit 0, 554 ms
+store object: inode 4987887, links 2, mode 555
+installed:    inode 4987887, links 2, mode 555
+disk: data dir 632M, llama.can 616M
+== refusals (strace -f -Z, failed syscalls; futex and readlink noise left out)
+-- native: n_threads = 2 (n_threads_batch = 2) / 4
+      1 openat(AT_FDCWD, "/dev/tty", O_RDWR|O_CREAT|O_TRUNC, 0666) = -1 ENXIO (No such device or address)
+-- can: n_threads = 2 (n_threads_batch = 2) / 4
+      6 readlink("/home/runner", X, 4089) = -1 EINVAL (Invalid argument)
+      6 readlink("/home", X, 4082) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys/devices/system/cpu", X, 4082) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys/devices/system", X, 4078) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys/devices", X, 4071) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys", X, 4063) = -1 EINVAL (Invalid argument)
+      4 readlink("/home/runner", X, 4088) = -1 EINVAL (Invalid argument)
+      4 readlink("/home", X, 4081) = -1 EINVAL (Invalid argument)
+      3 readlink("/usr", X, 4083) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4091) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4085) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4083) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4079) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4074) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4084) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4078) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4076) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4072) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4067) = -1 EINVAL (Invalid argument)
+      3 readlink("/dev", X, 4091) = -1 EINVAL (Invalid argument)
+-- grants: n_threads = 2 (n_threads_batch = 2) / 4
+      6 readlink("/home/runner", X, 4089) = -1 EINVAL (Invalid argument)
+      6 readlink("/home", X, 4082) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys/devices/system/cpu", X, 4082) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys/devices/system", X, 4078) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys/devices", X, 4071) = -1 EINVAL (Invalid argument)
+      4 readlink("/sys", X, 4063) = -1 EINVAL (Invalid argument)
+      4 readlink("/home/runner", X, 4088) = -1 EINVAL (Invalid argument)
+      4 readlink("/home", X, 4081) = -1 EINVAL (Invalid argument)
+      3 readlink("/usr", X, 4083) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4091) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4085) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4083) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4079) = -1 EINVAL (Invalid argument)
+      3 readlink("/home/runner", X, 4074) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4084) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4078) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4076) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4072) = -1 EINVAL (Invalid argument)
+      3 readlink("/home", X, 4067) = -1 EINVAL (Invalid argument)
+      3 readlink("/dev", X, 4091) = -1 EINVAL (Invalid argument)
+-- syscalls attempted at all in the can (perf, io_uring, affinity, mbind, hugetlb):
+      1 madvise(0x7f5b71e00000, 639446688, MADV_WILLNEED
+      1 madvise(0x7f5b9c228000, 16752640, MADV_DONTNEED
+      1 sched_getaffinity
+      2 socket(AF_UNIX
+== mmap from the store
+-- one run (default load mode, mmap):
+gguf mappings: 1, file: $WORK/data/cantainer/cans/2357842978873bc0d98573b7c6b3b5229b30e9b5d6786bb53282687a25dde329/root/opt/models/Qwen3-0.6B-Q8_0.gguf
+Rss: 923888 kB Pss: 923880 kB Pss_Anon: 289820 kB Pss_File: 634060 kB
+-- two concurrent runs:
+Rss: 923832 kB Pss: 606820 kB Pss_Anon: 289816 kB Pss_File: 317004 kB
+Rss: 923900 kB Pss: 606888 kB Pss_Anon: 289816 kB Pss_File: 317072 kB
+-- control, -lm none (no mmap):
+gguf mappings: 0
+Rss: 923892 kB Pss: 923884 kB Pss_Anon: 908460 kB Pss_File: 15424 kB
+== correctness (-n 64, greedy)
+can: identical to native (312 bytes)
+grants: identical to native (312 bytes)
+arg: identical to native (312 bytes)
+text:  The sentence should include the word "waves" and the word "sea". The sentence should be in the past tense. The sentence should be in the present tense. The sen
+== timings (5 runs each; ms)
+-- native
+cold, to exit (-n 32):       median 2095 (min 2059, max 2120, n=5)
+cold, to first token:        median 784 (min 770, max 830, n=5)
+warm, to exit (-n 32):       median 1812 (min 1796, max 1814, n=5)
+warm, to first token:        median 495 (min 486, max 510, n=5)
+peak RSS, MiB:               median 901 (min 900, max 901, n=5)
+-- native -t 2 (the can's own count)
+cold, to exit (-n 32):       median 2094 (min 2072, max 2108, n=5)
+cold, to first token:        median 783 (min 764, max 788, n=5)
+warm, to exit (-n 32):       median 1838 (min 1805, max 1841, n=5)
+warm, to first token:        median 495 (min 489, max 503, n=5)
+peak RSS, MiB:               median 901 (min 900, max 901, n=5)
+-- can
+cold, to exit (-n 32):       median 2145 (min 2131, max 2189, n=5)
+cold, to first token:        median 838 (min 825, max 878, n=5)
+warm, to exit (-n 32):       median 1811 (min 1802, max 1821, n=5)
+warm, to first token:        median 505 (min 497, max 518, n=5)
+peak RSS, MiB:               median 900 (min 900, max 900, n=5)
+-- can + grants
+cold, to exit (-n 32):       median 2137 (min 2120, max 2172, n=5)
+cold, to first token:        median 825 (min 812, max 861, n=5)
+warm, to exit (-n 32):       median 1814 (min 1797, max 1835, n=5)
+warm, to first token:        median 508 (min 505, max 511, n=5)
+peak RSS, MiB:               median 900 (min 900, max 900, n=5)
+-- cant's own overhead (--version, 50 runs, mean ms)
+native: 3.54  can: 5.14
+== llama-bench (-p 128 -n 64 -r 5; tokens/s)
+header: avg_ts
+native (pp128 tg64): 157.599325 24.268018
+native -t 2:         158.147207 24.344367
+can (pp128 tg64):    159.671177 24.280132
+can + grants:        158.502134 24.368570
+== rights
+unnamed file (--grammar-file, not in [args]): exit 1: error while handling argument "--grammar-file": error: failed to open file '/tmp/tmp.XnQXDiBeoG/secret.txt'
+protected path as -m: exit 125: cant: llama-arg can't read ~/.ssh/id_ed25519 (~/.ssh is protected); to allow it anyway: cant run --grant ~/.ssh/id_ed25519:r llama-arg ...
+llama-arg without -m: exit 1: error: --model or -hf is required
+sockets attempted (strace, can): 2
+== done
