@@ -101,6 +101,64 @@ time when it can detect the pattern. **Decided:** document in v1, fix in v2. *No
 patched-interpreter variant (a per-user copy of the program with `PT_INTERP` rewritten), which
 costs one extra file per can and a `patchelf`-style rewriter.
 
+#### Decision C v2: spike results (2026-12-13, Phase 13.3a, issue #109)
+
+Pulled forward by 13.3. A merged llama.cpp can can't pin one CPU variant: the file name
+differs per architecture, and `cant merge` needs one manifest. Two designs were prototyped in
+`cant-launch` on the branch `spike/exe-launch`, selected at compile time with
+`CANT_SPIKE_EXE=mount|fd`, on the OrbStack VM (Ubuntu 26.04, arm64, kernel with Landlock ABI
+≥ 4). Commands are in [dev/spikes/exe/README.md](../dev/spikes/exe/README.md).
+
+- **A, mount-namespace launch.** In a user and mount namespace, bind the can's loader over the
+  program's `PT_INTERP` path, set `LD_LIBRARY_PATH` to the can's library directories, and
+  `exec` the program itself.
+- **B, interpreter through an inherited descriptor.** `PT_INTERP` is rewritten to
+  `/proc/self/fd/9`; `cant` opens the can's loader as fd 9, without close-on-exec, and `exec`s
+  the program.
+
+| Check | Today (loader launch) | A: mount | B: fd |
+|---|---|---|---|
+| llama.cpp b13171 upstream archive, no `GGML_BACKEND_PATH` | "no backends are loaded" | same text as native; loads `libggml-cpu-armv8.2_2.so`, native's choice | same as A |
+| `/proc/self/exe` | the loader | the program | the program |
+| Ubuntu 26.04 uutils `cat` | "Security violation" | works | (same mechanism as llama.cpp) |
+| A bundled helper `exec`'d by the program | fails | works | needs every helper patched, and fd 9 kept open |
+| Sandbox tests (`tests/sandbox.rs`, `build.rs`, `cli.rs`) | pass | 60/61 + 14 + 7 pass; the 1 failure checks the old `--explain` text | not run (the tests' cans aren't patched) |
+| Startup, `cant run` of a small can (500 runs) | 1.42-1.50 ms | 1.51 ms (≤ +0.09 ms) | (an `open` and `fcntl`) |
+| Without user namespaces (`user.max_user_namespaces=0`) | works | fails: needs the fallback | works |
+| Existing published cans | run | run unchanged, no rebuild | need a rebuild |
+| A host program the can `exec`s | denied | starts with the can's loader and doesn't find its libraries | starts with the host's loader |
+
+Found along the way:
+- **Landlock follows paths (A):** the kernel opens the interpreter through the bind mount's
+  path, `/usr/lib/ld-linux-*` on the host, not through the can's root. So that path needs an
+  execute grant, made after the mount and so for the can's loader. B needed no extra rule.
+- **B and the lock:** `--lock` resolves the program's libraries from its `PT_INTERP`, so B
+  would patch only after the closure is resolved and pinned. Its bytes then differ from upstream
+  beyond stripping (kept as pedigree).
+- **Store verification (B):** patching an installed file is refused ("changed since it was
+  installed"), as it should be. B's patch has to be in the can from the build.
+- **Running host programs from a can doesn't work today either:** it's denied under the loader
+  launch, and under A the host program gets the can's loader. Cans don't need it yet; it stays
+  a gap of its own (6.8).
+- **ggml also looks in the current directory**, which the sandbox denies; harmless.
+
+**Recommendation: A**, with today's loader launch as the fallback where a user namespace can't
+be made.
+- It needs no format change, and every published can gains it without a rebuild.
+- It fixes uutils, bundled helpers and llama.cpp's CPU variants together.
+- It reuses the machinery the allow lists and read-only `node_modules` already use: the `.deb`'s
+  AppArmor profile, `cant setup apparmor`, and `cant-seccomp.json` for Docker. So it works where
+  those work.
+
+Its weak spot is hosts without user namespaces. There the can runs as today, so llama.cpp loads
+no CPU backend. A can that depends on its own `/proc/self/exe` should say so in the Canfile, so
+that `cant` refuses it there with a clear message and the fix (`cant setup apparmor`) rather
+than running it broken.
+
+B stays the candidate for those hosts if they turn out to matter: it needs no namespaces, but it
+does need a format version (an older `cant` would `exec` a program whose interpreter doesn't
+exist), a build-time patch, and a rebuild of every can.
+
 ## 1. Artifact layout
 
 Specified in [spec/can-format.md](../spec/can-format.md). In short:
