@@ -1158,6 +1158,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#321-resources-buildresources" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.2.1 Resources: <code>[[build.resources]]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#33-the-label-capabilities-args-env" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1312,6 +1323,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         <code>github-mcp-server</code> (Go, static)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-program-and-a-model-resources-cant-0034" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A program and a model (resources, <code>cant</code> 0.0.34)
       </span>
     </span>
   </a>
@@ -2083,6 +2105,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#321-resources-buildresources" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3.2.1 Resources: <code>[[build.resources]]</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#33-the-label-capabilities-args-env" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2237,6 +2270,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         <code>github-mcp-server</code> (Go, static)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-program-and-a-model-resources-cant-0034" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A program and a model (resources, <code>cant</code> 0.0.34)
       </span>
     </span>
   </a>
@@ -2518,6 +2562,11 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <td>Extra glob patterns to drop, on top of the preset's.</td>
 </tr>
 <tr>
+<td><code>resources</code></td>
+<td>no</td>
+<td>Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of <code>[[build.resources]]</code> tables (§3.2.1). Any preset.</td>
+</tr>
+<tr>
 <td><code>base</code></td>
 <td>no</td>
 <td>Where the program's system libraries (loader, <code>libc</code>, <code>libstdc++</code>, …) come from: a Debian suite at a snapshot time, <code>"debian:trixie@20261101T000000Z"</code>. Default: the one <code>cant</code> names (<code>DEFAULT_BASE</code>), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4.</td>
@@ -2525,6 +2574,74 @@ aren't native Linux executables. A can is one tool with a label.</p>
 </tbody>
 </table>
 <p>Exactly one of <code>npm</code>, <code>pypi</code> and <code>url</code> is required.</p>
+<h3 id="321-resources-buildresources">3.2.1 Resources: <code>[[build.resources]]</code><a class="headerlink" href="#321-resources-buildresources" title="Permanent link">&para;</a></h3>
+<p>A resource is a file the program needs but its source doesn't contain: a model's weights next to
+an inference engine, a dictionary, a dataset. Each one is fetched over HTTPS, checked against the
+<code>sha256</code> the Canfile names, pinned in the lock and placed in the can byte for byte. (Since
+<code>cant</code> 0.0.34.)</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">[[build.resources]]</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"qwen3-0.6b-q8_0"</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/&lt;revision&gt;/Qwen3-0.6B-Q8_0.gguf"</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"models/Qwen3-0.6B-Q8_0.gguf"</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">spdx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Apache-2.0"</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">license</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/&lt;revision&gt;/LICENSE"</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>yes</td>
+<td>Lowercase letters, digits, <code>.</code>, <code>_</code> and <code>-</code>, starting with a letter or digit; unique. Used in messages, in the SBOM, and for the license file's directory.</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>yes</td>
+<td>An https URL to the file itself (no archive is unpacked). No <code>{version}</code> or <code>{arch}</code>: one file serves every architecture.</td>
+</tr>
+<tr>
+<td><code>sha256</code></td>
+<td>yes</td>
+<td>The file's SHA-256, lowercase hex. <code>cant build --lock</code> and every build refuse a file that doesn't match.</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>yes</td>
+<td>Where it goes, relative to the app directory (<code>/opt/can/&lt;name&gt;/</code>), so the manifest reaches it as <code>$CAN/opt/can/&lt;name&gt;/&lt;path&gt;</code>. A plain relative path, not named like a license file, not overlapping another resource.</td>
+</tr>
+<tr>
+<td><code>spdx</code></td>
+<td>no</td>
+<td>The resource's license as an SPDX expression, for the SBOM.</td>
+</tr>
+<tr>
+<td><code>license</code></td>
+<td>no</td>
+<td>An https URL to its license text, pinned in the lock and shipped at <code>licenses/&lt;name&gt;/LICENSE</code> under the app directory.</td>
+</tr>
+</tbody>
+</table>
+<p>What a build does with them:</p>
+<ul>
+<li><strong>Byte for byte.</strong> A resource is never stripped, even if it is an ELF file, and a <code>build.exclude</code>
+  pattern that matches one fails the build instead of dropping it. A resource can't replace a
+  file from the source: a path that is already there fails the build.</li>
+<li><strong>Large files.</strong> A resource may be up to 64 GiB (other downloads stop at 2 GiB); it is streamed
+  to the build cache and hashed on the way. A large file that doesn't compress is stored in the
+  can as it is, as its own layer named by its SHA-256 (the <a href="../can-format/">can format</a>), so the
+  same weights in two cans, two versions or two architectures are one blob, pulled once.</li>
+<li><strong>SBOM.</strong> Each resource is a component, <code>pkg:generic/&lt;name&gt;?checksum=sha256:…&amp;download_url=…</code>,
+  with its license, owning its file.</li>
+</ul>
+<p>Not supported yet: per-architecture resources, copyleft resources (there is no field for their
+source yet, so <code>cant push</code> would refuse the can), and resources taken from an OCI registry.</p>
 <h3 id="33-the-label-capabilities-args-env">3.3 The label: <code>[capabilities]</code>, <code>[args]</code>, <code>[env]</code><a class="headerlink" href="#33-the-label-capabilities-args-env" title="Permanent link">&para;</a></h3>
 <p>These tables are the manifest's own, with the same fields and rules
 (<a href="../manifest/">the manifest reference</a>). They are copied into the can's manifest as written, plus the
@@ -2600,7 +2717,7 @@ be written in the Canfile, where a reviewer sees it.</p>
 <tbody>
 <tr>
 <td><code>[lock.inputs]</code></td>
-<td>What the lock was made from: <code>version</code>, <code>runtime</code>, <code>source</code>, <code>license</code> and <code>source_url</code>, as written above the marker. <code>cant build</code> refuses a lock whose inputs differ from the human part (a <em>stale</em> lock) and <code>--explain</code> says what changed.</td>
+<td>What the lock was made from: <code>version</code>, <code>runtime</code>, <code>source</code>, <code>license</code>, <code>source_url</code> and <code>resources</code>, as written above the marker. <code>cant build</code> refuses a lock whose inputs differ from the human part (a <em>stale</em> lock) and <code>--explain</code> says what changed.</td>
 </tr>
 <tr>
 <td><code>[lock.runtime.&lt;arch&gt;]</code></td>
@@ -2613,6 +2730,10 @@ be written in the Canfile, where a reviewer sees it.</p>
 <tr>
 <td><code>[lock.license]</code></td>
 <td><code>url</code> and <code>sha256</code> of the <code>license</code> file, when one is given.</td>
+</tr>
+<tr>
+<td><code>[lock.resources."&lt;name&gt;"]</code></td>
+<td>Each resource: <code>url</code>, <code>sha256</code>, <code>size</code> in bytes, and <code>license</code> (<code>url</code>, <code>sha256</code>) when one is given.</td>
 </tr>
 <tr>
 <td><code>[lock.program_source]</code></td>
@@ -2779,85 +2900,135 @@ real servers (<a href="https://github.com/cantainer/cantainer/blob/main/design/M
 </ul>
 <h2 id="7-examples">7. Examples<a class="headerlink" href="#7-examples" title="Permanent link">&para;</a></h2>
 <h3 id="server-memory-node"><code>server-memory</code> (Node)<a class="headerlink" href="#server-memory-node" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"server-memory"</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"2.2.1"</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"MCP knowledge-graph memory server (stdio)"</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="k">[build]</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"node@24.22.3"</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">npm</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"@modelcontextprotocol/server-memory@2.2.1"</span>
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"dist/index.js"</span>
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="c1"># The npm package ships no LICENSE; the repository's is MIT.</span>
-<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">license</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://raw.githubusercontent.com/modelcontextprotocol/servers/&lt;commit&gt;/LICENSE"</span>
-<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>
-<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="k">[capabilities]</span>
-<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
-<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="n">fs</span><span class="p">.</span><span class="n">ensure_dirs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"~/.local/share/mcp-memory"</span><span class="p">]</span>
-<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>
-<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="k">[env]</span>
-<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="n">set</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">MEMORY_FILE_PATH</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"~/.local/share/mcp-memory/memory.jsonl"</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>
-<a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="k">[test]</span>
-<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
-<a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>
-<a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
-<a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a><span class="k">[lock.runtime.amd64]</span>
-<a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz"</span>
-<a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
-<a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a><span class="k">[lock.runtime.arm64]</span>
-<a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz"</span>
-<a id="__codelineno-2-29" name="__codelineno-2-29" href="#__codelineno-2-29"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
-<a id="__codelineno-2-30" name="__codelineno-2-30" href="#__codelineno-2-30"></a><span class="k">[lock.license]</span>
-<a id="__codelineno-2-31" name="__codelineno-2-31" href="#__codelineno-2-31"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://raw.githubusercontent.com/modelcontextprotocol/servers/&lt;commit&gt;/LICENSE"</span>
-<a id="__codelineno-2-32" name="__codelineno-2-32" href="#__codelineno-2-32"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
-<a id="__codelineno-2-33" name="__codelineno-2-33" href="#__codelineno-2-33"></a><span class="k">[lock.npm]</span>
-<a id="__codelineno-2-34" name="__codelineno-2-34" href="#__codelineno-2-34"></a><span class="s2">"node_modules/@modelcontextprotocol/server-memory"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"2.2.1"</span><span class="p">,</span><span class="w"> </span><span class="n">resolved</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://registry.npmjs.org/@modelcontextprotocol/server-memory/-/server-memory-2.2.1.tgz"</span><span class="p">,</span><span class="w"> </span><span class="n">integrity</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"sha512-…"</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-2-35" name="__codelineno-2-35" href="#__codelineno-2-35"></a><span class="s2">"node_modules/zod"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"4.2.1"</span><span class="p">,</span><span class="w"> </span><span class="n">resolved</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://registry.npmjs.org/zod/-/zod-4.2.1.tgz"</span><span class="p">,</span><span class="w"> </span><span class="n">integrity</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"sha512-…"</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-2-36" name="__codelineno-2-36" href="#__codelineno-2-36"></a><span class="c1"># … one line per package (7 in all for this server)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"server-memory"</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"2.2.1"</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"MCP knowledge-graph memory server (stdio)"</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="k">[build]</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"node@24.22.3"</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">npm</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"@modelcontextprotocol/server-memory@2.2.1"</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"dist/index.js"</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="c1"># The npm package ships no LICENSE; the repository's is MIT.</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">license</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://raw.githubusercontent.com/modelcontextprotocol/servers/&lt;commit&gt;/LICENSE"</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="k">[capabilities]</span>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">fs</span><span class="p">.</span><span class="n">ensure_dirs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"~/.local/share/mcp-memory"</span><span class="p">]</span>
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="k">[env]</span>
+<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="n">set</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">MEMORY_FILE_PATH</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"~/.local/share/mcp-memory/memory.jsonl"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a>
+<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="k">[test]</span>
+<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>
+<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
+<a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="k">[lock.runtime.amd64]</span>
+<a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz"</span>
+<a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a><span class="k">[lock.runtime.arm64]</span>
+<a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz"</span>
+<a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="k">[lock.license]</span>
+<a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://raw.githubusercontent.com/modelcontextprotocol/servers/&lt;commit&gt;/LICENSE"</span>
+<a id="__codelineno-3-32" name="__codelineno-3-32" href="#__codelineno-3-32"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-3-33" name="__codelineno-3-33" href="#__codelineno-3-33"></a><span class="k">[lock.npm]</span>
+<a id="__codelineno-3-34" name="__codelineno-3-34" href="#__codelineno-3-34"></a><span class="s2">"node_modules/@modelcontextprotocol/server-memory"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"2.2.1"</span><span class="p">,</span><span class="w"> </span><span class="n">resolved</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://registry.npmjs.org/@modelcontextprotocol/server-memory/-/server-memory-2.2.1.tgz"</span><span class="p">,</span><span class="w"> </span><span class="n">integrity</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"sha512-…"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-35" name="__codelineno-3-35" href="#__codelineno-3-35"></a><span class="s2">"node_modules/zod"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">version</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"4.2.1"</span><span class="p">,</span><span class="w"> </span><span class="n">resolved</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://registry.npmjs.org/zod/-/zod-4.2.1.tgz"</span><span class="p">,</span><span class="w"> </span><span class="n">integrity</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"sha512-…"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-3-36" name="__codelineno-3-36" href="#__codelineno-3-36"></a><span class="c1"># … one line per package (7 in all for this server)</span>
 </code></pre></div>
 <p>The can's manifest then says, in full: run <code>node</code> on the server's <code>dist/index.js</code>; no network;
 read and write <code>~/.local/share/mcp-memory</code>; <code>MEMORY_FILE_PATH</code> and <code>OPENSSL_CONF</code> set; <code>HOME</code>
 passed. With <code>cant</code> 0.0.9 or later the recipe uses <code>fs.ensure_dirs = ["~/.local/share/mcp-memory"]</code>,
 so the directory is created on first run; before that it had to exist already.</p>
 <h3 id="github-mcp-server-go-static"><code>github-mcp-server</code> (Go, static)<a class="headerlink" href="#github-mcp-server-go-static" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github-mcp-server"</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"2.3.0"</span>
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GitHub's MCP server (stdio)"</span>
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
-<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="k">[build]</span>
-<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"binary"</span>
-<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"</span>
-<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">arch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">amd64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"x86_64"</span><span class="p">,</span><span class="w"> </span><span class="n">arm64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"arm64"</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">checksums</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt"</span>
-<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github-mcp-server"</span>
-<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"stdio"</span><span class="p">]</span>
-<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>
-<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="k">[capabilities]</span>
-<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="w">   </span><span class="c1"># unrestricted until host limits exist (CANS.md, Decision A)</span>
-<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="c1"># No grant for CA certificates: the host's trust store is in every cant's runtime base (§8).</span>
-<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>
-<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a><span class="k">[env]</span>
-<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="n">pass</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"GITHUB_PERSONAL_ACCESS_TOKEN"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_HOST"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_TOOLSETS"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_MCP_*"</span><span class="p">]</span>
-<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a>
-<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a><span class="k">[test]</span>
-<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
-<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="n">env</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"test"</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a>
-<a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
-<a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a><span class="k">[lock.source.amd64]</span>
-<a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_x86_64.tar.gz"</span>
-<a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
-<a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="k">[lock.source.arm64]</span>
-<a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_arm64.tar.gz"</span>
-<a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github-mcp-server"</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"2.3.0"</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GitHub's MCP server (stdio)"</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="k">[build]</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"binary"</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">arch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">amd64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"x86_64"</span><span class="p">,</span><span class="w"> </span><span class="n">arm64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"arm64"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="n">checksums</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt"</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github-mcp-server"</span>
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="n">args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"stdio"</span><span class="p">]</span>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="k">[capabilities]</span>
+<a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="w">   </span><span class="c1"># unrestricted until host limits exist (CANS.md, Decision A)</span>
+<a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="c1"># No grant for CA certificates: the host's trust store is in every cant's runtime base (§8).</span>
+<a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>
+<a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="k">[env]</span>
+<a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="n">pass</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"GITHUB_PERSONAL_ACCESS_TOKEN"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_HOST"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_TOOLSETS"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_MCP_*"</span><span class="p">]</span>
+<a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>
+<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="k">[test]</span>
+<a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a><span class="n">env</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"test"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a>
+<a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
+<a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a><span class="k">[lock.source.amd64]</span>
+<a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_x86_64.tar.gz"</span>
+<a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a><span class="k">[lock.source.arm64]</span>
+<a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_arm64.tar.gz"</span>
+<a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
 </code></pre></div>
 <p>What is known (2026-11-29, from the release archive, not from running it): the archive holds
 <code>github-mcp-server</code> (a static Go executable, 28 MB on arm64), <code>LICENSE</code> (MIT) and <code>README.md</code>;
 the binary reads <code>GITHUB_PERSONAL_ACCESS_TOKEN</code> and <code>GITHUB_MCP_*</code> variables. <strong>Not yet
 verified:</strong> that it starts in a can, which files it reads (CA certificates, a config file in
 <code>~</code>), and whether <code>tools/list</code> answers with a dummy token and no network. Phase 5 runs it.</p>
+<h3 id="a-program-and-a-model-resources-cant-0034">A program and a model (resources, <code>cant</code> 0.0.34)<a class="headerlink" href="#a-program-and-a-model-resources-cant-0034" title="Permanent link">&para;</a></h3>
+<p>An engine from a release archive, with a model file next to it as a
+<a href="#321-resources-buildresources">resource</a>. The model is fetched and checked against its
+<code>sha256</code>, placed byte for byte, and listed in the SBOM with its own license.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"qwen3"</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"1.0.0"</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">description</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Qwen3 0.6B (Q8_0) on llama.cpp, CPU"</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="k">[build]</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">runtime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"binary"</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://example.com/llama-completion-{arch}.tar.gz"</span><span class="w">   </span><span class="c1"># the engine: bin/llama-completion, LICENSE</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">arch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">amd64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"x86_64"</span><span class="p">,</span><span class="w"> </span><span class="n">arm64</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"arm64"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"bin/llama-completion"</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="n">args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-m"</span><span class="p">,</span><span class="w"> </span><span class="s2">"$CAN/opt/can/qwen3/models/Qwen3-0.6B-Q8_0.gguf"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-no-cnv"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--no-display-prompt"</span><span class="p">]</span>
+<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="n">spdx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"MIT"</span>
+<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>
+<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="k">[[build.resources]]</span>
+<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"qwen3-0.6b-q8_0"</span>
+<a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/&lt;commit&gt;/Qwen3-0.6B-Q8_0.gguf"</span>
+<a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"</span>
+<a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"models/Qwen3-0.6B-Q8_0.gguf"</span>
+<a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a><span class="n">spdx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"Apache-2.0"</span>
+<a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="n">license</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/&lt;commit&gt;/LICENSE"</span>
+<a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a>
+<a id="__codelineno-5-22" name="__codelineno-5-22" href="#__codelineno-5-22"></a><span class="k">[args.options]</span>
+<a id="__codelineno-5-23" name="__codelineno-5-23" href="#__codelineno-5-23"></a><span class="s2">"-p"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"value"</span>
+<a id="__codelineno-5-24" name="__codelineno-5-24" href="#__codelineno-5-24"></a><span class="s2">"-n"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"value"</span>
+<a id="__codelineno-5-25" name="__codelineno-5-25" href="#__codelineno-5-25"></a><span class="s2">"--temp"</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"value"</span>
+<a id="__codelineno-5-26" name="__codelineno-5-26" href="#__codelineno-5-26"></a>
+<a id="__codelineno-5-27" name="__codelineno-5-27" href="#__codelineno-5-27"></a><span class="k">[capabilities]</span>
+<a id="__codelineno-5-28" name="__codelineno-5-28" href="#__codelineno-5-28"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span>
+<a id="__codelineno-5-29" name="__codelineno-5-29" href="#__codelineno-5-29"></a>
+<a id="__codelineno-5-30" name="__codelineno-5-30" href="#__codelineno-5-30"></a><span class="k">[test]</span>
+<a id="__codelineno-5-31" name="__codelineno-5-31" href="#__codelineno-5-31"></a><span class="n">run</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"-p"</span><span class="p">,</span><span class="w"> </span><span class="s2">"The capital of France is"</span><span class="p">,</span><span class="w"> </span><span class="s2">"-n"</span><span class="p">,</span><span class="w"> </span><span class="s2">"8"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--temp"</span><span class="p">,</span><span class="w"> </span><span class="s2">"0"</span><span class="p">]</span>
+<a id="__codelineno-5-32" name="__codelineno-5-32" href="#__codelineno-5-32"></a>
+<a id="__codelineno-5-33" name="__codelineno-5-33" href="#__codelineno-5-33"></a><span class="c1"># --- generated by `cant build --lock`; do not edit below this line ---</span>
+<a id="__codelineno-5-34" name="__codelineno-5-34" href="#__codelineno-5-34"></a><span class="k">[lock.resources.</span><span class="s2">"qwen3-0.6b-q8_0"</span><span class="k">]</span>
+<a id="__codelineno-5-35" name="__codelineno-5-35" href="#__codelineno-5-35"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/&lt;commit&gt;/Qwen3-0.6B-Q8_0.gguf"</span>
+<a id="__codelineno-5-36" name="__codelineno-5-36" href="#__codelineno-5-36"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"</span>
+<a id="__codelineno-5-37" name="__codelineno-5-37" href="#__codelineno-5-37"></a><span class="n">size</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">639446688</span>
+<a id="__codelineno-5-38" name="__codelineno-5-38" href="#__codelineno-5-38"></a><span class="k">[lock.resources.</span><span class="s2">"qwen3-0.6b-q8_0"</span><span class="k">.license]</span>
+<a id="__codelineno-5-39" name="__codelineno-5-39" href="#__codelineno-5-39"></a><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/&lt;commit&gt;/LICENSE"</span>
+<a id="__codelineno-5-40" name="__codelineno-5-40" href="#__codelineno-5-40"></a><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"…"</span>
+<a id="__codelineno-5-41" name="__codelineno-5-41" href="#__codelineno-5-41"></a><span class="c1"># … the engine's source, libraries and inputs as in the examples above</span>
+</code></pre></div>
+<p>The model doesn't compress, so it is stored raw as its own layer whose digest is its <code>sha256</code>
+(building this can takes seconds, not minutes), and two cans or versions that use the same
+model share that one blob. The engine's archive URL is a placeholder: the published recipe is
+step 13.3.</p>
 <h2 id="8-decisions-2026-11-29">8. Decisions (2026-11-29)<a class="headerlink" href="#8-decisions-2026-11-29" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>CA certificates:</strong> the host's public trust store becomes part of the runtime base every
