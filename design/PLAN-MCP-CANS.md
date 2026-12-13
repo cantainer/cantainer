@@ -1247,6 +1247,75 @@ CI green and docs):
   the same weights are one blob across cans, versions and architectures, and are pulled once.
   Backward compatible: older cans and Canfiles unchanged; the can format version only moves if
   the layer change needs it (spec/can-format.md).
+
+  **13.2 build plan (2026-12-13, for the maintainer's OK; issue #39).** Resources generalize what
+  `build.license` already does (one extra file, fetched at `--lock`, pinned, placed at build time).
+
+  *The Canfile* (`[[build.resources]]`, any preset):
+
+  ```toml
+  [[build.resources]]
+  name = "qwen3-0.6b-q8_0"              # [a-z0-9._-]; messages, the SBOM, the license file's name
+  url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<rev>/Qwen3-0.6B-Q8_0.gguf"
+  sha256 = "9465e63a…"                   # required: the file the author means, checked at lock and build
+  path = "models/Qwen3-0.6B-Q8_0.gguf"   # under the app directory (/opt/can/<name>/), so $CAN/opt/can/<name>/models/…
+  spdx = "Apache-2.0"                    # optional; the SBOM's license
+  license = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/<rev>/LICENSE"   # optional; pinned, shipped
+  ```
+
+  - Refused at parse: a missing `name`, `url` or `sha256`; a malformed hash; a non-HTTPS URL
+    (`file://` only in tests); a `path` that isn't a plain relative path (`is_inside`); two
+    resources with the same `name` or `path`, or one path inside another; a path named like a
+    license file (`LICENSE*`, which would hide a missing program license).
+  - **Not in this step:** `{arch}` or `{version}` in a resource URL (one file for every
+    architecture; per-architecture files belong in the source), copyleft resources (`cant push`
+    would refuse them anyway: no source pointer field yet), resources from OCI blobs.
+
+  *The lock.* `[lock.resources."<name>"]` = `url`, `sha256`, `size`, and `license = { url, sha256 }`
+  when given. `[lock.inputs]` gains `resources` (each as written), so editing one makes the lock
+  stale. Both fields are skipped when empty, so the 16 published locks stay byte-identical (no
+  relock); a Canfile with resources needs the new `cant` (the lock structs deny unknown fields,
+  as with 10.3).
+
+  *Fetching.* `--lock` and the build fetch with the existing verified downloader and cache
+  (`Expect::Sha256`, streamed to disk, retries). A mismatch fails naming the resource and both
+  hashes. The download cap (`MAX_DOWNLOAD`, 2 GiB) becomes an option: resources may be up to
+  64 GiB, since their hash is known before the download (larger models later).
+
+  *Staging and packing* (`make.rs`, after the preset stages and before `add_license`):
+  - Each resource is copied (or cloned) to `staged.app/<path>`, mode 0644; a path that already
+    exists in the staged tree (the program, a package file) fails the build, naming both.
+  - Its license, if any, goes to `staged.app/licenses/<name>/LICENSE`.
+  - **Kept byte for byte:** `strip()` skips resource paths (it walks the staged tree), and a
+    `build.exclude` pattern matching a resource fails the build.
+  - Packing is unchanged: an incompressible resource is stored raw as its own layer, named by
+    its sha256 (R2), so the same file in two cans, versions or architectures is one blob; a
+    small compressible one goes into a bundle. No can format change (decision 3).
+
+  *SBOM.* One component per resource: `pkg:generic/<name>?download_url=<url>&checksum=sha256:<hex>`,
+  its `spdx` as the license, the shipped license file, and its path as the component's files.
+
+  *Docs.* `docs/reference/canfile.md` (§3.2's table, the lock table §4, an example with a model);
+  CHANGELOG; `cant build --help` unchanged.
+
+  *Tests* (local file URLs, as today's build tests):
+  - parse: every refusal above, one test each; a Canfile without resources parses and its lock
+    serializes exactly as before;
+  - lock: pins url, sha256, size and the license; a wrong `sha256` fails naming the resource;
+    changing a resource makes the lock stale;
+  - build: two resources land at their paths with mode 0644 and their bytes; an ELF resource is
+    not stripped; a collision with a staged file fails; a resource matched by `exclude` fails;
+    the license file is shipped;
+  - reproducibility: two builds give the same digest; a resource over the sampling threshold is
+    stored raw and its layer digest is its sha256; after `cant merge` of two architectures it is
+    one blob;
+  - SBOM: the component with purl, license and files.
+  CI's `repro-*` jobs already compare Ubuntu and Fedora builds; their fixture Canfile gains a
+  small resource.
+
+  *Done when:* the above passes with `dev/check.sh`, `dev/docs.sh check` and CI green, coverage
+  raised, and it ships in the next release; 13.3's recipe then uses it.
+
 - [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
   the existing CI.
