@@ -275,4 +275,31 @@ mod tests {
         });
         assert_eq!(m.finish().0.done, 1);
     }
+
+    #[test]
+    fn a_meter_on_a_terminal_redraws_and_clears_its_line() {
+        // Writes go to the test's stderr; what's checked is the state the meter keeps.
+        let mut m = Meter::new("pulling x".into(), "downloading", "already here", false);
+        m.tty = true;
+        m.event(Event::Start { blobs: 2, bytes: 2 });
+        m.event(Event::Blob {
+            bytes: 1,
+            reused: false,
+        });
+        assert!(m.inner.borrow().drawn, "the progress line is drawn");
+        m.event(Event::Retry {
+            what: "blob".into(),
+            error: "HTTP 503".into(),
+            wait: Duration::from_secs(1),
+        });
+        assert!(!m.inner.borrow().drawn, "a retry message clears it first");
+        m.event(Event::Blob {
+            bytes: 1,
+            reused: true,
+        });
+        assert!(m.inner.borrow().drawn, "the last blob always redraws");
+        let (s, _) = m.finish();
+        assert_eq!((s.done, s.reused), (2, 1));
+        assert!(!m.inner.borrow().drawn, "finish clears the line");
+    }
 }

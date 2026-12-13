@@ -686,6 +686,67 @@ mod roundtrip {
         assert!(crate::sbom::copyleft_without_source(&sbom).is_empty());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sboms_of_unusual_layouts() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let (m, opts) = stage_package(&tmp);
+        let fresh = |name: &str| {
+            crate::pack::pack_with(&m, &tmp, &tmp.join(name), &opts)
+                .expect("pack")
+                .dir
+        };
+        let sboms = |d: &Path| crate::layout::Reader::open(d).and_then(|r| r.sboms());
+        // index.json pointing straight at the manifest, without a platform.
+        let direct = fresh("direct.can");
+        let mut top: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(direct.join("index.json")).expect("read"))
+                .expect("json");
+        let index = read_blob(&direct, top["manifests"][0]["digest"].as_str().expect("d"));
+        let mut entry = index["manifests"][0].clone();
+        entry.as_object_mut().expect("object").remove("platform");
+        assert_eq!(entry["mediaType"], crate::layout::MANIFEST_MEDIA_TYPE);
+        top["manifests"][0] = entry;
+        std::fs::write(
+            direct.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("write");
+        let s = sboms(&direct).expect("sboms");
+        assert_eq!(s[0].0, "this platform");
+        // Two cans in index.json.
+        let two = fresh("two.can");
+        let mut top: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(two.join("index.json")).expect("read"))
+                .expect("json");
+        let entry = top["manifests"][0].clone();
+        top["manifests"].as_array_mut().expect("array").push(entry);
+        std::fs::write(
+            two.join("index.json"),
+            serde_json::to_vec(&top).expect("json"),
+        )
+        .expect("write");
+        let e = crate::layout::Reader::open(&two)
+            .map(|r| r.sboms().map(|_| ()))
+            .and_then(|r| r)
+            .expect_err("two");
+        assert!(e.to_string().contains("exactly one"), "{e}");
+        // A manifest without an SBOM layer.
+        let bare = fresh("bare.can");
+        edit_manifest(&bare, |manifest| {
+            manifest["layers"]
+                .as_array_mut()
+                .expect("layers")
+                .retain(|l| l["mediaType"] != crate::layout::SBOM_MEDIA_TYPE);
+        });
+        let e = crate::layout::Reader::open(&bare)
+            .map(|r| r.sboms().map(|_| ()))
+            .and_then(|r| r)
+            .expect_err("no sbom");
+        assert!(e.to_string().contains("needs an SBOM"), "{e}");
+    }
+
     /// Rewrites the image manifest of the single-platform can `dir` with `edit`, which may add
     /// blobs with [`blob`]; the index and index.json above it follow.
     fn edit_manifest(dir: &Path, edit: impl FnOnce(&mut serde_json::Value)) {

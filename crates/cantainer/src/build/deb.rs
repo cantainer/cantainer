@@ -450,6 +450,69 @@ pub(crate) mod tests {
         assert!(read_with(&path, &dir.path().join("y"), few).is_err());
     }
 
+    /// A tar with a directory, a file, a hard link to it and a FIFO.
+    fn mixed_tar() -> Vec<u8> {
+        let mut b = tar::Builder::new(Vec::new());
+        let mut entry = |kind: tar::EntryType, path: &str, data: &[u8], link: Option<&str>| {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(kind);
+            h.set_mode(0o644);
+            h.set_size(data.len() as u64);
+            if let Some(l) = link {
+                h.set_link_name(l).expect("link name");
+            }
+            h.set_path(path).expect("path");
+            h.set_cksum();
+            b.append(&h, data).expect("append");
+        };
+        entry(tar::EntryType::Directory, "./", b"", None);
+        entry(tar::EntryType::Directory, "./usr/lib/", b"", None);
+        entry(tar::EntryType::Regular, "./usr/lib/libz.so.1", b"z", None);
+        entry(
+            tar::EntryType::Link,
+            "./usr/lib/libz.so",
+            b"",
+            Some("./usr/lib/libz.so.1"),
+        );
+        entry(tar::EntryType::Fifo, "./usr/lib/pipe", b"", None);
+        b.into_inner().expect("tar")
+    }
+
+    #[test]
+    fn plain_and_gzip_payloads_with_dirs_hard_links_and_fifos() {
+        let tar = mixed_tar();
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gz, &tar).expect("gz");
+        let gz = gz.finish().expect("gz");
+        for (member, data) in [("data.tar", &tar[..]), ("data.tar.gz", &gz[..])] {
+            let (_dir, d) = read_bytes(&ar(&[("debian-binary", b"2.0\n"), (member, data)]))
+                .unwrap_or_else(|e| panic!("{member}: {e}"));
+            assert_eq!(
+                d.resolve("usr/lib/libz.so"),
+                Some("usr/lib/libz.so.1"),
+                "{member}"
+            );
+            assert!(d.resolve("usr/lib/pipe").is_none(), "a FIFO is skipped");
+        }
+    }
+
+    #[test]
+    fn unreadable_and_oversized_packages() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let e = read(&dir.path().join("missing.deb"), &dir.path().join("x")).expect_err("missing");
+        assert!(e.contains("missing.deb"), "{e}");
+        let big = dir.path().join("big.deb");
+        std::fs::File::create(&big)
+            .and_then(|f| f.set_len(MAX_DEB + 1))
+            .expect("sparse");
+        let e = read(&big, &dir.path().join("y")).expect_err("big");
+        assert!(e.contains("larger than 512 MiB"), "{e}");
+        // Writing over an existing file is refused (create_new).
+        let to = dir.path().join("exists");
+        std::fs::write(&to, b"x").expect("write");
+        assert!(write_new(&to, &mut &b"y"[..], false).is_err());
+    }
+
     #[test]
     fn links_are_followed_lexically() {
         assert_eq!(follow("usr/lib/a/x", "y").as_deref(), Some("usr/lib/a/y"));
