@@ -469,6 +469,49 @@ source does that); `{arch}` in resource URLs, copyleft resources and OCI-blob so
 recipe needs them; Docker's or ModelPack's media types for the layer (a raw layer is already
 named by the file's digest in all three, so the blob is shared anyway).
 
+### Cans start their program itself (2026-12-14, Phase 13.3a, Decision C v2)
+
+A dynamic can ran as `<can loader> --library-path … PROGRAM`, so `/proc/self/exe` was the
+loader. That broke programs that find files next to themselves (llama.cpp's CPU variants, which
+blocked 13.3), programs that check their own name (Ubuntu 26.04's uutils), and helpers a
+program starts from the can (they got the host's loader).
+
+Now, where a user namespace can be made, `cant run` enters a user and mount namespace and does
+three things:
+- binds the can's loader over the path the program's `PT_INTERP` names;
+- binds an empty file over `/etc/ld.so.cache` (as the loader launch's `--inhibit-cache`);
+- sets `LD_LIBRARY_PATH` to the can's library directories.
+
+Then it applies Landlock and seccomp and `exec`s the program itself.
+
+- **Landlock follows the path the kernel opens:** the interpreter is reached through the bind
+  mount's path, not the can's root. So that path gets an execute grant, added only after the
+  bind succeeded, when it is the can's loader.
+- **Choosing:** whether to try is predicted from `/proc` alone (`netns::predict_userns`), with
+  no child probe on every run. It refuses only where trying would fail half-way: Ubuntu's
+  AppArmor lets an unconfined process `unshare` and then refuses `setgroups`, which can't be
+  undone. A refusal at `unshare` itself (a container's seccomp profile, a limit) changes
+  nothing, and the launch falls back to the loader launch. A failure after that is an error
+  (125), never a half-started program.
+- **Nested cants** keep the loader launch: they stay in the enclosing cant's mounts, and its
+  seccomp filter refuses namespaces.
+- **`own_exe`:** a can that needs its own `/proc/self/exe` says so (Canfile `[build] own_exe`,
+  manifest `entrypoint.own_exe`). It is refused, with the fix, where it can't have it. An older
+  `cant` refuses its manifest outright.
+- **No format change:** every published can starts this way once users update `cant`, without
+  a rebuild.
+
+Rejected:
+- `PT_INTERP` rewritten to `/proc/self/fd/9` with the loader passed as that fd (spike B). It
+  works without namespaces, but changes the program's bytes, needs a format version and a
+  rebuild of every can, leaks the fd, and breaks programs that close all fds before starting a
+  helper.
+- Probing in a child on every run, as the read-only `node_modules` mounts do: about 1 ms on
+  every dynamic can.
+- A per-architecture file feature in the `binary` preset, to pin one CPU variant at a fixed
+  path. It fixes only llama.cpp, gives up its automatic CPU choice, and leaves uutils and
+  helpers broken.
+
 ### Release archives with their own libraries (2026-12-13, Phase 13.2b)
 
 Upstream builds such as llama.cpp's ship libraries next to their programs (found through

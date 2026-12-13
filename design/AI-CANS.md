@@ -370,6 +370,11 @@ runners: same llama.cpp (v1.1.1, `1579b02`), same model, median of 5 runs, 4 vCP
 
 ### F7. An upstream llama.cpp archive in a can loads no CPU backend
 
+**Resolved for 0.0.35 (13.3a, 2026-12-14):** cans now start their program itself where user
+namespaces work, so ggml finds its variants next to the program and picks the best one, as
+natively (spike: `armv8.2_2` on the VM, same output as native). Decision 5's pin isn't needed;
+13.3's recipe sets `own_exe = true`. The text below is the finding as it was.
+
 llama.cpp publishes CPU builds for Ubuntu on x64 and arm64 with every build tag
 (`llama-b13171-bin-ubuntu-{x64,arm64}.tar.gz`, 24 and 19 MB, GitHub's asset digests but no
 checksum file). They would let 13.3 use the `binary` preset instead of building llama.cpp, but

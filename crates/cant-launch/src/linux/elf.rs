@@ -80,9 +80,9 @@ struct Kind {
 }
 
 #[derive(Debug, Default)]
-struct DynInfo {
+pub(crate) struct DynInfo {
     kind: Option<Kind>,
-    interp: Option<String>,
+    pub(crate) interp: Option<String>,
     needed: Vec<String>,
     rpath: Vec<String>,
     runpath: Vec<String>,
@@ -143,7 +143,7 @@ struct Segment {
     filesz: u64,
 }
 
-fn read_dyn_info(path: &Path) -> Result<DynInfo, ElfError> {
+pub(crate) fn read_dyn_info(path: &Path) -> Result<DynInfo, ElfError> {
     let file = File::open(path).map_err(|source| ElfError::Io {
         path: path.to_path_buf(),
         source,

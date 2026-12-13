@@ -141,12 +141,37 @@ pub const DYNAMIC_LOADERS: &[&str] = &[
 
 /// How to start a can's program: through the can's own ELF loader, with the can's own
 /// libraries, and nothing resolved from the host.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct CanStart {
     /// The bundled loader (`<root>/lib64/ld-linux-x86-64.so.2`); `None` for a static program.
     pub loader: Option<PathBuf>,
     /// Directories searched for shared libraries, in order.
     pub library_path: Vec<PathBuf>,
+    /// Whether a user namespace can be made here, as predicted from `/proc`
+    /// ([`netns::predict_userns`]), with what would fix it: a dynamic can's program then
+    /// starts itself, with the can's loader as its interpreter ([`Start::Direct`]).
+    pub userns: Result<(), String>,
+}
+
+/// How a dynamic can's program starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Start {
+    /// `Plan::program` with `Plan::args`: the program itself, or a can's loader with the
+    /// program as its argument (`/proc/self/exe` is then the loader).
+    Planned,
+    /// The can's program itself, so `/proc/self/exe` is the program: in a private mount
+    /// namespace, the can's `loader` is bound over the program's interpreter path `interp`
+    /// (and an empty file over `/etc/ld.so.cache`), libraries come from `library_path`. If no
+    /// user namespace can be made at all, the launch falls back to `Plan::program`/`args`
+    /// (the loader launch), unless the can needs its own `/proc/self/exe`.
+    Direct {
+        loader: PathBuf,
+        interp: PathBuf,
+        program: PathBuf,
+        args: Vec<OsString>,
+        library_path: OsString,
+        own_exe: bool,
+    },
 }
 
 /// Everything needed to start a cant.
@@ -184,6 +209,8 @@ pub struct Plan {
     /// here (or the cant is already in its own user namespace). Otherwise the launch warns
     /// that they stay writable.
     pub readonly_lock: bool,
+    /// How the program starts (a dynamic can's: [`Start::Direct`] where it can).
+    pub start: Start,
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
@@ -268,6 +295,13 @@ pub enum LaunchError {
     /// Mounting package-manager trees read-only failed after the probe said it works.
     #[error("can't mount package trees read-only: {0}")]
     ReadOnly(String),
+    /// A can that needs its own `/proc/self/exe` can't have it here.
+    #[error("{cant} needs its own /proc/self/exe, which it can't have here: {why}")]
+    OwnExe { cant: String, why: String },
+    /// The private mount namespace that starts a can's program itself failed half-way (the
+    /// process can't go back to the loader launch).
+    #[error("can't start {cant} with its own loader: {why}")]
+    DirectStart { cant: String, why: String },
     /// A writable command-line file could not be created.
     #[error("cannot create {path}: {source}")]
     Create {
@@ -480,6 +514,7 @@ mod tests {
             netns_proxy: None,
             readonly: Vec::new(),
             readonly_lock: false,
+            start: Start::Planned,
         };
         plan.use_proxy(41000);
         assert_eq!(plan.netns_proxy, Some(41000));

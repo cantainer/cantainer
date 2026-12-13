@@ -1384,7 +1384,22 @@ CI green and docs):
   #109). Needed by 13.3: a merged llama.cpp can can't pin one CPU variant (the file name differs
   per architecture, `cant merge` needs one manifest). Spike done 2026-12-13 (CANS.md "Decision C
   v2: spike results", branch `spike/exe-launch`): mount-namespace launch recommended, with today's
-  launch as the fallback; waiting for the maintainer's decision, then its own build plan.
+  launch as the fallback. Decided by the maintainer 2026-12-13 (A).
+
+  **Built 2026-12-14** (unreleased, part of 0.0.35; ADR "Cans start their program itself"):
+  - `cant run` predicts from `/proc` whether to try (four values; the full facts only for the
+    message), falls back cleanly when `unshare` is refused, and refuses (125) only after a
+    half-way failure or for an `own_exe` can. `--explain` shows the start (`start:`).
+  - The interpreter path's execute grant is added after the bind, so the fallback never grants
+    the host's loader; `/etc/ld.so.cache` is hidden (an empty file), as `--inhibit-cache` did.
+  - Deviation: Docker with `cant-seccomp.json` still falls back (it allows `CLONE_NEWNET`, not
+    `CLONE_NEWNS`); widening it is left for later.
+  - Checks: the llama.cpp upstream archive with `own_exe = true` and no pin loads native's
+    variant (`armv8.2_2`) and prints native's text, on Ubuntu 26.04 and Fedora 42 (static musl
+    `cant`); with `user.max_user_namespaces = 0` a plain can starts through the loader and the
+    `own_exe` can is refused with the reason. Startup: +0.1-0.2 ms per dynamic can start (500
+    runs, noisy; the spike measured up to +0.09 ms without hiding `ld.so.cache` or reading the
+    interpreter at plan time).
 
 - [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by

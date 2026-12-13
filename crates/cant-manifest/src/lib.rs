@@ -81,6 +81,17 @@ pub struct Entrypoint {
     /// script); nothing else is expanded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    /// The program needs `/proc/self/exe` to be itself (it finds files next to itself, or
+    /// checks its own name). A dynamic can's program gets that from the mount-namespace launch;
+    /// where user namespaces aren't available, a can that says so is refused instead of run
+    /// with the loader as `/proc/self/exe`. An older `cant` refuses such a manifest (unknown
+    /// field), which is the point.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub own_exe: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// How command-line arguments map to file grants.
@@ -1037,6 +1048,11 @@ pass = ["LANG", "LC_*"]
                 "env.set.A",
                 "not a single path",
             ),
+            (
+                base("", "path = \"cat\"\n[args.options]\n\"x\" = \"value\""),
+                "args.options",
+                "",
+            ),
         ] {
             let p = problems_of(&text);
             let found = p
@@ -1117,6 +1133,7 @@ pass = ["LANG", "LC_*"]
             "[pack]\ninclude = [\"relative\"]\n",
             "[pack]\nelf_roots = [\"$CAN/x\"]\n",
             "[pack]\nunknown = 1\n",
+            "[pack]\nexclude = [\"\"]\n",
             "args = [\"$CAN/../x\"]\n",
             "args = [\"$CANDY\"]\n",
         ] {
@@ -1146,6 +1163,15 @@ pass = ["LANG", "LC_*"]
         );
         assert!(spec.resolve(h, c, None).is_err());
         assert!(PathSpec::parse("$CAN/../x", false).is_err());
+        // The other forms resolve the same with or without a can.
+        for (raw, bare, want) in [("$CWD/*", false, "/work"), ("git", true, "git")] {
+            let spec = PathSpec::parse(raw, bare).expect("parse");
+            assert_eq!(spec.resolve(h, c, None), Ok(PathBuf::from(want)), "{raw}");
+        }
+        assert_eq!(
+            PathSpec::parse("/a\0b", false),
+            Err("path contains a NUL byte".to_string())
+        );
     }
 
     #[test]

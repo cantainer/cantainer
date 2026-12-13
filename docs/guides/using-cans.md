@@ -347,12 +347,19 @@ every host and where it came from, and a refusal says how to allow the host.
 ## Limitations today
 
 - **`cant push` doesn't sign**; cosign does (`cosign sign`, version 3).
-- **`/proc/self/exe` is the loader.** Programs that check it refuse to run, for example Ubuntu
-  26.04's coreutils (uutils `cat`, `head`, …). GNU coreutils (Ubuntu 24.04, Fedora) and static
-  programs are fine.
-- **Bundled helper programs.** When a can's program starts *another* program from the can (git's
-  `git-remote-https`, for example), that helper uses the host's loader, which isn't granted, so
-  it fails with "Permission denied". Most git commands are built in and work.
+- **Where user namespaces don't work**, a dynamic can's program starts through the can's
+  loader, as before `cant` 0.0.35. There:
+  - `/proc/self/exe` is the loader, so programs that look for files next to themselves or
+    check their own name misbehave: Ubuntu 26.04's uutils `cat`, or llama.cpp's CPU code;
+  - a helper the program starts from the can (git's `git-remote-https`) fails with
+    "Permission denied".
+
+  A can that needs its own `/proc/self/exe` says so (`own_exe`) and is refused there, with the
+  fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's `.deb` or `cant setup apparmor`), the
+  program starts itself: `cant run --explain` shows which (`start:`). In Docker, cans start
+  through the loader for now, even with `cant-seccomp.json`: it allows network namespaces only.
+- **Host programs.** A can's program can't run programs from the host (they'd need the host's
+  libraries, which aren't the can's).
 - **Linux only**, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
   so pack on each architecture and `cant merge` the builds; one tag then serves both, and
   `cant pull` and `cant run` pick this machine's.

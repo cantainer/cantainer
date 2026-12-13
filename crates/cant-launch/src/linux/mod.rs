@@ -18,7 +18,7 @@ use cant_policy::{
 
 use crate::{
     CanStart, DYNAMIC_LOADERS, LaunchError, NETWORK_READ, POLICY_ENV, Plan, RUNTIME_READ,
-    RUNTIME_READ_WRITE,
+    RUNTIME_READ_WRITE, Start,
 };
 
 fn add_existing(policy: &mut Policy, path: &Path, access: Access, origin: Origin) {
@@ -159,13 +159,43 @@ pub fn plan(
     // A dynamically linked can runs as `<loader> --library-path … --argv0 NAME PROGRAM ARGS`.
     let entrypoint = built.program_canonical;
     let mut program = entrypoint.clone();
+    let mut start = Start::Planned;
     if let Some(CanStart {
         loader: Some(loader),
         library_path,
+        userns,
     }) = can
     {
         let joined = std::env::join_paths(library_path)
             .map_err(|e| LaunchError::CanLibraryPath(e.to_string()))?;
+        // Where a user namespace can be made, the program starts itself, its interpreter the
+        // can's loader (design/CANS.md, Decision C v2); the loader launch below is the
+        // fallback. A cant inside another stays in its mounts and can't make namespaces.
+        let direct = match (parent, userns) {
+            (Some(_), _) => Err("it runs inside another cant".to_string()),
+            (None, Err(why)) => Err(why.clone()),
+            (None, Ok(())) => Ok(()),
+        };
+        let interp = elf::read_dyn_info(&entrypoint)?.interp;
+        match (direct, interp) {
+            (Ok(()), Some(interp)) => {
+                start = Start::Direct {
+                    loader: loader.clone(),
+                    interp: PathBuf::from(interp),
+                    program: entrypoint.clone(),
+                    args: args.clone(),
+                    library_path: joined.clone(),
+                    own_exe: manifest.entrypoint.own_exe,
+                };
+            }
+            (Err(why), _) if manifest.entrypoint.own_exe => {
+                return Err(LaunchError::OwnExe {
+                    cant: manifest.name.clone(),
+                    why,
+                });
+            }
+            _ => {}
+        }
         let mut prefixed: Vec<OsString> = vec![
             "--inhibit-cache".into(),
             "--library-path".into(),
@@ -197,6 +227,7 @@ pub fn plan(
         nested: parent.is_some(),
         readonly,
         missing_libs,
+        start,
         netns_proxy: None,
         readonly_lock: false,
     })
@@ -257,24 +288,88 @@ fn create_pending_dir(path: &PathBuf) -> Result<(), LaunchError> {
 }
 
 pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
-    match enforce(&plan, warn) {
-        Ok(()) => {}
+    let direct = match enforce(&plan, warn) {
+        Ok(direct) => direct,
         Err(e) => return e,
-    }
+    };
+    let mut env = plan.env.clone();
+    let (program, args) = match (&plan.start, direct) {
+        (
+            Start::Direct {
+                program,
+                args,
+                library_path,
+                ..
+            },
+            true,
+        ) => {
+            // The kernel starts the can's loader for the program; it finds the libraries
+            // here (and passes this on to helpers the program runs from the can).
+            env.retain(|(k, _)| k != "LD_LIBRARY_PATH");
+            env.push(("LD_LIBRARY_PATH".into(), library_path.clone()));
+            (program, args)
+        }
+        _ => (&plan.program, &plan.args),
+    };
     crate::flush_coverage();
-    let source = Command::new(&plan.program)
+    let source = Command::new(program)
         .arg0(&plan.argv0)
-        .args(&plan.args)
+        .args(args)
         .env_clear()
-        .envs(plan.env.iter().map(|(k, v)| (k, v)))
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .exec();
     LaunchError::Exec {
-        program: plan.program,
+        program: program.clone(),
         source,
     }
 }
 
-fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
+/// For [`Start::Direct`]: enters (or reuses) a private mount namespace and binds the can's
+/// loader over the program's interpreter path, and an empty file over `/etc/ld.so.cache` (as
+/// the loader launch's `--inhibit-cache`). `Ok(None)` when no user namespace can be made at all
+/// (nothing changed: the caller falls back to the loader launch); `Ok(Some(path))` is the
+/// interpreter path, canonical, which Landlock must let the kernel execute.
+fn enter_direct(
+    loader: &Path,
+    interp: &Path,
+    mounted: bool,
+    in_userns: bool,
+) -> Result<Option<PathBuf>, String> {
+    use rustix::mount::{MountPropagationFlags, mount_bind, mount_change};
+    if !mounted {
+        if in_userns {
+            // The allow-list child: already privileged in its own user namespace.
+            #[allow(deprecated)] // single-threaded here, see netns::enter
+            rustix::thread::unshare(rustix::thread::UnshareFlags::NEWNS)
+                .map_err(|e| format!("unshare(CLONE_NEWNS): {e}"))?;
+        } else {
+            match crate::netns::enter_for_mounts() {
+                Ok(()) => {}
+                // Refused before anything changed: fall back.
+                Err(f) if f.step == crate::netns::Step::Unshare => return Ok(None),
+                Err(f) => return Err(f.to_string()),
+            }
+        }
+        mount_change(
+            "/",
+            MountPropagationFlags::PRIVATE | MountPropagationFlags::REC,
+        )
+        .map_err(|e| format!("making / private: {e}"))?;
+    }
+    let target = std::fs::canonicalize(interp)
+        .map_err(|e| format!("{} (the program's interpreter): {e}", interp.display()))?;
+    mount_bind(loader, &target)
+        .map_err(|e| format!("binding the can's loader over {}: {e}", target.display()))?;
+    let cache = Path::new("/etc/ld.so.cache");
+    if cache.is_file() {
+        mount_bind("/dev/null", cache).map_err(|e| format!("hiding {}: {e}", cache.display()))?;
+    }
+    Ok(Some(target))
+}
+
+/// Applies everything before `exec`; true when the program starts itself ([`Start::Direct`]
+/// in its namespace), false for [`Plan::program`].
+fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError> {
     for g in plan.policy.grants.iter().filter(|g| g.create) {
         if g.dir {
             create_pending_dir(&g.path)?;
@@ -290,7 +385,44 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
             warn(&crate::readonly::not_locked(&plan.readonly));
         }
     }
-    let enforced = landlock::restrict(&plan.policy, plan.netns_proxy)?;
+    let mut policy = std::borrow::Cow::Borrowed(&plan.policy);
+    let mut direct = false;
+    if let Start::Direct {
+        loader,
+        interp,
+        own_exe,
+        ..
+    } = &plan.start
+    {
+        let mounted = !plan.readonly.is_empty() && plan.readonly_lock;
+        match enter_direct(loader, interp, mounted, plan.netns_proxy.is_some()) {
+            Ok(Some(target)) => {
+                // Landlock follows the path the kernel opens: the bind mount's.
+                policy.to_mut().add(Grant {
+                    path: target,
+                    access: Access::RX,
+                    origin: Origin::Can,
+                    create: false,
+                    dir: false,
+                });
+                direct = true;
+            }
+            Ok(None) if !own_exe => {}
+            Ok(None) => {
+                return Err(LaunchError::OwnExe {
+                    cant: plan.cant.clone(),
+                    why: "user namespaces aren't available to this user here".into(),
+                });
+            }
+            Err(why) => {
+                return Err(LaunchError::DirectStart {
+                    cant: plan.cant.clone(),
+                    why,
+                });
+            }
+        }
+    }
+    let enforced = landlock::restrict(&policy, plan.netns_proxy)?;
     if !plan.policy.network && enforced.abi < 4 {
         warn(&format!(
             "note: kernel Landlock ABI is {} (< 4), so there are no Landlock network rules; \
@@ -306,7 +438,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<(), LaunchError> {
         ));
     }
     seccomp::install(&plan.policy)?;
-    Ok(())
+    Ok(direct)
 }
 
 #[cfg(test)]
@@ -345,6 +477,29 @@ mod tests {
         // A missing parent isn't created for a file.
         let orphan = dir.path().join("missing/new.txt");
         refused(create_pending(&orphan), &orphan);
+    }
+
+    /// Inside a namespace already made (`mounted`), the interpreter path is resolved and bound;
+    /// each failure names the file. Outside one (this test process), the bind is refused.
+    #[test]
+    fn a_direct_start_names_what_it_could_not_bind() {
+        if rustix::process::geteuid().is_root() {
+            return; // root could bind over the host's files
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let loader = dir.path().join("ld.so");
+        std::fs::write(&loader, "loader").expect("write");
+        let missing = dir.path().join("missing/ld-linux.so.2");
+        let e = enter_direct(&loader, &missing, true, false).expect_err("missing interpreter");
+        assert!(e.contains("(the program's interpreter)"), "{e}");
+        let interp = dir.path().join("ld-linux.so.2");
+        std::fs::write(&interp, "host loader").expect("write");
+        let e = enter_direct(&loader, &interp, true, false).expect_err("no mount namespace");
+        assert!(e.contains("binding the can's loader over"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(&interp).expect("read"),
+            "host loader"
+        );
     }
 
     #[test]

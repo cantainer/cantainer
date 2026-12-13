@@ -24,7 +24,7 @@ decided them on 2026-11-16:
 |---|---|
 | **A** Host allowlist | **In progress: Phase 6** (maintainer, 2026-12-03; design and spike in [NETWORK-ALLOWLIST.md](NETWORK-ALLOWLIST.md)). Since `cant` 0.0.19 hosts are enforced where user namespaces work (own network namespace behind `cant-proxy`); elsewhere the list limits TCP connects to its **ports**, with a warning ([spec §8](../spec/can-format.md#8-honest-labels)). |
 | **B** MCP servers | **Go servers first** (static binaries), then one Node server, then Python as time allows. Node and Python trees use **per-package bundles** ([spec §4.3](../spec/can-format.md#43-bundles)), so a package version shared by several servers is one blob. Shared base cans (a signed `node-22` can that servers build on) are backlogged. |
-| **C** `/proc/self/exe` | **Document in v1, fix in v2** with mount namespaces. |
+| **C** `/proc/self/exe` | **Document in v1, fix in v2** with mount namespaces. **Fixed in 0.0.35** (13.3a): mount-namespace launch, loader launch as the fallback. |
 
 The analysis behind each decision follows.
 
@@ -143,7 +143,8 @@ Found along the way:
 - **ggml also looks in the current directory**, which the sandbox denies; harmless.
 
 **Recommendation: A**, with today's loader launch as the fallback where a user namespace can't
-be made.
+be made. **Decided by the maintainer 2026-12-13; built for 0.0.35** (ARCHITECTURE.md, "Cans
+start their program itself").
 - It needs no format change, and every published can gains it without a rebuild.
 - It fixes uutils, bundled helpers and llama.cpp's CPU variants together.
 - It reuses the machinery the allow lists and read-only `node_modules` already use: the `.deb`'s

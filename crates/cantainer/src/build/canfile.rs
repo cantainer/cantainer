@@ -118,6 +118,9 @@ pub struct Build {
     /// `path` under the app directory, byte for byte.
     #[serde(default)]
     pub resources: Vec<Resource>,
+    /// The program needs `/proc/self/exe` to be itself: the manifest's `entrypoint.own_exe`.
+    #[serde(default)]
+    pub own_exe: bool,
 }
 
 /// One `[[build.resources]]` entry, as written.
@@ -979,6 +982,7 @@ fn can_manifest(
             Entrypoint {
                 path: format!("{root}/bin/node"),
                 args,
+                own_exe: c.build.own_exe,
             }
         }
         (Runtime::Python { version, .. }, _) => {
@@ -996,11 +1000,13 @@ fn can_manifest(
             Entrypoint {
                 path: format!("{root}/python/bin/python{}", python_minor(version)),
                 args,
+                own_exe: c.build.own_exe,
             }
         }
         _ => Entrypoint {
             path: format!("{root}/{}", c.build.run),
             args: c.build.args.clone(),
+            own_exe: c.build.own_exe,
         },
     };
     let mut env = c.env.clone();
@@ -1427,6 +1433,12 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             "$CAN/opt/can/github-mcp-server/github-mcp-server"
         );
         assert_eq!(g.manifest.entrypoint.args, ["stdio"]);
+        assert!(!g.manifest.entrypoint.own_exe);
+        let own = ok(&GITHUB.replace("[build]\n", "[build]\nown_exe = true\n"));
+        assert!(
+            own.manifest.entrypoint.own_exe,
+            "own_exe reaches the manifest"
+        );
         assert!(g.manifest.capabilities.network.any());
         assert_eq!(
             g.source.url_for("2.3.0", "arm64").as_deref(),

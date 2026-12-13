@@ -671,6 +671,7 @@ fn open_can(
             .iter()
             .map(|d| can.root.join(d))
             .collect(),
+        userns: cant_launch::netns::predict_userns_here(),
     };
     let found = Found {
         source: catalog::Source::Can(PathBuf::from(name), can.digest.to_string()),
@@ -1252,12 +1253,55 @@ fn print_explain(
     skipped: &[cant_policy::Skipped],
 ) {
     outln!(out, "cant:         {} ({})", plan.cant, found.source);
-    outln!(out, "program:      {}", plan.program.display());
-    let argv: Vec<String> = std::iter::once(&plan.argv0)
-        .chain(plan.args.iter())
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    outln!(out, "argv:         {}", argv.join(" "));
+    let show = |args: &[std::ffi::OsString]| {
+        std::iter::once(&plan.argv0)
+            .chain(args.iter())
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    match &plan.start {
+        cant_launch::Start::Direct {
+            loader,
+            interp,
+            program,
+            args,
+            ..
+        } => {
+            outln!(out, "program:      {}", program.display());
+            outln!(out, "argv:         {}", show(args));
+            outln!(
+                out,
+                "start:        the program itself, so /proc/self/exe is the program; in a \
+                 private mount namespace the can's loader ({}) is its interpreter {}",
+                loader.display(),
+                interp.display()
+            );
+            outln!(
+                out,
+                "              where no user namespace can be made: {} {}",
+                plan.program.display(),
+                show(&plan.args)
+            );
+        }
+        cant_launch::Start::Planned => {
+            outln!(out, "program:      {}", plan.program.display());
+            outln!(out, "argv:         {}", show(&plan.args));
+            if plan.program != plan.entrypoint {
+                let why = if plan.nested {
+                    "it runs inside another cant".to_string()
+                } else {
+                    cant_launch::netns::predict_userns_here()
+                        .err()
+                        .unwrap_or_else(|| "a user namespace can't be made here".into())
+                };
+                outln!(
+                    out,
+                    "start:        through the can's loader, so /proc/self/exe is the loader: {why}"
+                );
+            }
+        }
+    }
     for (name, value) in &found.manifest.env.set {
         outln!(out, "env set:      {name}={value}");
     }

@@ -200,6 +200,52 @@ pub fn hint(f: &Failure, facts: &Facts) -> String {
     }
 }
 
+/// Whether a user namespace can be made here, from [`Facts`] alone (no child process), with
+/// what would fix it. It refuses only where trying would fail half-way, or is known to fail:
+/// Ubuntu's AppArmor lets an unconfined process `unshare` and then refuses its `setgroups`,
+/// which leaves it in a namespace it can't use or leave. Other refusals (a container's
+/// seccomp profile, an exhausted limit) fail at `unshare` itself, cleanly, and the launch falls
+/// back then.
+pub fn predict_userns(facts: &Facts) -> Result<(), String> {
+    const EACCES: i32 = 13;
+    if facts.max_user_namespaces == Some(0) || facts.unprivileged_userns_clone == Some(0) {
+        let f = Failure {
+            step: Step::Unshare,
+            errno: 0,
+        };
+        return Err(hint(&f, facts));
+    }
+    if facts.apparmor_restrict == Some(1) && facts.apparmor_label.as_deref() == Some("unconfined") {
+        let f = Failure {
+            step: Step::Setgroups,
+            errno: EACCES,
+        };
+        return Err(hint(&f, facts));
+    }
+    Ok(())
+}
+
+/// [`predict_userns`] for this process, reading only the four values it needs (every
+/// dynamic can's start pays for this); the rest of [`facts`] only for the message.
+pub fn predict_userns_here() -> Result<(), String> {
+    let read = |p: &str| {
+        std::fs::read_to_string(p)
+            .ok()
+            .map(|s| s.trim().to_string())
+    };
+    let light = Facts {
+        apparmor_restrict: read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+            .and_then(|s| s.parse().ok()),
+        max_user_namespaces: read("/proc/sys/user/max_user_namespaces")
+            .and_then(|s| s.parse().ok()),
+        unprivileged_userns_clone: read("/proc/sys/kernel/unprivileged_userns_clone")
+            .and_then(|s| s.parse().ok()),
+        apparmor_label: read("/proc/self/attr/apparmor/current"),
+        ..Facts::default()
+    };
+    predict_userns(&light).or_else(|_| predict_userns(&facts()))
+}
+
 /// Enters a new user + network namespace and maps this user to itself: the steps that fail
 /// where namespaces are restricted. Changes the calling process for good, and must run while
 /// it has a single thread (`cant __probe-netns` calls it first thing).
@@ -394,6 +440,45 @@ pub fn parse_report(line: &str) -> Option<Result<(), Failure>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_namespaces_are_predicted_from_proc_alone() {
+        // Nothing known against them: try (a clean `unshare` failure falls back later).
+        assert_eq!(predict_userns(&Facts::default()), Ok(()));
+        let off = Facts {
+            max_user_namespaces: Some(0),
+            ..Facts::default()
+        };
+        let e = predict_userns(&off).expect_err("off");
+        assert!(e.contains("user.max_user_namespaces = 0"), "{e}");
+        let debian = Facts {
+            unprivileged_userns_clone: Some(0),
+            ..Facts::default()
+        };
+        let e = predict_userns(&debian).expect_err("debian");
+        assert!(e.contains("unprivileged_userns_clone = 0"), "{e}");
+        // Ubuntu's AppArmor: refused for a process without a profile, which would get stuck
+        // half-way; fine under cant's profile.
+        let ubuntu = |label: &str| Facts {
+            apparmor_restrict: Some(1),
+            apparmor_label: Some(label.into()),
+            exe: Some("/usr/bin/cant".into()),
+            ..Facts::default()
+        };
+        let e = predict_userns(&ubuntu("unconfined")).expect_err("no profile");
+        assert!(
+            e.contains("AppArmor") && e.contains("apparmor_parser"),
+            "{e}"
+        );
+        assert_eq!(predict_userns(&ubuntu("cant (unconfined)")), Ok(()));
+        // A container: tried; its seccomp profile refuses `unshare` cleanly if it does.
+        let docker = Facts {
+            in_container: true,
+            apparmor_label: Some("docker-default (enforce)".into()),
+            ..Facts::default()
+        };
+        assert_eq!(predict_userns(&docker), Ok(()));
+    }
 
     #[test]
     fn reports_round_trip() {

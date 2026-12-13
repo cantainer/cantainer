@@ -8,6 +8,21 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- A dynamic can's program starts itself, with the can's loader as its interpreter (bound over
+  the program's interpreter path in a private mount namespace), wherever user namespaces work.
+  `/proc/self/exe` is then the program, so programs that check it (Ubuntu 26.04's uutils
+  coreutils), helpers a program starts from the can (git's `git-remote-https`) and programs
+  that find files next to themselves (llama.cpp's CPU code) now work in cans. Where user
+  namespaces don't work, or inside another cant, the program starts through the loader as
+  before; `cant run --explain` shows which (`start:`).
+
+### Added
+
+- `own_exe` (Canfile `[build]`, manifest `[entrypoint]`): a can that needs its own
+  `/proc/self/exe` is refused, with the fix, where it can't have it, instead of running broken.
+
 ## [0.0.34] - 2026-12-13
 
 ### Added

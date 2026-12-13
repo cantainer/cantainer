@@ -1956,8 +1956,9 @@ fn pack(f: &Fixture, name: &str) -> String {
 }
 
 // The can tests use GNU grep and diff rather than cat and head: on Ubuntu 26.04, cat and head
-// are uutils multi-call programs that refuse to run when /proc/self/exe isn't themselves, and a
-// can's program runs through its bundled loader (design/CANS.md, Decision C).
+// are uutils multi-call programs that refuse to run when /proc/self/exe isn't themselves, which
+// is the case wherever a can's program starts through its bundled loader (no user namespaces;
+// design/CANS.md, Decision C).
 
 #[test]
 fn a_can_runs_on_its_own_loader_and_libraries() {
@@ -1980,6 +1981,244 @@ fn a_can_runs_on_its_own_loader_and_libraries() {
     assert!(
         !text.contains(" library"),
         "host libraries granted:\n{text}"
+    );
+}
+
+/// Whether a can's program starts itself here (a user + mount namespace), as `--explain` says.
+fn starts_itself(f: &Fixture, can: &str) -> bool {
+    let o = f.cant(&["run", "--explain", can]);
+    stdout(&o).contains("start:        the program itself")
+}
+
+/// Packs a can from a version-2 manifest `body` (after the name and version).
+fn pack_manifest(f: &Fixture, name: &str, body: &str) -> String {
+    let path = f.home.join(format!("{name}.toml"));
+    std::fs::write(
+        &path,
+        format!("manifest_version = 2\nname = \"{name}\"\nversion = \"1.0.0\"\n{body}"),
+    )
+    .expect("write manifest");
+    let out = f.home.join(format!("{name}.can"));
+    let o = f.cant(&[
+        "pack",
+        path.to_str().expect("utf8"),
+        "-o",
+        out.to_str().expect("utf8"),
+    ]);
+    assert!(
+        o.status.success(),
+        "pack {name}: {}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+    out.to_str().expect("utf8").to_string()
+}
+
+/// Decision C v2 (0.0.35): where a user namespace can be made, a can's program starts itself,
+/// so `/proc/self/exe` is the program, and programs that check it (Ubuntu 26.04's uutils
+/// `cat`) run; elsewhere it starts through the can's loader, as `--explain` says.
+#[test]
+fn a_cans_program_is_its_own_exe_where_namespaces_work() {
+    if !library_ready(&["readlink", "cat"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let can = pack_manifest(
+        &f,
+        "self",
+        "[entrypoint]\npath = \"readlink\"\nargs = [\"/proc/self/exe\"]\n\
+         [args]\noperands = \"none\"\n[capabilities]\nnetwork = false\n",
+    );
+    let o = f.cant(&["run", &can]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let exe = stdout(&o);
+    let explain = stdout(&f.cant(&["run", "--explain", &can]));
+    if starts_itself(&f, &can) {
+        assert!(exe.trim_end().ends_with("/readlink"), "{exe}");
+        assert!(!exe.contains("ld-linux"), "{exe}");
+        assert!(explain.contains("the can's loader"), "{explain}");
+        // The loader launch stays as the fallback, and nothing of the host's is granted.
+        assert!(explain.contains("--inhibit-cache"), "{explain}");
+        let cat = pack(&f, "cat");
+        f.works(&[&cat, "notes.txt"], "hello");
+    } else {
+        eprintln!("SKIP: a can's program doesn't start itself here");
+        assert!(exe.contains("ld-linux"), "{exe}");
+        assert!(
+            explain.contains("start:        through the can's loader"),
+            "{explain}"
+        );
+    }
+}
+
+/// A program the can's program starts from the can (git's helpers, say) gets the can's loader
+/// and libraries too, so it runs.
+#[test]
+fn a_helper_the_program_starts_from_the_can_runs() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let bin = f.home.join("helper-can/bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    let src = f.home.join("prog.c");
+    std::fs::write(
+        &src,
+        "#include <libgen.h>\n#include <stdio.h>\n#include <unistd.h>\n\
+         int main(int argc, char **argv) {\n  char exe[4096];\n\
+           ssize_t n = readlink(\"/proc/self/exe\", exe, sizeof exe - 1);\n\
+           exe[n > 0 ? n : 0] = 0;\n  printf(\"%s\\n\", argc > 1 ? \"helper ran\" : \"main\");\n\
+           if (argc > 1) return 0;\n  char h[4096];\n\
+           snprintf(h, sizeof h, \"%s/helper\", dirname(exe));\n  fflush(stdout);\n\
+           execl(h, \"helper\", \"x\", (char *)0);\n  perror(\"exec helper\");\n  return 2;\n}\n",
+    )
+    .expect("write");
+    match Command::new("cc")
+        .arg("-o")
+        .arg(bin.join("prog"))
+        .arg(&src)
+        .output()
+    {
+        Ok(o) if o.status.success() => {}
+        _ => {
+            eprintln!("SKIP: no cc");
+            return;
+        }
+    }
+    std::fs::copy(bin.join("prog"), bin.join("helper")).expect("copy");
+    let dir = bin.to_str().expect("utf8");
+    let can = pack_manifest(
+        &f,
+        "helper",
+        &format!(
+            "[entrypoint]\npath = \"{dir}/prog\"\n[args]\noperands = \"none\"\n\
+             [pack]\ninclude = [\"{dir}\"]\nelf_roots = [\"{dir}\"]\n\
+             [capabilities]\nnetwork = false\n"
+        ),
+    );
+    if !starts_itself(&f, &can) {
+        eprintln!("SKIP: a can's program doesn't start itself here");
+        return;
+    }
+    f.works(&[&can], "main\nhelper ran\n");
+}
+
+/// A can that needs its own `/proc/self/exe` runs where it can have it, and a can started
+/// through an allow list's namespace (its own user namespace) starts itself too.
+#[test]
+fn own_exe_cans_and_allow_lists_start_the_program_itself() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let can = pack_manifest(
+        &f,
+        "needs-exe",
+        "[entrypoint]\npath = \"grep\"\nown_exe = true\n[args]\noperands = \"r\"\n\
+         [capabilities]\nnetwork = false\n",
+    );
+    if !starts_itself(&f, &can) {
+        // Refused, naming why, instead of run with the loader as /proc/self/exe.
+        let o = f.cant(&["run", &can, "hello", "notes.txt"]);
+        assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("needs its own /proc/self/exe"),
+            "{}",
+            stderr(&o)
+        );
+        return;
+    }
+    f.works(&[&can, "hello", "notes.txt"], "hello\n");
+    if !hosts_enforced() {
+        return;
+    }
+    let net = pack_manifest(
+        &f,
+        "grep-net",
+        "[entrypoint]\npath = \"grep\"\nown_exe = true\n[args]\noperands = \"r\"\n\
+         [capabilities]\nnetwork = { allow = [\"example.com:443\"] }\n",
+    );
+    f.works(&[&net, "hello", "notes.txt"], "hello\n");
+}
+
+/// A can run inside another cant can't make namespaces (seccomp blocks them): it starts through
+/// its loader, as `--explain` says, and one that needs its own `/proc/self/exe` is refused.
+#[test]
+fn a_can_inside_another_cant_starts_through_its_loader() {
+    if !library_ready(&["grep", "sh"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let plain = pack_manifest(
+        &f,
+        "plain",
+        "[entrypoint]\npath = \"grep\"\n[args]\noperands = \"r\"\n\
+         [capabilities]\nnetwork = false\n",
+    );
+    let own = pack_manifest(
+        &f,
+        "own",
+        "[entrypoint]\npath = \"grep\"\nown_exe = true\n[args]\noperands = \"r\"\n\
+         [capabilities]\nnetwork = false\n",
+    );
+    // Installed by a run outside, so the nested cants only read the store.
+    f.works(&[&plain, "hello", "notes.txt"], "hello");
+    let own_installed = starts_itself(&f, &own);
+    if own_installed {
+        f.works(&[&own, "hello", "notes.txt"], "hello");
+    }
+    let cant_bin = std::fs::canonicalize(cant_exe()).expect("cant path");
+    let m = sh_manifest(
+        &f,
+        &format!(
+            "[capabilities]\nexec = [\"{}\", \"~/.local/share/cantainer/cans\"]\n\
+             fs.ro = [\"~/.local/share/cantainer\", \"~/plain.can\", \"~/own.can\", \"~/proj\"]\n\
+             [env]\npass = [\"HOME\", \"LLVM_PROFILE_FILE\"]\n",
+            cant_bin.display()
+        ),
+    );
+    let run = |inner: String| f.cant(&["run", m.to_str().expect("utf8"), "-c", &inner]);
+    let o = run(format!("{} run --explain {plain}", cant_bin.display()));
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains(
+            "start:        through the can's loader, so /proc/self/exe is the loader: \
+             it runs inside another cant"
+        ),
+        "{}",
+        stdout(&o)
+    );
+    // Without CANT_POLICY the inner cant takes itself for the first one, plans to start the
+    // program itself, and finds `unshare` refused (the enclosing seccomp filter, as Docker's
+    // does): it falls back to its loader, and runs.
+    let o = run(format!(
+        "unset CANT_POLICY; {} run {plain} hello notes.txt",
+        cant_bin.display()
+    ));
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert_eq!(stdout(&o), "hello\n");
+    if !own_installed {
+        return; // refused outside too (a_cans_program_is_its_own_exe_where_namespaces_work)
+    }
+    let o = run(format!(
+        "unset CANT_POLICY; {} run {own} hello notes.txt",
+        cant_bin.display()
+    ));
+    assert_eq!(o.status.code(), Some(125), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stderr(&o)
+            .contains("needs its own /proc/self/exe, which it can't have here: user namespaces"),
+        "{}",
+        stderr(&o)
+    );
+    let o = run(format!("{} run {own} hello notes.txt", cant_bin.display()));
+    assert_eq!(o.status.code(), Some(125), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stderr(&o).contains(
+            "needs its own /proc/self/exe, which it can't have here: it runs inside another cant"
+        ),
+        "{}",
+        stderr(&o)
     );
 }
 

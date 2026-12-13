@@ -87,6 +87,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. For `binary`, the ELF files there (libraries, plugins loaded with `dlopen`, helper programs) get their system libraries too (§5, `cant` 0.0.34). |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
+| `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it finds files next to itself (llama.cpp's CPU code) or checks its own name. Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.

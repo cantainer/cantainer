@@ -16,7 +16,7 @@ description: >-
 |---|---|---|
 | **The Linux kernel: Landlock** | which paths a cant may read, write or execute; TCP ports (ABI 4+); signals and abstract sockets to other processes (ABI 6+); Unix socket paths (ABI 9+) | Inherited by every process the cant starts; nothing inside can lift it. |
 | **The Linux kernel: seccomp** | no IP sockets without network rights, no Unix sockets without socket rights, no `ptrace`, `io_uring`, `bpf`, namespace creation, `TIOCSTI` and other rarely needed interfaces | A deny list: system calls not listed are allowed. x86_64, aarch64 and riscv64. |
-| **The Linux kernel: namespaces** | host allow lists (a private network whose only way out is `cant`'s proxy); read-only `node_modules` and `.venv` for cants that write the project | Only where unprivileged user namespaces work. |
+| **The Linux kernel: namespaces** | host allow lists (a private network whose only way out is `cant`'s proxy); read-only `node_modules` and `.venv` for cants that write the project; a dynamic can's program starting itself, with the can's loader bound over its interpreter path (`cant` 0.0.35) | Only where unprivileged user namespaces work. |
 | **`cant` itself** | building the policy (the program's libraries, the powerbox, protected paths, attenuation); the host check in its proxy; signature verification and the trust policy; approval; the store's digests | Runs before the sandbox starts, as you. |
 | **Your configuration** | what manifests, trust policy entries and approvals allow | A manifest that grants `network = true` is honoured. |
 | **Nothing** | see [Known limitations](#known-limitations) | |
@@ -34,6 +34,7 @@ description: >-
 | A registry can that isn't approved, without a terminal | Refused (exit 125), saying to run `cant approve`. |
 | A host allow list where user namespaces don't work | `cant run`: limited to the list's ports, with a warning on every run. `canx`: refused unless `--allow-ports-only`. |
 | Read-only package trees where user namespaces don't work | They stay writable, with a warning. |
+| A dynamic can where user namespaces don't work | Its program starts through the can's loader, as before 0.0.35 (`/proc/self/exe` is then the loader). A can that needs its own `/proc/self/exe` (`own_exe`) is refused, with the fix. |
 | Kernel without Landlock ABI 6 or 9 | Signal, abstract-socket and socket-path scoping are missing; `cant check` shows the ABI. |
 
 ## Threat model
