@@ -1427,6 +1427,7 @@ CI green and docs):
     a deviation from AI-CANS.md's criterion. Follow-up: find the glibc difference (a tunable?).
   - Found: the gcc runtime packages (`libgcc-s1`, `libgomp1`, `libstdc++6`) get no license in
     any can's SBOM: their `/usr/share/doc/<pkg>` links to `gcc-14-base`, which no lock pins.
+    Fixed in 0.0.39 (#135): the lock pins the package a documentation link names (same source).
   - In Docker, and wherever user namespaces are refused, the can was refused (`own_exe`).
     Decided by the maintainer 2026-12-14: the variant libraries also in the can's loader
     directory, over one artifact per CPU variant. See 13.3b.

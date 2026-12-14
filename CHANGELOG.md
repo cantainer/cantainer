@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Debian packages whose documentation is another package's had no license in a can's SBOM:
+  the gcc runtime libraries (`libgcc-s1`, `libstdc++6`, `libgomp1`), whose
+  `usr/share/doc/<package>` is `gcc-14-base`'s, in every can that ships them. `cant build
+  --lock` now also pins the package such a link names when it comes from the same source
+  package, its copyright file ships in the can, and the SBOM names it as their license file.
+  Relock to get it.
+
 ## [0.0.38] - 2026-12-14
 
 ### Added

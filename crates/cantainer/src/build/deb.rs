@@ -196,6 +196,14 @@ impl Deb {
         out
     }
 
+    /// The target of the symlink `path` (merged, relative) as the package writes it; None if
+    /// `path` isn't a symlink in the package.
+    pub fn link(&self, path: &str) -> Option<&str> {
+        self.links
+            .get(&merged(path.trim_start_matches('/')))
+            .map(String::as_str)
+    }
+
     /// The package's regular file that `path` (merged, relative) names, following its symlinks
     /// inside the package; None if it isn't there, leaves the package or loops.
     pub fn resolve(&self, path: &str) -> Option<&str> {
@@ -327,8 +335,18 @@ pub(crate) mod tests {
             ("./usr/lib/abs", 0o777, b"->/etc/passwd"),
             ("./usr/lib/loop", 0o777, b"->loop"),
             ("./usr/share/doc/x/copyright", 0o644, b"MIT"),
+            ("./usr/share/doc/y", 0o777, b"->x"),
         ]))
         .expect("read");
+        // A link's own target, as written: a package's doc directory naming another's.
+        assert_eq!(d.link("/usr/share/doc/y"), Some("x"));
+        assert_eq!(
+            d.link("/lib64/ld-linux-x86-64.so.2"),
+            Some("/lib/ld-linux-aarch64.so.1"),
+            "found by its merged path"
+        );
+        assert_eq!(d.link("usr/share/doc/x/copyright"), None, "a file");
+        assert_eq!(d.link("usr/share/doc/z"), None, "not there");
         assert_eq!(
             d.resolve("/usr/lib/aarch64-linux-gnu/libstdc++.so.6"),
             Some("usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.33")

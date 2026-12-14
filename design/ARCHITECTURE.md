@@ -541,6 +541,25 @@ Rejected:
 - A fallback pin to the baseline variant where the program can't start itself: it runs, but
   several times slower, without saying so.
 
+### License files in another package (2026-12-14, #135)
+
+A Debian package's license statement is its `usr/share/doc/<package>/copyright`, shipped in the
+can and named as its `cantainer:license-file`. Debian Policy §12.5 lets a package's
+documentation directory be a symlink to another package's of the same source package that it
+depends on: `libgcc-s1`, `libstdc++6` and `libgomp1` link to `gcc-14-base`, which owns no
+library, so no lock pinned it and those packages had no license in any can's SBOM.
+
+`cant build --lock` now follows such a link for the libraries a can ships (not the strip tool):
+the target, a plain sibling name, is pinned in `[lock.libs.<arch>]` like any package if the
+snapshot has it with the same `Source` (name and version); otherwise the lock says why it
+didn't follow it. The build names the target's copyright as the linking package's license
+file, and the SBOM attributes the shared file to the package it sits in.
+
+Rejected: a new lock table for documentation packages (`Lock` denies unknown fields, so every
+`cant` before it would refuse a relocked Canfile; in `[lock.libs]`, an older `cant` still builds
+it, only without the link); reading `debian/copyright` from the source package (gcc's sources at
+build time, for one file the binary packages already carry).
+
 ### Release archives with their own libraries (2026-12-13, Phase 13.2b)
 
 Upstream builds such as llama.cpp's ship libraries next to their programs (found through

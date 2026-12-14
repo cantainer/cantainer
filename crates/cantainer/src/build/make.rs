@@ -473,7 +473,8 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
         _ => return Err("this Canfile's runtime and source don't go together".into()),
     };
     lock.inputs = canfile::inputs(&r.canfile, &r.runtime, &r.source);
-    lock_system(&r, &mut lock, &env)?;
+    let mut notes = Vec::new();
+    lock_system(&r, &mut lock, &env, &mut notes)?;
     if let Some(url) = &r.canfile.build.license {
         let got = env.fetch(url, &cant_registry::fetch::Expect::Anything)?;
         lock.license = Some(canfile::Pinned {
@@ -560,12 +561,23 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
             modules.len()
         ));
     }
-    Ok(pinned.join(", "))
+    let mut said = pinned.join(", ");
+    notes.sort();
+    notes.dedup();
+    for note in notes {
+        said.push_str(&format!("\nnote: {note}"));
+    }
+    Ok(said)
 }
 
 /// Pins the system libraries of each architecture's program and the `strip` builds run, as
 /// Debian packages of the Canfile's base (docs/reference/canfile.md §4.4).
-fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), String> {
+fn lock_system(
+    r: &Recipe,
+    lock: &mut canfile::Lock,
+    env: &Env,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
     let base = canfile::Base::parse(&lock.inputs.base)?;
     let scratch = Staged::new(env, &r.canfile.name)?;
     let archs: Vec<String> = match r.runtime {
@@ -604,7 +616,7 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
             &elfs,
             // A plain or compressed source unpacks nothing there: no own files.
             dest.is_dir().then_some(dest.as_path()),
-            None,
+            debian::Locking::Can(&mut *notes),
             &scratch.root.join(format!("libs-{a}")),
         )?;
         if !libs.is_empty() {
@@ -617,7 +629,7 @@ fn lock_system(r: &Recipe, lock: &mut canfile::Lock, env: &Env) -> Result<(), St
             a,
             &[],
             None,
-            Some((&package, &path)),
+            debian::Locking::Tool(&package, &path),
             &scratch.root.join(format!("tools-{a}")),
         )?;
         lock.tools.insert(a.clone(), tools);
@@ -861,10 +873,13 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
             // Debian's copyright files list licenses file by file, often as free text: the
             // file itself is the license statement (CANS.md §8), shipped in the can.
             license: None,
+            // Its own copyright file, or the one its documentation directory links to.
             license_file: sys
                 .copyright
                 .contains_key(name)
-                .then(|| format!("usr/share/doc/{name}/copyright")),
+                .then_some(name)
+                .or_else(|| sys.license_in.get(name).map(String::as_str))
+                .map(|holder| format!("usr/share/doc/{holder}/copyright")),
             embedded: Vec::new(),
             // Its Debian source package, on the snapshot.
             sources: pin

@@ -333,15 +333,17 @@ pub fn build_with(
                 "notes": "stripped by cant build",
             });
         }
+        let under = |p: &&SourcePackage| {
+            f.path == p.prefix || f.path.starts_with(&format!("{}/", p.prefix))
+        };
+        let states = |p: &&SourcePackage| p.license_file.as_deref() == Some(f.path);
+        // A license file several packages share (libgcc-s1's is gcc-14-base's) belongs to
+        // the package it sits in.
         let source = known
             .iter()
-            .find(|p| p.license_file.as_deref() == Some(f.path))
-            .or_else(|| {
-                known
-                    .iter()
-                    .filter(|p| f.path == p.prefix || f.path.starts_with(&format!("{}/", p.prefix)))
-                    .max_by_key(|p| p.prefix.len())
-            });
+            .find(|p| states(p) && under(p))
+            .or_else(|| known.iter().find(states))
+            .or_else(|| known.iter().filter(under).max_by_key(|p| p.prefix.len()));
         if let Some(p) = source {
             packages
                 .entry(p.purl.clone())
@@ -678,6 +680,61 @@ mod tests {
         ));
         assert!(!t("Files: *\nLicense: MIT\n\nLicense: BSD-3-clause\n"));
         assert!(!t("Permission is hereby granted, free of charge"));
+    }
+
+    #[test]
+    fn a_shared_license_file_belongs_to_the_package_it_sits_in() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gpl = dir.path().join("gcc");
+        std::fs::write(&gpl, "License: GPL-3+ with GCC-exception-3.1\n").expect("write");
+        let other = std::path::Path::new("/nonexistent/x");
+        let files = [
+            super::Shipped {
+                path: "usr/lib/libgcc_s.so.1",
+                host: other,
+                digest: "sha256:aa",
+            },
+            super::Shipped {
+                path: "usr/share/doc/gcc-14-base/copyright",
+                host: &gpl,
+                digest: "sha256:bb",
+            },
+        ];
+        let copyright = "usr/share/doc/gcc-14-base/copyright";
+        let deb = |name: &str, prefix: &str| super::SourcePackage {
+            purl: format!("pkg:deb/debian/{name}@14"),
+            name: name.into(),
+            version: "14".into(),
+            license: None,
+            license_file: Some(copyright.into()),
+            embedded: Vec::new(),
+            sources: Vec::new(),
+            prefix: prefix.into(),
+        };
+        // libgcc-s1 first: its documentation is gcc-14-base's.
+        let known = [
+            deb("libgcc-s1", "usr/lib/libgcc_s.so.1"),
+            deb("gcc-14-base", "usr/share/doc/gcc-14-base"),
+        ];
+        let sbom = super::build_with("can", "1", &files, "t", &known, &Default::default());
+        let components = sbom["components"].as_array().expect("components");
+        let owner = |path: &str| {
+            components.iter().find(|c| c["name"] == path).expect(path)["properties"][0]["value"]
+                .clone()
+        };
+        assert_eq!(owner(copyright), "pkg:deb/debian/gcc-14-base@14");
+        assert_eq!(
+            owner("usr/lib/libgcc_s.so.1"),
+            "pkg:deb/debian/libgcc-s1@14"
+        );
+        let libgcc = components
+            .iter()
+            .find(|c| c["type"] == "library" && c["name"] == "libgcc-s1")
+            .expect("libgcc-s1");
+        assert_eq!(
+            libgcc["licenses"][0]["license"]["name"],
+            format!("see {copyright}")
+        );
     }
 
     #[test]

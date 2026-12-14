@@ -83,6 +83,8 @@ fn debian_mirror() -> Option<String> {
                     (format!("usr/bin/{t}-strip"), file),
                 );
             }
+            // The test program's own packages (not strip's).
+            let mut cant_packages = Vec::new();
             for elf in [Path::new(CANT), strip] {
                 let r = cant_launch::resolve_libraries(&std::fs::canonicalize(elf).ok()?).ok()?;
                 let mut files: Vec<(String, PathBuf)> = r
@@ -100,9 +102,38 @@ fn debian_mirror() -> Option<String> {
                         path.replace(|c: char| !c.is_ascii_alphanumeric(), "-")
                             .to_ascii_lowercase()
                     );
+                    if elf == Path::new(CANT) {
+                        cant_packages.push(name.clone());
+                    }
                     packages.entry(name).or_insert((path, host));
                 }
             }
+            // As in Debian (Policy §12.5): libgcc_s's package keeps its license in another
+            // package of the same source, whose documentation directory its own links to
+            // (`libgcc-s1 -> gcc-14-base`); libc's links to one of another source, which the
+            // lock must not follow.
+            // The loader's packages (one per path it's wanted at) link where no package is.
+            let find = |part: &str| cant_packages.iter().find(|n| n.contains(part)).cloned();
+            let mut loaders: Vec<String> = cant_packages
+                .iter()
+                .filter(|n| n.contains("ld-linux"))
+                .cloned()
+                .collect();
+            loaders.sort();
+            loaders.dedup();
+            let doc_link = |name: &str| -> Option<&'static str> {
+                if find("libgcc-s-so-1").as_deref() == Some(name) {
+                    Some("fx-docs")
+                } else if find("libc-so-6").as_deref() == Some(name) {
+                    Some("fx-other-docs")
+                } else if loaders.first().map(String::as_str) == Some(name) {
+                    Some("../fx-up")
+                } else if loaders.get(1).map(String::as_str) == Some(name) {
+                    Some("fx-missing")
+                } else {
+                    None
+                }
+            };
             let pool = dir.join("pool");
             std::fs::create_dir_all(&pool).expect("mkdir");
             let mut index = String::new();
@@ -118,13 +149,21 @@ fn debian_mirror() -> Option<String> {
                     cant_store::Digest::of_bytes(dsc.as_bytes()).hex(),
                     dsc.len()
                 ));
-                let deb = deb_of(&[
-                    (path.as_str(), 0o755, std::fs::read(host).expect("read")),
-                    (
-                        &format!("usr/share/doc/{name}/copyright"),
+                let doc = match doc_link(name) {
+                    Some(to) => (
+                        format!("usr/share/doc/{name}"),
+                        0o777,
+                        format!("->{to}").into_bytes(),
+                    ),
+                    None => (
+                        format!("usr/share/doc/{name}/copyright"),
                         0o644,
                         b"Fixture.\nLicense: LGPL-2.1+\n".to_vec(),
                     ),
+                };
+                let deb = deb_of(&[
+                    (path.as_str(), 0o755, std::fs::read(host).expect("read")),
+                    (&doc.0, doc.1, doc.2),
                 ]);
                 let file = pool.join(format!("{name}.deb"));
                 std::fs::write(&file, &deb).expect("write");
@@ -133,6 +172,24 @@ fn debian_mirror() -> Option<String> {
                     cant_store::Digest::of_bytes(&deb).hex()
                 ));
                 contents.push_str(&format!("{path} libs/{name}\n"));
+            }
+            // The packages those links name: documentation only, so in no Contents line.
+            for (docs, source) in [
+                ("fx-docs", find("libgcc-s-so-1")),
+                ("fx-other-docs", Some("fx-elsewhere".to_string())),
+            ] {
+                let Some(source) = source else { continue };
+                let deb = deb_of(&[(
+                    &format!("usr/share/doc/{docs}/copyright"),
+                    0o644,
+                    format!("Fixture docs of {source}.\nLicense: GPL-3+\n").into_bytes(),
+                )]);
+                std::fs::write(pool.join(format!("{docs}.deb")), &deb).expect("write");
+                index.push_str(&format!(
+                    "Package: {docs}\nSource: {source}\nVersion: 1.0-1\nFilename: pool/{docs}.deb\n\
+                     SHA256: {}\n\n",
+                    cant_store::Digest::of_bytes(&deb).hex()
+                ));
             }
             // The same packages for both architectures.
             let dists = dir.join("dists/trixie/main");
@@ -181,6 +238,15 @@ fn deb_of(members: &[(&str, u32, Vec<u8>)]) -> Vec<u8> {
     for (path, mode, data) in members {
         let mut h = tar::Header::new_gnu();
         h.set_mode(*mode);
+        // `->target`: a symlink.
+        if let Some(target) = data.strip_prefix(b"->") {
+            h.set_entry_type(tar::EntryType::Symlink);
+            h.set_size(0);
+            let target = std::str::from_utf8(target).expect("utf8");
+            b.append_link(&mut h, format!("./{path}"), target)
+                .expect("append");
+            continue;
+        }
         h.set_size(data.len() as u64);
         h.set_cksum();
         b.append_data(&mut h, format!("./{path}"), data.as_slice())
@@ -360,6 +426,7 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
 
     let o = f.cant(&["build", "--lock", canfile]);
     assert!(o.status.success(), "{}", out(&o));
+    let locked = out(&o);
     assert!(
         out(&o).contains(&format!("source for {}", oci_arch())),
         "{}",
@@ -498,6 +565,46 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         "{sbom}"
     );
     assert_eq!(sbom.contains("_1.0-1.dsc\""), dynamic, "{sbom}");
+    // A package whose documentation directory is another's of the same source (libgcc-s1's is
+    // gcc-14-base's in Debian): that package is pinned for its copyright file, which ships and
+    // is the linking package's license file. One of another source isn't followed, and the
+    // lock says so.
+    let gcc = cant_launch::resolve_libraries(Path::new(CANT))
+        .expect("resolve")
+        .found
+        .iter()
+        .any(|(f, _)| f.to_string_lossy().contains("libgcc_s.so.1"));
+    if gcc {
+        assert!(lock.contains(".fx-docs]"), "{lock}");
+        assert!(!lock.contains("fx-other-docs"), "{lock}");
+        assert!(locked.contains("license is in usr/share/doc/fx-other-docs, which isn't pinned: fx-other-docs is built from fx-elsewhere_1.0-1"), "{locked}");
+        let component = sbom
+            .split("{\"type\":\"library\"")
+            .find(|c| c.contains("libgcc-s-so-1@"))
+            .expect("libgcc_s's package");
+        assert!(
+            component.contains(
+                "{\"name\":\"cantainer:license-file\",\"value\":\"usr/share/doc/fx-docs/copyright\"}"
+            ),
+            "{component}"
+        );
+        assert!(sbom.contains("pkg:deb/debian/fx-docs@1.0-1"), "{sbom}");
+        // The loader's packages, one per path it is wanted at: one or two by architecture.
+        let loaders = lock
+            .lines()
+            .filter(|l| l.starts_with("[lock.libs.") && l.contains("ld-linux"))
+            .count();
+        assert_eq!(
+            locked.contains("which isn't pinned: `../fx-up` isn't a package's directory"),
+            loaders >= 1,
+            "{locked}"
+        );
+        assert_eq!(
+            locked.contains("which isn't pinned: Debian trixie has no package fx-missing"),
+            loaders >= 2,
+            "{locked}"
+        );
+    }
 }
 
 /// The can's tree (path -> digest) and SBOM, as text.

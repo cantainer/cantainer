@@ -271,6 +271,22 @@ pub fn lock_sources(
         .collect()
 }
 
+/// The package a documentation-directory link names (`gcc-14-base`): a sibling directory of
+/// `usr/share/doc`, nothing else.
+fn doc_target(link: &str) -> Option<&str> {
+    (!link.is_empty() && link != "." && link != ".." && !link.contains('/')).then_some(link)
+}
+
+/// The pin of a package of the snapshot.
+fn pin_of(base: &Base, p: &Pkg) -> DebPin {
+    DebPin {
+        version: p.version.clone(),
+        url: archive_url(base, &p.filename),
+        sha256: p.sha256.clone(),
+        source: Some(p.source.clone()),
+    }
+}
+
 /// Downloads a pinned package (checked against its SHA-256) and unpacks it into `scratch`.
 fn unpack(env: &Env, name: &str, pin: &DebPin, scratch: &Path) -> Result<deb::Deb, String> {
     let got = env.fetch(&pin.url, &Expect::Sha256(pin.sha256.clone()))?;
@@ -308,7 +324,18 @@ fn missing(
     Ok(out)
 }
 
-/// Resolves what `elfs` need (and, if given, a tool from a package) to packages of the
+/// What a lock is for.
+pub enum Locking<'a> {
+    /// The libraries a can ships. A package whose documentation directory is another
+    /// package's (`usr/share/doc/libgcc-s1 -> gcc-14-base`, Debian Policy §12.5) gets that
+    /// package pinned too, for its copyright file, if it is built from the same source package;
+    /// a link that can't be followed that way is noted here instead.
+    Can(&'a mut Vec<String>),
+    /// A tool the build runs, from a package: (package, path of the program in it).
+    Tool(&'a str, &'a str),
+}
+
+/// Resolves what `elfs` need (and for [`Locking::Tool`], the tool) to packages of the
 /// snapshot, for one architecture. `own` is where the programs' own files are unpacked
 /// (libraries they ship need no package). `scratch` is an empty directory to work in.
 pub fn lock(
@@ -317,9 +344,13 @@ pub fn lock(
     arch: &str,
     elfs: &[PathBuf],
     own: Option<&Path>,
-    tool: Option<(&str, &str)>,
+    what: Locking,
     scratch: &Path,
 ) -> Result<BTreeMap<String, DebPin>, String> {
+    let (tool, docs) = match what {
+        Locking::Can(notes) => (None, Some(notes)),
+        Locking::Tool(package, path) => (Some((package, path)), None),
+    };
     let triplet = triplet(arch)?;
     let root = scratch.join("root");
     std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
@@ -328,19 +359,19 @@ pub fn lock(
     }
     let idx = index(env, base, arch)?;
     let mut pins: BTreeMap<String, DebPin> = BTreeMap::new();
-    let add = |name: &str, pins: &mut BTreeMap<String, DebPin>| -> Result<(), String> {
+    // Package → where its documentation directory links to.
+    let mut doc_links: BTreeMap<String, String> = BTreeMap::new();
+    let mut add = |name: &str, pins: &mut BTreeMap<String, DebPin>| -> Result<(), String> {
         let p = idx
             .packages
             .get(name)
             .ok_or_else(|| format!("{name} isn't in Debian {} for {arch}", base.suite))?;
-        let pin = DebPin {
-            version: p.version.clone(),
-            url: archive_url(base, &p.filename),
-            sha256: p.sha256.clone(),
-            source: Some(p.source.clone()),
-        };
+        let pin = pin_of(base, p);
         let d = unpack(env, name, &pin, &scratch.join("debs"))?;
         place_all(&d, &root)?;
+        if let Some(target) = d.link(&format!("usr/share/doc/{name}")) {
+            doc_links.insert(name.to_string(), target.to_string());
+        }
         pins.insert(name.to_string(), pin);
         Ok(())
     };
@@ -356,6 +387,42 @@ pub fn lock(
     for _ in 0..MAX_ROUNDS {
         let lacking = missing(&elfs, &root, own)?;
         if lacking.is_empty() {
+            drop(add);
+            let Some(notes) = docs else {
+                return Ok(pins);
+            };
+            // Each target once, after the libraries settled: it owns no library.
+            let mut targets = Vec::new();
+            for (name, link) in &doc_links {
+                let source = pins[name].source.as_deref();
+                match doc_target(link)
+                    .ok_or_else(|| format!("`{link}` isn't a package's directory"))
+                    .and_then(|t| {
+                        let p = idx.packages.get(t).ok_or_else(|| {
+                            format!("Debian {} has no package {t} for {arch}", base.suite)
+                        })?;
+                        if Some(p.source.as_str()) == source {
+                            Ok((t, p))
+                        } else {
+                            Err(format!(
+                                "{t} is built from {}, not from {name}'s source package",
+                                p.source
+                            ))
+                        }
+                    }) {
+                    Ok((t, p)) => targets.push((t.to_string(), pin_of(base, p))),
+                    Err(why) => notes.push(format!(
+                        "{name}'s license is in usr/share/doc/{link}, which isn't pinned: {why}"
+                    )),
+                }
+            }
+            for (t, pin) in targets {
+                if let std::collections::btree_map::Entry::Vacant(slot) = pins.entry(t) {
+                    // Only for its copyright file; downloaded and checked like every pin.
+                    unpack(env, slot.key(), &pin, &scratch.join("debs"))?;
+                    slot.insert(pin);
+                }
+            }
             return Ok(pins);
         }
         let mut wanted = Vec::new();
@@ -399,6 +466,10 @@ pub struct Sysroot {
     pub root: PathBuf,
     /// Package name → its copyright file in the scratch area.
     pub copyright: BTreeMap<String, PathBuf>,
+    /// Package without a copyright file of its own → the pinned package, from the same
+    /// source package, whose copyright file covers it (its documentation directory links
+    /// there: `libgcc-s1` → `gcc-14-base`).
+    pub license_in: BTreeMap<String, String>,
     /// Library and program path (merged, relative) → the package that provides it.
     pub owner: BTreeMap<String, String>,
 }
@@ -412,9 +483,16 @@ pub fn sysroot(
     std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
     let mut copyright = BTreeMap::new();
     let mut owner = BTreeMap::new();
+    let mut doc_links = Vec::new();
     for (name, pin) in pins {
         let d = unpack(env, name, pin, &scratch.join("debs"))?;
         place_all(&d, &root)?;
+        if let Some(target) = d
+            .link(&format!("usr/share/doc/{name}"))
+            .and_then(doc_target)
+        {
+            doc_links.push((name, target.to_string()));
+        }
         for p in d.paths() {
             if interesting(&p) {
                 owner.entry(p).or_insert_with(|| name.clone());
@@ -427,9 +505,19 @@ pub fn sysroot(
             copyright.insert(name.clone(), dir.join(&doc));
         }
     }
+    let license_in = doc_links
+        .into_iter()
+        .filter(|(name, target)| {
+            !copyright.contains_key(*name)
+                && copyright.contains_key(target)
+                && pins.get(target).map(|t| &t.source) == pins.get(*name).map(|p| &p.source)
+        })
+        .map(|(name, target)| (name.clone(), target))
+        .collect();
     Ok(Sysroot {
         root,
         copyright,
+        license_in,
         owner,
     })
 }
