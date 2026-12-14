@@ -1430,7 +1430,7 @@ CI green and docs):
   - In Docker, and wherever user namespaces are refused, the can was refused (`own_exe`).
     Decided by the maintainer 2026-12-14: the variant libraries also in the can's loader
     directory, over one artifact per CPU variant. See 13.3b.
-- [ ] 13.3b **Plugins beside the can's loader** (#133, 0.0.36): Canfile `[build] beside_loader`
+- [x] 13.3b **Plugins beside the can's loader** (#133, 0.0.36, 0.0.37): Canfile `[build] beside_loader`
   copies files of the package into the directory of the program's loader in the can, which is
   `/proc/self/exe` in the loader launch; `qwen3-0.6b` drops `own_exe` and runs everywhere.
   - Built 2026-12-14: `make.rs` `place_beside_loader` after stripping (same blobs; the program's
@@ -1439,7 +1439,13 @@ CI green and docs):
   - Checked in the VM with `qwen3-0.6b` rebuilt this way: output identical to native, with the
     same CPU variant, when started directly, in Docker (default seccomp: the loader launch), and
     with `user.max_user_namespaces=0`; compressed size unchanged (649.5 MB).
-  - Next: release 0.0.36, then the cans PR (recipe, a Docker check in `test.py`, CI on 0.0.36).
+  - Done 2026-12-14: 0.0.36 released; the cans PR failed `cant merge` (the copies' names, per
+    architecture, were recorded in `[pack] include`), fixed and released as 0.0.37 (copies packed,
+    not recorded). cantainer/cans#21 merged: `qwen3-0.6b` without `own_exe`, `test.py` runs it in
+    Docker (ubuntu:24.04, default seccomp) on both architectures: same output and CPU variant as
+    native, generation and prompt speed within 1.5%, time to first token 2-6% behind.
+    Published can pulled and run without a token (cant 0.0.37, arm64): signed by the cans
+    workflow, right answer, the eight CPU variants beside `lib/ld-linux-aarch64.so.1`.
   - Behavior: the prompt from an argument or stdin; streamed output; interactive mode if
     llama.cpp's own works cleanly under the sandbox; exit codes and signals passed through.
   - Rights: no network, no exec, no environment, files only when named (powerbox).
