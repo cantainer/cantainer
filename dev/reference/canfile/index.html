@@ -2569,7 +2569,12 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <tr>
 <td><code>own_exe</code></td>
 <td>no</td>
-<td><code>true</code> when the program needs <code>/proc/self/exe</code> to be itself: it finds files next to itself (llama.cpp's CPU code) or checks its own name. Becomes the manifest's <code>entrypoint.own_exe</code>: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older <code>cant</code> refuses such a can. Default <code>false</code> (<code>cant</code> 0.0.35).</td>
+<td><code>true</code> when the program needs <code>/proc/self/exe</code> to be itself: it checks its own name, or finds files next to itself (for plugins alone, <code>beside_loader</code> does better: the can then runs everywhere). Becomes the manifest's <code>entrypoint.own_exe</code>: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older <code>cant</code> refuses such a can. Default <code>false</code> (<code>cant</code> 0.0.35).</td>
+</tr>
+<tr>
+<td><code>beside_loader</code></td>
+<td>no</td>
+<td>Files of the package or archive (glob patterns as in <code>exclude</code>: <code>*</code>, <code>?</code>, <code>**</code>) that are also placed in the directory of the program's loader in the can (<code>lib/</code> or <code>lib64/</code>): <code>["llama-b13171/libggml-cpu-*.so"]</code>. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so <code>/proc/self/exe</code> is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (<code>cant</code> 0.0.36).</td>
 </tr>
 <tr>
 <td><code>base</code></td>
@@ -2856,7 +2861,8 @@ real servers (<a href="https://github.com/cantainer/cantainer/blob/main/design/M
    the program, which it finds through its <code>RUNPATH</code> (<code>$ORIGIN</code>, <code>$ORIGIN/../lib</code>), are taken
    from the archive (list their directory in <code>include</code>). (<code>cant</code> 0.0.34.)</li>
 <li>Stripped (<code>--strip-all</code> for executables, <code>--strip-unneeded</code> for libraries), unless the
-   archive is already stripped.</li>
+   archive is already stripped. Then the files <code>beside_loader</code> names are copied into the
+   loader's directory (<code>cant</code> 0.0.36).</li>
 <li>The archive's license file (<code>LICENSE*</code>, <code>COPYING*</code>) is kept; if there is none, <code>license</code> is
    required.</li>
 <li>Label additions: none.</li>
