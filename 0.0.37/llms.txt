@@ -1,0 +1,94 @@
+# Cantainer
+
+> Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
+
+Documentation of Cantainer 0.0.37. The full text of every page: https://cantainer.github.io/cantainer/0.0.37/llms-full.txt
+
+
+## Home
+
+- [Home](https://cantainer.github.io/cantainer/0.0.37/): Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by the kernel. No daemon, no root.
+
+## Getting started
+
+- [Requirements](https://cantainer.github.io/cantainer/0.0.37/getting-started/requirements/): What Cantainer needs: Linux 6.2 or later with Landlock, x86_64 or aarch64, no root and no daemon. How to check a machine with cant check.
+- [Install](https://cantainer.github.io/cantainer/0.0.37/getting-started/install/): Install Cantainer on Linux with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary, plus AppArmor setup on Ubuntu.
+- [Your first cant](https://cantainer.github.io/cantainer/0.0.37/getting-started/first-cant/): A tutorial: run a program as a cant, see what it is refused and why, grant files from the command line, and write a manifest for a program of your own.
+- [Your first can](https://cantainer.github.io/cantainer/0.0.37/getting-started/first-can/): A tutorial: pack a program with its libraries and manifest into a can, run it, and read its label with cant inspect.
+- [Updating and uninstalling](https://cantainer.github.io/cantainer/0.0.37/getting-started/update-uninstall/): How to update Cantainer on each install channel, and how to remove it and its data.
+- [Troubleshooting](https://cantainer.github.io/cantainer/0.0.37/getting-started/troubleshooting/): What cant check and cant's refusals mean and how to fix them: Landlock missing, user namespaces restricted, permission denied inside a cant.
+
+## Concepts
+
+- [How it works](https://cantainer.github.io/cantainer/0.0.37/concepts/): How Cantainer works: executable-level isolation with Landlock and seccomp, cants and cans, manifests, the powerbox, attenuation, and why there is no daemon.
+- [Permissions](https://cantainer.github.io/cantainer/0.0.37/concepts/permissions/): What a cant may do and how each right is granted: files and the powerbox, protected paths, network and host allow lists, sockets, exec and environment.
+- [Cans and trust](https://cantainer.github.io/cantainer/0.0.37/concepts/cans-and-trust/): Cans are programs packed with their libraries and permissions as OCI artifacts, signed with Sigstore and run only once their label is approved.
+
+## Guides
+
+- [Sandboxing a command-line tool](https://cantainer.github.io/cantainer/0.0.37/guides/write-a-manifest/): How to sandbox a Linux command-line tool: write its manifest, declare which arguments are files, add the paths it always needs, and debug what it's refused.
+- [Pipes, exit codes and the terminal](https://cantainer.github.io/cantainer/0.0.37/guides/pipelines/): Cants in shell pipelines: standard input, output and error, exit codes, signals and the terminal behave as without cant.
+- [Using cans](https://cantainer.github.io/cantainer/0.0.37/guides/using-cans/): Pack, push, pull and run cans: executables shipped as OCI artifacts with their libraries and permissions, signed, checked and approved before they run.
+- [CI and containers](https://cantainer.github.io/cantainer/0.0.37/guides/ci-and-containers/): Running Cantainer in CI (GitHub Actions) and in Docker containers: installing cant, approving cans without a terminal, and enabling host allow lists.
+
+## MCP servers
+
+- [MCP servers](https://cantainer.github.io/cantainer/0.0.37/mcp/): Sandbox MCP servers without Docker: run each server as a can with only the files, hosts and secrets it declares. Setup for Claude Code and other clients.
+
+## AI agents
+
+- [AI agents](https://cantainer.github.io/cantainer/0.0.37/agents/): Restrict AI agents' tools: run them as cants with agent-sh, so git and cargo work in the project but ~/.ssh, credentials and the network stay closed.
+
+## canx, npm and PyPI
+
+- [canx, npm and PyPI](https://cantainer.github.io/cantainer/0.0.37/canx/): canx runs published cans by name, like npx or uvx but signed, pinned and confined. How it differs and how to install it from npm or PyPI.
+
+## Reference
+
+- [Command line](https://cantainer.github.io/cantainer/0.0.37/reference/cli/): Run executables as least-privilege capsules. By default, you can't.
+- [Manifest](https://cantainer.github.io/cantainer/0.0.37/reference/manifest/): Reference for the cant manifest: entrypoint, arguments and the powerbox, files, network, Unix sockets, exec, environment and validation.
+- [Canfile](https://cantainer.github.io/cantainer/0.0.37/reference/canfile/): Reference for the Canfile, the recipe cant build turns into a reproducible can: pinned sources, Node, Python and binary presets, label, tests, lock.
+- [Can format](https://cantainer.github.io/cantainer/0.0.37/reference/can-format/): The can format: an open specification for executables packed with their libraries, permissions and SBOM as OCI artifacts.
+- [Environment, files, exit codes](https://cantainer.github.io/cantainer/0.0.37/reference/environment/): Reference: cant's exit statuses, the environment variables it reads and sets, and the files and directories it uses.
+
+## Security
+
+- [Security](https://cantainer.github.io/cantainer/0.0.37/security/): Cantainer's threat model: what Landlock, seccomp and cant enforce, what depends on configuration and kernel version, how it fails, and its known limitations.
+
+## Architecture
+
+- [Architecture](https://cantainer.github.io/cantainer/0.0.37/architecture/): Cantainer's architecture: the crates, how a run is set up, how cans are pulled and verified, the content-addressed store, the supervisor and proxy.
+
+## Comparisons
+
+- [Comparisons](https://cantainer.github.io/cantainer/0.0.37/comparisons/): Cantainer compared with npx, uvx, Docker, Docker MCP Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak, Snap, Whalebrew and MCP runners.
+- [npx and uvx](https://cantainer.github.io/cantainer/0.0.37/comparisons/npx-uvx/): npx and uvx run npm and PyPI packages with all your rights. Cantainer's cans and canx are pinned, signed and confined to what they declare.
+- [Docker and Docker MCP Toolkit](https://cantainer.github.io/cantainer/0.0.37/comparisons/docker/): Docker isolates whole environments; Cantainer confines one executable on the host. Isolation, signing, overhead and MCP servers compared.
+- [Podman](https://cantainer.github.io/cantainer/0.0.37/comparisons/podman/): Podman runs rootless, daemonless containers with signature policies; Cantainer confines one executable on the host. Compared, with Apptainer.
+- [Sandlock](https://cantainer.github.io/cantainer/0.0.37/comparisons/sandlock/): Sandlock and Cantainer both confine processes with Landlock and seccomp. Sandlock adds resource limits and an agent SDK; Cantainer adds signed cans.
+- [landrun](https://cantainer.github.io/cantainer/0.0.37/comparisons/landrun/): landrun runs commands under Landlock rules given as flags. Cantainer adds seccomp, host allow lists, manifests, protected paths and signed cans.
+- [bubblewrap, Firejail, nsjail](https://cantainer.github.io/cantainer/0.0.37/comparisons/bubblewrap/): bubblewrap, Firejail and nsjail build sandboxes from Linux namespaces. How they compare with Cantainer's Landlock and seccomp confinement and signed cans.
+- [Nix and Guix](https://cantainer.github.io/cantainer/0.0.37/comparisons/nix-guix/): Nix and Guix build reproducible packages; Cantainer ships one executable with its permissions and confines it at run time. How they combine.
+- [AppImage, Flatpak, Snap](https://cantainer.github.io/cantainer/0.0.37/comparisons/app-formats/): AppImage, Flatpak and Snap package desktop apps. Cans package one command-line executable with its permissions and SBOM, signed, in OCI registries.
+- [Whalebrew](https://cantainer.github.io/cantainer/0.0.37/comparisons/whalebrew/): Whalebrew installs Docker images as commands. Cantainer runs packaged executables natively, confined by Landlock and seccomp, without Docker.
+- [AI agent sandboxes](https://cantainer.github.io/cantainer/0.0.37/comparisons/agent-sandboxes/): Anthropic's sandbox-runtime, Claude Code and Codex confine an agent's commands; Cantainer gives each tool its own rights. How they differ and combine.
+- [MCP runners](https://cantainer.github.io/cantainer/0.0.37/comparisons/mcp-runners/): Running MCP servers with least privilege: Cantainer compared with ToolHive, Microsoft Wassette, Docker MCP Toolkit, Sandlock and plain npx.
+- [WebAssembly (WASI)](https://cantainer.github.io/cantainer/0.0.37/comparisons/wasm/): WASI runtimes such as Wasmtime grant capabilities to Wasm modules by construction; Cantainer approximates that for native Linux binaries.
+- [How the comparisons are made](https://cantainer.github.io/cantainer/0.0.37/comparisons/methodology/): Sources, tested versions, criteria and review dates behind Cantainer's comparison pages, and how the side-by-side examples and startup times were measured.
+
+## FAQ
+
+- [FAQ](https://cantainer.github.io/cantainer/0.0.37/faq/): Answers to common questions about Cantainer: Docker, root, kernels, containers, networking, MCP servers, npx and uvx, and what it doesn't protect against.
+
+## Development
+
+- [Development](https://cantainer.github.io/cantainer/0.0.37/development/): Contributing to Cantainer: building and testing it, the repository layout, contributing cans, and working on this documentation.
+
+## Releases and roadmap
+
+- [Releases and roadmap](https://cantainer.github.io/cantainer/0.0.37/releases/): Cantainer releases, the changelog, compatibility notes, and the roadmap, kept apart from what ships today.
+
+## Optional
+
+- [Command-line reference](https://cantainer.github.io/cantainer/0.0.37/reference/cli/): every `cant` and `canx` command and option, generated from the binary's help
+- [Command-line metadata](https://cantainer.github.io/cantainer/0.0.37/reference/cli/cli.json): the same as JSON
