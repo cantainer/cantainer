@@ -10,6 +10,7 @@
 [![Linux ≥ 6.2](https://img.shields.io/badge/linux-%E2%89%A5%206.2-blue)](#install)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 [![Docs](https://img.shields.io/badge/docs-cantainer.github.io-a3e635)](https://cantainer.github.io/cantainer/)
+[![Listed on Best MCP](https://bestmcp.it/badge/listed.svg)](https://bestmcp.it/security/cantainer/)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-red)](SECURITY.md)
 
 **By default, you can't.**
