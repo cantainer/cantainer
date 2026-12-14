@@ -87,7 +87,8 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. For `binary`, the ELF files there (libraries, plugins loaded with `dlopen`, helper programs) get their system libraries too (§5, `cant` 0.0.34). |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
-| `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it finds files next to itself (llama.cpp's CPU code) or checks its own name. Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
+| `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it checks its own name, or finds files next to itself (for plugins alone, `beside_loader` does better: the can then runs everywhere). Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
+| `beside_loader` | no | Files of the package or archive (glob patterns as in `exclude`: `*`, `?`, `**`) that are also placed in the directory of the program's loader in the can (`lib/` or `lib64/`): `["llama-b13171/libggml-cpu-*.so"]`. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so `/proc/self/exe` is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (`cant` 0.0.36). |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.
@@ -286,7 +287,8 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
    the program, which it finds through its `RUNPATH` (`$ORIGIN`, `$ORIGIN/../lib`), are taken
    from the archive (list their directory in `include`). (`cant` 0.0.34.)
 3. Stripped (`--strip-all` for executables, `--strip-unneeded` for libraries), unless the
-   archive is already stripped.
+   archive is already stripped. Then the files `beside_loader` names are copied into the
+   loader's directory (`cant` 0.0.36).
 4. The archive's license file (`LICENSE*`, `COPYING*`) is kept; if there is none, `license` is
    required.
 5. Label additions: none.

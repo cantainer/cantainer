@@ -225,22 +225,33 @@ fn has_symtab(path: &Path) -> bool {
 /// Whether an ELF file asks for a program interpreter (`PT_INTERP`): executables do, shared
 /// libraries and Node's native addons (`*.node`) don't.
 fn has_interpreter(path: &Path) -> bool {
+    interpreter(path).is_some()
+}
+
+/// The program interpreter an ELF file names (`PT_INTERP`): `/lib/ld-linux-aarch64.so.1`, the
+/// loader's path in the can too. `None` for anything else, or what can't be read.
+fn interpreter(path: &Path) -> Option<PathBuf> {
     use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else {
-        return false;
-    };
+    use std::os::unix::ffi::OsStrExt as _;
+    let mut f = std::fs::File::open(path).ok()?;
     let mut h = [0u8; 64];
-    if f.read_exact(&mut h).is_err() {
-        return false;
-    }
-    let phoff = u64::from_le_bytes(h[32..40].try_into().unwrap_or_default());
+    f.read_exact(&mut h).ok()?;
+    let u64_at =
+        |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap_or_default());
+    let phoff = u64_at(&h, 32);
     let phentsize = u64::from(u16::from_le_bytes([h[54], h[55]]));
     let phnum = u16::from_le_bytes([h[56], h[57]]);
-    (0..u64::from(phnum)).any(|i| {
-        let mut t = [0u8; 4];
-        f.seek(SeekFrom::Start(phoff + i * phentsize)).is_ok()
-            && f.read_exact(&mut t).is_ok()
-            && u32::from_le_bytes(t) == 3 // PT_INTERP
+    (0..u64::from(phnum)).find_map(|i| {
+        let mut p = [0u8; 56];
+        f.seek(SeekFrom::Start(phoff + i * phentsize)).ok()?;
+        f.read_exact(&mut p).ok()?;
+        // PT_INTERP, then its string (p_offset, p_filesz), NUL-terminated, at most a page.
+        (u32::from_le_bytes([p[0], p[1], p[2], p[3]]) == 3).then_some(())?;
+        let mut s = vec![0u8; usize::try_from(u64_at(&p, 32)).ok()?.min(4096)];
+        f.seek(SeekFrom::Start(u64_at(&p, 8))).ok()?;
+        f.read_exact(&mut s).ok()?;
+        let s = s.split(|b| *b == 0).next().unwrap_or_default();
+        Some(PathBuf::from(std::ffi::OsStr::from_bytes(s)))
     })
 }
 
@@ -325,6 +336,88 @@ fn strip(
         pedigree.insert(in_can, upstream.hex().to_string());
     }
     Ok(pedigree)
+}
+
+/// `[build] beside_loader`: copies of the staged files the patterns match, in the directory
+/// of the program's loader in the can (`lib/` for `/lib/ld-linux-aarch64.so.1`). Where the
+/// program can't start itself, it runs through that loader, so `/proc/self/exe` is the loader:
+/// a program that loads plugins from its own directory (ggml's CPU variants) finds these.
+/// Returns each copy's path in the can with its original's. Refused: a static program (no
+/// loader), a pattern that matches nothing in this architecture's files, and a name the
+/// loader's directory already has: the loader, or another match. (The can's system libraries
+/// are under `usr/`, never beside the loader.)
+fn place_beside_loader(
+    r: &Recipe,
+    staged: &Staged,
+    program: &Path,
+    arch: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let patterns = &r.canfile.build.beside_loader;
+    if patterns.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Some(loader) = interpreter(program) else {
+        return Err(format!(
+            "build.beside_loader: {} is static, so there is no loader to put files beside",
+            r.canfile.build.run
+        ));
+    };
+    let dir = loader
+        .parent()
+        .map(|d| d.to_string_lossy().trim_start_matches('/').to_string())
+        .unwrap_or_default();
+    let app = staged
+        .app
+        .strip_prefix(&staged.root)
+        .unwrap_or(&staged.app)
+        .to_path_buf();
+    let files = archive::walk(&staged.app)?;
+    let mut copies: Vec<(String, String)> = Vec::new();
+    for pattern in patterns {
+        let matched: Vec<&PathBuf> = files
+            .iter()
+            .filter(|f| cant_pack::glob::matches(pattern, &f.to_string_lossy()))
+            .collect();
+        if matched.is_empty() {
+            return Err(format!(
+                "build.beside_loader `{pattern}` matches nothing in the {arch} files"
+            ));
+        }
+        for rel in matched {
+            let original = app.join(rel).to_string_lossy().into_owned();
+            if copies.iter().any(|(_, o)| *o == original) {
+                continue; // matched by two patterns
+            }
+            let name = rel
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let copy = format!("{dir}/{name}");
+            let clash = if loader
+                .file_name()
+                .is_some_and(|l| l.to_string_lossy() == name)
+            {
+                Some("the loader".to_string())
+            } else {
+                copies
+                    .iter()
+                    .find(|(c, _)| *c == copy)
+                    .map(|(_, o)| format!("{o}'s copy too"))
+            };
+            if let Some(what) = clash {
+                return Err(format!(
+                    "build.beside_loader: {original} would be /{copy}, which is {what}"
+                ));
+            }
+            let to = staged.root.join(&copy);
+            std::fs::create_dir_all(to.parent().expect("parent"))
+                .and_then(|()| std::fs::copy(staged.app.join(rel), &to))
+                .map_err(|e| format!("{}: {e}", to.display()))?;
+            copies.push((copy, original));
+        }
+    }
+    Ok(copies)
 }
 
 /// Checks that `url`'s file is listed in a `sha256sum`-style checksum file with `sha256`.
@@ -806,8 +899,36 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     for name in sys.copyright.keys() {
         packages.push(deb(name, format!("usr/share/doc/{name}")));
     }
-    let pedigree = strip(&staged, &tools.root, &arch, &resources)?;
+    let mut pedigree = strip(&staged, &tools.root, &arch, &resources)?;
     let stripped = pedigree.len();
+
+    // `[build] beside_loader`: after stripping, so each copy is its original's bytes (one
+    // blob); in the can, by the SBOM, the program's package claims the copy too.
+    let program_in_can = r
+        .manifest
+        .entrypoint
+        .path
+        .strip_prefix("$CAN")
+        .expect("a Canfile's entrypoint is in the can")
+        .trim_start_matches('/')
+        .to_string();
+    for (copy, original) in
+        place_beside_loader(&r, &staged, &staged.root.join(&program_in_can), &arch)?
+    {
+        include.push(staged.root.join(&copy).to_string_lossy().into_owned());
+        // A stripped original's upstream digest, for the copy too.
+        let upstream = pedigree.get(&original).cloned();
+        pedigree.extend(upstream.map(|u| (copy.clone(), u)));
+        let owner = packages
+            .iter()
+            .filter(|p| !p.prefix.is_empty() && Path::new(&original).starts_with(&p.prefix))
+            .max_by_key(|p| p.prefix.len())
+            .cloned();
+        packages.extend(owner.map(|mut o| {
+            o.prefix = copy;
+            o
+        }));
+    }
 
     // The pack manifest: the can's label, with the program at its staged path.
     let mut m = r.manifest.clone();
@@ -1252,6 +1373,17 @@ mod tests {
         assert!(!has_interpreter(&dir.path().join("missing")));
         std::fs::write(&f, b"\x7fELF").expect("write");
         assert!(!has_interpreter(&f));
+        // The interpreter's path, as the program names it (this test's own, when dynamic).
+        let me = std::env::current_exe().expect("exe");
+        let named = interpreter(&me);
+        assert_eq!(
+            named.is_some(),
+            cant_launch::resolve_libraries(&me)
+                .expect("resolve")
+                .interpreter
+                .is_some()
+        );
+        assert!(named.is_none_or(|p| p.is_absolute() && p.to_string_lossy().contains("ld-")));
     }
 
     #[test]

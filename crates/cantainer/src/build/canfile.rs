@@ -121,6 +121,11 @@ pub struct Build {
     /// The program needs `/proc/self/exe` to be itself: the manifest's `entrypoint.own_exe`.
     #[serde(default)]
     pub own_exe: bool,
+    /// Files of the package or archive (`[pack] exclude` globs, relative to it) also placed in
+    /// the directory of the program's loader in the can: plugins a program looks for next to
+    /// `/proc/self/exe`, which is the loader where the program can't start itself.
+    #[serde(default)]
+    pub beside_loader: Vec<String>,
 }
 
 /// One `[[build.resources]]` entry, as written.
@@ -538,6 +543,9 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         if p.is_empty() || p.contains('\0') {
             bad.push(format!("build.exclude[{i}]: empty pattern"));
         }
+    }
+    for (i, p) in canfile.build.beside_loader.iter().enumerate() {
+        check_relative(&format!("build.beside_loader[{i}]"), p, &mut bad);
     }
     for (i, a) in canfile.build.args.iter().enumerate() {
         if a.contains('\0') {
@@ -1439,6 +1447,20 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             own.manifest.entrypoint.own_exe,
             "own_exe reaches the manifest"
         );
+        // beside_loader: relative patterns inside the package, checked like include.
+        let beside = ok(&GITHUB.replace(
+            "[build]\n",
+            "[build]\nbeside_loader = [\"lib/plugins/*.so\", \"**/x.so\"]\n",
+        ));
+        assert_eq!(
+            beside.canfile.build.beside_loader,
+            ["lib/plugins/*.so", "**/x.so"]
+        );
+        for bad in ["\"\"", "\"/lib/x.so\"", "\"../x.so\""] {
+            let text = GITHUB.replace("[build]\n", &format!("[build]\nbeside_loader = [{bad}]\n"));
+            let e = err(&text);
+            assert!(e.contains("build.beside_loader[0]"), "{bad}: {e}");
+        }
         assert!(g.manifest.capabilities.network.any());
         assert_eq!(
             g.source.url_for("2.3.0", "arm64").as_deref(),

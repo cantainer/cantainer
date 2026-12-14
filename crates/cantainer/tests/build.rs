@@ -1586,13 +1586,21 @@ fn an_archive_with_libraries_beside_the_program_and_plugins() {
         b"#include <stdio.h>\nvoid hello(void);\nconst char *zlibVersion(void);\n\
           void plug(void) { hello(); printf(\"plugin: zlib %s\\n\", zlibVersion()); }\n",
     );
+    // It also looks for the plugin next to /proc/self/exe, as ggml looks for its CPU variants.
     f.file(
         "prog.c",
-        b"#include <dlfcn.h>\n#include <stdio.h>\nvoid hello(void);\n\
+        b"#include <dlfcn.h>\n#include <libgen.h>\n#include <stdio.h>\n#include <unistd.h>\n\
+          void hello(void);\n\
           int main(int argc, char **argv) {\n  hello();\n  if (argc < 2) return 0;\n\
             void *h = dlopen(argv[1], RTLD_NOW);\n\
             if (!h) { fprintf(stderr, \"%s\\n\", dlerror()); return 2; }\n\
-            ((void (*)(void))dlsym(h, \"plug\"))();\n  return 0;\n}\n",
+            ((void (*)(void))dlsym(h, \"plug\"))();\n\
+            char exe[4096], p[4200];\n\
+            ssize_t n = readlink(\"/proc/self/exe\", exe, sizeof exe - 1);\n\
+            exe[n > 0 ? n : 0] = 0;\n\
+            snprintf(p, sizeof p, \"%s/libplug.so\", dirname(exe));\n\
+            printf(\"beside exe: %s\\n\", dlopen(p, RTLD_NOW) ? \"found\" : \"missing\");\n\
+            return 0;\n}\n",
     );
     let root = f.root.to_str().expect("utf8").to_string();
     let libz = libz.to_str().expect("utf8");
@@ -1636,6 +1644,22 @@ fn an_archive_with_libraries_beside_the_program_and_plugins() {
         &f.root,
     ));
     f.file("src/bin/LICENSE", b"MIT\n");
+    // Names beside_loader refuses: the loader's own, and a second libplug.so.
+    let loader_name = if cfg!(target_arch = "x86_64") {
+        "ld-linux-x86-64.so.2"
+    } else {
+        "ld-linux-aarch64.so.1"
+    };
+    // A static program, where the C library allows one: no loader to put files beside.
+    f.file("static.c", b"int main(void) { return 0; }\n");
+    let have_static = Command::new("cc")
+        .args(["-static", "-o", "src/bin/static", "static.c"])
+        .current_dir(&f.root)
+        .output()
+        .is_ok_and(|o| o.status.success());
+    std::fs::create_dir_all(src.join("lib/extra")).expect("mkdir");
+    f.file(&format!("src/lib/extra/{loader_name}"), b"not a loader\n");
+    f.file("src/lib/extra/libplug.so", b"not a plugin\n");
     // The archive keeps the link as a link.
     let dist = f.root.join("dist");
     std::fs::create_dir_all(&dist).expect("mkdir");
@@ -1703,4 +1727,130 @@ fn an_archive_with_libraries_beside_the_program_and_plugins() {
     let text = out(&o);
     assert!(text.contains("hello from libhello"), "{text}");
     assert!(text.contains("plugin: zlib "), "{text}");
+
+    // beside_loader: the plugin in the loader's directory too, the same blob, claimed by the
+    // program's package in the SBOM.
+    let loader_dir = if cfg!(target_arch = "x86_64") {
+        "lib64"
+    } else {
+        "lib"
+    };
+    // Two patterns may match one file (one copy), and a file that wasn't stripped (no
+    // pedigree) may be copied too.
+    let both = "include = [\"tool/lib\"]\n\
+                beside_loader = [\"tool/lib/plugins/*.so\", \"tool/lib/plugins/libplug.so\", \"tool/bin/LICENSE\"]";
+    let locked = |build: &str| {
+        let c = canfile(build);
+        let o = f.cant(&["build", "--lock", &c]);
+        assert!(o.status.success(), "{}", out(&o));
+        c
+    };
+    let c = locked(both);
+    let o = f.cant(&["build", &c, "-o", "beside.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let can = f.root.join("beside.can");
+    let (tree, sbom) = tree_and_sbom(&can);
+    let tree: serde_json::Value = serde_json::from_str(&tree).expect("json");
+    let digest = |path: &str| {
+        tree["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .find(|e| e["path"] == path)
+            .map(|e| e["digest"].clone())
+            .unwrap_or_else(|| panic!("{path} isn't in the can: {tree}"))
+    };
+    let copy = format!("{loader_dir}/libplug.so");
+    assert_eq!(
+        digest(&copy),
+        digest("opt/can/tool/tool/lib/plugins/libplug.so")
+    );
+    let sbom: serde_json::Value = serde_json::from_str(&sbom).expect("json");
+    // The program's package claims the copy, which keeps the original's pedigree.
+    let component = sbom["components"]
+        .as_array()
+        .expect("components")
+        .iter()
+        .find(|c| c["name"] == copy.as_str())
+        .unwrap_or_else(|| panic!("{copy} isn't in the SBOM: {sbom}"));
+    let claimed = component["properties"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|p| {
+            p["name"] == "cantainer:package"
+                && p["value"]
+                    .as_str()
+                    .is_some_and(|v| v.starts_with("pkg:generic/tool@"))
+        });
+    assert!(component["pedigree"].is_object(), "{component}");
+    assert!(claimed, "{copy} isn't tool's in the SBOM: {sbom}");
+
+    // Where the program starts itself, /proc/self/exe is the program; where it runs through
+    // the can's loader, it's the loader, and the plugin is there. A cant inside another is
+    // forced through the loader: without CANT_POLICY it plans the direct start, and the
+    // enclosing seccomp filter refuses `unshare`, as Docker's profile does.
+    let can_s = can.to_str().expect("utf8");
+    let o = f.cant(&["run", can_s]);
+    assert!(o.status.success(), "{}", out(&o));
+    let cant_bin = std::fs::canonicalize(CANT).expect("cant");
+    let sh = f.root.join("sh.toml");
+    std::fs::write(
+        &sh,
+        format!(
+            "manifest_version = 1\nname = \"sh\"\nversion = \"0\"\n\
+             [entrypoint]\npath = \"sh\"\n[args.options]\n\"-c\" = \"value\"\n\
+             [capabilities]\nnetwork = false\n\
+             exec = [\"{}\", \"~/.local/share/cantainer/cans\"]\n\
+             fs.ro = [\"~/.local/share/cantainer\", \"{can_s}\"]\n\
+             [env]\npass = [\"HOME\", \"LLVM_PROFILE_FILE\"]\n",
+            cant_bin.display()
+        ),
+    )
+    .expect("write");
+    let inner = format!("unset CANT_POLICY; {} run {can_s}", cant_bin.display());
+    let o = f.cant(&["run", sh.to_str().expect("utf8"), "-c", &inner]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("beside exe: found"), "{}", out(&o));
+
+    // Refused: a pattern that matches nothing, a copy named like the loader, a static program.
+    let c = locked("include = [\"tool/lib\"]\nbeside_loader = [\"tool/nothing/*\"]");
+    let o = f.cant(&["build", &c, "-o", "none.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("build.beside_loader `tool/nothing/*` matches nothing in the"),
+        "{}",
+        out(&o)
+    );
+    for (pattern, says) in [
+        ("tool/lib/extra/ld-*", "which is the loader"),
+        ("**/libplug.so", "'s copy too"),
+    ] {
+        let c = locked(&format!(
+            "include = [\"tool/lib\"]\nbeside_loader = [\"{pattern}\"]"
+        ));
+        let o = f.cant(&["build", &c, "-o", "clash.can"]);
+        assert!(!o.status.success(), "{pattern}");
+        assert!(out(&o).contains(says), "{pattern}: {}", out(&o));
+    }
+    if !have_static {
+        eprintln!("SKIP: no static C library, so no static program");
+        return;
+    }
+    let c = canfile("include = [\"tool/lib\"]\nbeside_loader = [\"tool/lib/plugins/*.so\"]");
+    let text = std::fs::read_to_string(&c).expect("read");
+    std::fs::write(
+        &c,
+        text.replace("run = \"tool/bin/prog\"", "run = \"tool/bin/static\""),
+    )
+    .expect("write");
+    let o = f.cant(&["build", "--lock", &c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", &c, "-o", "static.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("build.beside_loader: tool/bin/static is static"),
+        "{}",
+        out(&o)
+    );
 }

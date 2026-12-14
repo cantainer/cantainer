@@ -1427,11 +1427,19 @@ CI green and docs):
     a deviation from AI-CANS.md's criterion. Follow-up: find the glibc difference (a tunable?).
   - Found: the gcc runtime packages (`libgcc-s1`, `libgomp1`, `libstdc++6`) get no license in
     any can's SBOM: their `/usr/share/doc/<pkg>` links to `gcc-14-base`, which no lock pins.
-  - Open (maintainer, 2026-12-14): in Docker, and wherever user namespaces are refused, the can
-    is refused (`own_exe`). Asked: one artifact per CPU variant, or the variant libraries also
-    in the can's loader directory (ggml searches the directory of `/proc/self/exe`, which is the
-    loader in the fallback launch; checked in the VM: it then picks the best variant itself).
-    Recommended: the loader directory (one artifact, a small generic `cant` feature).
+  - In Docker, and wherever user namespaces are refused, the can was refused (`own_exe`).
+    Decided by the maintainer 2026-12-14: the variant libraries also in the can's loader
+    directory, over one artifact per CPU variant. See 13.3b.
+- [ ] 13.3b **Plugins beside the can's loader** (#133, 0.0.36): Canfile `[build] beside_loader`
+  copies files of the package into the directory of the program's loader in the can, which is
+  `/proc/self/exe` in the loader launch; `qwen3-0.6b` drops `own_exe` and runs everywhere.
+  - Built 2026-12-14: `make.rs` `place_beside_loader` after stripping (same blobs; the program's
+    package claims each copy in the SBOM, with the original's pedigree); refused for a static
+    program, a pattern matching nothing, a clash with the loader or another copy.
+  - Checked in the VM with `qwen3-0.6b` rebuilt this way: output identical to native, with the
+    same CPU variant, when started directly, in Docker (default seccomp: the loader launch), and
+    with `user.max_user_namespaces=0`; compressed size unchanged (649.5 MB).
+  - Next: release 0.0.36, then the cans PR (recipe, a Docker check in `test.py`, CI on 0.0.36).
   - Behavior: the prompt from an argument or stdin; streamed output; interactive mode if
     llama.cpp's own works cleanly under the sandbox; exit codes and signals passed through.
   - Rights: no network, no exec, no environment, files only when named (powerbox).

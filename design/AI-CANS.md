@@ -373,7 +373,10 @@ runners: same llama.cpp (v1.1.1, `1579b02`), same model, median of 5 runs, 4 vCP
 **Resolved for 0.0.35 (13.3a, 2026-12-14):** cans now start their program itself where user
 namespaces work, so ggml finds its variants next to the program and picks the best one, as
 natively (spike: `armv8.2_2` on the VM, same output as native). Decision 5's pin isn't needed;
-13.3's recipe sets `own_exe = true`. The text below is the finding as it was.
+13.3's recipe set `own_exe = true`. **And for the loader launch (13.3b, 0.0.36):** the CPU
+variants are also placed beside the can's loader (`beside_loader`), which is `/proc/self/exe`
+there, so the can runs in Docker and without user namespaces too, with ggml's own choice of
+variant (VM: identical output to native in all three). The text below is the finding as it was.
 
 llama.cpp publishes CPU builds for Ubuntu on x64 and arm64 with every build tag
 (`llama-b13171-bin-ubuntu-{x64,arm64}.tar.gz`, 24 and 19 MB, GitHub's asset digests but no

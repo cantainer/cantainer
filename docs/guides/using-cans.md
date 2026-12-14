@@ -351,7 +351,9 @@ every host and where it came from, and a refusal says how to allow the host.
   profile does), a dynamic can's program starts through the can's loader, as before `cant`
   0.0.35. There:
   - `/proc/self/exe` is the loader, so programs that look for files next to themselves or
-    check their own name misbehave: Ubuntu 26.04's uutils `cat`, or llama.cpp's CPU code;
+    check their own name misbehave: Ubuntu 26.04's uutils `cat`, or a program that loads
+    plugins from its own directory, unless its can puts them beside the loader too
+    (`beside_loader`, as `qwen3-0.6b` does for llama.cpp's CPU code, `cant` 0.0.36);
   - a helper the program starts from the can (git's `git-remote-https`) fails with
     "Permission denied".
 

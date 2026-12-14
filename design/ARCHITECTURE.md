@@ -512,6 +512,35 @@ Rejected:
   path. It fixes only llama.cpp, gives up its automatic CPU choice, and leaves uutils and
   helpers broken.
 
+### Plugins beside the can's loader (2026-12-14, Phase 13.3b)
+
+Where a can's program can't start itself (Docker's seccomp profile and AppArmor, hosts without
+user namespaces, a cant inside another), it starts through the can's loader, and
+`/proc/self/exe` is the loader. ggml looks for its CPU variants in the directory of
+`/proc/self/exe` (then the current directory), so `qwen3-0.6b` had to be refused there
+(`own_exe`), Docker included.
+
+Canfile `[build] beside_loader` takes glob patterns of the package's files and also places
+them in the directory of the program's loader in the can (`lib/` or `lib64/`, from its
+`PT_INTERP`). The program finds them through either launch, and ggml still picks the variant.
+
+- **The copies are blobs already in the can:** they are made after stripping, so each copy has
+  its original's bytes, and the store keeps one file (`qwen3-0.6b`: the same 649.5 MB
+  compressed). The program's package claims each copy in the SBOM, with the original's pedigree.
+- **No format or runtime change:** the copies are ordinary files under the can's root, which the
+  program may already read and execute. Any `cant` that runs cans runs these.
+- **Refused:** a static program (no loader), a pattern that matches nothing for an
+  architecture, and a name the loader's directory already has. The can's system libraries are
+  under `usr/`, so only the loader and other copies can clash.
+
+Rejected:
+- One artifact per CPU variant (the maintainer's first idea), each pinning its variant with
+  `GGML_BACKEND_PATH`: about eight cans per architecture to build, sign and test, and someone
+  must choose. The user would choose by tag, or `cant` would detect CPU features, duplicating
+  ggml's scoring and breaking when llama.cpp adds a variant.
+- A fallback pin to the baseline variant where the program can't start itself: it runs, but
+  several times slower, without saying so.
+
 ### Release archives with their own libraries (2026-12-13, Phase 13.2b)
 
 Upstream builds such as llama.cpp's ship libraries next to their programs (found through

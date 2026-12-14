@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `beside_loader` (Canfile `[build]`): files of the package also placed in the directory of
+  the program's loader in the can. Where a can's program can't start itself (Docker, no user
+  namespaces, a cant inside another), `/proc/self/exe` is that loader, so a program that loads
+  plugins from its own directory (llama.cpp's CPU variants) still finds them, and the can runs
+  instead of being refused. The copies are the same blobs as their originals.
+
 ## [0.0.35] - 2026-12-14
 
 ### Changed
