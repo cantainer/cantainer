@@ -1196,6 +1196,44 @@ set = { FIXED = "fixed.example.com:8443" }
     }
 
     #[test]
+    fn errors_name_the_path_that_could_not_be_resolved() {
+        let f = fixture();
+        let err = |m: &str, args: &[&str]| -> String {
+            run(m, &f, args, &[]).expect_err("refused").to_string()
+        };
+        // `$CAN` needs a version 2 manifest.
+        let v2 = CAT.replace("manifest_version = 1", "manifest_version = 2");
+        let cat = |extra: &str| format!("{v2}{extra}");
+        // `$CAN` outside a can: in a manifest path, an `[env] set` value and a fixed argument.
+        let e = err(&cat("[capabilities]\nfs.ro = [\"$CAN/data\"]\n"), &[]);
+        assert!(e.contains("$CAN/data"), "{e}");
+        let e = err(&cat("[env]\nset = { DATA = \"$CAN/share\" }\n"), &[]);
+        assert!(e.contains("$CAN/share"), "{e}");
+        let m = v2.replace("path = \"cat\"", "path = \"cat\"\nargs = [\"$CAN/x.js\"]");
+        let e = err(&m, &[]);
+        assert!(e.contains("$CAN/x.js"), "{e}");
+        // A path through a regular file is an error (not a directory), not "missing".
+        let e = err(
+            &cat("[capabilities]\nfs.ro = [\"$CWD/notes.txt/x\"]\n"),
+            &[],
+        );
+        assert!(e.contains("notes.txt/x"), "{e}");
+        let e = err(CAT, &["notes.txt/x"]);
+        assert!(e.contains("notes.txt/x"), "{e}");
+        std::fs::write(f.home.join(".cache"), "").expect("write");
+        let e = err(
+            &cat("[capabilities]\nfs.ensure_dirs = [\"~/.cache/tool\"]\n"),
+            &[],
+        );
+        assert!(e.contains(".cache/tool"), "{e}");
+        let bad = f.work.join("notes.txt/prog");
+        let m = CAT.replace("path = \"cat\"", &format!("path = \"{}\"", bad.display()));
+        let e = err(&m, &[]);
+        assert!(e.contains("notes.txt/prog"), "{e}");
+        assert!("".parse::<UserGrant>().is_err());
+    }
+
+    #[test]
     fn user_grant_parsing() {
         let g: UserGrant = "notes.txt:rw".parse().expect("ok");
         assert_eq!(g.access, Access::RW);

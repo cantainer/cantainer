@@ -782,6 +782,32 @@ mod tests {
     }
 
     #[test]
+    fn a_layout_pointing_straight_at_a_manifest_reads_it_and_checks_its_blob() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let at = dir.path().join("can");
+        let w = Writer::create(&at).expect("writer");
+        // A single-platform layout: index.json names the image manifest itself.
+        let missing = Descriptor::new(MANIFEST_MEDIA_TYPE, Digest::of_bytes(b"{}"), 2);
+        w.finish(missing).expect("finish");
+        let err = Reader::open(&at).expect("open").can().expect_err("no blob");
+        assert!(
+            matches!(&err, Error::Io { path, .. } if path.starts_with(at.join("blobs"))),
+            "{err:?}"
+        );
+        // Present but not a can manifest.
+        let w = Writer::create(&dir.path().join("other")).expect("writer");
+        let doc = w
+            .put_bytes(MANIFEST_MEDIA_TYPE, b"{\"schemaVersion\": 2}")
+            .expect("put");
+        w.finish(doc).expect("finish");
+        let err = Reader::open(&dir.path().join("other"))
+            .expect("open")
+            .can()
+            .expect_err("not a manifest");
+        assert!(matches!(err, Error::Invalid(_)), "{err:?}");
+    }
+
+    #[test]
     fn large_files_that_wont_compress_are_sampled_not_compressed() {
         let dir = tempfile::tempdir().expect("tempdir");
         let at = |name: &str, bytes: Vec<u8>| {
