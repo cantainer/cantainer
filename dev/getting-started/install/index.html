@@ -548,6 +548,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#github-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GitHub Actions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-it-works" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1970,6 +1981,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#github-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GitHub Actions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-it-works" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2142,6 +2164,10 @@ binary under another name for running published cans (<a href="../../canx/">canx
 <td><a href="#container-image"><code>COPY --from=ghcr.io/cantainer/cant</code></a> in your Dockerfile</td>
 </tr>
 <tr>
+<td>GitHub Actions</td>
+<td><a href="#github-actions"><code>uses: cantainer/setup-cant@v0</code></a></td>
+</tr>
+<tr>
 <td>Anything else</td>
 <td><a href="#static-binary">static binary</a></td>
 </tr>
@@ -2252,9 +2278,27 @@ doesn't read the newer signature format and says "no signatures found"):</p>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com
 </code></pre></div>
+<h2 id="github-actions">GitHub Actions<a class="headerlink" href="#github-actions" title="Permanent link">&para;</a></h2>
+<p>The <a href="https://github.com/marketplace/actions/setup-cantainer">Setup Cantainer</a> action
+(<a href="https://github.com/cantainer/setup-cant">cantainer/setup-cant</a>) puts <code>cant</code> and <code>canx</code> on the
+job's <code>PATH</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nt">steps</span><span class="p">:</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.37 stays on one</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
+</code></pre></div>
+<p>It checks <code>SHA256SUMS</code> against the package key and the download against it, installs the
+<code>.deb</code> where it can (so host allow lists are enforced on GitHub's Ubuntu runners) and the
+static binary elsewhere, then runs <code>cant check</code>. By default it fails where host allow lists
+can't be enforced, as in a container job: set <code>require-hosts-enforced: false</code> there. Inputs
+<code>version</code> (<code>0.0.37</code>, <code>latest</code>) and <code>method</code> (<code>auto</code>, <code>deb</code>, <code>tarball</code>); outputs <code>version</code>,
+<code>path</code>, <code>method</code> and <code>hosts-enforced</code>. Linux runners only, x86_64 and arm64.</p>
+<p>A can from a registry needs approval before its first run, and a job has no terminal to ask
+on: run <code>cant approve REF</code> first (it prints what it approved), or use
+<code>canx --approve-if-within NAME</code> (<a href="../../guides/using-cans/#approval">approval</a>).</p>
 <h2 id="check-it-works">Check it works<a class="headerlink" href="#check-it-works" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>cant<span class="w"> </span>check<span class="w">      </span><span class="c1"># can this kernel sandbox cants? are network allow lists enforced?</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>cant<span class="w"> </span>list<span class="w">       </span><span class="c1"># the cants you can run by name</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>cant<span class="w"> </span>check<span class="w">      </span><span class="c1"># can this kernel sandbox cants? are network allow lists enforced?</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>cant<span class="w"> </span>list<span class="w">       </span><span class="c1"># the cants you can run by name</span>
 </code></pre></div>
 <h2 id="network-allow-lists-apparmor-and-docker">Network allow lists: AppArmor and Docker<a class="headerlink" href="#network-allow-lists-apparmor-and-docker" title="Permanent link">&para;</a></h2>
 <p>A can whose label lists hosts (<code>network = { allow = ["api.github.com"] }</code>) runs in its own
