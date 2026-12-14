@@ -302,8 +302,8 @@ steps:
 ```
 
 It checks `SHA256SUMS` against the package key and the download against it, installs the
-`.deb` where it can (so host allow lists are enforced on GitHub's Ubuntu runners) and the
-static binary elsewhere, then runs `cant check`. By default it fails where host allow lists
+`.deb` where it can and otherwise the static binary (with root through `cant install --system`),
+so host allow lists are enforced on GitHub's Ubuntu runners, then runs `cant check`. By default it fails where host allow lists
 can't be enforced, as in a container job: set `require-hosts-enforced: false` there. Inputs
 `version` (`0.0.37`, `latest`) and `method` (`auto`, `deb`, `tarball`); outputs `version`,
 `path`, `method` and `hosts-enforced`. Linux runners only, x86_64 and arm64.

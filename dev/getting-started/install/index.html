@@ -2288,8 +2288,8 @@ job's <code>PATH</code>:</p>
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
 </code></pre></div>
 <p>It checks <code>SHA256SUMS</code> against the package key and the download against it, installs the
-<code>.deb</code> where it can (so host allow lists are enforced on GitHub's Ubuntu runners) and the
-static binary elsewhere, then runs <code>cant check</code>. By default it fails where host allow lists
+<code>.deb</code> where it can and otherwise the static binary (with root through <code>cant install --system</code>),
+so host allow lists are enforced on GitHub's Ubuntu runners, then runs <code>cant check</code>. By default it fails where host allow lists
 can't be enforced, as in a container job: set <code>require-hosts-enforced: false</code> there. Inputs
 <code>version</code> (<code>0.0.37</code>, <code>latest</code>) and <code>method</code> (<code>auto</code>, <code>deb</code>, <code>tarball</code>); outputs <code>version</code>,
 <code>path</code>, <code>method</code> and <code>hosts-enforced</code>. Linux runners only, x86_64 and arm64.</p>
