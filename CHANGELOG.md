@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.35] - 2026-12-14
+
 ### Changed
 
 - A dynamic can's program starts itself, with the can's loader as its interpreter (bound over
@@ -754,7 +756,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.34...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.35...HEAD
+[0.0.35]: https://github.com/cantainer/cantainer/compare/v0.0.34...v0.0.35
 [0.0.34]: https://github.com/cantainer/cantainer/compare/v0.0.33...v0.0.34
 [0.0.33]: https://github.com/cantainer/cantainer/compare/v0.0.32...v0.0.33
 [0.0.32]: https://github.com/cantainer/cantainer/compare/v0.0.30...v0.0.32
