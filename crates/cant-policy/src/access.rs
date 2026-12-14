@@ -153,6 +153,13 @@ mod tests {
         }
         assert!("rr".parse::<Access>().is_err());
         assert!("q".parse::<Access>().is_err());
+        assert_eq!("".parse::<Access>(), Err("empty access".to_string()));
+        // Messages name the most significant right.
+        let x: Access = "x".parse().expect("x");
+        assert_eq!(
+            (Access::RW.verb(), x.verb(), Access::R.verb()),
+            ("write", "execute", "read")
+        );
         assert_eq!(Access::RW & Access::RX, Access::R);
         assert_eq!(Access::R | Access::RX, Access::RX);
         assert!(Access::RW.contains(Access::R));

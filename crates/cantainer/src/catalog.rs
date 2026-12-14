@@ -193,6 +193,7 @@ fn load_file(path: PathBuf) -> Result<Found, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::ffi::OsStrExt;
 
     fn cants_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("cants")
@@ -260,6 +261,18 @@ mod tests {
             .collect();
         assert!(listed.contains(&("cat".into(), Source::File(user.join("cat.toml")))));
         assert!(listed.contains(&("git".into(), Source::Builtin("git"))));
+
+        // Not listed: files that aren't manifests, and names that can't be typed.
+        std::fs::write(user.join("notes.txt"), "").expect("write");
+        let odd = std::ffi::OsStr::from_bytes(b"odd\xff.toml");
+        std::fs::write(user.join(odd), custom).expect("write");
+        let names: Vec<String> = catalog.list().into_iter().map(|e| e.name).collect();
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.contains("notes") || n.contains("odd")),
+            "{names:?}"
+        );
     }
 
     #[test]

@@ -130,6 +130,30 @@ pub trait Store {
 mod tests {
     use super::*;
 
+    /// Interrupted once, then yields "abc", then fails.
+    struct Bumpy(u8);
+    impl Read for Bumpy {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0 += 1;
+            match self.0 {
+                1 => Err(io::Error::new(io::ErrorKind::Interrupted, "signal")),
+                2 => {
+                    buf[..3].copy_from_slice(b"abc");
+                    Ok(3)
+                }
+                _ => Err(io::Error::other("disk gone")),
+            }
+        }
+    }
+
+    #[test]
+    fn reading_retries_interrupts_and_passes_errors_on() {
+        let e = Digest::of_reader(Bumpy(0)).expect_err("fails");
+        assert_eq!(e.to_string(), "disk gone");
+        let d = Digest::of_bytes(b"abc");
+        assert_eq!(d.as_bytes()[..4], [0xba, 0x78, 0x16, 0xbf]);
+    }
+
     #[test]
     fn known_vector() {
         // SHA-256 of "abc" (FIPS 180-2 test vector).

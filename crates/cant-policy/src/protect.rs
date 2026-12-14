@@ -223,6 +223,26 @@ mod tests {
     }
 
     #[test]
+    fn a_protected_path_that_is_a_symlink_is_protected_where_it_points_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        let home = root.join("home");
+        let keys = root.join("keys");
+        std::fs::create_dir_all(&home).expect("mkdir");
+        std::fs::create_dir_all(&keys).expect("mkdir");
+        std::os::unix::fs::symlink(&keys, home.join(".ssh")).expect("symlink");
+        let p = Protected::defaults(&home);
+        for place in [home.join(".ssh/id_rsa"), keys.join("id_rsa")] {
+            let (hit, _) = p.check(&place, Access::R).expect("protected");
+            assert!(
+                place.starts_with(&hit.path),
+                "{place:?} under {:?}",
+                hit.path
+            );
+        }
+    }
+
+    #[test]
     fn xdg_directories_are_protected_where_they_point() {
         let xdg = Xdg::with(
             Path::new("/nonexistent-home"),
