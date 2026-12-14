@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Publish a release's packages to the distribution channels: the signed APT and RPM
-# repositories (github.com/cantainer/packages, served by Pages), the Homebrew tap and the AUR.
+# repositories (github.com/cantainer/packages, served by Pages), the Homebrew tap, the GitHub
+# Action (cantainer/setup-cant) and the AUR.
 #
 #   packaging/publish-channels.sh VERSION DISTDIR
 #
@@ -9,8 +10,9 @@
 #   SIGNING_KEY_FPR          signing key, already imported into GnuPG (required)
 #   PACKAGES_DEPLOY_KEY      SSH deploy key for cantainer/packages (required)
 #   HOMEBREW_TAP_DEPLOY_KEY  SSH deploy key for cantainer/homebrew-tap (required)
+#   SETUP_CANT_DEPLOY_KEY    SSH deploy key for cantainer/setup-cant (required)
 #   AUR_SSH_KEY              SSH key of the AUR account (optional: the AUR is skipped without it)
-#   PACKAGES_REMOTE, HOMEBREW_TAP_REMOTE, AUR_REMOTE
+#   PACKAGES_REMOTE, HOMEBREW_TAP_REMOTE, SETUP_CANT_REMOTE, AUR_REMOTE
 #                            override the git remotes (for testing with local repositories)
 #
 # Every channel skips its commit when nothing changed, so running this twice is harmless.
@@ -21,7 +23,7 @@ umask 022
 version="${1:?usage: packaging/publish-channels.sh VERSION DISTDIR}"
 dist="$(cd "${2:?missing DISTDIR}" && pwd)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-: "${SIGNING_KEY_FPR:?}" "${PACKAGES_DEPLOY_KEY:?}" "${HOMEBREW_TAP_DEPLOY_KEY:?}"
+: "${SIGNING_KEY_FPR:?}" "${PACKAGES_DEPLOY_KEY:?}" "${HOMEBREW_TAP_DEPLOY_KEY:?}" "${SETUP_CANT_DEPLOY_KEY:?}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -71,6 +73,28 @@ mkdir -p "$work/homebrew-tap/Formula"
 "$root/packaging/homebrew.sh" "$version" "$dist" > "$work/homebrew-tap/Formula/cantainer.rb"
 if command -v ruby >/dev/null; then ruby -c "$work/homebrew-tap/Formula/cantainer.rb" >/dev/null; fi
 commit_and_push "$work/homebrew-tap" tap "cantainer $version" "$bot_name" "$bot_email"
+
+# --- GitHub Action -----------------------------------------------------------------------
+# setup-cant's VERSION is the release it installs by default. The tag vVERSION is that release
+# of the action (setup-cant's own workflow tests it and makes it a GitHub release, which
+# Marketplace lists), and the major tag (v0) follows the newest. A version already tagged, or
+# older than the newest (channels.yml re-publishing an old release), is left alone.
+write_key action "$SETUP_CANT_DEPLOY_KEY"
+git_with_key action clone -q "${SETUP_CANT_REMOTE:-git@github.com:cantainer/setup-cant.git}" "$work/setup-cant"
+newest="$( (git -C "$work/setup-cant" tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sed 's/^v//'; echo "$version") | sort -V | tail -1)"
+if git -C "$work/setup-cant" rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+  echo "publish: setup-cant: v$version is already tagged"
+elif [ "$newest" != "$version" ]; then
+  echo "::notice::setup-cant: $version is older than v$newest; not tagged"
+else
+  echo "$version" > "$work/setup-cant/VERSION"
+  commit_and_push "$work/setup-cant" action "cant $version" "$bot_name" "$bot_email"
+  git -C "$work/setup-cant" tag "v$version"
+  git -C "$work/setup-cant" tag -f "v${version%%.*}" >/dev/null
+  git_with_key action -C "$work/setup-cant" push -q origin "v$version"
+  git_with_key action -C "$work/setup-cant" push -q -f origin "v${version%%.*}"
+  echo "publish: setup-cant: tagged v$version and v${version%%.*}"
+fi
 
 # --- AUR ----------------------------------------------------------------------------------
 if [ -z "${AUR_SSH_KEY:-}" ]; then

@@ -61,16 +61,21 @@ builds and publishes everything after a maintainer approves.
    metadata, and pushes; GitHub Pages serves it at <https://cantainer.github.io/packages/>.
 7. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
    [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap).
-8. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
+8. **GitHub Action**: [cantainer/setup-cant](https://github.com/cantainer/setup-cant) gets
+   `VERSION` (the release it installs by default), the tag `vX.Y.Z` and the moving major tag
+   (`v0`), pushed with `SETUP_CANT_DEPLOY_KEY`. setup-cant's own `release.yml` tests the tag
+   and makes it a GitHub release, which Marketplace lists ("Setup Cantainer"). A version
+   already tagged, or older than the newest, is left alone.
+9. **AUR**: `packaging/aur.sh` updates `cantainer-bin`. Skipped with a notice while
    `AUR_SSH_KEY` is unset.
-9. **PyPI**, last: `packaging/pypi-release.sh` builds the `canx` wheels (one per architecture,
+10. **PyPI**, last: `packaging/pypi-release.sh` builds the `canx` wheels (one per architecture,
    the binary as the `canx` command, plus a fallback wheel that refuses where no binary fits)
    with `packaging/wheels.py`, which checks each binary against the tarball's; `wheels-test.sh`
    installs and uses them with pip, pipx and uv. Then `pypa/gh-action-pypi-publish` uploads
    them through trusted publishing, with attestations; files already there are skipped (see
    "PyPI" below).
 
-Steps 6–8 are skipped for pre-releases. Every step skips or replaces what already exists, so
+Steps 6–9 are skipped for pre-releases. Every step skips or replaces what already exists, so
 after a failure fix the cause and click **Re-run failed jobs**.
 
 ## A new crate

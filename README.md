@@ -72,6 +72,7 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 | npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](https://cantainer.github.io/cantainer/latest/getting-started/install/#npm)) |
 | PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](https://cantainer.github.io/cantainer/latest/getting-started/install/#pypi)) |
 | a container image | `COPY --from=ghcr.io/cantainer/cant /usr/bin/cant /usr/bin/cant` in your Dockerfile ([signed](https://cantainer.github.io/cantainer/latest/getting-started/install/#container-image)) |
+| GitHub Actions | `uses: cantainer/setup-cant@v0` ([Setup Cantainer](https://cantainer.github.io/cantainer/latest/getting-started/install/#github-actions)) |
 | anything else | a signed [static binary](https://cantainer.github.io/cantainer/latest/getting-started/install/#static-binary) |
 
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.

@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A GitHub Action, [Setup Cantainer](https://github.com/cantainer/setup-cant)
+  (`uses: cantainer/setup-cant@v0`), as an install channel: it puts `cant` and `canx` on a
+  job's `PATH` after checking the release's signature, installs the `.deb` where it can (host
+  allow lists enforced on GitHub's Ubuntu runners), and fails where they can't be enforced
+  unless told otherwise. Every release updates it.
+
 ## [0.0.37] - 2026-12-14
 
 ### Fixed

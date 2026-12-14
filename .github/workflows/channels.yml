@@ -61,6 +61,7 @@ jobs:
         env:
           PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          SETUP_CANT_DEPLOY_KEY: ${{ secrets.SETUP_CANT_DEPLOY_KEY }}
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: packaging/publish-channels.sh "$VERSION" dist
 

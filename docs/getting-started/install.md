@@ -19,6 +19,7 @@ binary under another name for running published cans ([canx](../canx.md)).
 | Node.js (npm, npx) | [`npx -y -p @cantainer/canx cant install`](#npm) (puts `cant` and `canx` in `~/.local/bin`) |
 | Python (pip, pipx, uv) | [`uvx --from canx cant install`](#pypi) (puts `cant` and `canx` in `~/.local/bin`) |
 | A container image | [`COPY --from=ghcr.io/cantainer/cant`](#container-image) in your Dockerfile |
+| GitHub Actions | [`uses: cantainer/setup-cant@v0`](#github-actions) |
 | Anything else | [static binary](#static-binary) |
 
 Every channel installs the same static binary, built and signed by the
@@ -166,6 +167,30 @@ cosign verify ghcr.io/cantainer/cant:0.0.27 \
   --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+## GitHub Actions
+
+The [Setup Cantainer](https://github.com/marketplace/actions/setup-cantainer) action
+([cantainer/setup-cant](https://github.com/cantainer/setup-cant)) puts `cant` and `canx` on the
+job's `PATH`:
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+  - uses: cantainer/setup-cant@v0        # @v0 follows every release; @v0.0.37 stays on one
+  - run: cant run cat README.md
+```
+
+It checks `SHA256SUMS` against the package key and the download against it, installs the
+`.deb` where it can (so host allow lists are enforced on GitHub's Ubuntu runners) and the
+static binary elsewhere, then runs `cant check`. By default it fails where host allow lists
+can't be enforced, as in a container job: set `require-hosts-enforced: false` there. Inputs
+`version` (`0.0.37`, `latest`) and `method` (`auto`, `deb`, `tarball`); outputs `version`,
+`path`, `method` and `hosts-enforced`. Linux runners only, x86_64 and arm64.
+
+A can from a registry needs approval before its first run, and a job has no terminal to ask
+on: run `cant approve REF` first (it prints what it approved), or use
+`canx --approve-if-within NAME` ([approval](../guides/using-cans.md#approval)).
 
 ## Check it works
 
