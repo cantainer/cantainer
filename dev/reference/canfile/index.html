@@ -2802,6 +2802,9 @@ same wherever it's built:</p>
    them into a sysroot laid out like Debian's merged <code>/usr</code>, and <code>cant pack</code> takes the loader and
    libraries from there only. A library missing from the sysroot is an error, never looked up on
    the host. Each package's <code>usr/share/doc/&lt;package&gt;/copyright</code> ships in the can, and the SBOM
+   names it as that package's license file. A package whose documentation directory is another
+   package's, from the same source package (<code>libgcc-s1</code>'s is <code>gcc-14-base</code>'s), gets that package
+   pinned too, for its copyright file (<code>cant</code> 0.0.39; relock older Canfiles). The SBOM
    claims every library file as <code>pkg:deb/debian/&lt;package&gt;@&lt;version&gt;?arch=…&amp;distro=debian-&lt;suite&gt;</code>.</li>
 <li><strong><code>strip</code></strong> is pinned the same way (<code>binutils</code> 2.44 from the snapshot, <code>[lock.tools]</code>) and
    runs through the snapshot's own loader inside a cant that may read only those packages and
