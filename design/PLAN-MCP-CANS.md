@@ -1405,9 +1405,33 @@ CI green and docs):
     runs, noisy; the spike measured up to +0.09 ms without hiding `ld.so.cache` or reading the
     interpreter at plan time).
 
-- [ ] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
+- [x] 13.3 **The first AI can** in `cantainer/cans`: llama.cpp plus Qwen3 0.6B (a quantization
   chosen by measured size, memory and quality), amd64 and arm64, built, signed and published by
   the existing CI.
+  - **Done 2026-12-14** (cantainer/cans#20, merged; cans CI on 0.0.35; published, signed and
+    public as `ghcr.io/cantainer/qwen3-0.6b:13171` and `latest`): `qwen3-0.6b`, version
+    = llama.cpp's build (`13171`). `llama-completion` and only what it loads (every CPU
+    variant), `own_exe = true` and no pin; Q8_0 GGUF + license as resources; 32 files, 673 MB.
+    Rights: no network, no environment, files only after `-f`/`-m`. Interactive mode not
+    shipped (`-no-cnv`); `llama-cli` left for later.
+  - `recipes/qwen3-0.6b/test.py` (run by build.yml after can-test.py, for any recipe with one)
+    checks against the same archive run natively: identical greedy output and CPU variant,
+    `-p`/`-f`, missing model, SIGINT 130, denials (network, unnamed file, `~/.ssh` 125,
+    `LLAMA_ARG_*`), `--offline` through canx, speed.
+  - Runners, best of 3, 4 threads: generation and prompt within 4% on both architectures;
+    time to first token within 2% on arm64 but 31-35% slower on most amd64 runners (12%
+    faster on one). It is the model load, decided by the can's glibc (Debian 2.41) against
+    the host's (Ubuntu 2.39), not the sandbox: native under `cant` with host libraries loads
+    as fast as native, the can's files without the sandbox as slowly as the can. So the test
+    checks generation and prompt speed (10%, goal 5%) and only reports time to first token:
+    a deviation from AI-CANS.md's criterion. Follow-up: find the glibc difference (a tunable?).
+  - Found: the gcc runtime packages (`libgcc-s1`, `libgomp1`, `libstdc++6`) get no license in
+    any can's SBOM: their `/usr/share/doc/<pkg>` links to `gcc-14-base`, which no lock pins.
+  - Open (maintainer, 2026-12-14): in Docker, and wherever user namespaces are refused, the can
+    is refused (`own_exe`). Asked: one artifact per CPU variant, or the variant libraries also
+    in the can's loader directory (ggml searches the directory of `/proc/self/exe`, which is the
+    loader in the fallback launch; checked in the VM: it then picks the best variant itself).
+    Recommended: the loader directory (one artifact, a small generic `cant` feature).
   - Behavior: the prompt from an argument or stdin; streamed output; interactive mode if
     llama.cpp's own works cleanly under the sandbox; exit codes and signals passed through.
   - Rights: no network, no exec, no environment, files only when named (powerbox).
