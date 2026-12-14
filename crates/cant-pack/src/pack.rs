@@ -58,6 +58,10 @@ pub struct PackOptions {
     /// there). A file at `<sysroot>/usr/lib/x/libc.so.6` is `/usr/lib/x/libc.so.6` in the can;
     /// a library it lacks is an error, never looked up on the host.
     pub sysroot: Option<PathBuf>,
+    /// More files to pack, like `[pack] include`, but not recorded in the can's manifest: their
+    /// names may differ per architecture (`cant build`'s `beside_loader` copies), and every
+    /// platform of a can must have the same manifest (`cant merge`).
+    pub extra: Vec<PathBuf>,
 }
 
 /// One file of the can and where it comes from.
@@ -440,6 +444,9 @@ pub fn pack_with(
     let elf_roots: Vec<PathBuf> = pack.elf_roots.iter().map(PathBuf::from).collect();
     for raw in &pack.include {
         files.include(Path::new(raw), &elf_roots, &mut budget)?;
+    }
+    for extra in &opts.extra {
+        files.include(extra, &elf_roots, &mut budget)?;
     }
     for root in &elf_roots {
         if !pack.include.iter().any(|i| root.starts_with(i)) {

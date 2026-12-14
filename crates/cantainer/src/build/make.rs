@@ -912,10 +912,13 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         .expect("a Canfile's entrypoint is in the can")
         .trim_start_matches('/')
         .to_string();
+    // Packed, but not in the manifest's `[pack] include`: their names differ per architecture
+    // (`lib/` or `lib64/`, the variants), and a merged can has one manifest.
+    let mut beside = Vec::new();
     for (copy, original) in
         place_beside_loader(&r, &staged, &staged.root.join(&program_in_can), &arch)?
     {
-        include.push(staged.root.join(&copy).to_string_lossy().into_owned());
+        beside.push(staged.root.join(&copy));
         // A stripped original's upstream digest, for the copy too.
         let upstream = pedigree.get(&original).cloned();
         pedigree.extend(upstream.map(|u| (copy.clone(), u)));
@@ -989,6 +992,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         packages,
         pedigree,
         sysroot: Some(sys.root.clone()),
+        extra: beside,
     };
     let mut packed = cant_pack::pack::pack_with(&m, home, out, &opts).map_err(|e| {
         let _ = std::fs::remove_dir_all(out);

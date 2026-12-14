@@ -1761,6 +1761,14 @@ fn an_archive_with_libraries_beside_the_program_and_plugins() {
             .unwrap_or_else(|| panic!("{path} isn't in the can: {tree}"))
     };
     let copy = format!("{loader_dir}/libplug.so");
+    // The copies are packed but not named in the manifest's `[pack]`: their names differ per
+    // architecture, and `cant merge` needs one manifest for every platform.
+    let config = std::fs::read_dir(can.join("blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("manifest_version") && t.contains("[pack]"))
+        .expect("the can's manifest");
+    assert!(!config.contains(&format!("/{copy}")), "{config}");
     assert_eq!(
         digest(&copy),
         digest("opt/can/tool/tool/lib/plugins/libplug.so")

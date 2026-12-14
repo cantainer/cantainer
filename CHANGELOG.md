@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant merge` refused a can built with `beside_loader` for two architectures ("the inputs'
+  manifests differ"): the copies were named in the manifest's `[pack] include`, and their names
+  differ per architecture (`lib/` or `lib64/`, the CPU variants). They are now packed without
+  being recorded there.
+
 ## [0.0.36] - 2026-12-14
 
 ### Added
