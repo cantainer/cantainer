@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.37] - 2026-12-14
+
 ### Fixed
 
 - `cant merge` refused a can built with `beside_loader` for two architectures ("the inputs'
@@ -773,7 +775,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.36...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.37...HEAD
+[0.0.37]: https://github.com/cantainer/cantainer/compare/v0.0.36...v0.0.37
 [0.0.36]: https://github.com/cantainer/cantainer/compare/v0.0.35...v0.0.36
 [0.0.35]: https://github.com/cantainer/cantainer/compare/v0.0.34...v0.0.35
 [0.0.34]: https://github.com/cantainer/cantainer/compare/v0.0.33...v0.0.34
