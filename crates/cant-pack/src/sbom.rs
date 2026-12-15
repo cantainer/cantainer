@@ -110,6 +110,13 @@ pub fn copyleft_expression(expr: &str) -> bool {
         })
 }
 
+/// Whether a package's source must be pinned (design/CANS.md §8): its license is copyleft, or
+/// `cant` can't tell what it is (no SPDX expression). Failing closed: a license written in
+/// words (pygit2's "GPLv2 with linking exception") would otherwise ship without its source.
+pub fn needs_source(license: Option<&str>) -> bool {
+    license.is_none_or(copyleft_expression)
+}
+
 /// Whether a license statement in free text (a Debian copyright file) mentions a copyleft
 /// license: a `License:` field naming one, or the license's name in words.
 pub fn copyleft_text(text: &str) -> bool {
@@ -653,6 +660,10 @@ mod tests {
     #[test]
     fn copyleft_licenses_are_recognised() {
         use super::{copyleft_expression as e, copyleft_text as t};
+        // Sources: copyleft, or a license `cant` can't read.
+        assert!(super::needs_source(None));
+        assert!(super::needs_source(Some("MIT OR GPL-2.0")));
+        assert!(!super::needs_source(Some("MIT")));
         for yes in [
             "GPL-3.0-or-later WITH GCC-exception-3.1",
             "LGPL-2.1+",

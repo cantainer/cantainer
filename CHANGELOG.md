@@ -21,6 +21,16 @@ Security-relevant changes are listed under **Security**.
   that doesn't finish, or whose report isn't SARIF 2.1.0, exits 1 and stores nothing. See
   docs/guides/scan-a-can.md.
 
+### Security
+
+- `cant build --lock` pins the source of every package whose license it can't read, as it
+  does for copyleft ones: PyPI wheels whose metadata names no SPDX license (pygit2's
+  "GPLv2 with linking exception" was missed), npm packages without a `license`, and Go
+  modules deps.dev knows no license for. Such a wheel's SBOM entry names its own license file
+  (`.dist-info/licenses/…`) and is marked copyleft when that file is. A compiled wheel with
+  an unknown license and no source distribution on PyPI can't be locked. Relock to get the
+  sources.
+
 ## [0.0.40] - 2026-12-15
 
 ### Added

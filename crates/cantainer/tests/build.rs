@@ -986,7 +986,8 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
          mod\texample.com/tool\t(devel)\t\n\
          dep\tgithub.com/hashicorp/go-version\tv1.9.0\th1:ver=\n\
          dep\tgolang.org/x/sys\tv0.30.0\th1:sys=\n\
-         dep\texample.com/unknown\tv0.1.0\th1:unk=\n",
+         dep\texample.com/unknown\tv0.1.0\th1:unk=\n\
+         dep\texample.com/tool/internal\t(devel)\t\n",
     );
     // deps.dev knows two of the three modules.
     let answer = |module: &str, version: &str, licenses: &str| {
@@ -1003,10 +1004,16 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
         r#"["MPL-2.0"]"#,
     );
     answer("golang.org/x/sys", "v0.30.0", r#"["BSD-3-Clause"]"#);
-    // The MPL module's source on the module proxy.
-    let zip = f.root.join("goproxy/github.com/hashicorp/go-version/@v");
-    std::fs::create_dir_all(&zip).expect("mkdir");
-    std::fs::write(zip.join("v1.9.0.zip"), b"PK fixture").expect("write");
+    // The sources on the module proxy: the MPL module's, and the one whose license deps.dev
+    // doesn't know (pinned as if it were copyleft).
+    for (module, version) in [
+        ("github.com/hashicorp/go-version", "v1.9.0"),
+        ("example.com/unknown", "v0.1.0"),
+    ] {
+        let zip = f.root.join(format!("goproxy/{module}/@v"));
+        std::fs::create_dir_all(&zip).expect("mkdir");
+        std::fs::write(zip.join(format!("{version}.zip")), b"PK fixture").expect("write");
+    }
     let license = f.file("LICENSE", b"MIT\n");
     f.archive(&[("tool", &program), ("LICENSE", &license)]);
     let canfile = f.canfile("");
@@ -1015,7 +1022,7 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
     let o = f.cant(&["build", "--lock", canfile]);
     assert!(o.status.success(), "{}", out(&o));
     assert!(
-        out(&o).contains(&format!("3 Go modules in the program for {}", oci_arch())),
+        out(&o).contains(&format!("4 Go modules in the program for {}", oci_arch())),
         "{}",
         out(&o)
     );
@@ -1033,8 +1040,23 @@ fn a_go_programs_modules_are_locked_with_licenses_and_listed_in_the_sbom() {
     );
     assert!(
         text.contains(&format!(
-            "[lock.gomod.{arch}.\"example.com/unknown\"]\nversion = \"v0.1.0\"\nsum = \"h1:unk=\"\n\n"
+            "[lock.gomod.{arch}.\"example.com/unknown\"]\nversion = \"v0.1.0\"\nsum = \"h1:unk=\"\n\n\
+             [lock.gomod.{arch}.\"example.com/unknown\".source]\n\
+             url = \"file://{}/goproxy/example.com/unknown/@v/v0.1.0.zip\"\n",
+            f.root.display()
         )),
+        "{text}"
+    );
+    // A license deps.dev knows and isn't copyleft: no source.
+    assert!(
+        !text.contains(&format!("[lock.gomod.{arch}.\"golang.org/x/sys\".source]")),
+        "{text}"
+    );
+    // A module built from the program's own checkout: listed, no source of its own.
+    assert!(
+        text.contains(&format!(
+            "[lock.gomod.{arch}.\"example.com/tool/internal\"]\nversion = \"(devel)\"\n"
+        )) && !text.contains("example.com/tool/internal\".source]"),
         "{text}"
     );
     // The main module built from a checkout has no version: not listed.
@@ -1716,6 +1738,26 @@ fn a_python_mcp_server_is_locked_built_and_answers() {
     let o = f.cant(&["build", "--lock", canfile]);
     assert!(o.status.success(), "{}", out(&o));
     assert!(out(&o).contains("wheels for amd64"), "{}", out(&o));
+    // Every wheel whose license `cant` can't read has its source pinned, as a copyleft one
+    // would (mcp-server-fetch has several: beautifulsoup4 and html5lib name theirs in words).
+    let text = std::fs::read_to_string(&path).expect("read");
+    let lock: toml::Value = toml::from_str(&text).expect("toml");
+    let mut unknown = 0;
+    for wheels in lock["lock"]["pypi"].as_table().expect("pypi").values() {
+        for (name, w) in wheels.as_table().expect("wheels") {
+            if w.get("license").is_none() {
+                unknown += 1;
+                assert!(
+                    w.get("source").is_some(),
+                    "{name}: no license and no source"
+                );
+            }
+        }
+    }
+    assert!(
+        unknown > 0,
+        "no wheel without a license left to check:\n{text}"
+    );
     let o = f.cant(&["build", canfile, "-o", "fetch.can"]);
     assert!(o.status.success(), "{}", out(&o));
 

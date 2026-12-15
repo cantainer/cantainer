@@ -604,6 +604,29 @@ fixes; one more thing to forget); `proposed-updates` (not yet released by Debian
 taking the security version whenever it exists (after a point release the main archive's can be
 newer).
 
+### Unknown licenses get their source pinned (2026-12-15)
+
+`cant build --lock` pinned a source pointer (CANS.md §8) only for a package whose SPDX
+expression is copyleft, so a package whose license it couldn't read got none. GuardDog's
+dependency pygit2 is GPL-2.0 with a linking exception, but its metadata says so only in words
+("GPLv2 with linking exception"): its can would have shipped a GPL binary with no source, and
+the SBOM wouldn't even have marked it copyleft for `cant push` to catch.
+
+Now the decision is `cant_pack::sbom::needs_source`: copyleft **or unknown**, for PyPI wheels,
+npm packages and Go modules alike. Failing closed costs one download per such package (an
+sdist, a tarball already fetched for its hash, a module zip). A compiled wheel with an unknown
+license and no sdist can't be locked, as a copyleft one couldn't. Go modules built from the
+program's own checkout (`(devel)`, `v2.4.0+dirty`) aren't on the proxy; their source is the
+program's (`source_url`). For a wheel with an unknown license, the SBOM names its own license
+file in `.dist-info` (`licenses/` first, LICENSE/COPYING before NOTICE), which
+`sbom::library` already reads for copyleft words, so pygit2 is marked copyleft and `cant push`
+checks its source.
+
+Rejected: guessing SPDX identifiers from free text or trove classifiers ("GPLv2" matches
+nothing exact, "BSD" is several licenses; a wrong guess looks authoritative); a Canfile field
+to state a package's license by hand (one more thing to keep in step); reading license files at
+lock time (the wheels aren't unpacked then, and a guess from text is still a guess).
+
 ### License files in another package (2026-12-14, #135)
 
 A Debian package's license statement is its `usr/share/doc/<package>/copyright`, shipped in the

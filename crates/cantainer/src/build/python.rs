@@ -355,7 +355,7 @@ fn sdist(release: &Value) -> Option<(String, String)> {
     })
 }
 
-/// Where a copyleft wheel's source is (design/CANS.md §8): its source distribution on PyPI,
+/// Where a copyleft (or unknown-license) wheel's source is (design/CANS.md §8): its source distribution on PyPI,
 /// downloaded and checked against the SHA-256 PyPI gives; or, when PyPI has none, the wheel
 /// itself if it is pure Python (`-none-any.whl`: its files are the source).
 fn wheel_source(
@@ -392,10 +392,13 @@ fn wheel_source(
             sha256: w.sha256.clone(),
         }),
         None => Err(format!(
-            "{name} {} is under a copyleft license ({}), but PyPI has no source distribution \
-             for it and its wheel isn't pure Python",
+            "{name} {}: its license is {}, so its source must be pinned, but PyPI has no \
+             source distribution for it and its wheel isn't pure Python",
             w.version,
-            w.license.as_deref().unwrap_or_default()
+            match w.license.as_deref() {
+                Some(l) => format!("copyleft ({l})"),
+                None => "unknown (its metadata names no SPDX license)".to_string(),
+            }
         )),
     }
 }
@@ -403,8 +406,8 @@ fn wheel_source(
 /// Downloads a URL (to the build cache): the file and its SHA-256.
 type Fetch<'a> = &'a dyn Fn(&str) -> Result<(PathBuf, String), String>;
 
-/// Pins the source of every copyleft wheel, each release looked up once for all
-/// architectures.
+/// Pins the source of every wheel whose license is copyleft or unknown
+/// ([`cant_pack::sbom::needs_source`]), each release looked up once for all architectures.
 fn wheel_sources(
     fetch: Fetch,
     base: &str,
@@ -414,11 +417,7 @@ fn wheel_sources(
     let mut known: BTreeMap<(String, String), SourceFile> = BTreeMap::new();
     for wheels in pypi.values_mut() {
         for (name, w) in wheels.iter_mut() {
-            if !w
-                .license
-                .as_deref()
-                .is_some_and(cant_pack::sbom::copyleft_expression)
-            {
+            if !cant_pack::sbom::needs_source(w.license.as_deref()) {
                 continue;
             }
             let key = (name.clone(), w.version.clone());
@@ -757,6 +756,45 @@ pub fn package_dirs(staged: &Staged, py: &str, package: &str, version: &str) -> 
     out
 }
 
+/// The license file a wheel ships in its `.dist-info` directory, relative to it: under
+/// `licenses/` (PEP 639), else beside `METADATA` (older wheels). LICENSE, LICENCE and COPYING
+/// files come before a NOTICE, which only names a license; the first in name order wins.
+fn wheel_license_file(dist_info: &Path) -> Option<String> {
+    fn walk(dir: &Path, rel: &str, deep: bool, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            match e.file_type() {
+                Ok(t) if t.is_dir() && deep => walk(&e.path(), &path, deep, out),
+                Ok(t) if t.is_file() && super::canfile::is_license_name(&name) => out.push(path),
+                _ => {}
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&dist_info.join("licenses"), "licenses", true, &mut found);
+    walk(dist_info, "", false, &mut found);
+    let notice = |p: &String| {
+        p.rsplit('/')
+            .next()
+            .is_some_and(|n| n.to_ascii_uppercase().starts_with("NOTICE"))
+    };
+    found
+        .iter()
+        .find(|p| !notice(p))
+        .or_else(|| found.first())
+        .cloned()
+}
+
 /// The SBOM's packages: CPython, and every wheel claiming exactly the files its `RECORD` lists
 /// (`app_in_can` is `opt/can/<name>`).
 pub fn sbom_packages(
@@ -847,6 +885,13 @@ pub fn sbom_packages(
                 sha256: f.sha256.clone(),
             })
             .collect();
+        // A license `cant` can't read as SPDX: the SBOM names the wheel's own license file,
+        // which it also reads for copyleft (pygit2's COPYING is the GPL).
+        let license_file = if w.license.is_none() {
+            wheel_license_file(&e.path()).map(|f| format!("{app_in_can}/{site_rel}/{dir}/{f}"))
+        } else {
+            None
+        };
         let record = std::fs::read_to_string(e.path().join("RECORD")).unwrap_or_default();
         for line in record.lines() {
             let path = line.split(',').next().unwrap_or("");
@@ -858,7 +903,7 @@ pub fn sbom_packages(
                 name: wheel_name.clone(),
                 version: w.version.clone(),
                 license: w.license.clone(),
-                license_file: None,
+                license_file: license_file.clone(),
                 embedded: Vec::new(),
                 sources: sources.clone(),
                 source_package: None,
@@ -871,7 +916,7 @@ pub fn sbom_packages(
             name: wheel_name.clone(),
             version: w.version.clone(),
             license: w.license.clone(),
-            license_file: None,
+            license_file,
             embedded: Vec::new(),
             sources,
             source_package: None,
@@ -1156,6 +1201,23 @@ mod tests {
         .expect_err("native");
         assert!(err.contains("no source distribution"), "{err}");
         assert!(err.contains("GPL-3.0-only"), "{err}");
+        // A license `cant` can't read counts as copyleft: its source is pinned, or the lock
+        // fails.
+        let unknown = |url: &str| Wheel {
+            license: None,
+            ..wheel(url, "")
+        };
+        let s = one("pure", unknown(pure)).expect("pure").expect("source");
+        assert_eq!(s.url, pure);
+        let err = one(
+            "native",
+            unknown("https://w/native-1.0-cp312-cp312-manylinux_2_17_x86_64.whl"),
+        )
+        .expect_err("native");
+        assert!(
+            err.contains("its license is unknown (its metadata names no SPDX license)"),
+            "{err}"
+        );
         let err = one("broken", wheel(pure, "MPL-2.0")).expect_err("broken");
         assert!(err.contains("/pypi/broken/1.0/json"), "{err}");
         let err = one("missing", wheel(pure, "MPL-2.0")).expect_err("missing");
@@ -1219,6 +1281,29 @@ mod tests {
     }
 
     #[test]
+    fn a_wheels_license_file_is_found_in_its_dist_info() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = dir.path();
+        assert_eq!(wheel_license_file(d), None);
+        std::fs::write(d.join("NOTICE"), "").expect("write");
+        assert_eq!(wheel_license_file(d).as_deref(), Some("NOTICE"));
+        std::fs::write(d.join("LICENSE.txt"), "").expect("write");
+        std::fs::write(d.join("METADATA"), "").expect("write");
+        std::fs::create_dir(d.join("COPYING.d")).expect("mkdir"); // a directory, not a file
+        assert_eq!(wheel_license_file(d).as_deref(), Some("LICENSE.txt"));
+        // PEP 639's licenses/ first, however deep.
+        std::fs::create_dir_all(d.join("licenses/vendor/libgit2")).expect("mkdir");
+        std::fs::write(d.join("licenses/vendor/libgit2/COPYING"), "").expect("write");
+        assert_eq!(
+            wheel_license_file(d).as_deref(),
+            Some("licenses/vendor/libgit2/COPYING")
+        );
+        std::fs::write(d.join("licenses/AUTHORS.md"), "").expect("write");
+        std::fs::write(d.join("licenses/COPYING"), "").expect("write");
+        assert_eq!(wheel_license_file(d).as_deref(), Some("licenses/COPYING"));
+    }
+
+    #[test]
     fn sbom_packages_point_copyleft_wheels_to_their_sources() {
         let dir = tempfile::tempdir().expect("tempdir");
         let staged = Staged {
@@ -1230,6 +1315,7 @@ mod tests {
         for (dist, file) in [
             ("certifi-1.0.dist-info", "certifi/cacert.pem"),
             ("idna-1.0.dist-info", "idna/core.py"),
+            ("pygit2-1.0.dist-info", "pygit2/__init__.py"),
         ] {
             std::fs::create_dir_all(site.join(dist)).expect("mkdir");
             std::fs::write(
@@ -1238,6 +1324,8 @@ mod tests {
             )
             .expect("record");
         }
+        std::fs::create_dir_all(site.join("pygit2-1.0.dist-info/licenses")).expect("mkdir");
+        std::fs::write(site.join("pygit2-1.0.dist-info/licenses/COPYING"), "GPL").expect("write");
         std::fs::create_dir_all(site.join("not-a-dist")).expect("mkdir");
         let mut certifi = wheel("https://w/certifi-1.0-py3-none-any.whl", "MPL-2.0");
         certifi.source = Some(SourceFile {
@@ -1285,6 +1373,13 @@ mod tests {
                         "idna".to_string(),
                         wheel("https://w/idna-1.0-py3-none-any.whl", "BSD-3-Clause"),
                     ),
+                    (
+                        "pygit2".to_string(),
+                        Wheel {
+                            license: None,
+                            ..wheel("https://w/pygit2-1.0-cp312-cp312-linux.whl", "")
+                        },
+                    ),
                 ]),
             )]
             .into(),
@@ -1307,6 +1402,16 @@ mod tests {
         assert!(p.iter().any(
             |x| x.prefix == "opt/can/f/python/lib/python3.12/site-packages/certifi/cacert.pem"
         ));
+        // A license `cant` can't read: its own license file, for every file of the wheel.
+        let pygit2: Vec<_> = p.iter().filter(|x| x.name == "pygit2").collect();
+        assert_eq!(pygit2.len(), 2);
+        assert!(pygit2.iter().all(|x| x.license_file.as_deref()
+            == Some("opt/can/f/python/lib/python3.12/site-packages/pygit2-1.0.dist-info/licenses/COPYING")));
+        assert!(
+            p.iter()
+                .filter(|x| x.name == "idna")
+                .all(|x| x.license_file.is_none())
+        );
         // No packages for an architecture the lock doesn't have.
         assert_eq!(
             sbom_packages(&lock, &staged, "3.12.9", "20261201", "arm64", "opt/can/f").len(),

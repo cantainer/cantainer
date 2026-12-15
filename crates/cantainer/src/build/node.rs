@@ -110,18 +110,14 @@ pub fn lock(
     })
 }
 
-/// Pins the source of every copyleft package (design/CANS.md §8): its tarball, which is the
+/// Pins the source of every package whose license is copyleft or unknown (design/CANS.md §8): its tarball, which is the
 /// package's source as npm publishes it, by SHA-256 (npm pins it by SHA-512 only).
 fn npm_sources(
     sha256_of: &dyn Fn(&str) -> Result<String, String>,
     entries: &mut BTreeMap<String, NpmPackage>,
 ) -> Result<(), String> {
     for p in entries.values_mut() {
-        if !p
-            .license
-            .as_deref()
-            .is_some_and(cant_pack::sbom::copyleft_expression)
-        {
+        if !cant_pack::sbom::needs_source(p.license.as_deref()) {
             continue;
         }
         p.source = Some(SourceFile {
@@ -743,19 +739,27 @@ mod tests {
             &mut entries,
         )
         .expect("sources");
-        assert_eq!(
-            *asked.borrow(),
-            std::slice::from_ref(&resolved),
-            "only the copyleft one"
-        );
+        // The copyleft one, and zod, whose lockfile entry names no license.
+        let zod = "https://registry.npmjs.org/zod/-/zod-4.2.1.tgz".to_string();
+        assert_eq!(*asked.borrow(), [resolved.clone(), zod.clone()]);
         let s = entries[&key].source.clone().expect("source");
-        assert_eq!((s.url, s.sha256), (resolved, "7".repeat(64)));
-        assert!(
-            entries
-                .iter()
-                .filter(|(k, _)| **k != key)
-                .all(|(_, p)| p.source.is_none())
+        assert_eq!((s.url, s.sha256), (resolved.clone(), "7".repeat(64)));
+        assert_eq!(
+            entries["node_modules/zod"]
+                .source
+                .as_ref()
+                .expect("source")
+                .url,
+            zod
         );
+        // A permissive license: no source.
+        {
+            let z = entries.get_mut("node_modules/zod").expect("zod");
+            z.license = Some("MIT".into());
+            z.source = None;
+        }
+        npm_sources(&|_: &str| Ok("7".repeat(64)), &mut entries).expect("sources");
+        assert!(entries["node_modules/zod"].source.is_none());
 
         // The SBOM points to it; npm's own lockfile doesn't carry it.
         let lock = Lock {

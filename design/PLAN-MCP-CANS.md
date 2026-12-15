@@ -586,8 +586,10 @@ Propose each step's plan before building it.
   `scanners/gitleaks.toml`) and GuardDog (JSON through the built-in `jq`, built and run as a can
   in the VM). GuardDog isn't published yet: its dependency pygit2 is GPL-2.0 (linking
   exception) but its wheel's metadata names no license, so `cant build` pins no source pointer
-  for it. Next: read a wheel's license file (`.dist-info/licenses/`, `COPYING`) when its
-  metadata names none, then the GuardDog recipe (kept aside, with its definition and jq filter).
+  for it. Answered 2026-12-15 (0.0.41, ARCHITECTURE.md "Unknown licenses get their source
+  pinned"): a package whose license `cant` can't read gets its source pinned like a copyleft
+  one, and a wheel's SBOM entry names its own license file. The GuardDog recipe follows in the
+  cans once 0.0.41 is out.
 - [ ] 7.2 **`cant inspect` shows reports**: one line each (`osv-scanner 2.x, 2026-12-10: 0 high,
   2 medium`); `--json` for tools.
 - [x] 7.3 **Known vulnerabilities of every can's SBOM** in the cans CI: known vulnerabilities in

@@ -204,6 +204,16 @@ fn proxy_escape(s: &str) -> String {
         .collect()
 }
 
+/// Whether the Go module proxy can serve `version`: a module version (`v1.2.3`,
+/// `v0.0.0-2024…-abcdef`, `v2.0.0+incompatible`), not one stamped on a local build (`(devel)`,
+/// `v2.4.0+dirty`).
+fn on_proxy(version: &str) -> bool {
+    version.starts_with('v')
+        && version
+            .split_once('+')
+            .is_none_or(|(_, build)| build == "incompatible")
+}
+
 /// Where a module's source is on the Go module proxy (its zip), with the zip's SHA-256.
 fn source(env: &Env, path: &str, version: &str) -> Result<SourceFile, String> {
     let url = format!(
@@ -222,8 +232,8 @@ fn source(env: &Env, path: &str, version: &str) -> Result<SourceFile, String> {
 /// What `--lock` learns about a module, once for every architecture.
 type Known = BTreeMap<(String, String), (Option<String>, Option<SourceFile>)>;
 
-/// The lock's record of a Go program's modules: licenses, and for copyleft ones where their
-/// source is (design/CANS.md §8). `known` holds what was looked up for other architectures,
+/// The lock's record of a Go program's modules: licenses, and for copyleft ones and those whose
+/// license deps.dev doesn't know, where their source is (design/CANS.md §8). `known` holds what was looked up for other architectures,
 /// so each module is asked about once.
 pub fn lock(
     env: &Env,
@@ -237,11 +247,13 @@ pub fn lock(
             Some(k) => k.clone(),
             None => {
                 let l = license(env, path, version)?;
-                let s = match &l {
-                    Some(l) if cant_pack::sbom::copyleft_expression(l) => {
-                        Some(source(env, path, version)?)
-                    }
-                    _ => None,
+                // A module built from the program's own checkout (`(devel)`, `v2.4.0+dirty`):
+                // the proxy has nothing for it, and its source is the program's (the recipe's
+                // `source_url`).
+                let s = if on_proxy(version) && cant_pack::sbom::needs_source(l.as_deref()) {
+                    Some(source(env, path, version)?)
+                } else {
+                    None
                 };
                 known.insert(key, (l.clone(), s.clone()));
                 (l, s)
@@ -401,5 +413,14 @@ mod tests {
             "github.com/!burnt!sushi/toml"
         );
         assert_eq!(proxy_escape("v1.0.0-RC1"), "v1.0.0-!r!c1");
+        for (version, served) in [
+            ("v1.2.3", true),
+            ("v0.0.0-20240101000000-abcdef123456", true),
+            ("v2.0.0+incompatible", true),
+            ("(devel)", false),
+            ("v2.4.0+dirty", false),
+        ] {
+            assert_eq!(on_proxy(version), served, "{version}");
+        }
     }
 }
