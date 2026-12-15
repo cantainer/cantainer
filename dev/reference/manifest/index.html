@@ -2428,7 +2428,8 @@ exist are skipped; <code>--explain</code> lists them.</p>
 <p>The program's own executable, its ELF interpreter and its shared libraries are granted
 automatically. So is a small runtime base: the loader cache, locale, time zone and terminfo
 data, the host's public CA trust store (<code>/etc/ssl/certs</code>, <code>/etc/pki/tls/certs</code> and the
-directories their entries point into, never <code>/etc/ssl/private</code>), the CPU count and topology
+directories their entries point into, never <code>/etc/ssl/private</code>), the certificate revocation
+data OpenSSL checks on Ubuntu 26.04 (<code>/etc/upki</code>, <code>/var/cache/upki</code>), the CPU count and topology
 (<code>/sys/devices/system/cpu/{online,possible,present}</code> and each <code>cpuN/topology</code>; not
 <code>/proc/stat</code> or <code>/proc/cpuinfo</code>), plus <code>/dev/null</code>, <code>/dev/tty</code>, <code>/dev/zero</code>, <code>/dev/full</code>,
 <code>/dev/random</code> and <code>/dev/urandom</code>.</p>

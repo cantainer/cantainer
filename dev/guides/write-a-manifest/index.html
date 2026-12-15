@@ -2131,6 +2131,11 @@ need <code>exec = ["sh"]</code> and whatever the shell runs.</p>
 </code></pre></div>
 <p>Only listed variables reach the tool. Don't pass tokens unless the tool needs them, and then
 limit its network.</p>
+<p>A tool that makes TLS connections with the system's OpenSSL needs <code>HOME</code> on Ubuntu 26.04:
+OpenSSL's certificate revocation check (upki) looks for a per-user configuration there, and
+without <code>HOME</code> it reads <code>/etc/passwd</code>, which a cant can't, so every certificate fails to verify
+(<code>curl: (60) ... unspecified certificate verification error</code>). Pass <code>HOME</code>, or set it to a
+directory that doesn't exist, as the built-in <code>curl</code> does: <code>set = { HOME = "/nonexistent" }</code>.</p>
 <h2 id="5-check-the-result">5. Check the result<a class="headerlink" href="#5-check-the-result" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>cant<span class="w"> </span>run<span class="w"> </span>--explain<span class="w"> </span>mytool<span class="w"> </span>data.json<span class="w">   </span><span class="c1"># the full policy, without running</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>cant<span class="w"> </span>inspect<span class="w"> </span>mytool<span class="w">                    </span><span class="c1"># the manifest, the binary, its digest, its rights</span>
