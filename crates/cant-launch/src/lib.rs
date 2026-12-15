@@ -74,6 +74,11 @@ pub const RUNTIME_READ: &[&str] = &[
     "/etc/pki/ca-trust/extracted",
     "/usr/share/ca-certificates",
     "/var/lib/ca-certificates",
+    // Certificate revocation data, which OpenSSL checks on Ubuntu 26.04 (upki, from rustls):
+    // its configuration and the public revocation filters it downloads. Without them every
+    // certificate fails to verify.
+    "/etc/upki",
+    "/var/cache/upki",
     "/dev/zero",
     "/dev/urandom",
     "/dev/random",

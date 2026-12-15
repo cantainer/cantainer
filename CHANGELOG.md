@@ -24,6 +24,11 @@ Security-relevant changes are listed under **Security**.
 
 ### Fixed
 
+- TLS failed in cants on Ubuntu 26.04 (`curl: (60) ... unspecified certificate verification
+  error`): its OpenSSL checks revocation with upki, whose data (`/etc/upki`, `/var/cache/upki`)
+  is now part of every cant's runtime base, like the CA certificates. upki also needs `HOME`;
+  the built-in `curl` and `curl-net` set it to a directory that doesn't exist. Your own
+  manifests for OpenSSL programs: pass or set `HOME` (docs/guides/write-a-manifest.md).
 - `cant build --lock` fetches Debian index files by their hash where the archive offers it,
   as apt does: snapshot.debian.org can serve an index from another moment than the
   `InRelease` that lists it, which failed the hash check.

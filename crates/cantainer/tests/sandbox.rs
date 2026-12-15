@@ -436,12 +436,16 @@ fn hosts_enforced() -> bool {
 }
 
 /// An allowlisted `curl` cant.
+/// A curl with an allow list, set up for TLS as the built-in `curl` is: with a HOME, which
+/// OpenSSL's revocation check on Ubuntu 26.04 (upki) needs to find its configuration.
 fn curl_allow(f: &Fixture, allow: &str) -> PathBuf {
     f.manifest(
         "curl-allow",
         &format!(
             "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
-             network = {{ allow = [{allow}] }}\nfs.ro = [\"/etc/ssl/certs\"]\n"
+             network = {{ allow = [{allow}] }}\n\
+             fs.ro = [\"/etc/ssl\"]\n\
+             [env]\nset = {{ HOME = \"/nonexistent\" }}\n"
         ),
     )
 }
@@ -1218,6 +1222,16 @@ fn ca_trust_store_is_readable_but_not_its_neighbours() {
         &format!("read -r line < {bundle} && echo readable"),
     ]);
     assert_eq!(stdout(&o), "readable\n", "{}", stderr(&o));
+    // Certificate revocation data (upki, Ubuntu 26.04), where there is some.
+    if std::fs::File::open("/etc/upki/config.toml").is_ok() {
+        let o = f.cant(&[
+            "run",
+            m.to_str().expect("utf8"),
+            "-c",
+            "read -r line < /etc/upki/config.toml && echo readable",
+        ]);
+        assert_eq!(stdout(&o), "readable\n", "{}", stderr(&o));
+    }
     // Next to the certificates, but not part of the trust store: denied.
     if std::fs::File::open("/etc/ssl/openssl.cnf").is_ok() {
         let o = f.cant(&[

@@ -53,4 +53,7 @@ network = true
 fs.ro = ["/etc/ssl", "/usr/share/ca-certificates", "/etc/ca-certificates", "/etc/pki", "/etc/nsswitch.conf", "/etc/hosts", "/etc/resolv.conf", "/etc/host.conf", "/etc/gai.conf"]
 
 [env]
+# No home of its own: OpenSSL's revocation check on Ubuntu 26.04 (upki) looks for a
+# per-user config there, and without HOME it reads /etc/passwd, which a cant can't, and fails.
+set = { HOME = "/nonexistent" }
 pass = ["LANG", "LC_*", "TERM", "COLUMNS"]

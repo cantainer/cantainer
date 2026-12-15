@@ -94,6 +94,12 @@ set = { MYTOOL_NO_UPDATE_CHECK = "1" }
 Only listed variables reach the tool. Don't pass tokens unless the tool needs them, and then
 limit its network.
 
+A tool that makes TLS connections with the system's OpenSSL needs `HOME` on Ubuntu 26.04:
+OpenSSL's certificate revocation check (upki) looks for a per-user configuration there, and
+without `HOME` it reads `/etc/passwd`, which a cant can't, so every certificate fails to verify
+(`curl: (60) ... unspecified certificate verification error`). Pass `HOME`, or set it to a
+directory that doesn't exist, as the built-in `curl` does: `set = { HOME = "/nonexistent" }`.
+
 ## 5. Check the result
 
 ```sh
