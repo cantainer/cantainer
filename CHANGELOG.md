@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.40] - 2026-12-15
+
 ### Added
 
 - A can's SBOM names each Debian package's source package and its version
@@ -821,7 +823,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.39...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.40...HEAD
+[0.0.40]: https://github.com/cantainer/cantainer/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/cantainer/cantainer/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/cantainer/cantainer/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/cantainer/cantainer/compare/v0.0.36...v0.0.37
