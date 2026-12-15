@@ -2759,7 +2759,7 @@ be written in the Canfile, where a reviewer sees it.</p>
 </tr>
 <tr>
 <td><code>[lock.libs.&lt;arch&gt;.&lt;package&gt;]</code></td>
-<td>The Debian packages of the program's system libraries: <code>version</code>, <code>url</code> (on snapshot.debian.org), <code>sha256</code>, and <code>source</code>, its source package as <code>&lt;name&gt;_&lt;version&gt;</code>. None for a static program. See §4.4.</td>
+<td>The Debian packages of the program's system libraries: <code>version</code>, <code>url</code> (on snapshot.debian.org: the main archive, or the security archive for an update), <code>sha256</code>, and <code>source</code>, its source package as <code>&lt;name&gt;_&lt;version&gt;</code>. None for a static program. See §4.4.</td>
 </tr>
 <tr>
 <td><code>[lock.sources."&lt;name&gt;_&lt;version&gt;"]</code></td>
@@ -2797,7 +2797,15 @@ same wherever it's built:</p>
    looked up in <code>Contents</code>, its package is unpacked, until nothing is missing. A library the
    program ships itself, found where its <code>RUNPATH</code> points inside the unpacked source
    (<code>$ORIGIN/../lib</code>), needs no package. Those packages are <code>[lock.libs.&lt;arch&gt;]</code>. The program must be an ELF
-   file for that architecture, so a wrong file is refused here already.</li>
+   file for that architecture, so a wrong file is refused here already.
+   <strong>Security updates</strong> (<code>cant</code> 0.0.40): the main archive takes Debian's security fixes only at
+   point releases, about every two months, so <code>--lock</code> also reads the suite's security archive
+   (<code>trixie-security</code>, from <code>snapshot.debian.org/archive/debian-security</code> at the same time) and
+   pins a package from there when its version is newer; its source package comes from there
+   too. Files are still looked up in the main archive's <code>Contents</code>. Suites without one (<code>sid</code>,
+   <code>unstable</code>, <code>experimental</code>) read the main archive only. Index files are fetched by their
+   hash where the suite offers it (<code>Acquire-By-Hash</code>), as apt does. Relock a Canfile to get the
+   updates.</li>
 <li><strong>A build</strong> downloads exactly the locked packages (each checked against its SHA-256), unpacks
    them into a sysroot laid out like Debian's merged <code>/usr</code>, and <code>cant pack</code> takes the loader and
    libraries from there only. A library missing from the sysroot is an error, never looked up on
