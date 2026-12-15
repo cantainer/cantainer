@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.41] - 2026-12-15
+
 ### Added
 
 - `cant scan CAN SCANNER`: runs any scanner on a can's exact files and keeps its SARIF report
@@ -846,7 +848,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.40...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.41...HEAD
+[0.0.41]: https://github.com/cantainer/cantainer/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/cantainer/cantainer/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/cantainer/cantainer/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/cantainer/cantainer/compare/v0.0.37...v0.0.38

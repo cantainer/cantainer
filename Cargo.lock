@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "cant-launch"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "cant-manifest",
  "cant-policy",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "cant-manifest"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "proptest",
  "psl",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "cant-pack"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "cant-launch",
  "cant-manifest",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "cant-policy"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "cant-manifest",
  "proptest",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "cant-proxy"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "cant-manifest",
  "proptest",
@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "cant-registry"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "backon",
  "base64 0.22.1",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "cant-store"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "rustix",
  "sha2",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "cantainer"
-version = "0.0.40"
+version = "0.0.41"
 dependencies = [
  "bzip2",
  "cant-launch",
