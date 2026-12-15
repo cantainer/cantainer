@@ -38,6 +38,10 @@ pub struct SourcePackage {
     pub embedded: Vec<Embedded>,
     /// Where its source is (design/CANS.md §8): written as `source-distribution` references.
     pub sources: Vec<SourceRef>,
+    /// The distribution source package it was built from, as (name, version): Debian's
+    /// `libc6` comes from `glibc`, and a binNMU's version differs from its source's.
+    /// Vulnerability databases such as OSV list Debian advisories by source package.
+    pub source_package: Option<(String, String)>,
     pub prefix: String,
 }
 
@@ -259,6 +263,10 @@ fn library(p: &SourcePackage, files: &[Shipped<'_>]) -> Value {
     }
     if copyleft {
         properties.push(json!({ "name": "cantainer:copyleft", "value": "true" }));
+    }
+    if let Some((name, version)) = &p.source_package {
+        properties.push(json!({ "name": "cantainer:source-package", "value": name }));
+        properties.push(json!({ "name": "cantainer:source-version", "value": version }));
     }
     if !properties.is_empty() {
         c["properties"] = Value::Array(properties);
@@ -598,6 +606,7 @@ mod tests {
                 license_file: None,
                 embedded: Vec::new(),
                 sources: Vec::new(),
+                source_package: None,
                 prefix: "a".into(),
             },
             super::SourcePackage {
@@ -608,6 +617,7 @@ mod tests {
                 license_file: None,
                 embedded: Vec::new(),
                 sources: Vec::new(),
+                source_package: None,
                 prefix: "b".into(),
             },
         ];
@@ -709,6 +719,7 @@ mod tests {
             license_file: Some(copyright.into()),
             embedded: Vec::new(),
             sources: Vec::new(),
+            source_package: Some(("gcc-14".into(), "14.2.0-19".into())),
             prefix: prefix.into(),
         };
         // libgcc-s1 first: its documentation is gcc-14-base's.
@@ -734,6 +745,20 @@ mod tests {
         assert_eq!(
             libgcc["licenses"][0]["license"]["name"],
             format!("see {copyright}")
+        );
+        // Its source package, for scanners that look Debian advisories up by source.
+        let property = |name: &str| {
+            libgcc["properties"]
+                .as_array()
+                .expect("properties")
+                .iter()
+                .find(|p| p["name"] == name)
+                .map(|p| p["value"].clone())
+        };
+        assert_eq!(property("cantainer:source-package"), Some("gcc-14".into()));
+        assert_eq!(
+            property("cantainer:source-version"),
+            Some("14.2.0-19".into())
         );
     }
 
@@ -780,6 +805,7 @@ mod tests {
             license_file: file.map(Into::into),
             embedded: Vec::new(),
             sources: Vec::new(),
+            source_package: None,
             prefix: lib.into(),
         };
         let known = [
@@ -880,6 +906,7 @@ mod tests {
                 url: "https://example.com/tool-1.tar.gz".into(),
                 sha256: "cd".repeat(32),
             }],
+            source_package: None,
             prefix: "opt/can/t".into(),
         }];
         let sbom = super::build_with("can", "1", &files, "t", &known, &Default::default());
@@ -976,6 +1003,7 @@ mod tests {
                 license_file: None,
                 embedded: Vec::new(),
                 sources: Vec::new(),
+                source_package: None,
                 prefix: prefix.into(),
             };
         let mut res = pkg(

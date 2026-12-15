@@ -809,6 +809,7 @@ pub fn sbom_packages(
                 }]
             })
             .unwrap_or_default(),
+        source_package: None,
         prefix: format!("{app_in_can}/python"),
     }];
     let minor = python_minor(py);
@@ -860,6 +861,7 @@ pub fn sbom_packages(
                 license_file: None,
                 embedded: Vec::new(),
                 sources: sources.clone(),
+                source_package: None,
                 prefix: format!("{app_in_can}/{site_rel}/{path}"),
             });
         }
@@ -872,6 +874,7 @@ pub fn sbom_packages(
             license_file: None,
             embedded: Vec::new(),
             sources,
+            source_package: None,
             prefix: format!("{app_in_can}/{site_rel}/{dir}"),
         });
     }

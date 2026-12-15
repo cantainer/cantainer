@@ -646,6 +646,7 @@ mod roundtrip {
                 license_file: None,
                 embedded: Vec::new(),
                 sources: Vec::new(),
+                source_package: None,
                 prefix: "opt/can/grep/app/pkg".into(),
             }],
             ..Default::default()
@@ -1320,6 +1321,7 @@ mod roundtrip {
         });
         let opts2 = crate::pack::PackOptions {
             packages: vec![crate::sbom::SourcePackage {
+                source_package: None,
                 prefix: "opt/can/other/app/pkg".into(),
                 ..opts.packages[0].clone()
             }],

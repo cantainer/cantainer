@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A can's SBOM names each Debian package's source package and its version
+  (`cantainer:source-package`, `cantainer:source-version`): OSV and other vulnerability
+  databases list Debian advisories by source package (`glibc`, not `libc6`), so scanners can
+  now match them. Rebuild a can to get it.
+
 ## [0.0.39] - 2026-12-14
 
 ### Fixed

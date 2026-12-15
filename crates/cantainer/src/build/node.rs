@@ -253,6 +253,7 @@ pub fn sbom_packages(
         license_file: None,
         embedded: Vec::new(),
         sources: Vec::new(),
+        source_package: None,
         prefix: format!("{app_in_can}/bin/node"),
     }];
     for (key, p) in &lock.npm {
@@ -272,6 +273,7 @@ pub fn sbom_packages(
                     sha256: f.sha256.clone(),
                 })
                 .collect(),
+            source_package: None,
             prefix: format!("{app_in_can}/app/{key}"),
         });
     }

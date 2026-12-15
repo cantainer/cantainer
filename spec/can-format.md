@@ -256,7 +256,10 @@ Where a package's licenses are stated in a file rather than an expression (Debia
 the can. A component whose license expression or license file names a copyleft license (GPL,
 LGPL, AGPL, MPL, EPL, EUPL, CDDL, OSL, CPL, MS-RL, CC-BY-SA, Sleepycat) carries the property
 `cantainer:copyleft` = `true`. Each shipped file names its package in the property
-`cantainer:package` (its `purl`, or `unknown`).
+`cantainer:package` (its `purl`, or `unknown`). A Debian package's component names the source
+package it was built from in `cantainer:source-package` and `cantainer:source-version`
+(`libc6` comes from `glibc`): vulnerability databases such as OSV list Debian advisories by
+source package.
 
 ## 7. Signatures
 

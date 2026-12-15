@@ -824,6 +824,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                         sha256: p.sha256.clone(),
                     })
                     .collect(),
+                source_package: None,
                 prefix: app_in_can.clone(),
             }];
             (own, packages)
@@ -896,6 +897,12 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
                         .collect()
                 })
                 .unwrap_or_default(),
+            // `<name>_<version>`: Debian package names have no `_`, versions may (none do).
+            source_package: pin
+                .source
+                .as_ref()
+                .and_then(|k| k.split_once('_'))
+                .map(|(n, v)| (n.to_string(), v.to_string())),
             prefix,
         }
     };
@@ -1276,6 +1283,7 @@ fn resource_packages(
                     .map(|_| format!("{app_in_can}/licenses/{}/LICENSE", res.name)),
                 embedded: Vec::new(),
                 sources: Vec::new(),
+                source_package: None,
                 prefix: format!("{app_in_can}/{}", res.path),
             })
         })

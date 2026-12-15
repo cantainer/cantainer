@@ -565,6 +565,12 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         "{sbom}"
     );
     assert_eq!(sbom.contains("_1.0-1.dsc\""), dynamic, "{sbom}");
+    // ... and their source packages by name and version, for vulnerability scanners.
+    assert_eq!(
+        sbom.contains("{\"name\":\"cantainer:source-version\",\"value\":\"1.0-1\"}"),
+        dynamic,
+        "{sbom}"
+    );
     // A package whose documentation directory is another's of the same source (libgcc-s1's is
     // gcc-14-base's in Debian): that package is pinned for its copyright file, which ships and
     // is the linking package's license file. One of another source isn't followed, and the
@@ -589,6 +595,17 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
             "{component}"
         );
         assert!(sbom.contains("pkg:deb/debian/fx-docs@1.0-1"), "{sbom}");
+        // fx-docs is built from libgcc_s's source package, not one of its own name.
+        let docs = sbom
+            .split("{\"type\":\"library\"")
+            .find(|c| c.contains("pkg:deb/debian/fx-docs@"))
+            .expect("fx-docs's package");
+        let source = docs
+            .split("{\"name\":\"cantainer:source-package\",\"value\":\"")
+            .nth(1)
+            .and_then(|v| v.split('"').next())
+            .expect("fx-docs's source package");
+        assert!(source.contains("libgcc-s-so-1"), "{docs}");
         // The loader's packages, one per path it is wanted at: one or two by architecture.
         let loaders = lock
             .lines()
