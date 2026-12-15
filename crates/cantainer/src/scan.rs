@@ -1,0 +1,961 @@
+//! `cant scan`: run a scanner on a can's exact contents, confined like any cant, and keep its
+//! SARIF report next to the can (design/PLAN-MCP-CANS.md 7.1).
+//!
+//! `cant` knows no scanner. A **scanner definition** (`~/.config/cantainer/scanners/NAME.toml`
+//! or `/etc/cantainer/scanners/NAME.toml`) says how to run one: the cant or can to run, its
+//! arguments with placeholders for what it may see (`{root}`, `{sbom}`, `{out}`, `{here}`),
+//! the exit codes that mean the scan finished, and optionally a converter (another cant) for
+//! scanners that don't write SARIF. Each placeholder becomes a `--grant` on the scanner's run,
+//! and nothing else is added: its network, caches and environment are its own manifest's.
+//!
+//! The scanner runs as a child `cant run`, so everything `cant run` does applies unchanged
+//! (Landlock, seccomp, allow lists, approval of a can from a registry). Its output is read
+//! with a size limit, must be SARIF 2.1.0, and is stored with a record under the can's
+//! directory, `<data>/cans/<digest>/reports/`, so it goes when the can does.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde::Deserialize;
+
+/// The most output a scanner (or its converter) may hand back: it comes from a program we
+/// don't trust, and `cant` reads it into memory.
+pub const MAX_REPORT: u64 = 64 * 1024 * 1024;
+
+/// The file name `{out}` stands for, in a fresh directory.
+const OUT_FILE: &str = "report.sarif";
+
+/// One program to run: a cant name, a manifest path, a can directory or a registry reference,
+/// and its arguments.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub run: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+/// A scanner definition, as read.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Definition {
+    pub run: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Exit codes that mean the scan finished (findings or not).
+    #[serde(default = "default_ok_exit")]
+    pub ok_exit: Vec<i32>,
+    /// A cant that turns the scanner's output (on its stdin) into SARIF (on its stdout).
+    pub convert: Option<Step>,
+}
+
+fn default_ok_exit() -> Vec<i32> {
+    vec![0]
+}
+
+/// What a placeholder stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placeholder {
+    /// The can's installed files.
+    Root,
+    /// The can's SBOM.
+    Sbom,
+    /// The file the scanner writes its report to.
+    Out,
+    /// The definition's directory.
+    Here,
+}
+
+impl Placeholder {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "root" => Some(Placeholder::Root),
+            "sbom" => Some(Placeholder::Sbom),
+            "out" => Some(Placeholder::Out),
+            "here" => Some(Placeholder::Here),
+            _ => None,
+        }
+    }
+}
+
+/// The pieces of `arg`: literal text and placeholders. A placeholder is `{` lowercase letters
+/// or `_` `}`; any other brace is literal (`{a: .b}` in a jq filter). An unknown name is an
+/// error, so a typo never reaches a scanner as text.
+fn pieces(arg: &str) -> Result<Vec<Result<&str, Placeholder>>, String> {
+    let mut out = Vec::new();
+    let mut rest = arg;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let word_len = after
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+            .unwrap_or(after.len());
+        if word_len == 0 || !after[word_len..].starts_with('}') {
+            out.push(Ok(&rest[..=open]));
+            rest = after;
+            continue;
+        }
+        let word = &after[..word_len];
+        let p = Placeholder::from_name(word).ok_or_else(|| {
+            format!(
+                "unknown placeholder {{{word}}} in `{arg}` (known: {{root}}, {{sbom}}, {{out}}, \
+                 {{here}}; text with braces belongs in a file under {{here}})"
+            )
+        })?;
+        if open > 0 {
+            out.push(Ok(&rest[..open]));
+        }
+        out.push(Err(p));
+        rest = &after[word_len + 1..];
+    }
+    if !rest.is_empty() {
+        out.push(Ok(rest));
+    }
+    Ok(out)
+}
+
+/// The placeholders `args` use.
+fn used(args: &[String]) -> Result<Vec<Placeholder>, String> {
+    let mut found = Vec::new();
+    for arg in args {
+        for piece in pieces(arg)? {
+            if let Err(p) = piece
+                && !found.contains(&p)
+            {
+                found.push(p);
+            }
+        }
+    }
+    Ok(found)
+}
+
+impl Definition {
+    /// Parses and checks a definition. `from_file`: it was read from a file, so `{here}` has a
+    /// meaning.
+    pub fn parse(text: &str, from_file: bool) -> Result<Self, String> {
+        let d: Definition = toml::from_str(text).map_err(|e| e.message().to_string())?;
+        d.check(from_file)?;
+        Ok(d)
+    }
+
+    /// The definition `cant scan CAN -- SCANNER ARGS...` stands for.
+    pub fn ad_hoc(command: &[String], ok_exit: &[i32]) -> Result<Self, String> {
+        let (run, args) = command.split_first().ok_or("no scanner given after --")?;
+        let d = Definition {
+            run: run.clone(),
+            args: args.to_vec(),
+            ok_exit: if ok_exit.is_empty() {
+                default_ok_exit()
+            } else {
+                ok_exit.to_vec()
+            },
+            convert: None,
+        };
+        d.check(false)?;
+        Ok(d)
+    }
+
+    fn check(&self, from_file: bool) -> Result<(), String> {
+        if self.run.trim().is_empty() {
+            return Err("`run` is empty: name the scanner's cant or can".into());
+        }
+        if self.ok_exit.is_empty() {
+            return Err("`ok_exit` is empty: no exit code would count as a finished scan".into());
+        }
+        let scanner = used(&self.args)?;
+        if !from_file && scanner.contains(&Placeholder::Here) {
+            return Err("{here} needs a scanner definition file".into());
+        }
+        if let Some(convert) = &self.convert {
+            if convert.run.trim().is_empty() {
+                return Err("`convert.run` is empty: name the converter's cant".into());
+            }
+            if used(&convert.args)?.iter().any(|p| *p != Placeholder::Here) {
+                return Err(
+                    "a converter's arguments may use only {here}: it reads the scanner's output \
+                     on stdin and sees nothing else"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the scanner writes its report to `{out}` (otherwise to stdout).
+    pub fn uses_out(&self) -> bool {
+        used(&self.args).is_ok_and(|u| u.contains(&Placeholder::Out))
+    }
+}
+
+/// Where the placeholders point for one scan.
+#[derive(Debug, Clone)]
+pub struct Places {
+    pub root: PathBuf,
+    pub sbom: PathBuf,
+    /// The directory `{out}`'s file is in, if the scanner uses it.
+    pub out_dir: Option<PathBuf>,
+    /// The definition's directory, if it came from a file.
+    pub here: Option<PathBuf>,
+}
+
+impl Places {
+    fn path(&self, p: Placeholder) -> Option<PathBuf> {
+        match p {
+            Placeholder::Root => Some(self.root.clone()),
+            Placeholder::Sbom => Some(self.sbom.clone()),
+            Placeholder::Out => self.out_dir.as_ref().map(|d| d.join(OUT_FILE)),
+            Placeholder::Here => self.here.clone(),
+        }
+    }
+
+    /// The `--grant` a placeholder needs: read for the can's files, its SBOM and the
+    /// definition's directory; read-write for `{out}`'s directory only.
+    fn grant(&self, p: Placeholder) -> Option<String> {
+        let (path, access) = match p {
+            Placeholder::Out => (self.out_dir.clone()?, "rw"),
+            _ => (self.path(p)?, "r"),
+        };
+        Some(format!("{}:{access}", path.display()))
+    }
+}
+
+/// Arguments with their placeholders filled in, and the grants they need.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expanded {
+    pub args: Vec<String>,
+    pub grants: Vec<String>,
+}
+
+/// Fills in `args`' placeholders.
+pub fn expand(args: &[String], places: &Places) -> Result<Expanded, String> {
+    let mut out = Expanded {
+        args: Vec::new(),
+        grants: Vec::new(),
+    };
+    for arg in args {
+        let mut text = String::new();
+        for piece in pieces(arg)? {
+            match piece {
+                Ok(literal) => text.push_str(literal),
+                Err(p) => {
+                    let path = places
+                        .path(p)
+                        .ok_or_else(|| format!("nothing for {:?} to stand for here", p))?;
+                    let path = path
+                        .to_str()
+                        .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+                    text.push_str(path);
+                    let grant = places.grant(p).unwrap_or_default();
+                    if !out.grants.contains(&grant) {
+                        out.grants.push(grant);
+                    }
+                }
+            }
+        }
+        out.args.push(text);
+    }
+    Ok(out)
+}
+
+/// What a SARIF report says, counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Each run's tool, `name version` (or `name`).
+    pub tools: Vec<String>,
+    pub results: u64,
+    /// Results by SARIF level: error, warning, note, none.
+    pub levels: BTreeMap<String, u64>,
+    /// Results whose rule or result has a `security-severity` (GitHub's convention), by
+    /// critical / high / medium / low.
+    pub severities: BTreeMap<String, u64>,
+}
+
+impl Summary {
+    /// `no results`, or `3 results: 2 error, 1 warning; security severity: 1 high`.
+    pub fn line(&self) -> String {
+        if self.results == 0 {
+            return "no results".into();
+        }
+        let join = |m: &BTreeMap<String, u64>, order: &[&str]| {
+            order
+                .iter()
+                .filter_map(|k| m.get(*k).map(|n| format!("{n} {k}")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut line = format!(
+            "{} result{}: {}",
+            self.results,
+            if self.results == 1 { "" } else { "s" },
+            join(&self.levels, &["error", "warning", "note", "none"])
+        );
+        if !self.severities.is_empty() {
+            line.push_str("; security severity: ");
+            line.push_str(&join(
+                &self.severities,
+                &["critical", "high", "medium", "low"],
+            ));
+        }
+        line
+    }
+}
+
+/// GitHub's bands for a CVSS-like `security-severity` score.
+fn severity_band(score: f64) -> Option<&'static str> {
+    match score {
+        s if s >= 9.0 => Some("critical"),
+        s if s >= 7.0 => Some("high"),
+        s if s >= 4.0 => Some("medium"),
+        s if s > 0.0 => Some("low"),
+        _ => None,
+    }
+}
+
+/// A `security-severity` property: a number, or a string holding one.
+fn severity_of(props: Option<&serde_json::Value>) -> Option<f64> {
+    let v = props?.get("security-severity")?;
+    v.as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+}
+
+/// Checks that `bytes` is a SARIF 2.1.0 log and counts its results. Anything else is refused:
+/// a report that can't be read must never count as a clean scan.
+pub fn check_sarif(bytes: &[u8]) -> Result<Summary, String> {
+    use serde_json::Value;
+    let log: Value =
+        serde_json::from_slice(bytes).map_err(|e| format!("not SARIF: not JSON ({e})"))?;
+    if log.get("version").and_then(Value::as_str) != Some("2.1.0") {
+        return Err("not SARIF 2.1.0: `version` must be \"2.1.0\"".into());
+    }
+    let runs = log
+        .get("runs")
+        .and_then(Value::as_array)
+        .filter(|r| !r.is_empty())
+        .ok_or("not SARIF: no `runs`")?;
+    let mut summary = Summary::default();
+    for run in runs {
+        let driver = run.pointer("/tool/driver");
+        let name = driver
+            .and_then(|d| d.get("name"))
+            .and_then(Value::as_str)
+            .filter(|n| !n.trim().is_empty())
+            .ok_or("not SARIF: a run without `tool.driver.name`")?;
+        let version = driver
+            .and_then(|d| d.get("semanticVersion").or_else(|| d.get("version")))
+            .and_then(Value::as_str);
+        summary.tools.push(match version {
+            Some(v) => format!("{name} {v}"),
+            None => name.to_string(),
+        });
+        let rules = driver
+            .and_then(|d| d.get("rules"))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let results = match run.get("results") {
+            None | Some(Value::Null) => continue,
+            Some(Value::Array(r)) => r,
+            Some(_) => return Err("not SARIF: `results` is not an array".into()),
+        };
+        for result in results {
+            let rule = result
+                .get("ruleIndex")
+                .and_then(Value::as_u64)
+                .and_then(|i| rules.get(usize::try_from(i).ok()?))
+                .or_else(|| {
+                    let id = result.get("ruleId").and_then(Value::as_str)?;
+                    rules
+                        .iter()
+                        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+                });
+            // SARIF §3.27.10: the result's level, else its rule's default, else "warning";
+            // a result whose kind isn't "fail" has level "none".
+            let level = result
+                .get("level")
+                .and_then(Value::as_str)
+                .or_else(|| match result.get("kind").and_then(Value::as_str) {
+                    Some(kind) if kind != "fail" => Some("none"),
+                    _ => None,
+                })
+                .or_else(|| {
+                    rule?
+                        .pointer("/defaultConfiguration/level")
+                        .and_then(Value::as_str)
+                })
+                .unwrap_or("warning");
+            if !matches!(level, "error" | "warning" | "note" | "none") {
+                return Err(format!("not SARIF: unknown level `{level}`"));
+            }
+            summary.results += 1;
+            *summary.levels.entry(level.to_string()).or_default() += 1;
+            let score = severity_of(result.get("properties"))
+                .or_else(|| severity_of(rule.and_then(|r| r.get("properties"))));
+            if let Some(band) = score.and_then(severity_band) {
+                *summary.severities.entry(band.to_string()).or_default() += 1;
+            }
+        }
+    }
+    Ok(summary)
+}
+
+/// Everything `r` yields, refusing more than `cap` bytes.
+pub fn read_capped(r: impl Read, cap: u64) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    r.take(cap + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("can't read the report: {e}"))?;
+    if buf.len() as u64 > cap {
+        return Err(format!(
+            "the report is larger than {} MiB",
+            cap / (1024 * 1024)
+        ));
+    }
+    Ok(buf)
+}
+
+/// One child `cant run`.
+#[derive(Debug, Clone)]
+pub struct ChildRun<'a> {
+    /// The `cant` executable.
+    pub exe: &'a Path,
+    /// `cant run` options passed through (`--offline`, `--approve-if-within NAME`).
+    pub options: &'a [String],
+    pub grants: &'a [String],
+    pub run: &'a str,
+    pub args: &'a [String],
+}
+
+impl ChildRun<'_> {
+    /// The command line after the executable.
+    pub fn argv(&self) -> Vec<String> {
+        let mut argv = vec!["run".to_string()];
+        argv.extend(self.options.iter().cloned());
+        for g in self.grants {
+            argv.push("--grant".into());
+            argv.push(g.clone());
+        }
+        argv.push(self.run.to_string());
+        argv.extend(self.args.iter().cloned());
+        argv
+    }
+
+    /// Runs it: `stdin` fed to it (or nothing), its stdout captured (at most [`MAX_REPORT`])
+    /// when `capture`, else sent to our stderr so `cant scan`'s stdout stays its own. Its
+    /// stderr is ours. Returns its exit code (`None` if a signal ended it) and what it wrote.
+    pub fn run(
+        &self,
+        stdin: Option<Vec<u8>>,
+        capture: bool,
+    ) -> Result<(Option<i32>, Vec<u8>), String> {
+        let mut cmd = Command::new(self.exe);
+        cmd.args(self.argv())
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(if capture {
+                Stdio::piped()
+            } else {
+                Stdio::from(std::io::stderr())
+            });
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("can't start {}: {e}", self.exe.display()))?;
+        let feeder = match (stdin, child.stdin.take()) {
+            (Some(bytes), Some(mut pipe)) => Some(std::thread::spawn(move || {
+                // A converter that stops reading early just ends the write.
+                let _ = pipe.write_all(&bytes);
+            })),
+            _ => None,
+        };
+        let output = match child.stdout.take() {
+            Some(pipe) => read_capped(pipe, MAX_REPORT),
+            None => Ok(Vec::new()),
+        };
+        if output.is_err() {
+            let _ = child.kill();
+        }
+        let status = child
+            .wait()
+            .map_err(|e| format!("can't wait for {}: {e}", self.run))?;
+        if let Some(f) = feeder {
+            let _ = f.join();
+        }
+        Ok((status.code(), output?))
+    }
+}
+
+/// A time as (year, month, day, hour, minute, second), UTC.
+fn civil(seconds: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let days = seconds.div_euclid(86_400);
+    let secs = seconds.rem_euclid(86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d, secs / 3600, secs % 3600 / 60, secs % 60)
+}
+
+/// `2026-12-15T10:15:00Z`.
+pub fn iso(seconds: i64) -> String {
+    let (y, m, d, hh, mm, ss) = civil(seconds);
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
+}
+
+/// `20261215T101500Z`, for file names.
+fn compact(seconds: i64) -> String {
+    let (y, m, d, hh, mm, ss) = civil(seconds);
+    format!("{y:04}{m:02}{d:02}T{hh:02}{mm:02}{ss:02}Z")
+}
+
+/// Seconds since the epoch, now.
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+/// Writes `bytes` to `path` through a temporary file in the same directory, so a reader never
+/// sees half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    let result = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Stores a report in `reports` (created if missing): `<time>-<label>.sarif`, then its record
+/// `<time>-<label>.json` (written last: a report without a record is incomplete). Returns the
+/// record's path.
+pub fn store(
+    reports: &Path,
+    label: &str,
+    at: i64,
+    sarif: &[u8],
+    record: &serde_json::Value,
+) -> Result<PathBuf, String> {
+    let io = |e: std::io::Error| format!("can't store the report in {}: {e}", reports.display());
+    std::fs::create_dir_all(reports).map_err(io)?;
+    let base = format!("{}-{label}", compact(at));
+    let stem = (1..)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            }
+        })
+        .find(|s| {
+            !reports.join(format!("{s}.json")).exists()
+                && !reports.join(format!("{s}.sarif")).exists()
+        })
+        .unwrap_or(base);
+    write_atomic(&reports.join(format!("{stem}.sarif")), sarif).map_err(io)?;
+    let mut text = serde_json::to_string_pretty(record).map_err(|e| e.to_string())?;
+    text.push('\n');
+    let path = reports.join(format!("{stem}.json"));
+    write_atomic(&path, text.as_bytes()).map_err(io)?;
+    Ok(path)
+}
+
+/// A fresh directory for `{out}`, readable only by us.
+pub fn out_dir() -> Result<PathBuf, String> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let base = std::env::temp_dir();
+    for n in 0..100u32 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or_default();
+        let dir = base.join(format!("cant-scan-{}-{nanos}-{n}", std::process::id()));
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("can't create {}: {e}", dir.display())),
+        }
+    }
+    Err(format!("can't create a directory in {}", base.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn places(out: bool, here: bool) -> Places {
+        Places {
+            root: "/data/cans/abc/root".into(),
+            sbom: "/data/cans/abc/sbom.json".into(),
+            out_dir: out.then(|| PathBuf::from("/tmp/cant-scan-1")),
+            here: here.then(|| PathBuf::from("/etc/cantainer/scanners")),
+        }
+    }
+
+    fn strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn definitions_parse_strictly() {
+        let d = Definition::parse(
+            "run = \"ghcr.io/cantainer/gitleaks\"\nargs = [\"dir\", \"{root}\"]\n",
+            true,
+        )
+        .expect("valid");
+        assert_eq!(d.ok_exit, vec![0]);
+        assert!(!d.uses_out());
+        let d = Definition::parse(
+            "run = \"x\"\nargs = [\"--out={out}\"]\nok_exit = [0, 1]\n\
+             [convert]\nrun = \"jq\"\nargs = [\"-f\", \"{here}/to-sarif.jq\"]\n",
+            true,
+        )
+        .expect("valid");
+        assert!(d.uses_out());
+        assert_eq!(d.convert.expect("convert").run, "jq");
+
+        for (text, want) in [
+            ("run = \"x\"\nnetwork = true\n", "unknown field"),
+            ("args = []\n", "missing field"),
+            ("run = \" \"\n", "`run` is empty"),
+            ("run = \"x\"\nok_exit = []\n", "`ok_exit` is empty"),
+            (
+                "run = \"x\"\nargs = [\"{rot}\"]\n",
+                "unknown placeholder {rot}",
+            ),
+            (
+                "run = \"x\"\n[convert]\nrun = \"\"\n",
+                "`convert.run` is empty",
+            ),
+            (
+                "run = \"x\"\n[convert]\nrun = \"jq\"\nargs = [\"{root}\"]\n",
+                "may use only {here}",
+            ),
+            (
+                "run = \"x\"\n[convert]\nrun = \"jq\"\nwhat = 1\n",
+                "unknown field",
+            ),
+        ] {
+            let e = Definition::parse(text, true).expect_err(text);
+            assert!(e.contains(want), "{text}: {e}");
+        }
+        let e = Definition::parse("run = \"x\"\nargs = [\"{here}\"]\n", false).expect_err("here");
+        assert!(e.contains("needs a scanner definition file"), "{e}");
+    }
+
+    #[test]
+    fn the_ad_hoc_form_is_a_definition_without_a_file() {
+        let d = Definition::ad_hoc(&strings(&["scanner", "{root}"]), &[]).expect("valid");
+        assert_eq!(
+            (d.run.as_str(), d.ok_exit.as_slice()),
+            ("scanner", &[0][..])
+        );
+        let d = Definition::ad_hoc(&strings(&["scanner"]), &[0, 1]).expect("valid");
+        assert_eq!(d.ok_exit, vec![0, 1]);
+        assert!(Definition::ad_hoc(&[], &[]).is_err());
+        assert!(Definition::ad_hoc(&strings(&["s", "{here}"]), &[]).is_err());
+    }
+
+    #[test]
+    fn placeholders_expand_and_grant_exactly_what_they_name() {
+        let e = expand(
+            &strings(&[
+                "scan",
+                "{root}",
+                "--sbom={sbom}",
+                "-o",
+                "{out}",
+                "{a: .b}",
+                "{}",
+                "{x",
+            ]),
+            &places(true, false),
+        )
+        .expect("expands");
+        assert_eq!(
+            e.args,
+            strings(&[
+                "scan",
+                "/data/cans/abc/root",
+                "--sbom=/data/cans/abc/sbom.json",
+                "-o",
+                "/tmp/cant-scan-1/report.sarif",
+                "{a: .b}",
+                "{}",
+                "{x"
+            ])
+        );
+        assert_eq!(
+            e.grants,
+            strings(&[
+                "/data/cans/abc/root:r",
+                "/data/cans/abc/sbom.json:r",
+                "/tmp/cant-scan-1:rw"
+            ])
+        );
+        // Twice the same placeholder: one grant. Two in one argument.
+        let e = expand(
+            &strings(&["{here}/a", "{here}/b{root}"]),
+            &places(false, true),
+        )
+        .expect("expands");
+        assert_eq!(
+            e.args,
+            strings(&[
+                "/etc/cantainer/scanners/a",
+                "/etc/cantainer/scanners/b/data/cans/abc/root"
+            ])
+        );
+        assert_eq!(
+            e.grants,
+            strings(&["/etc/cantainer/scanners:r", "/data/cans/abc/root:r"])
+        );
+        // Nothing to stand for: `{out}` without its directory, `{here}` without a file.
+        assert!(expand(&strings(&["{out}"]), &places(false, false)).is_err());
+        assert!(expand(&strings(&["{here}"]), &places(false, false)).is_err());
+        assert!(expand(&strings(&["{nope}"]), &places(true, true)).is_err());
+        let mut odd = places(false, false);
+        odd.root = PathBuf::from(
+            <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(vec![0xff]),
+        );
+        assert!(expand(&strings(&["{root}"]), &odd).is_err());
+    }
+
+    fn sarif(results: &str, rules: &str) -> String {
+        format!(
+            r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"fake","version":"1.2",
+            "rules":[{rules}]}}}},"results":[{results}]}}]}}"#
+        )
+    }
+
+    #[test]
+    fn sarif_is_checked_and_counted() {
+        let rules = r#"{"id":"R1","defaultConfiguration":{"level":"error"},
+            "properties":{"security-severity":"8.1"}},
+            {"id":"R2","properties":{"security-severity":9.5}}"#;
+        let results = r#"{"ruleId":"R1"},{"ruleIndex":1,"level":"note"},
+            {"ruleId":"R9"},{"kind":"pass"},{"level":"warning",
+            "properties":{"security-severity":"5"}},{"level":"error",
+            "properties":{"security-severity":"0.5"}},{"level":"none",
+            "properties":{"security-severity":"0"}}"#;
+        let s = check_sarif(sarif(results, rules).as_bytes()).expect("valid");
+        assert_eq!(s.tools, vec!["fake 1.2"]);
+        assert_eq!(s.results, 7);
+        let levels: Vec<_> = s.levels.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        assert_eq!(
+            levels,
+            [("error", 2), ("none", 2), ("note", 1), ("warning", 2)]
+        );
+        let bands: Vec<_> = s.severities.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        assert_eq!(
+            bands,
+            [("critical", 1), ("high", 1), ("low", 1), ("medium", 1)]
+        );
+        assert_eq!(
+            s.line(),
+            "7 results: 2 error, 2 warning, 1 note, 2 none; security severity: 1 critical, \
+             1 high, 1 medium, 1 low"
+        );
+
+        let empty = check_sarif(
+            br#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"a","semanticVersion":"3"}}},
+                {"tool":{"driver":{"name":"b"}},"results":[{"level":"note"}]}]}"#,
+        )
+        .expect("valid");
+        assert_eq!(empty.tools, vec!["a 3", "b"]);
+        assert_eq!(empty.line(), "1 result: 1 note");
+        assert_eq!(
+            check_sarif(sarif("", "").as_bytes()).expect("valid").line(),
+            "no results"
+        );
+
+        for (bad, want) in [
+            ("not json", "not JSON"),
+            (r#"{"version":"2.0.0","runs":[]}"#, "2.1.0"),
+            (r#"{"version":"2.1.0"}"#, "no `runs`"),
+            (r#"{"version":"2.1.0","runs":[]}"#, "no `runs`"),
+            (
+                r#"{"version":"2.1.0","runs":[{"tool":{}}]}"#,
+                "tool.driver.name",
+            ),
+            (
+                r#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":" "}}}]}"#,
+                "tool.driver.name",
+            ),
+            (
+                r#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"a"}},"results":{}}]}"#,
+                "not an array",
+            ),
+            (
+                r#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"a"}},
+                    "results":[{"level":"fatal"}]}]}"#,
+                "unknown level",
+            ),
+        ] {
+            let e = check_sarif(bad.as_bytes()).expect_err(bad);
+            assert!(e.contains(want), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn reports_are_read_up_to_the_cap() {
+        assert_eq!(read_capped(&b"abc"[..], 3).expect("fits"), b"abc");
+        let e =
+            read_capped(&vec![0u8; 3 * 1024 * 1024 + 1][..], 3 * 1024 * 1024).expect_err("too big");
+        assert!(e.contains("larger than 3 MiB"), "{e}");
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("gone"))
+            }
+        }
+        assert!(read_capped(Broken, 10).expect_err("fails").contains("gone"));
+    }
+
+    #[test]
+    fn times_are_utc() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso(1_797_337_845), "2026-12-15T12:30:45Z");
+        assert_eq!(compact(1_797_337_845), "20261215T123045Z");
+        assert_eq!(iso(951_782_400), "2000-02-29T00:00:00Z");
+        assert!(now() > 1_700_000_000);
+    }
+
+    #[test]
+    fn reports_are_stored_with_their_record_and_never_overwritten() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let reports = dir.path().join("reports");
+        let record = serde_json::json!({"scanner": "fake"});
+        let first = store(&reports, "fake", 1_797_337_845, b"{}", &record).expect("stored");
+        assert_eq!(first, reports.join("20261215T123045Z-fake.json"));
+        assert_eq!(
+            std::fs::read(reports.join("20261215T123045Z-fake.sarif")).expect("sarif"),
+            b"{}"
+        );
+        let text = std::fs::read_to_string(&first).expect("record");
+        assert!(
+            text.contains("\"scanner\": \"fake\"") && text.ends_with('\n'),
+            "{text}"
+        );
+        let second = store(&reports, "fake", 1_797_337_845, b"{}", &record).expect("stored");
+        assert_eq!(second, reports.join("20261215T123045Z-fake-2.json"));
+        // A place that can't be a directory.
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").expect("write");
+        assert!(store(&file.join("reports"), "x", 0, b"", &record).is_err());
+        // A report that can't be written (a directory that refuses new files).
+        use std::os::unix::fs::PermissionsExt as _;
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).expect("mkdir");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+        let e = store(&locked, "fake", 0, b"{}", &record).expect_err("read-only");
+        assert!(e.contains("can't store the report"), "{e}");
+        assert_eq!(std::fs::read_dir(&locked).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn out_directories_are_fresh_and_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let a = out_dir().expect("created");
+        let b = out_dir().expect("created");
+        assert_ne!(a, b);
+        let mode = std::fs::metadata(&a).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        std::fs::remove_dir(a).expect("rm");
+        std::fs::remove_dir(b).expect("rm");
+    }
+
+    #[test]
+    fn a_child_run_is_cant_run_with_its_grants() {
+        let child = ChildRun {
+            exe: Path::new("/bin/sh"),
+            options: &strings(&["--offline"]),
+            grants: &strings(&["/r:r", "/o:rw"]),
+            run: "scanner",
+            args: &strings(&["-x", "{root}"]),
+        };
+        assert_eq!(
+            child.argv(),
+            strings(&[
+                "run",
+                "--offline",
+                "--grant",
+                "/r:r",
+                "--grant",
+                "/o:rw",
+                "scanner",
+                "-x",
+                "{root}"
+            ])
+        );
+    }
+
+    /// A `ChildRun` of a script standing in for `cant` (it ignores `run x`).
+    fn sh(
+        script: &str,
+        stdin: Option<Vec<u8>>,
+        capture: bool,
+    ) -> Result<(Option<i32>, Vec<u8>), String> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let exe = dir.path().join("fake-cant");
+        std::fs::write(&exe, format!("#!/bin/sh\n{script}\n")).expect("write");
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        ChildRun {
+            exe: &exe,
+            options: &[],
+            grants: &[],
+            run: "x",
+            args: &[],
+        }
+        .run(stdin, capture)
+    }
+
+    #[test]
+    fn a_child_runs_with_its_input_and_output() {
+        assert_eq!(
+            sh("echo out", None, true).expect("runs"),
+            (Some(0), b"out\n".to_vec())
+        );
+        assert_eq!(
+            sh("tr a-z A-Z; exit 3", Some(b"abc".to_vec()), true).expect("runs"),
+            (Some(3), b"ABC".to_vec())
+        );
+        // Not captured: the output goes to stderr, nothing comes back.
+        assert_eq!(
+            sh("echo out", None, false).expect("runs"),
+            (Some(0), vec![])
+        );
+        assert_eq!(sh("kill -9 $$", None, true).expect("runs").0, None);
+        // A converter that doesn't read its input still finishes.
+        assert_eq!(
+            sh("exit 0", Some(vec![0u8; 1 << 20]), true).expect("runs"),
+            (Some(0), vec![])
+        );
+        // More than a report may be: refused, and the writer stopped.
+        let e = sh("head -c 70000000 /dev/zero", None, true).expect_err("too big");
+        assert!(e.contains("larger than 64 MiB"), "{e}");
+        let missing = ChildRun {
+            exe: Path::new("/nonexistent/cant"),
+            options: &[],
+            grants: &[],
+            run: "x",
+            args: &[],
+        };
+        assert!(
+            missing
+                .run(None, true)
+                .expect_err("no exe")
+                .contains("can't start")
+        );
+    }
+}

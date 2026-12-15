@@ -2035,6 +2035,424 @@ fn pack_manifest(f: &Fixture, name: &str, body: &str) -> String {
     out.to_str().expect("utf8").to_string()
 }
 
+// ---- cant scan ------------------------------------------------------------------------------
+
+/// A fake scanner: a `sh` script as a cant, with only builtins (it may run nothing). It reports
+/// what the sandbox let it do as one SARIF result: how many entries it saw under `$1` (the
+/// can's files), whether it could write there, whether it could read `~/.ssh/id_rsa`, and
+/// whether it could read `$3`. `$2` says how to answer: `stdout`, `file` (to `$3`), `text`
+/// (not SARIF, for a converter), `junk`, `fail` (exit 3) or `kill` (a signal).
+fn fake_scanner(f: &Fixture, name: &str, operands: &str) -> String {
+    let script = f.home.join(format!("{name}.sh"));
+    let secret = f.home.join(".ssh/id_rsa");
+    std::fs::write(
+        &script,
+        format!(
+            r#"root=$1; mode=$2; extra=$3
+n=0
+for e in "$root"/* "$root"/*/* "$root"/*/*/*; do [ -e "$e" ] && n=$((n+1)); done
+if (: > "$root/planted") 2>/dev/null; then wrote=yes; else wrote=no; fi
+if read l < "{secret}" 2>/dev/null; then leak=yes; else leak=no; fi
+if [ -n "$extra" ] && {{ read -r l || [ -n "$l" ]; }} < "$extra" 2>/dev/null; then seen=yes; else seen=no; fi
+text="entries=$n wrote=$wrote leak=$leak extra=$seen"
+sarif='{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"fakescan","version":"1.0"}}}},"results":[{{"level":"error","message":{{"text":"'"$text"'"}}}}]}}]}}'
+case $mode in
+  stdout) printf '%s\n' "$sarif" ;;
+  file) printf '%s\n' "$sarif" > "$extra" ;;
+  text) printf '%s\n' "$text" ;;
+  junk) echo nope ;;
+  fail) exit 3 ;;
+  kill) kill -9 $$ ;;
+esac
+"#,
+            secret = secret.display()
+        ),
+    )
+    .expect("write script");
+    let manifest = f.home.join(format!("{name}.toml"));
+    std::fs::write(
+        &manifest,
+        format!(
+            "manifest_version = 1\nname = \"{name}\"\nversion = \"1.0\"\n\
+             [entrypoint]\npath = \"sh\"\nargs = [\"{script}\"]\n\
+             [args]\noperands = \"{operands}\"\n\
+             [capabilities]\nfs.ro = [\"{script}\"]\nnetwork = false\n",
+            script = script.display()
+        ),
+    )
+    .expect("write manifest");
+    manifest.to_str().expect("utf8").to_string()
+}
+
+/// A converter cant: wraps the first line of its input into SARIF; exits 4 when its argument
+/// is `fail`.
+fn fake_converter(f: &Fixture) -> String {
+    let script = f.home.join("conv.sh");
+    std::fs::write(
+        &script,
+        r#"[ "$1" = fail ] && exit 4
+read line
+printf '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"conv"}},"results":[{"level":"note","message":{"text":"converted: %s"}}]}]}\n' "$line"
+"#,
+    )
+    .expect("write script");
+    let manifest = f.home.join("conv.toml");
+    std::fs::write(
+        &manifest,
+        format!(
+            "manifest_version = 1\nname = \"conv\"\nversion = \"2.0\"\n\
+             [entrypoint]\npath = \"sh\"\nargs = [\"{script}\"]\n\
+             [args]\noperands = \"none\"\n\
+             [capabilities]\nfs.ro = [\"{script}\"]\nnetwork = false\n",
+            script = script.display()
+        ),
+    )
+    .expect("write manifest");
+    manifest.to_str().expect("utf8").to_string()
+}
+
+/// The stored reports of every installed can: (record, SARIF) texts, oldest first.
+fn reports(f: &Fixture) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let Ok(cans) = std::fs::read_dir(f.home.join(".local/share/cantainer/cans")) else {
+        return found;
+    };
+    for can in cans {
+        let Ok(list) = std::fs::read_dir(can.expect("entry").path().join("reports")) else {
+            continue;
+        };
+        let mut names: Vec<PathBuf> = list
+            .map(|e| e.expect("entry").path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        // Reports of one second sort by name, not time: order by when each was written.
+        names.sort_by_key(|p| {
+            std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .expect("mtime")
+        });
+        for record in names {
+            found.push((
+                std::fs::read_to_string(&record).expect("record"),
+                std::fs::read_to_string(record.with_extension("sarif")).expect("sarif"),
+            ));
+        }
+    }
+    found
+}
+
+#[test]
+fn a_scanner_sees_the_cans_files_read_only_and_nothing_else() {
+    if !library_ready(&["grep", "sh"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let can = pack(&f, "grep");
+    let fake = fake_scanner(&f, "fakescan", "none");
+
+    // Ad hoc, SARIF on stdout, the SBOM as `$3`.
+    let o = f.cant(&["scan", &can, "--", &fake, "{root}", "stdout", "{sbom}"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let out = stdout(&o);
+    assert!(
+        out.contains("scanned with fakescan 1.0: 1 result: 1 error"),
+        "{out}"
+    );
+    assert!(
+        out.contains("report: ~/.local/share/cantainer/cans/"),
+        "{out}"
+    );
+    let stored = reports(&f);
+    assert_eq!(stored.len(), 1);
+    let (record, sarif) = &stored[0];
+    assert!(
+        sarif.contains("wrote=no leak=no extra=yes"),
+        "the scanner could write the can, read a secret or not read the SBOM: {sarif}"
+    );
+    assert!(!sarif.contains("entries=0 "), "it saw nothing: {sarif}");
+    let r: serde_json::Value = serde_json::from_str(record).expect("record JSON");
+    assert_eq!(r["record_version"], 1);
+    assert_eq!(r["can"]["name"], "grep");
+    assert!(
+        r["can"]["digest"]
+            .as_str()
+            .expect("digest")
+            .starts_with("sha256:")
+    );
+    assert_eq!(r["definition"]["name"], serde_json::Value::Null);
+    assert_eq!(r["scanner"]["tool"]["name"], "fakescan");
+    assert_eq!(r["scanner"]["tool"]["network"], "denied");
+    assert_eq!(r["scanner"]["exit"], 0);
+    let grants = r["scanner"]["grants"].as_array().expect("grants");
+    assert_eq!(grants.len(), 2, "{grants:?}");
+    assert!(
+        grants
+            .iter()
+            .all(|g| g.as_str().expect("text").ends_with(":r"))
+    );
+    assert_eq!(r["tools"][0], "fakescan 1.0");
+    assert_eq!(r["levels"]["error"], 1);
+    assert_eq!(r["converter"], serde_json::Value::Null);
+
+    // A definition file, the report written to {out}; options passed to the scanner's run.
+    let dir = f.home.join(".config/cantainer/scanners");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("fake.toml"),
+        format!("run = \"{fake}\"\nargs = [\"{{root}}\", \"file\", \"{{out}}\"]\n"),
+    )
+    .expect("write definition");
+    f.approve_policy("agent", "[allow]\nnetwork = \"none\"\n");
+    let o = f.cant(&[
+        "scan",
+        "--offline",
+        "--approve-if-within",
+        "agent",
+        &can,
+        "fake",
+    ]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let stored = reports(&f);
+    assert_eq!(stored.len(), 2);
+    let r: serde_json::Value = serde_json::from_str(&stored[1].0).expect("record JSON");
+    assert_eq!(r["definition"]["name"], "fake");
+    assert!(
+        r["definition"]["sha256"]
+            .as_str()
+            .expect("sha")
+            .starts_with("sha256:")
+    );
+    assert!(
+        r["scanner"]["grants"]
+            .as_array()
+            .expect("grants")
+            .iter()
+            .any(|g| g.as_str().expect("text").ends_with(":rw")),
+        "{r}"
+    );
+    assert!(stored[1].1.contains("wrote=no leak=no"), "{}", stored[1].1);
+
+    // Through a converter, which sees only its input.
+    let conv = fake_converter(&f);
+    std::fs::write(
+        dir.join("conv.toml"),
+        format!("run = \"{fake}\"\nargs = [\"{{root}}\", \"text\"]\n[convert]\nrun = \"{conv}\"\n"),
+    )
+    .expect("write definition");
+    let o = f.cant(&["scan", &can, "conv"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("scanned with fakescan 1.0, converted by conv 2.0: 1 result: 1 note"),
+        "{}",
+        stdout(&o)
+    );
+    let stored = reports(&f);
+    assert_eq!(stored.len(), 3);
+    assert!(
+        stored[2].1.contains("converted: entries="),
+        "{}",
+        stored[2].1
+    );
+    let r: serde_json::Value = serde_json::from_str(&stored[2].0).expect("record JSON");
+    assert_eq!(r["converter"]["tool"]["name"], "conv");
+
+    // `cant gc` removes the can, and its reports with it.
+    let o = f.cant(&["gc", "--now"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(reports(&f).is_empty());
+}
+
+#[test]
+fn a_scan_that_fails_stores_nothing() {
+    if !library_ready(&["grep", "sh"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let can = pack(&f, "grep");
+    let fake = fake_scanner(&f, "fakescan", "none");
+    let failed = |args: &[&str], why: &str| {
+        let mut full = vec!["scan", can.as_str()];
+        full.extend_from_slice(args);
+        let o = f.cant(&full);
+        assert_eq!(o.status.code(), Some(1), "{args:?}: {}", stderr(&o));
+        let e = stderr(&o);
+        assert!(
+            e.contains("the scan failed: ") && e.contains(why),
+            "{args:?}: {e}"
+        );
+        assert!(e.contains("; nothing stored"), "{e}");
+    };
+    failed(
+        &["--", &fake, "{root}", "fail"],
+        "exited with 3 (a finished scan exits with 0)",
+    );
+    failed(
+        &["--ok-exit", "3", "--", &fake, "{root}", "fail"],
+        "not SARIF: not JSON",
+    );
+    failed(&["--", &fake, "{root}", "junk"], "not SARIF: not JSON");
+    failed(&["--", &fake, "{root}", "kill"], "was killed by a signal");
+    failed(
+        &["--", &fake, "{root}", "stdout", "{out}"],
+        "wrote no report to {out}",
+    );
+    // `cant` refuses to start the scanner (a protected file as a file operand).
+    let strict = fake_scanner(&f, "strict", "r");
+    let secret = f.home.join(".ssh/id_rsa");
+    failed(
+        &[
+            "--",
+            &strict,
+            "{root}",
+            "stdout",
+            secret.to_str().expect("utf8"),
+        ],
+        "cant didn't run",
+    );
+    // A converter that fails.
+    let conv = fake_converter(&f);
+    let dir = f.home.join(".config/cantainer/scanners");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("broken.toml"),
+        format!(
+            "run = \"{fake}\"\nargs = [\"{{root}}\", \"text\"]\n\
+             [convert]\nrun = \"{conv}\"\nargs = [\"fail\"]\n"
+        ),
+    )
+    .expect("write definition");
+    failed(&["broken"], "exited with 4");
+    assert!(reports(&f).is_empty());
+
+    // Refused before anything runs: a cant that isn't a can, a definition that doesn't exist
+    // or doesn't parse, a path for a name.
+    let o = f.cant(&["scan", "grep", "--", &fake, "{root}", "stdout"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("grep isn't a can"), "{}", stderr(&o));
+    let o = f.cant(&["scan", &can, "nope"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("no scanner definition named nope"),
+        "{}",
+        stderr(&o)
+    );
+    std::fs::write(dir.join("bad.toml"), "run = \"x\"\nargs = [\"{rot}\"]\n").expect("write");
+    let o = f.cant(&["scan", &can, "bad"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("unknown placeholder {rot}"),
+        "{}",
+        stderr(&o)
+    );
+    std::fs::create_dir(dir.join("dir.toml")).expect("mkdir");
+    let o = f.cant(&["scan", &can, "dir"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("dir.toml: "), "{}", stderr(&o));
+    let broken = f.home.join("broken.can");
+    std::fs::create_dir(&broken).expect("mkdir");
+    std::fs::write(broken.join("oci-layout"), "{}").expect("write");
+    let o = f.cant(&["scan", broken.to_str().expect("utf8"), "--", &fake]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("broken.can can't be used: "),
+        "{}",
+        stderr(&o)
+    );
+    let o = f.cant(&["scan", &can, "./bad.toml"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        stderr(&o).contains("takes a scanner name, not a file"),
+        "{}",
+        stderr(&o)
+    );
+    let o = f.cant(&["scan", &can]);
+    assert_eq!(o.status.code(), Some(2), "a scanner is required");
+    let o = f.cant(&["scan", &can, "--", &fake, "{here}"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("{here} needs a scanner definition file"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn a_can_from_a_registry_is_scanned_by_a_scanner_from_a_registry() {
+    if !library_ready(&["grep", "sh"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let scanned = format!("{registry}/scan-{unique}/grep:1");
+    let scanner = format!("{registry}/scan-{unique}/regscan:1");
+    let can = pack(&publisher, "grep");
+    let o = publisher.cant(&["push", "--quiet", &can, &scanned]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+    // A scanner can: `sh -c` printing an empty SARIF log, whatever it is given.
+    let m = publisher.manifest(
+        "regscan",
+        r#"[entrypoint]
+path = "sh"
+args = ["-c", "printf '%s\\n' '{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"regscan\"}}}]}'"]
+[args]
+operands = "none"
+[capabilities]
+network = false
+"#,
+    );
+    let scanner_can = pack(&publisher, m.to_str().expect("utf8"));
+    let o = publisher.cant(&["push", "--quiet", &scanner_can, &scanner]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+
+    let user = Fixture::new();
+    user.trust_unsigned_from(&scanned);
+    // Not pulled yet, and --offline: nothing is downloaded.
+    let o = user.cant(&["scan", "--offline", &scanned, "--", &scanner, "{root}"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("can't be used offline"),
+        "{}",
+        stderr(&o)
+    );
+    // A short name is a published can's, here not in the store either.
+    let o = user.cant(&["scan", "--offline", "no-such-can", "--", &scanner]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("ghcr.io/cantainer/no-such-can:latest can't be used offline"),
+        "{}",
+        stderr(&o)
+    );
+
+    // Both pulled on first use; the scanner runs once approved.
+    user.approve(&scanner);
+    let o = user.cant(&["scan", &scanned, "--", &scanner, "{root}"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("scanned with regscan 0.0.0: no results"),
+        "{}",
+        stdout(&o)
+    );
+    let stored = reports(&user);
+    assert_eq!(stored.len(), 1);
+    let r: serde_json::Value = serde_json::from_str(&stored[0].0).expect("record JSON");
+    assert_eq!(r["can"]["reference"], scanned.as_str());
+    assert_eq!(r["scanner"]["tool"]["run"], scanner.as_str());
+    let digest = r["scanner"]["tool"]["digest"].as_str().expect("digest");
+    assert!(
+        user.home
+            .join(".local/share/cantainer/cans")
+            .join(digest.trim_start_matches("sha256:"))
+            .is_dir(),
+        "the scanner's digest is its can's: {digest}"
+    );
+}
+
 /// Decision C v2 (0.0.35): where a user namespace can be made, a can's program starts itself,
 /// so `/proc/self/exe` is the program, and programs that check it (Ubuntu 26.04's uutils
 /// `cat`) run; elsewhere it starts through the can's loader, as `--explain` says.

@@ -17,7 +17,8 @@ description: >-
 | 128 + N | A supervised cant (one that may write the project, or has a host allow list) was killed by signal N. Unsupervised cants are the program itself, so the shell sees the signal directly. |
 
 `cant check` exits 0 when cants can run here and 1 when they can't; `cant verify` exits 1 when
-there are unreviewed changes.
+there are unreviewed changes; `cant scan` exits 1 when the scan failed (the scanner didn't
+finish, or its report isn't SARIF), and 0 when the report was stored, whatever it found.
 
 ## Environment variables `cant` reads
 
@@ -49,7 +50,8 @@ everything else is removed, and `LD_*` never passes. A few other `CANT_*` variab
 | `~/.config/cantainer/policy.toml`, then `/etc/cantainer/policy.toml` | the trust policy for registry cans | no |
 | `~/.config/cantainer/approvals/` | approved labels, per registry repository and signer | no |
 | `~/.config/cantainer/approve/NAME.toml`, `/etc/cantainer/approve/NAME.toml` | approval policies for `--approve-if-within NAME` | no |
-| `~/.local/share/cantainer/` | the store: installed cans and their files, pins, Sigstore's trust root | no (read-only) |
+| `~/.config/cantainer/scanners/NAME.toml`, `/etc/cantainer/scanners/NAME.toml` | scanner definitions for `cant scan CAN NAME` | no |
+| `~/.local/share/cantainer/` | the store: installed cans and their files, pins, Sigstore's trust root, scan reports (`cans/DIGEST/reports/`) | no (read-only) |
 | `~/.local/state/cantainer/sessions/` | changes watched cants made to the project (`cant log`, `cant diff`) | no (read-only) |
 | `~/.cache/cantainer/build/` | sources and tools downloaded by `cant build` | not protected |
 | `/etc/apparmor.d/cant` | the AppArmor profile (Ubuntu, from the `.deb` or `cant setup apparmor`) | no |
@@ -65,5 +67,7 @@ everything else is removed, and `LD_*` never passes. A few other `CANT_*` variab
   `/etc/cantainer/policy.toml`, then the built-in policy, whose `match` covers the repository.
 - **Approval policies:** `~/.config/cantainer/approve/NAME.toml`, then
   `/etc/cantainer/approve/NAME.toml`. A path on the command line is refused.
+- **Scanner definitions:** `~/.config/cantainer/scanners/NAME.toml`, then
+  `/etc/cantainer/scanners/NAME.toml`. A path on the command line is refused.
 - **Per run:** `--grant`, `--allow-host` and `--allow-loopback` add to what the manifest
   declares, for that run only.

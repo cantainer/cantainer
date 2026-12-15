@@ -8,6 +8,19 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant scan CAN SCANNER`: runs any scanner on a can's exact files and keeps its SARIF report
+  with the can (`~/.local/share/cantainer/cans/DIGEST/reports/`), with a record of the can,
+  the scanner, its arguments, grants and exit code, and the results counted by level and
+  `security-severity`. The scanner runs as a cant: the can's files read-only, everything else
+  from its own manifest. A scanner definition (`~/.config/cantainer/scanners/NAME.toml` or
+  `/etc/cantainer/scanners/NAME.toml`) says how to run one, with placeholders for what it may
+  see (`{root}`, `{sbom}`, `{out}`, `{here}`) and an optional converter cant for scanners that
+  don't write SARIF; `cant scan CAN -- SCANNER ARGS...` runs one without a definition. A scan
+  that doesn't finish, or whose report isn't SARIF 2.1.0, exits 1 and stores nothing. See
+  docs/guides/scan-a-can.md.
+
 ## [0.0.40] - 2026-12-15
 
 ### Added

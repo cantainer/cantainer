@@ -17,6 +17,8 @@ mod netjoin;
 #[cfg(target_os = "linux")]
 mod progress;
 mod scaffold;
+#[cfg(target_os = "linux")]
+mod scan;
 mod session;
 mod supervise;
 mod watch;
@@ -187,6 +189,40 @@ enum Command {
     Inspect {
         /// Cant name or path to a manifest
         cant: String,
+    },
+    /// Run a scanner on a can's files and keep its SARIF report with the can
+    /// (docs/guides/scan-a-can.md). The scanner runs as a cant: it sees the can's files
+    /// read-only, and otherwise only what its own manifest grants. Name it with a scanner
+    /// definition (~/.config/cantainer/scanners/NAME.toml or /etc/cantainer/scanners/NAME.toml),
+    /// or give it after `--` with `{root}` (the can's files), `{sbom}` (its SBOM) or `{out}`
+    /// (a file to write the report to) in its arguments, the report on stdout otherwise
+    #[command(override_usage = "cant scan [OPTIONS] <CAN> <SCANNER>\n       \
+                          cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]...")]
+    Scan {
+        /// For a scanner from a registry that isn't approved yet: run it without asking if
+        /// everything it asks for is within the policy NAME (as `cant run --approve-if-within`)
+        #[arg(long, value_name = "NAME", value_parser = policy_name)]
+        approve_if_within: Option<String>,
+        /// Never download: the can and the scanner must be in the store already
+        #[arg(long)]
+        offline: bool,
+        /// With a scanner after `--`: an exit code that means the scan finished, findings or
+        /// not (default 0). Repeatable
+        #[arg(long = "ok-exit", value_name = "CODE", conflicts_with = "scanner")]
+        ok_exit: Vec<i32>,
+        /// The can: HOST/NAME:TAG, HOST/NAME@sha256:..., a short name such as server-memory,
+        /// or a can directory (./x.can)
+        can: String,
+        /// The scanner definition's name
+        #[arg(
+            value_parser = scanner_name,
+            required_unless_present = "command",
+            conflicts_with = "command"
+        )]
+        scanner: Option<String>,
+        /// After `--`: the scanner (a cant or a can) and its arguments
+        #[arg(last = true, value_name = "CANT")]
+        command: Vec<String>,
     },
     /// Print a cant's manifest, e.g. to customize it:
     /// `cant show git > ~/.config/cantainer/cants/git.toml`
@@ -493,6 +529,23 @@ fn main() -> ExitCode {
         }),
         Command::X(args) => x(args, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
+        Command::Scan {
+            approve_if_within,
+            offline,
+            ok_exit,
+            can,
+            scanner,
+            command,
+        } => {
+            let how = ScanArgs {
+                approve_if_within,
+                offline,
+                ok_exit,
+                scanner,
+                command,
+            };
+            scan_command(&can, how, &mut out)
+        }
         Command::Approve {
             reference,
             allow_downgrade,
@@ -801,10 +854,26 @@ fn parse_allow_host(s: &str) -> Result<cant_manifest::net::UserHost, String> {
 /// Where administrators put approval policies for all users.
 const SYSTEM_APPROVE_DIR: &str = "/etc/cantainer/approve";
 
+/// Where administrators put scanner definitions for all users.
+#[cfg(target_os = "linux")]
+const SYSTEM_SCANNERS_DIR: &str = "/etc/cantainer/scanners";
+
 /// `--approve-if-within NAME`: a policy name, never a path. A policy must be in a place no
 /// cant can write (CANS.md §5); a path would let whoever writes the command line write the
 /// policy too.
 fn policy_name(s: &str) -> Result<String, String> {
+    config_name(s, "approve", "policy")
+}
+
+/// `cant scan CAN NAME`: a scanner definition's name, never a path, for the same reason: a
+/// definition decides what a scanner may see.
+fn scanner_name(s: &str) -> Result<String, String> {
+    config_name(s, "scanners", "scanner")
+}
+
+/// A name of a file in `~/.config/cantainer/DIR/` (letters, digits, `_` `.` `-`; no `.toml`),
+/// or a hint naming where to put it.
+fn config_name(s: &str, dir: &str, what: &str) -> Result<String, String> {
     let valid = |s: &str| {
         let mut chars = s.chars();
         chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
@@ -820,17 +889,29 @@ fn policy_name(s: &str) -> Result<String, String> {
         .filter(|f| valid(f))
         .unwrap_or("NAME");
     Err(format!(
-        "takes a policy name, not a file: put the policy in \
-         ~/.config/cantainer/approve/{stem}.toml and pass {stem}"
+        "takes a {what} name, not a file: put the {what} in \
+         ~/.config/cantainer/{dir}/{stem}.toml and pass {stem}"
     ))
 }
 
 /// The file of the approval policy `name`: in `config` (the user's configuration directory,
 /// a protected path) or else in `system`.
 fn find_within(name: &str, config: &Path, system: &Path) -> Result<PathBuf, String> {
+    find_named(name, "approve", "approval policy", config, system)
+}
+
+/// `config/cantainer/DIR/NAME.toml`, else `system/NAME.toml`.
+fn find_named(
+    name: &str,
+    dir: &str,
+    what: &str,
+    config: &Path,
+    system: &Path,
+) -> Result<PathBuf, String> {
     let places = [
         config
-            .join("cantainer/approve")
+            .join("cantainer")
+            .join(dir)
             .join(format!("{name}.toml")),
         system.join(format!("{name}.toml")),
     ];
@@ -838,7 +919,7 @@ fn find_within(name: &str, config: &Path, system: &Path) -> Result<PathBuf, Stri
         return Ok(file.clone());
     }
     Err(format!(
-        "no approval policy named {name} (looked for {} and {})",
+        "no {what} named {name} (looked for {} and {})",
         places[0].display(),
         places[1].display()
     ))
@@ -1891,6 +1972,333 @@ fn rm_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new("cans are stored on Linux only"))
 }
 
+/// `cant scan`'s options, besides the can.
+#[derive(Debug)]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "cans run on Linux only")
+)]
+struct ScanArgs {
+    approve_if_within: Option<String>,
+    offline: bool,
+    ok_exit: Vec<i32>,
+    scanner: Option<String>,
+    command: Vec<String>,
+}
+
+/// The exit status of a scan that didn't produce a report.
+#[cfg(target_os = "linux")]
+const EXIT_SCAN_FAILED: u8 = 1;
+
+/// A scan that failed: nothing is stored, and it never reads as clean.
+#[cfg(target_os = "linux")]
+fn scan_failed(why: impl std::fmt::Display) -> Failure {
+    Failure {
+        message: format!("the scan failed: {why}; nothing stored"),
+        code: EXIT_SCAN_FAILED,
+    }
+}
+
+/// The can `cant scan` scans: a can directory, a registry reference or a short name, opened as
+/// `cant run` opens it (digest and signature checked, pulled if missing and allowed). A cant
+/// that runs the system's files is refused: it has no fixed contents a report could be about.
+#[cfg(target_os = "linux")]
+fn scanned_can(
+    name: &str,
+    home: &Path,
+    fetch: Fetch,
+) -> Result<(String, cant_pack::install::Installed), Failure> {
+    if can_layout(name).is_some() {
+        let can = cant_pack::install::install(Path::new(name), &data_dir(home))
+            .map_err(|e| Failure::new(format!("{name} can't be used: {e}")))?;
+        return Ok((name.to_string(), can));
+    }
+    let not_a_can = || {
+        Failure::new(format!(
+            "{name} isn't a can: cant scan takes a published can (HOST/NAME:TAG, or a short \
+             name such as server-memory) or a can directory; a cant that runs this system's \
+             files has no fixed contents to scan"
+        ))
+    };
+    let reference = if cant_registry::is_reference(name) {
+        name.to_string()
+    } else if Catalog::standard(home).find(name).is_ok() {
+        return Err(not_a_can());
+    } else {
+        canx::resolve(name).map_err(|_| not_a_can())?
+    };
+    let can = installed_or_pulled(&reference, home, fetch)?;
+    Ok((reference, can))
+}
+
+/// What the record says about a program a scan ran: as given, its manifest's name and
+/// version, its digest (a can's, or its program's), and how far its network reaches.
+#[cfg(target_os = "linux")]
+fn tool_facts(run: &str, fetch: Fetch) -> Result<serde_json::Value, Failure> {
+    let (found, _ctx, plan, _) = prepare(run, &[], &[], (&[], false), fetch)?;
+    let digest = match &found.source {
+        catalog::Source::Can(_, digest) => digest.clone(),
+        _ => cant_store::Digest::of_file(&plan.entrypoint)
+            .map_err(|e| Failure::new(format!("{}: {e}", plan.entrypoint.display())))?
+            .to_string(),
+    };
+    Ok(serde_json::json!({
+        "run": run,
+        "name": found.manifest.name,
+        "version": found.manifest.version,
+        "digest": digest,
+        "network": netinfo::describe(&plan.effective, None, false),
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn scan_command(can: &str, how: ScanArgs, out: &mut String) -> Result<ExitCode, Failure> {
+    use scan::{Definition, Places};
+
+    let home = home_dir()?;
+    let home = std::fs::canonicalize(&home).unwrap_or(home);
+    // The definition first, so a misspelt name fails before anything is pulled.
+    let (label, definition, here, about) = match &how.scanner {
+        Some(name) => {
+            let config = cant_policy::Xdg::from_env(&home).config;
+            let file = find_named(
+                name,
+                "scanners",
+                "scanner definition",
+                &config,
+                Path::new(SYSTEM_SCANNERS_DIR),
+            )
+            .map_err(Failure::new)?;
+            let text = std::fs::read_to_string(&file)
+                .map_err(|e| Failure::new(format!("{}: {e}", file.display())))?;
+            let definition = Definition::parse(&text, true)
+                .map_err(|e| Failure::new(format!("{}: {e}", file.display())))?;
+            let here = file
+                .parent()
+                .map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.to_path_buf()));
+            let about = serde_json::json!({
+                "name": name,
+                "file": file,
+                "sha256": cant_store::Digest::of_bytes(text.as_bytes()).to_string(),
+            });
+            (name.clone(), definition, here, about)
+        }
+        None => {
+            let definition =
+                Definition::ad_hoc(&how.command, &how.ok_exit).map_err(Failure::new)?;
+            let about = serde_json::json!({ "name": null, "command": how.command });
+            ("adhoc".to_string(), definition, None, about)
+        }
+    };
+    let fetch = if how.offline {
+        Fetch::Offline
+    } else {
+        Fetch::Missing
+    };
+
+    // Held until the report is stored: `cant gc` can't remove the can underneath the scan.
+    let _store_lock = cant_pack::gc::lock_store_shared(&data_dir(&home));
+    let (shown, can) = scanned_can(can, &home, fetch)?;
+    cant_pack::gc::touch_used(&can.dir);
+    // The scanner and converter, resolved (pulled if needed) for the record; each then runs as
+    // a child `cant run`, which checks and approves it as any run does.
+    let scanner = tool_facts(&definition.run, fetch)?;
+    let converter = match &definition.convert {
+        Some(c) => Some(tool_facts(&c.run, fetch)?),
+        None => None,
+    };
+
+    let out_dir = if definition.uses_out() {
+        Some(scan::out_dir().map_err(Failure::new)?)
+    } else {
+        None
+    };
+    let places = Places {
+        root: can.root.clone(),
+        sbom: can.dir.join("sbom.json"),
+        out_dir: out_dir.clone(),
+        here,
+    };
+    let result = run_scan(&definition, &places, &how);
+    if let Some(dir) = &out_dir {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    let done = result?;
+
+    let summary = scan::check_sarif(&done.sarif).map_err(scan_failed)?;
+    let record = serde_json::json!({
+        "record_version": 1,
+        "can": {
+            "reference": shown,
+            "name": can.manifest.name,
+            "version": can.manifest.version,
+            "digest": can.digest.to_string(),
+        },
+        "definition": about,
+        "scanner": {
+            "tool": scanner,
+            "args": done.scanner.args,
+            "grants": done.scanner.grants,
+            "exit": done.exit,
+        },
+        "converter": converter.map(|tool| serde_json::json!({
+            "tool": tool,
+            "args": done.converter.as_ref().map(|c| c.args.clone()),
+        })),
+        "started": scan::iso(done.started),
+        "finished": scan::iso(done.finished),
+        "tools": summary.tools,
+        "results": summary.results,
+        "levels": summary.levels,
+        "security_severity": summary.severities,
+    });
+    let stored = scan::store(
+        &can.dir.join("reports"),
+        &label,
+        done.started,
+        &done.sarif,
+        &record,
+    )
+    .map_err(Failure::new)?;
+    // The scanner as its manifest names it: what a SARIF log says of its tool is up to the
+    // tool (gitleaks 8.30 writes "v8.0.0"), and stays in the record.
+    let named = |tool: &serde_json::Value| {
+        format!(
+            "{} {}",
+            tool["name"].as_str().unwrap_or_default(),
+            tool["version"].as_str().unwrap_or_default()
+        )
+    };
+    let mut with = named(&record["scanner"]["tool"]);
+    if !record["converter"].is_null() {
+        with = format!(
+            "{with}, converted by {}",
+            named(&record["converter"]["tool"])
+        );
+    }
+    outln!(
+        out,
+        "{} {} ({}), scanned with {with}: {}",
+        can.manifest.name,
+        can.manifest.version,
+        can.digest,
+        summary.line()
+    );
+    outln!(
+        out,
+        "report: {}",
+        display_path(&stored.with_extension("sarif"), &home)
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What a finished scan produced.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+struct ScanRun {
+    sarif: Vec<u8>,
+    scanner: scan::Expanded,
+    converter: Option<scan::Expanded>,
+    exit: i32,
+    started: i64,
+    finished: i64,
+}
+
+/// Runs the scanner (and its converter) as child `cant run`s and returns the SARIF they made,
+/// not yet checked.
+#[cfg(target_os = "linux")]
+fn run_scan(
+    definition: &scan::Definition,
+    places: &scan::Places,
+    how: &ScanArgs,
+) -> Result<ScanRun, Failure> {
+    let exe = std::env::current_exe()
+        .map_err(|e| Failure::new(format!("cannot find the cant executable: {e}")))?;
+    let mut options = Vec::new();
+    if how.offline {
+        options.push("--offline".to_string());
+    }
+    if let Some(name) = &how.approve_if_within {
+        options.extend(["--approve-if-within".to_string(), name.clone()]);
+    }
+    let scanner = scan::expand(&definition.args, places).map_err(Failure::new)?;
+    let started = scan::now();
+    let to_file = places.out_dir.is_some();
+    let (code, stdout) = scan::ChildRun {
+        exe: &exe,
+        options: &options,
+        grants: &scanner.grants,
+        run: &definition.run,
+        args: &scanner.args,
+    }
+    .run(None, !to_file)
+    .map_err(scan_failed)?;
+    let exit = finished(&definition.run, code, &definition.ok_exit)?;
+    let mut output = match &places.out_dir {
+        Some(dir) => {
+            let file = dir.join("report.sarif");
+            let f = std::fs::File::open(&file).map_err(|e| {
+                scan_failed(format!(
+                    "{} wrote no report to {{out}} ({e})",
+                    definition.run
+                ))
+            })?;
+            scan::read_capped(f, scan::MAX_REPORT).map_err(scan_failed)?
+        }
+        None => stdout,
+    };
+    let converter = match &definition.convert {
+        Some(step) => {
+            let expanded = scan::expand(&step.args, places).map_err(Failure::new)?;
+            let (code, converted) = scan::ChildRun {
+                exe: &exe,
+                options: &options,
+                grants: &expanded.grants,
+                run: &step.run,
+                args: &expanded.args,
+            }
+            .run(Some(output), true)
+            .map_err(scan_failed)?;
+            finished(&step.run, code, &[0])?;
+            output = converted;
+            Some(expanded)
+        }
+        None => None,
+    };
+    Ok(ScanRun {
+        sarif: output,
+        scanner,
+        converter,
+        exit,
+        started,
+        finished: scan::now(),
+    })
+}
+
+/// A child's exit code, if it means the program finished its work.
+#[cfg(target_os = "linux")]
+fn finished(run: &str, code: Option<i32>, ok: &[i32]) -> Result<i32, Failure> {
+    match code {
+        Some(c) if ok.contains(&c) => Ok(c),
+        Some(c) if c == i32::from(EXIT_CANT) => Err(scan_failed(format!(
+            "cant didn't run {run} (its message is above)"
+        ))),
+        Some(c) => {
+            let ok: Vec<String> = ok.iter().map(ToString::to_string).collect();
+            Err(scan_failed(format!(
+                "{run} exited with {c} (a finished scan exits with {})",
+                ok.join(" or ")
+            )))
+        }
+        None => Err(scan_failed(format!("{run} was killed by a signal"))),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scan_command(_can: &str, _how: ScanArgs, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans run on Linux only"))
+}
+
 /// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
 fn can_preset(home: &Path, digest: &str) -> Option<String> {
     let path = data_dir(home)
@@ -2658,6 +3066,74 @@ mod tests {
         let c =
             CanxCli::try_parse_from(["canx", "--approve-if-within", "agent", "x"]).expect("parse");
         assert_eq!(c.x.opts.approve_if_within.as_deref(), Some("agent"));
+    }
+
+    #[test]
+    fn scanner_definitions_are_names_found_like_policies() {
+        assert_eq!(scanner_name("gitleaks"), Ok("gitleaks".to_string()));
+        assert_eq!(
+            scanner_name("./gitleaks.toml"),
+            Err("takes a scanner name, not a file: put the scanner in \
+                 ~/.config/cantainer/scanners/gitleaks.toml and pass gitleaks"
+                .to_string())
+        );
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = dir.path().join("config");
+        let system = dir.path().join("system");
+        let e =
+            find_named("gl", "scanners", "scanner definition", &config, &system).expect_err("none");
+        assert!(
+            e.starts_with("no scanner definition named gl (looked for "),
+            "{e}"
+        );
+        let file = config.join("cantainer/scanners/gl.toml");
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&file, "run = \"x\"\n").expect("write");
+        assert_eq!(
+            find_named("gl", "scanners", "scanner definition", &config, &system),
+            Ok(file)
+        );
+        // `cant scan`'s two forms, and what clap refuses.
+        let Command::Scan {
+            scanner, command, ..
+        } = Cli::try_parse_from(["cant", "scan", "x.can", "gl"])
+            .expect("parse")
+            .command
+        else {
+            panic!("not scan");
+        };
+        assert_eq!((scanner.as_deref(), command.len()), (Some("gl"), 0));
+        let Command::Scan {
+            scanner,
+            command,
+            ok_exit,
+            ..
+        } = Cli::try_parse_from([
+            "cant",
+            "scan",
+            "--ok-exit",
+            "1",
+            "x.can",
+            "--",
+            "s",
+            "{root}",
+        ])
+        .expect("parse")
+        .command
+        else {
+            panic!("not scan");
+        };
+        assert_eq!(
+            (scanner, command, ok_exit),
+            (None, vec!["s".into(), "{root}".into()], vec![1])
+        );
+        for bad in [
+            &["cant", "scan", "x.can"][..],
+            &["cant", "scan", "x.can", "gl", "--", "s"],
+            &["cant", "scan", "--ok-exit", "1", "x.can", "gl"],
+        ] {
+            assert!(Cli::try_parse_from(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

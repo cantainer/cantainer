@@ -122,6 +122,7 @@ nav:
       - Sandboxing a command-line tool: guides/write-a-manifest.md
       - Pipes, exit codes and the terminal: guides/pipelines.md
       - Using cans: guides/using-cans.md
+      - Scanning a can: guides/scan-a-can.md
       - CI and containers: guides/ci-and-containers.md
   - MCP servers: mcp/index.md
   - AI agents: agents/index.md
@@ -131,6 +132,7 @@ nav:
       - Manifest: reference/manifest.md
       - Canfile: reference/canfile.md
       - Can format: reference/can-format.md
+      - Scanner definitions: reference/scanners.md
       - Environment, files, exit codes: reference/environment.md
   - Security: security/index.md
   - Architecture: architecture/index.md

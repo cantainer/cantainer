@@ -541,6 +541,42 @@ Rejected:
 - A fallback pin to the baseline variant where the program can't start itself: it runs, but
   several times slower, without saying so.
 
+### Can reports: `cant scan` (2026-12-15, Phase 7.1)
+
+A can carries the results of checks run on its exact contents (PLAN-MCP-CANS.md Phase 7). 7.1
+runs a scanner on an installed can and keeps its report. The maintainer asked for **any
+scanner, through adapters per scanner**: `cant` knows none.
+
+- **Scanner definitions are the adapters.** `~/.config/cantainer/scanners/NAME.toml` (then
+  `/etc/cantainer/scanners/`), named, never a path (like `--approve-if-within`): `run` (a cant
+  or can), `args` with placeholders, `ok_exit`, and an optional `[convert]` cant that turns the
+  scanner's output into SARIF on stdin/stdout. Placeholders are the only grants a scan adds:
+  `{root}` and `{sbom}` read, `{out}` a fresh private directory read-write, `{here}` the
+  definition's directory read. Network, caches and environment are the scanner's own manifest:
+  its reach is in its label, approved like any can's. `cant scan CAN -- CANT ARGS` is the same
+  without a file.
+- **The scanner runs as a child `cant run`** (`std::env::current_exe`, as the supervisor does),
+  so Landlock, seccomp, allow lists, approval and attenuation apply unchanged; `cant scan`
+  itself only resolves, expands, reads and stores. Scanner output is read with a 64 MiB cap.
+- **SARIF 2.1.0 or nothing.** The output must parse as SARIF (version, runs, driver names,
+  known levels); anything else, an exit code outside `ok_exit`, a signal, or `cant` refusing to
+  start the scanner (125) is a failed scan: exit 1, nothing stored. A failed scan never reads
+  as clean.
+- **Reports live under the can's digest**, `<data>/cans/<digest>/reports/TIME-NAME.{sarif,json}`
+  (the record is written last, both atomically): only unsandboxed `cant` writes the store, a new
+  version starts with no reports, and `cant gc` removes them with the can. The store's shared
+  lock is held for the whole scan.
+
+Proven with gitleaks (SARIF, published as `ghcr.io/cantainer/gitleaks`) and GuardDog 3.2 (JSON
+only, through the built-in `jq` and a filter beside the definition).
+
+Rejected: built-in knowledge of particular scanners (formats, flags; it would tie `cant` to
+their releases); running scanners outside the sandbox (they parse untrusted code); a separate
+reports store keyed by digest (two things for `gc` to keep in step); accepting JSON or text
+reports as they are (no way to tell a clean scan from a broken one); `{root}` for the converter
+(it should see the scanner's output, nothing else). Running an MCP server live for scanners that
+need it is left to 7.6.
+
 ### Debian security updates (2026-12-15)
 
 `cant build --lock` reads the main archive (`debian`) of snapshot.debian.org, which takes
@@ -983,3 +1019,4 @@ backend), ruzstd.
 | Can format, packing, installing | `crates/cant-pack/src/{tree,layout,pack,install}.rs` |
 | Push and pull | `crates/cant-registry/src/lib.rs` |
 | CLI | `crates/cantainer/src/main.rs` |
+| `cant scan`: definitions, SARIF checks, reports | `crates/cantainer/src/scan.rs` |

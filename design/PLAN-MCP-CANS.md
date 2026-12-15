@@ -573,11 +573,21 @@ grype, trivy, semgrep, CodeQL, mcp-scanner). `cant` stays neutral: it runs scann
 shows their reports, and lets a policy require them; it ships no scanner and no scanner rules.
 Propose each step's plan before building it.
 
-- [ ] 7.1 **`cant scan CAN -- SCANNER ARGS...`**: runs the scanner as a cant with read-only
-  access to the can's installed files (the bytes that run; `{}` in the arguments is that tree),
-  no network, nothing else. Captures SARIF (stdout or a named file), checks it parses, stores it
-  next to the can, keyed by the can's digest, with the scanner's name, version and the time.
-  Scanning untrusted code is a sandbox's job, so the scanner is confined too.
+- [x] 7.1 **`cant scan CAN SCANNER`** (and `cant scan CAN -- SCANNER ARGS...`): runs the scanner
+  as a cant with read-only access to the can's installed files (the bytes that run), and
+  otherwise only what its own manifest grants. Captures SARIF, checks it parses, stores it next
+  to the can, keyed by the can's digest, with a record (scanner name, version, digest, network,
+  arguments, grants, exit code, times, counts). Scanning untrusted code is a sandbox's job, so
+  the scanner is confined too.
+  Done 2026-12-15 (ARCHITECTURE.md "Can reports: `cant scan`"): any scanner, through scanner
+  definitions (the maintainer's "adapters per scanner"): placeholders `{root}`, `{sbom}`,
+  `{out}`, `{here}` are the only grants, and a `[convert]` cant turns other formats into SARIF.
+  Proven with gitleaks (SARIF to `{out}`; published as a can, cantainer/cans `recipes/gitleaks`,
+  `scanners/gitleaks.toml`) and GuardDog (JSON through the built-in `jq`, built and run as a can
+  in the VM). GuardDog isn't published yet: its dependency pygit2 is GPL-2.0 (linking
+  exception) but its wheel's metadata names no license, so `cant build` pins no source pointer
+  for it. Next: read a wheel's license file (`.dist-info/licenses/`, `COPYING`) when its
+  metadata names none, then the GuardDog recipe (kept aside, with its definition and jq filter).
 - [ ] 7.2 **`cant inspect` shows reports**: one line each (`osv-scanner 2.x, 2026-12-10: 0 high,
   2 medium`); `--json` for tools.
 - [x] 7.3 **Known vulnerabilities of every can's SBOM** in the cans CI: known vulnerabilities in
