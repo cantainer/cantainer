@@ -94,6 +94,9 @@
         <loc>https://cantainer.github.io/cantainer/latest/guides/pipelines/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/guides/scan-a-can/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/guides/using-cans/</loc>
       </url>
       <url>
@@ -175,6 +178,9 @@
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-run/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-scan/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-setup-apparmor/</loc>
       </url>
       <url>
@@ -197,6 +203,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/manifest/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/scanners/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/releases/</loc>
