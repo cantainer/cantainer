@@ -27,13 +27,17 @@ git fetch --quiet origin main --tags
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "main is not in sync with origin/main"
 git rev-parse -q --verify "refs/tags/v$new" >/dev/null && die "tag v$new already exists"
 
-# CI (all targets, arm64 tests, sandbox tests) must have passed on exactly this commit.
+# CI (all targets, arm64 tests, sandbox tests) must have passed on exactly this commit. When it
+# has, clippy and the tests aren't run again here: the bump below changes only version numbers,
+# `cargo publish --dry-run` still builds every crate, and the tag's verify job runs them all.
+ci_passed=
 if [ -z "${RELEASE_SKIP_CI_CHECK:-}" ]; then
   command -v gh >/dev/null || die "gh is needed to check CI (or set RELEASE_SKIP_CI_CHECK=1)"
   ci="$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 \
     --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null || true)"
   [ "$ci" = "completed success" ] \
     || die "CI has not passed on HEAD (${ci:-no run found}); wait for it or fix it"
+  ci_passed=1
 fi
 
 # The workspace version is the first `version = "..."` line, in [workspace.package].
@@ -64,8 +68,12 @@ perl -pi -e "s|^\[Unreleased\]: .*\$|[Unreleased]: $repo_url/compare/v$new...HEA
 
 # --- Checks ----------------------------------------------------------------------------------
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --quiet -- -D warnings
-cargo test --workspace --quiet
+if [ -n "$ci_passed" ]; then
+  echo "release: CI passed on this commit; clippy and tests not run again"
+else
+  cargo clippy --workspace --all-targets --quiet -- -D warnings
+  cargo test --workspace --quiet
+fi
 cargo publish --dry-run --workspace --quiet --allow-dirty   # the bump is committed below
 
 # --- Commit and tag --------------------------------------------------------------------------

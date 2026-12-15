@@ -2,7 +2,7 @@ name: release
 
 # Started by pushing a version tag made by dev/release.sh. See design/RELEASING.md.
 #
-#   verify  ─┐
+#   verify  ─┐   (at the same time: the builds don't wait for verify, publish waits for both)
 #   build   ─┴─> publish (environment `release`: waits for approval)
 #                  crates.io -> GitHub release -> image -> APT/RPM repos -> Homebrew tap -> AUR
 #                  -> npm -> PyPI
@@ -40,6 +40,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup show
+      # main's compiled dependencies, from ci.yml's test job (shared-key `test`): restored only,
+      # never saved from a tag, so a release builds what CI built and can't change the cache.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test
+          save-if: false
       - name: Tag, version and changelog agree
         id: version
         run: |
@@ -67,8 +73,8 @@ jobs:
       - name: Documentation (dev/docs.sh check)
         run: dev/docs.sh check
 
+  # Not after verify: it runs at the same time, and publish needs both.
   build:
-    needs: verify
     strategy:
       matrix:
         include:
@@ -78,9 +84,11 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     env:
-      VERSION: ${{ needs.verify.outputs.version }}
       TARGET: ${{ matrix.target }}
     steps:
+      # The tag's version (v0.0.41 -> 0.0.41); verify checks that it is the crates' before
+      # anything is published.
+      - run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

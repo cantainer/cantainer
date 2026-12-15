@@ -14,15 +14,19 @@ builds and publishes everything after a maintainer approves.
    ```
 
    This bumps the workspace version and the internal `=X.Y.Z` pins, turns `[Unreleased]` into
-   `[0.0.2] - <today>`, runs fmt, clippy, the tests and `cargo publish --dry-run`, then commits
-   `Release 0.0.2` and creates the annotated tag `v0.0.2`. It pushes nothing.
+   `[0.0.2] - <today>`, runs fmt and `cargo publish --dry-run`, then commits `Release 0.0.2` and
+   creates the annotated tag `v0.0.2`. It pushes nothing. It first checks with `gh` that CI
+   passed on exactly this commit (run it where `gh` is logged in: `env -u GITHUB_TOKEN
+   dev/release.sh X.Y.Z` in the dev container or on the Mac); then it doesn't run clippy and
+   the tests again, since the bump changes only version numbers and the tag's `verify` job runs
+   them. With `RELEASE_SKIP_CI_CHECK=1` (no `gh`) it runs clippy and the tests itself.
 3. Review the commit (`git show`), then push both:
 
    ```sh
    git push origin main v0.0.2
    ```
 
-4. The **release** workflow starts. `verify` and `build` run on their own. `publish` waits for
+4. The **release** workflow starts. `verify` and `build` run on their own, at the same time. `publish` waits for
    approval: open the run under Actions and click **Review deployments → release → Approve**.
    Check that `verify` and `build` are green first.
 
@@ -30,8 +34,8 @@ builds and publishes everything after a maintainer approves.
 
 | Job | What | Notes |
 |---|---|---|
-| `verify` | tag = crate version, tag is on `main`, changelog section exists, fmt, clippy, tests, `cargo publish --dry-run` | |
-| `build` | static musl binaries for x86_64 (`ubuntu-latest`) and aarch64 (`ubuntu-24.04-arm`), checks they are static and print the right version, runs the sandbox tests against them, packs `cant-vX-TARGET.tar.gz` | `packaging/tarball.sh` |
+| `verify` | tag = crate version, tag is on `main`, changelog section exists, fmt, clippy, tests, `cargo publish --dry-run` | restores main's compiled dependencies from ci.yml's `test` job (`shared-key: test`), never saves |
+| `build` | (alongside `verify`, not after it) static musl binaries for x86_64 (`ubuntu-latest`) and aarch64 (`ubuntu-24.04-arm`), checks they are static and print the right version, runs the sandbox tests against them, packs `cant-vX-TARGET.tar.gz` | `packaging/tarball.sh` |
 | `publish` | environment `release`, after approval | steps below, in order |
 
 `publish` steps:
