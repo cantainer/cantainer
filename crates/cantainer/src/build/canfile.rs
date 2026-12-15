@@ -67,6 +67,25 @@ impl Base {
             self.snapshot
         )
     }
+
+    /// The suite's security updates (`trixie-security`), which Debian's main archive only takes
+    /// at point releases; None for suites that have none (sid, unstable, experimental).
+    pub fn security_suite(&self) -> Option<String> {
+        (!matches!(
+            self.suite.as_str(),
+            "sid" | "unstable" | "experimental" | "rc-buggy"
+        ))
+        .then(|| format!("{}-security", self.suite))
+    }
+
+    /// A file of the security archive at the same snapshot time.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // used by the Linux-only builder
+    pub fn security_url(&self, rel: &str) -> String {
+        format!(
+            "https://snapshot.debian.org/archive/debian-security/{}/{rel}",
+            self.snapshot
+        )
+    }
 }
 
 // ---- The file, as written ---------------------------------------------------------------------
@@ -1336,6 +1355,13 @@ mcp = true
             b.url("dists/trixie/InRelease"),
             "https://snapshot.debian.org/archive/debian/20261101T000000Z/dists/trixie/InRelease"
         );
+        assert_eq!(b.security_suite().as_deref(), Some("trixie-security"));
+        assert_eq!(
+            b.security_url("dists/trixie-security/InRelease"),
+            "https://snapshot.debian.org/archive/debian-security/20261101T000000Z/dists/trixie-security/InRelease"
+        );
+        let sid = Base::parse("debian:sid@20261101T000000Z").expect("sid");
+        assert_eq!(sid.security_suite(), None);
         for bad in [
             "trixie@20261101T000000Z",
             "debian:trixie",

@@ -541,6 +541,33 @@ Rejected:
 - A fallback pin to the baseline variant where the program can't start itself: it runs, but
   several times slower, without saying so.
 
+### Debian security updates (2026-12-15)
+
+`cant build --lock` reads the main archive (`debian`) of snapshot.debian.org, which takes
+Debian's security fixes only at point releases, about every two months. The first OSV reports of
+the public cans (cantainer/cans#11) showed what that costs: after the weekly bump to the
+2026-12-15 snapshot, every Debian-based can still had 9 glibc advisories fixed in
+`2.41-12+deb13u6` (DSA-6693-1), and qwen3-0.6b 8 more (openssl 3.5.10, libzstd).
+
+`--lock` now also reads `<suite>-security` from `archive/debian-security` at the same snapshot
+time and takes a package from there when its version is newer (Debian's version order,
+`dpkg --compare-versions`); its source package comes from that archive's `Sources`. The
+security archive's `Contents` is empty, so library names are still looked up in the main
+archive's, then resolved to whichever version is newer. Suites without security support (`sid`,
+`unstable`, `experimental`) read the main archive only; a suite that should have one and
+doesn't serve it is an error, never a silent fallback. The pins carry the security archive's
+URL, so builds need nothing new and an older `cant` builds a relocked Canfile.
+
+Index files are fetched by hash (`dists/<suite>/main/…/by-hash/SHA256/<sha>`) where `InRelease`
+says `Acquire-By-Hash: yes`, as apt does: snapshot.debian.org served
+trixie-security's arm64 `Packages.xz` from a different moment than its `InRelease` at the same
+time, so the plain path failed the hash check.
+
+Rejected: a separate base (`debian-security:…`) or opt-in Canfile field (every recipe wants the
+fixes; one more thing to forget); `proposed-updates` (not yet released by Debian);
+taking the security version whenever it exists (after a point release the main archive's can be
+newer).
+
 ### License files in another package (2026-12-14, #135)
 
 A Debian package's license statement is its `usr/share/doc/<package>/copyright`, shipped in the

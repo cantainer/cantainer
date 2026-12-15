@@ -220,6 +220,66 @@ fn debian_mirror() -> Option<String> {
                 ));
             }
             std::fs::write(dir.join("dists/trixie/InRelease"), release).expect("write");
+
+            // The security archive (`<mirror>/security`, CANT_BUILD_DEBIAN_SECURITY_MIRROR): an
+            // update of libc's package, which the lock takes, and an older fx-docs, which it
+            // doesn't. Its `Contents` is empty, as Debian's is. Its indexes are served only by
+            // hash (`Acquire-By-Hash`).
+            let sec = dir.join("security");
+            let sec_pool = sec.join("pool/updates");
+            std::fs::create_dir_all(&sec_pool).expect("mkdir");
+            let mut index = String::new();
+            let mut sources = String::new();
+            for (name, version) in [
+                (find("libc-so-6"), "1.0-1+deb13u1"),
+                (
+                    find("libgcc-s-so-1").map(|_| "fx-docs".to_string()),
+                    "0.9-1",
+                ),
+            ] {
+                let Some(name) = name else { continue };
+                let deb = std::fs::read(pool.join(format!("{name}.deb"))).expect("read");
+                std::fs::write(sec_pool.join(format!("{name}.deb")), &deb).expect("write");
+                index.push_str(&format!(
+                    "Package: {name}\nVersion: {version}\nFilename: pool/updates/{name}.deb\n\
+                     SHA256: {}\n\n",
+                    cant_store::Digest::of_bytes(&deb).hex()
+                ));
+                let dsc = format!("Source: {name}\nVersion: {version}\n");
+                std::fs::write(sec_pool.join(format!("{name}_{version}.dsc")), &dsc)
+                    .expect("write");
+                sources.push_str(&format!(
+                    "Package: {name}\nVersion: {version}\nDirectory: pool/updates\n\
+                     Checksums-Sha256:\n {} {} {name}_{version}.dsc\n\n",
+                    cant_store::Digest::of_bytes(dsc.as_bytes()).hex(),
+                    dsc.len()
+                ));
+            }
+            let dists = sec.join("dists/trixie-security/main");
+            let packages_xz = xz(index.as_bytes());
+            let sources_xz = xz(sources.as_bytes());
+            let by_hash = |dir: PathBuf, data: &[u8]| {
+                let d = dir.join("by-hash/SHA256");
+                std::fs::create_dir_all(&d).expect("mkdir");
+                std::fs::write(d.join(cant_store::Digest::of_bytes(data).hex()), data)
+                    .expect("write");
+            };
+            by_hash(dists.join("source"), &sources_xz);
+            let mut release = format!(
+                "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\nOrigin: Fixture\n\
+                 Acquire-By-Hash: yes\nSHA256:\n {} {} main/source/Sources.xz\n",
+                cant_store::Digest::of_bytes(&sources_xz).hex(),
+                sources_xz.len()
+            );
+            for a in ["amd64", "arm64"] {
+                by_hash(dists.join(format!("binary-{a}")), &packages_xz);
+                release.push_str(&format!(
+                    " {} {} main/binary-{a}/Packages.xz\n",
+                    cant_store::Digest::of_bytes(&packages_xz).hex(),
+                    packages_xz.len()
+                ));
+            }
+            std::fs::write(sec.join("dists/trixie-security/InRelease"), release).expect("write");
             Some(format!("file://{}", dir.display()))
         })
         .clone()
@@ -331,6 +391,10 @@ impl Fixture {
         if !self.online
             && let Some(mirror) = debian_mirror()
         {
+            c.env(
+                "CANT_BUILD_DEBIAN_SECURITY_MIRROR",
+                format!("{mirror}/security"),
+            );
             c.env("CANT_BUILD_DEBIAN_MIRROR", mirror);
         }
         // Under `cargo llvm-cov`, keep the coverage of the `cant` processes too.
@@ -571,6 +635,18 @@ fn a_binary_can_is_locked_built_stripped_and_runs() {
         dynamic,
         "{sbom}"
     );
+    // libc's package from the security archive, whose version is newer, with its source.
+    assert_eq!(
+        lock.contains("version = \"1.0-1+deb13u1\""),
+        dynamic,
+        "{lock}"
+    );
+    assert_eq!(
+        lock.contains("/security/pool/updates/fx-") && lock.contains("_1.0-1+deb13u1\".files]]"),
+        dynamic,
+        "{lock}"
+    );
+    assert_eq!(sbom.contains("_1.0-1+deb13u1.dsc\""), dynamic, "{sbom}");
     // A package whose documentation directory is another's of the same source (libgcc-s1's is
     // gcc-14-base's in Debian): that package is pinned for its copyright file, which ships and
     // is the linking package's license file. One of another source isn't followed, and the

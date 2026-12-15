@@ -193,7 +193,7 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.program_source]` | `url` (with the version filled in) and `sha256` of `source_url`, when one is given. |
 | `[lock.npm."<path>"]` | One table per package in the tree, keyed by its `node_modules/…` path: `version`, `resolved` (https only), `integrity` (sha512 only), `license`, `source` for a copyleft package (its tarball's `url` and `sha256`, which the SBOM points to; not passed to npm), and what `npm ci` needs to rebuild the tree, spelled as npm spells them: `dependencies`, `optionalDependencies`, `peerDependencies`, `peerDependenciesMeta`, `optional`, `peer`, `os`, `cpu`, `bin`. Dependency maps are written as sub-tables (`[lock.npm."node_modules/x".dependencies]`). Keys outside `node_modules`, links and non-https sources are refused. |
 | `[lock.pypi.<arch>."<name>"]` | One table per wheel of the tree, per architecture (native wheels differ): `version`, `url` (https only), `sha256`, `license` (the package's SPDX expression, when it gives one). Wheels only, never source distributions. A copyleft wheel also has `source`: its source distribution on PyPI (`url`, `sha256`, checked against what PyPI lists), or the wheel itself when it is pure Python and PyPI has none; the SBOM points to it. A compiled copyleft wheel without a source distribution can't be locked. |
-| `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org), `sha256`, and `source`, its source package as `<name>_<version>`. None for a static program. See §4.4. |
+| `[lock.libs.<arch>.<package>]` | The Debian packages of the program's system libraries: `version`, `url` (on snapshot.debian.org: the main archive, or the security archive for an update), `sha256`, and `source`, its source package as `<name>_<version>`. None for a static program. See §4.4. |
 | `[lock.sources."<name>_<version>"]` | Where the source of each Debian source package the can ships is: `files`, a list of `url` (on the same snapshot) and `sha256`, from the snapshot's `Sources` index. The SBOM points to them; they aren't copied into the can. |
 | `[lock.tools.<arch>.<package>]` | The same for the tools a build runs: `binutils-<triplet>` (`strip`) and its libraries. |
 | `[lock.bundled.<arch>."<name>"]` | For the `python` runtime: what python-build-standalone built this CPython from: `cpython` (its source) and each library its modules link (from `python/PYTHON.json` in the release's full archive), with `version`, `url`, `sha256` and `license` as its `pythonbuild/downloads.json` pins them at the release's tag. The SBOM lists the libraries inside the `cpython` component; the URLs are where their sources are. |
@@ -221,6 +221,14 @@ same wherever it's built:
    program ships itself, found where its `RUNPATH` points inside the unpacked source
    (`$ORIGIN/../lib`), needs no package. Those packages are `[lock.libs.<arch>]`. The program must be an ELF
    file for that architecture, so a wrong file is refused here already.
+   **Security updates** (`cant` 0.0.40): the main archive takes Debian's security fixes only at
+   point releases, about every two months, so `--lock` also reads the suite's security archive
+   (`trixie-security`, from `snapshot.debian.org/archive/debian-security` at the same time) and
+   pins a package from there when its version is newer; its source package comes from there
+   too. Files are still looked up in the main archive's `Contents`. Suites without one (`sid`,
+   `unstable`, `experimental`) read the main archive only. Index files are fetched by their
+   hash where the suite offers it (`Acquire-By-Hash`), as apt does. Relock a Canfile to get the
+   updates.
 2. **A build** downloads exactly the locked packages (each checked against its SHA-256), unpacks
    them into a sysroot laid out like Debian's merged `/usr`, and `cant pack` takes the loader and
    libraries from there only. A library missing from the sysroot is an error, never looked up on

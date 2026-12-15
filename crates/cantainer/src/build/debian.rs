@@ -13,10 +13,17 @@
 //!
 //! The same mechanism pins the `strip` that builds run (`[lock.tools.<arch>]`).
 //!
+//! Security updates: the main archive takes Debian's security fixes only at point releases,
+//! about every two months, so `--lock` also reads the suite's security archive
+//! (`trixie-security`) at the same snapshot time and takes a package from there when its version
+//! is newer. File lookups stay with the main archive's `Contents` (the security archive's is
+//! empty): an update replaces a package, it doesn't move its files.
+//!
 //! Trust: the snapshot is read over HTTPS, and the indexes are checked against `InRelease`,
 //! whose PGP signature isn't verified yet (backlog). Builds check every package against the
 //! SHA-256 pinned in the lock.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
@@ -42,6 +49,96 @@ fn archive_url(base: &Base, rel: &str) -> String {
     }
 }
 
+/// The suite's security archive, as (suite, root URL), or None when there's none to read: the
+/// suite has none, or (debug builds) a test mirror stands in for the main archive and
+/// `CANT_BUILD_DEBIAN_SECURITY_MIRROR` names none.
+fn security_archive(base: &Base) -> Option<(String, String)> {
+    let suite = base.security_suite()?;
+    let root = match std::env::var("CANT_BUILD_DEBIAN_MIRROR") {
+        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => {
+            std::env::var("CANT_BUILD_DEBIAN_SECURITY_MIRROR")
+                .ok()
+                .filter(|s| !s.is_empty())?
+        }
+        _ => base.security_url(""),
+    };
+    Some((suite, root.trim_end_matches('/').to_string()))
+}
+
+/// Debian's version order (`dpkg --compare-versions`, Policy §5.6.12): epoch, then upstream
+/// version, then revision; in each, runs of non-digits compare character by character with `~`
+/// before everything (even the end) and letters before other characters, and runs of digits
+/// compare as numbers.
+fn version_cmp(a: &str, b: &str) -> Ordering {
+    fn split(v: &str) -> (u64, &str, &str) {
+        let (epoch, rest) = match v.split_once(':') {
+            Some((e, r)) => (e.parse().unwrap_or(0), r),
+            None => (0, v),
+        };
+        match rest.rsplit_once('-') {
+            Some((u, r)) => (epoch, u, r),
+            None => (epoch, rest, ""),
+        }
+    }
+    fn order(c: Option<u8>) -> i32 {
+        match c {
+            Some(b'~') => -1,
+            None => 0,
+            Some(c) if c.is_ascii_alphabetic() => i32::from(c),
+            Some(c) => i32::from(c) + 256,
+        }
+    }
+    fn part(mut a: &[u8], mut b: &[u8]) -> Ordering {
+        while !a.is_empty() || !b.is_empty() {
+            let (mut i, mut j) = (0, 0);
+            while i < a.len() && !a[i].is_ascii_digit() || j < b.len() && !b[j].is_ascii_digit() {
+                let x = a.get(i).filter(|c| !c.is_ascii_digit()).copied();
+                let y = b.get(j).filter(|c| !c.is_ascii_digit()).copied();
+                match order(x).cmp(&order(y)) {
+                    Ordering::Equal => {}
+                    o => return o,
+                }
+                i += usize::from(x.is_some());
+                j += usize::from(y.is_some());
+            }
+            (a, b) = (&a[i..], &b[j..]);
+            let da = a.iter().take_while(|c| c.is_ascii_digit()).count();
+            let db = b.iter().take_while(|c| c.is_ascii_digit()).count();
+            let num = |d: &[u8]| {
+                let d = &d[d.iter().take_while(|&&c| c == b'0').count()..];
+                (d.len(), d.to_vec())
+            };
+            match num(&a[..da]).cmp(&num(&b[..db])) {
+                Ordering::Equal => {}
+                o => return o,
+            }
+            (a, b) = (&a[da..], &b[db..]);
+        }
+        Ordering::Equal
+    }
+    let (ea, ua, ra) = split(a);
+    let (eb, ub, rb) = split(b);
+    ea.cmp(&eb)
+        .then_with(|| part(ua.as_bytes(), ub.as_bytes()))
+        .then_with(|| part(ra.as_bytes(), rb.as_bytes()))
+}
+
+/// `main` with each package that `updates` has a newer version of taken from there.
+fn with_updates(
+    mut main: HashMap<String, Pkg>,
+    updates: HashMap<String, Pkg>,
+) -> HashMap<String, Pkg> {
+    for (name, p) in updates {
+        let newer = main
+            .get(&name)
+            .is_none_or(|m| version_cmp(&p.version, &m.version) == Ordering::Greater);
+        if newer {
+            main.insert(name, p);
+        }
+    }
+    main
+}
+
 /// The Debian multiarch triplet of an OCI architecture.
 pub fn triplet(arch: &str) -> Result<&'static str, String> {
     match arch {
@@ -63,7 +160,8 @@ pub fn strip_tool(arch: &str) -> Result<(String, String), String> {
 #[derive(Debug, Clone)]
 struct Pkg {
     version: String,
-    filename: String,
+    /// Where the `.deb` is: in the main archive or the security archive.
+    url: String,
     sha256: String,
     /// Its source package as `<name>_<version>`.
     source: String,
@@ -97,7 +195,7 @@ fn listed_sha256(release: &str, name: &str) -> Option<String> {
     None
 }
 
-fn parse_packages(text: &str) -> HashMap<String, Pkg> {
+fn parse_packages(text: &str, url_of: &dyn Fn(&str) -> String) -> HashMap<String, Pkg> {
     let mut out = HashMap::new();
     for stanza in text.split("\n\n") {
         let field = |k: &str| {
@@ -125,7 +223,7 @@ fn parse_packages(text: &str) -> HashMap<String, Pkg> {
                 name,
                 Pkg {
                     version,
-                    filename,
+                    url: url_of(&filename),
                     sha256,
                     source,
                 },
@@ -163,33 +261,66 @@ fn parse_contents(reader: impl BufRead) -> Result<HashMap<String, String>, Strin
     Ok(out)
 }
 
-fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
-    let release_url = archive_url(base, &format!("dists/{}/InRelease", base.suite));
+/// One index file (`main/binary-arm64/Packages.xz`) of an archive's suite, checked against the
+/// SHA-256 that the suite's `InRelease` lists for it. Fetched by that hash where the suite
+/// offers it (`Acquire-By-Hash: yes`), as apt does: snapshot.debian.org can serve an index
+/// from another moment than the `InRelease` at the same time (seen on the security archive).
+fn suite_file(
+    env: &Env,
+    url_of: &dyn Fn(&str) -> String,
+    suite: &str,
+    name: &str,
+) -> Result<PathBuf, String> {
+    let release_url = url_of(&format!("dists/{suite}/InRelease"));
     let got = env.fetch(&release_url, &Expect::Anything)?;
     let release = std::fs::read_to_string(&got.path).map_err(|e| format!("{release_url}: {e}"))?;
-    let pick = |name: &str| {
-        listed_sha256(&release, name).ok_or_else(|| format!("{release_url} doesn't list {name}"))
+    let sha = listed_sha256(&release, name)
+        .ok_or_else(|| format!("{release_url} doesn't list {name}"))?;
+    let rel = match by_hash(&release, name, &sha) {
+        Some(path) => path,
+        None => name.to_string(),
     };
+    let url = url_of(&format!("dists/{suite}/{rel}"));
+    Ok(env.fetch(&url, &Expect::Sha256(sha))?.path)
+}
 
-    let packages_name = format!("main/binary-{arch}/Packages.xz");
-    let sha = pick(&packages_name)?;
-    let url = archive_url(base, &format!("dists/{}/{packages_name}", base.suite));
-    let got = env.fetch(&url, &Expect::Sha256(sha))?;
+/// Where `name` is by its hash (`main/binary-arm64/by-hash/SHA256/<sha>`), if `InRelease`
+/// says the suite serves files that way.
+fn by_hash(release: &str, name: &str, sha: &str) -> Option<String> {
+    release
+        .lines()
+        .any(|l| l.trim_end() == "Acquire-By-Hash: yes")
+        .then(|| match name.rsplit_once('/') {
+            Some((dir, _)) => format!("{dir}/by-hash/SHA256/{sha}"),
+            None => format!("by-hash/SHA256/{sha}"),
+        })
+}
+
+fn unxz(path: &Path) -> Result<String, String> {
     let mut text = String::new();
     lzma_rust2::XzReader::new(
-        std::fs::File::open(&got.path).map_err(|e| format!("{url}: {e}"))?,
+        std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?,
         true,
     )
     .read_to_string(&mut text)
-    .map_err(|e| format!("{url}: {e}"))?;
-    let packages = parse_packages(&text);
+    .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(text)
+}
 
-    let contents_name = format!("main/Contents-{arch}.gz");
-    let sha = pick(&contents_name)?;
-    let url = archive_url(base, &format!("dists/{}/{contents_name}", base.suite));
-    let got = env.fetch(&url, &Expect::Sha256(sha))?;
+fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
+    let main = |rel: &str| archive_url(base, rel);
+    let packages_name = format!("main/binary-{arch}/Packages.xz");
+    let text = unxz(&suite_file(env, &main, &base.suite, &packages_name)?)?;
+    let mut packages = parse_packages(&text, &main);
+    if let Some((suite, root)) = security_archive(base) {
+        let security = |rel: &str| format!("{root}/{rel}");
+        let text = unxz(&suite_file(env, &security, &suite, &packages_name)?)?;
+        packages = with_updates(packages, parse_packages(&text, &security));
+    }
+
+    let contents = suite_file(env, &main, &base.suite, &format!("main/Contents-{arch}.gz"))?;
     let gz = flate2::read::GzDecoder::new(
-        std::fs::File::open(&got.path).map_err(|e| format!("{url}: {e}"))?,
+        std::fs::File::open(&contents).map_err(|e| format!("{}: {e}", contents.display()))?,
     );
     let owners = parse_contents(std::io::BufReader::new(gz))?;
     Ok(Index { packages, owners })
@@ -197,7 +328,7 @@ fn index(env: &Env, base: &Base, arch: &str) -> Result<Index, String> {
 
 /// The files of each source package in a `Sources` index, by `<name>_<version>`: the
 /// `Checksums-Sha256` entries, at the stanza's `Directory`.
-fn parse_sources(text: &str, base: &Base) -> HashMap<String, SourcePin> {
+fn parse_sources(text: &str, url_of: &dyn Fn(&str) -> String) -> HashMap<String, SourcePin> {
     let mut out = HashMap::new();
     for stanza in text.split("\n\n") {
         let field = |k: &str| {
@@ -223,7 +354,7 @@ fn parse_sources(text: &str, base: &Base) -> HashMap<String, SourcePin> {
                     && h.len() == 64
                 {
                     files.push(SourceFile {
-                        url: archive_url(base, &format!("{dir}/{file}")),
+                        url: url_of(&format!("{dir}/{file}")),
                         sha256: h.to_string(),
                     });
                 }
@@ -237,7 +368,8 @@ fn parse_sources(text: &str, base: &Base) -> HashMap<String, SourcePin> {
 }
 
 /// Where the sources of `keys` (`<name>_<version>`) are on the snapshot, from its `Sources`
-/// index (checked against `InRelease`, as `Packages` is).
+/// indexes (checked against `InRelease`, as `Packages` is): the main archive's, and the
+/// security archive's for the updates taken from there.
 pub fn lock_sources(
     env: &Env,
     base: &Base,
@@ -246,22 +378,16 @@ pub fn lock_sources(
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
-    let release_url = archive_url(base, &format!("dists/{}/InRelease", base.suite));
-    let got = env.fetch(&release_url, &Expect::Anything)?;
-    let release = std::fs::read_to_string(&got.path).map_err(|e| format!("{release_url}: {e}"))?;
     let name = "main/source/Sources.xz";
-    let sha = listed_sha256(&release, name)
-        .ok_or_else(|| format!("{release_url} doesn't list {name}"))?;
-    let url = archive_url(base, &format!("dists/{}/{name}", base.suite));
-    let got = env.fetch(&url, &Expect::Sha256(sha))?;
-    let mut text = String::new();
-    lzma_rust2::XzReader::new(
-        std::fs::File::open(&got.path).map_err(|e| format!("{url}: {e}"))?,
-        true,
-    )
-    .read_to_string(&mut text)
-    .map_err(|e| format!("{url}: {e}"))?;
-    let mut all = parse_sources(&text, base);
+    let main = |rel: &str| archive_url(base, rel);
+    let mut all = parse_sources(&unxz(&suite_file(env, &main, &base.suite, name)?)?, &main);
+    if let Some((suite, root)) = security_archive(base) {
+        let security = |rel: &str| format!("{root}/{rel}");
+        let text = unxz(&suite_file(env, &security, &suite, name)?)?;
+        for (k, pin) in parse_sources(&text, &security) {
+            all.entry(k).or_insert(pin);
+        }
+    }
     keys.iter()
         .map(|k| {
             all.remove(k)
@@ -278,10 +404,10 @@ fn doc_target(link: &str) -> Option<&str> {
 }
 
 /// The pin of a package of the snapshot.
-fn pin_of(base: &Base, p: &Pkg) -> DebPin {
+fn pin_of(p: &Pkg) -> DebPin {
     DebPin {
         version: p.version.clone(),
-        url: archive_url(base, &p.filename),
+        url: p.url.clone(),
         sha256: p.sha256.clone(),
         source: Some(p.source.clone()),
     }
@@ -366,7 +492,7 @@ pub fn lock(
             .packages
             .get(name)
             .ok_or_else(|| format!("{name} isn't in Debian {} for {arch}", base.suite))?;
-        let pin = pin_of(base, p);
+        let pin = pin_of(p);
         let d = unpack(env, name, &pin, &scratch.join("debs"))?;
         place_all(&d, &root)?;
         if let Some(target) = d.link(&format!("usr/share/doc/{name}")) {
@@ -410,7 +536,7 @@ pub fn lock(
                             ))
                         }
                     }) {
-                    Ok((t, p)) => targets.push((t.to_string(), pin_of(base, p))),
+                    Ok((t, p)) => targets.push((t.to_string(), pin_of(p))),
                     Err(why) => notes.push(format!(
                         "{name}'s license is in usr/share/doc/{link}, which isn't pinned: {why}"
                     )),
@@ -528,12 +654,13 @@ mod tests {
 
     #[test]
     fn source_packages_are_read_from_both_indexes() {
-        let base = Base::parse("debian:trixie@20261101T000000Z").expect("base");
+        let main = |rel: &str| format!("https://main/{rel}");
         let packages = parse_packages(
             "Package: libc6\nSource: glibc\nVersion: 2.41-12\nFilename: pool/l.deb\nSHA256: aa\n\n\
              Package: libstdc++6\nSource: gcc-14 (14.2.0-19)\nVersion: 14.2.0-19+b1\n\
              Filename: pool/s.deb\nSHA256: bb\n\n\
              Package: zlib1g\nVersion: 1:1.3\nFilename: pool/z.deb\nSHA256: cc\n",
+            &main,
         );
         assert_eq!(packages["libc6"].source, "glibc_2.41-12");
         assert_eq!(packages["libstdc++6"].source, "gcc-14_14.2.0-19");
@@ -547,19 +674,108 @@ mod tests {
                  Package: nodir\nVersion: 1\nChecksums-Sha256:\n {h} 1 x.dsc\n\n\
                  Package: nofiles\nVersion: 1\nDirectory: pool\n"
             ),
-            &base,
+            &main,
         );
         assert_eq!(sources.len(), 1);
         let glibc = &sources["glibc_2.41-12"].files;
         assert_eq!(glibc.len(), 2);
         assert!(
-            glibc[1]
-                .url
-                .ends_with("/pool/main/g/glibc/glibc_2.41.orig.tar.xz"),
+            glibc[1].url == "https://main/pool/main/g/glibc/glibc_2.41.orig.tar.xz",
             "{}",
             glibc[1].url
         );
         assert_eq!(glibc[0].sha256, h);
+    }
+
+    #[test]
+    fn versions_compare_as_dpkg_does() {
+        use Ordering::{Equal, Greater, Less};
+        for (a, b, want) in [
+            ("2.41-12+deb13u6", "2.41-12+deb13u5", Greater),
+            ("2.41-12+deb13u10", "2.41-12+deb13u9", Greater),
+            ("2.41-12", "2.41-12+deb13u1", Less),
+            ("3.5.10-1~deb13u1", "3.5.9-1~deb13u1", Greater),
+            ("1.0~rc1-1", "1.0-1", Less),
+            ("1.0-1~bpo1", "1.0-1", Less),
+            ("1:1.0-1", "2.0-1", Greater),
+            (
+                "1:1.3.dfsg+really1.3.1-1+deb13u1",
+                "1:1.3.dfsg+really1.3.1-1+b1",
+                Greater,
+            ),
+            ("1.0a", "1.0+", Less),
+            ("1.01", "1.1", Equal),
+            ("1.0", "1.0", Equal),
+            ("10", "9", Greater),
+            ("1.0-1-2", "1.0-1-10", Less),
+        ] {
+            assert_eq!(version_cmp(a, b), want, "{a} vs {b}");
+            assert_eq!(version_cmp(b, a), want.reverse(), "{b} vs {a}");
+        }
+    }
+
+    #[test]
+    fn security_updates_replace_older_packages() {
+        let pkg = |version: &str, url: &str| Pkg {
+            version: version.into(),
+            url: url.into(),
+            sha256: "a".into(),
+            source: "s_1".into(),
+        };
+        let main = HashMap::from([
+            ("libc6".to_string(), pkg("2.41-12+deb13u5", "main")),
+            ("zlib1g".to_string(), pkg("1:1.3-2", "main")),
+            ("libssl3t64".to_string(), pkg("3.5.9-1", "main")),
+        ]);
+        let updates = HashMap::from([
+            ("libc6".to_string(), pkg("2.41-12+deb13u6", "security")),
+            // Superseded by a point release: the main archive's is newer.
+            ("zlib1g".to_string(), pkg("1:1.3-1+deb13u1", "security")),
+            ("libssl3t64".to_string(), pkg("3.5.9-1", "security")),
+            ("newpkg".to_string(), pkg("1", "security")),
+        ]);
+        let got = with_updates(main, updates);
+        assert_eq!(got["libc6"].url, "security");
+        assert_eq!(got["libc6"].version, "2.41-12+deb13u6");
+        assert_eq!(got["zlib1g"].url, "main");
+        assert_eq!(
+            got["libssl3t64"].url, "main",
+            "same version: the main archive's"
+        );
+        assert_eq!(got["newpkg"].url, "security");
+    }
+
+    #[test]
+    fn the_security_archive_is_read_where_the_suite_has_one() {
+        // Tests run without CANT_BUILD_DEBIAN_MIRROR: the real archive's URL.
+        let trixie = Base::parse("debian:trixie@20261215T000000Z").expect("base");
+        assert_eq!(
+            security_archive(&trixie),
+            Some((
+                "trixie-security".to_string(),
+                "https://snapshot.debian.org/archive/debian-security/20261215T000000Z".to_string()
+            ))
+        );
+        let sid = Base::parse("debian:sid@20261215T000000Z").expect("base");
+        assert_eq!(security_archive(&sid), None);
+    }
+
+    #[test]
+    fn indexes_are_fetched_by_hash_where_offered() {
+        let release = "Origin: Debian\nAcquire-By-Hash: yes\nSHA256:\n";
+        assert_eq!(
+            by_hash(release, "main/Contents-arm64.gz", "ab").as_deref(),
+            Some("main/by-hash/SHA256/ab")
+        );
+        assert_eq!(
+            by_hash(release, "Release", "ab").as_deref(),
+            Some("by-hash/SHA256/ab")
+        );
+        assert_eq!(by_hash("Origin: Debian\nSHA256:\n", "main/x", "ab"), None);
+        // InRelease is clear-signed: its fields come after the signature's own header.
+        let signed = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\nOrigin: Debian\n\
+                      Acquire-By-Hash: yes\n";
+        assert!(by_hash(signed, "main/x", "ab").is_some());
     }
 
     #[test]
@@ -599,9 +815,13 @@ mod tests {
         let pkgs = parse_packages(
             "Package: libc6\nVersion: 2.41-12\nFilename: pool/main/g/glibc/libc6.deb\nSHA256: ab\n\n\
              Package: broken\nVersion: 1\n",
+            &|rel: &str| format!("https://main/{rel}"),
         );
         assert_eq!(pkgs["libc6"].version, "2.41-12");
-        assert_eq!(pkgs["libc6"].filename, "pool/main/g/glibc/libc6.deb");
+        assert_eq!(
+            pkgs["libc6"].url,
+            "https://main/pool/main/g/glibc/libc6.deb"
+        );
         assert!(!pkgs.contains_key("broken"));
 
         let owners = parse_contents(std::io::Cursor::new(

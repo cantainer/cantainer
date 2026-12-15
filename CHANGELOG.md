@@ -15,6 +15,19 @@ Security-relevant changes are listed under **Security**.
   databases list Debian advisories by source package (`glibc`, not `libc6`), so scanners can
   now match them. Rebuild a can to get it.
 
+### Security
+
+- `cant build --lock` takes Debian packages from the suite's security archive
+  (`trixie-security` on snapshot.debian.org, at the same time as the base) when their version is
+  newer than the main archive's, so security fixes reach a can when it's relocked, not at the
+  next Debian point release, about every two months. Relock to get them.
+
+### Fixed
+
+- `cant build --lock` fetches Debian index files by their hash where the archive offers it,
+  as apt does: snapshot.debian.org can serve an index from another moment than the
+  `InRelease` that lists it, which failed the hash check.
+
 ## [0.0.39] - 2026-12-14
 
 ### Fixed
