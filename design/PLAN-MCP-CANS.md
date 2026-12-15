@@ -592,6 +592,8 @@ Propose each step's plan before building it.
   (2026-12-15) every Debian-based can still had 9 glibc advisories (fixed in 2.41-12+deb13u6,
   DSA-6693-1) and qwen3-0.6b 8 more (openssl 3.5.10, libzstd), all in proposed-updates. Reading
   the security archive too would be a `cant` change (a second archive in `base`); plan separately.
+  **Answered in 0.0.40** (2026-12-15): `--lock` reads `<suite>-security` at the same time and
+  takes newer packages from it (ARCHITECTURE.md "Debian security updates").
 - [ ] 7.4 **Label lint from test runs**: run a can's `[test]` (or a scripted session) and collect
   what `cant` refused and what the label granted but the run never used (paths, hosts, exec
   targets). Too tight shows as refusals, too loose as unused grants. Needs no scanner; works for
