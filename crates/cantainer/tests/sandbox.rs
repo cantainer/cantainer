@@ -2149,6 +2149,24 @@ fn a_scanner_sees_the_cans_files_read_only_and_nothing_else() {
     let f = Fixture::new();
     let can = pack(&f, "grep");
     let fake = fake_scanner(&f, "fakescan", "none");
+    let o = f.cant(&["inspect", &can]);
+    assert!(
+        stdout(&o).contains(&format!(
+            "\nreports:  none; run one with cant scan {can} SCANNER\n"
+        )),
+        "{}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+
+    let o = f.cant(&["scan", "--list", &can]);
+    assert!(
+        stdout(&o).starts_with("no reports for grep ")
+            && stdout(&o).contains(&format!("; run one with cant scan {can} SCANNER\n")),
+        "{}{}",
+        stdout(&o),
+        stderr(&o)
+    );
 
     // Ad hoc, SARIF on stdout, the SBOM as `$3`.
     let o = f.cant(&["scan", &can, "--", &fake, "{root}", "stdout", "{sbom}"]);
@@ -2255,6 +2273,68 @@ fn a_scanner_sees_the_cans_files_read_only_and_nothing_else() {
     );
     let r: serde_json::Value = serde_json::from_str(&stored[2].0).expect("record JSON");
     assert_eq!(r["converter"]["tool"]["name"], "conv");
+
+    // `cant inspect` shows the newest report of each scanner; `cant scan --list` all of them.
+    let o = f.cant(&["inspect", &can]);
+    let shown = stdout(&o);
+    assert!(
+        shown.contains("\nreports:  conv: 1 result: 1 note (fakescan 1.0, converted by conv 2.0, "),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("\n          fake: 1 result: 1 error (fakescan 1.0, "),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&format!("\n          ad hoc: {fake}: 1 result: 1 error")),
+        "{shown}"
+    );
+    let o = f.cant(&["scan", "--list", &can]);
+    let listed = stdout(&o);
+    assert!(o.status.success(), "{listed}{}", stderr(&o));
+    assert!(listed.starts_with("reports for grep "), "{listed}");
+    assert_eq!(listed.matches(".sarif\n").count(), 3, "{listed}");
+    let o = f.cant(&["scan", "--list", "--json", &can]);
+    let all: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    let all = all.as_array().expect("array");
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0]["definition"]["name"], "conv", "newest first");
+    for r in all {
+        let sarif = r["sarif_file"].as_str().expect("sarif_file");
+        assert!(
+            Path::new(sarif).is_file()
+                && Path::new(r["record_file"].as_str().expect("record")).is_file()
+        );
+    }
+    // A report whose SARIF is gone, and a record that isn't one: shown, never dropped.
+    std::fs::remove_file(all[1]["sarif_file"].as_str().expect("sarif")).expect("rm");
+    let reports_dir = Path::new(all[0]["record_file"].as_str().expect("record"))
+        .parent()
+        .expect("dir")
+        .to_path_buf();
+    std::fs::write(reports_dir.join("19990101T000000Z-x.json"), "{").expect("write");
+    let o = f.cant(&["scan", "--list", &can]);
+    assert!(
+        stdout(&o).contains(".json (its report is missing)\n"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(
+        stderr(&o).contains("19990101T000000Z-x.json: not a record"),
+        "{}",
+        stderr(&o)
+    );
+    let o = f.cant(&["inspect", &can]);
+    assert!(
+        stdout(&o).contains("; its report is missing\n"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(
+        stdout(&o).contains(&format!("1 unreadable: cant scan --list {can}\n")),
+        "{}",
+        stdout(&o)
+    );
 
     // `cant gc` removes the can, and its reports with it.
     let o = f.cant(&["gc", "--now"]);
@@ -2412,6 +2492,10 @@ network = false
 
     let user = Fixture::new();
     user.trust_unsigned_from(&scanned);
+    // Listing never downloads.
+    let o = user.cant(&["scan", "--list", &scanned]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("pull it first"), "{}", stderr(&o));
     // Not pulled yet, and --offline: nothing is downloaded.
     let o = user.cant(&["scan", "--offline", &scanned, "--", &scanner, "{root}"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
@@ -2442,6 +2526,20 @@ network = false
     assert_eq!(stored.len(), 1);
     let r: serde_json::Value = serde_json::from_str(&stored[0].0).expect("record JSON");
     assert_eq!(r["can"]["reference"], scanned.as_str());
+    let o = user.cant(&["inspect", &scanned]);
+    assert!(
+        stdout(&o).contains("\nreports:  ad hoc: "),
+        "{}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+    let o = user.cant(&["scan", "--list", &scanned]);
+    assert!(
+        stdout(&o).contains("regscan 0.0.0"),
+        "{}{}",
+        stdout(&o),
+        stderr(&o)
+    );
     assert_eq!(r["scanner"]["tool"]["run"], scanner.as_str());
     let digest = r["scanner"]["tool"]["digest"].as_str().expect("digest");
     assert!(

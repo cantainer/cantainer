@@ -590,8 +590,11 @@ Propose each step's plan before building it.
   pinned"): a package whose license `cant` can't read gets its source pinned like a copyleft
   one, and a wheel's SBOM entry names its own license file. The GuardDog recipe follows in the
   cans once 0.0.41 is out.
-- [ ] 7.2 **`cant inspect` shows reports**: one line each (`osv-scanner 2.x, 2026-12-10: 0 high,
+- [x] 7.2 **`cant inspect` shows reports**: one line each (`osv-scanner 2.x, 2026-12-10: 0 high,
   2 medium`); `--json` for tools.
+  Done 2026-12-15: `cant inspect` shows the newest report per scanner (definition name, or
+  "ad hoc: SCANNER"), then how many older ones and unreadable records; `cant scan --list CAN`
+  lists all, `--json` prints the records (maintainer's choice over `cant inspect --json`).
 - [x] 7.3 **Known vulnerabilities of every can's SBOM** in the cans CI: known vulnerabilities in
   the can's packages (what the backlogged `cant audit` was for). Report-only first.
   Done 2026-12-15 (cantainer/cans#11, #24): `ci/osv.py` queries the OSV API, not osv-scanner,

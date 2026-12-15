@@ -111,3 +111,21 @@ Each scan stores two files in the can's directory, under `reports/`:
 A report is about one digest: a new version of the can starts with none, and the reports go
 when `cant gc` removes the can. `cant scan` exits 1 when the scan failed and stores nothing; it
 exits 0 when the report was stored, whatever it found.
+
+## Reading the reports
+
+`cant inspect` shows the newest report of each scanner, under the can's contents:
+
+```console
+$ cant inspect ghcr.io/cantainer/server-memory
+…
+reports:  guarddog: 11 results: 3 warning, 8 note (guarddog 3.2.0, converted by jq 0.1.0, 2026-12-15 21:25:35 UTC, 0 days ago)
+          gitleaks: no results (gitleaks 8.30.1, 2026-12-15 21:25:34 UTC, 0 days ago)
+          2 older: cant scan --list ghcr.io/cantainer/server-memory
+```
+
+`cant scan --list CAN` lists every report stored for the can, newest first, with its SARIF
+file; `cant scan --list --json CAN` prints the records as a JSON array, for tools. Neither
+downloads anything: a can from a registry must have been pulled. A record that can't be read
+(another can's, one from a newer `cant`, not JSON) is shown as such, never left out, and so is
+a record whose SARIF file is gone.

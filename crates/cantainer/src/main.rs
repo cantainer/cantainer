@@ -197,8 +197,17 @@ enum Command {
     /// or give it after `--` with `{root}` (the can's files), `{sbom}` (its SBOM) or `{out}`
     /// (a file to write the report to) in its arguments, the report on stdout otherwise
     #[command(override_usage = "cant scan [OPTIONS] <CAN> <SCANNER>\n       \
-                          cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]...")]
+                          cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]...\n       \
+                          cant scan --list [--json] <CAN>")]
     Scan {
+        /// List the reports stored for the can, newest first, with their files; download
+        /// nothing
+        #[arg(long, conflicts_with_all = ["approve_if_within", "offline", "ok_exit"])]
+        list: bool,
+        /// With --list: the reports' records as a JSON array, each with `record_file` and
+        /// `sarif_file`
+        #[arg(long, conflicts_with_all = ["scanner", "command", "approve_if_within", "offline", "ok_exit"])]
+        json: bool,
         /// For a scanner from a registry that isn't approved yet: run it without asking if
         /// everything it asks for is within the policy NAME (as `cant run --approve-if-within`)
         #[arg(long, value_name = "NAME", value_parser = policy_name)]
@@ -216,12 +225,12 @@ enum Command {
         /// The scanner definition's name
         #[arg(
             value_parser = scanner_name,
-            required_unless_present = "command",
-            conflicts_with = "command"
+            required_unless_present_any = ["command", "list"],
+            conflicts_with_all = ["command", "list"]
         )]
         scanner: Option<String>,
         /// After `--`: the scanner (a cant or a can) and its arguments
-        #[arg(last = true, value_name = "CANT")]
+        #[arg(last = true, value_name = "CANT", conflicts_with = "list")]
         command: Vec<String>,
     },
     /// Print a cant's manifest, e.g. to customize it:
@@ -530,12 +539,19 @@ fn main() -> ExitCode {
         Command::X(args) => x(args, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
         Command::Scan {
+            list: true,
+            json,
+            can,
+            ..
+        } => scan_list(&can, json, &mut out),
+        Command::Scan {
             approve_if_within,
             offline,
             ok_exit,
             can,
             scanner,
             command,
+            ..
         } => {
             let how = ScanArgs {
                 approve_if_within,
@@ -1571,7 +1587,7 @@ fn print_pin(_out: &mut String, _name: &str, _home: &Path) {}
 /// holds (from its tree and SBOM).
 #[cfg(target_os = "linux")]
 fn print_contents(out: &mut String, found: &Found, home: &Path) {
-    let catalog::Source::Can(_, digest) = &found.source else {
+    let catalog::Source::Can(name, digest) = &found.source else {
         return;
     };
     outln!(out, "it may:");
@@ -1582,6 +1598,7 @@ fn print_contents(out: &mut String, found: &Found, home: &Path) {
         .join("cans")
         .join(digest.trim_start_matches("sha256:"));
     let Ok(s) = cant_pack::sbom::Summary::read(&dir) else {
+        print_reports(out, &dir, digest, &name.display().to_string());
         return;
     };
     let licensed = if s.packages > 0 {
@@ -1604,6 +1621,49 @@ fn print_contents(out: &mut String, found: &Found, home: &Path) {
             .map(|d| format!(" ({d} days ago)"))
             .unwrap_or_default();
         outln!(out, "built:    {built}{ago}");
+    }
+    print_reports(out, &dir, digest, &name.display().to_string());
+}
+
+/// `cant inspect`'s reports section: the newest report of each scanner, then how many older
+/// ones and unusable records there are (`cant scan --list` shows them all).
+#[cfg(target_os = "linux")]
+fn print_reports(out: &mut String, dir: &Path, digest: &str, name: &str) {
+    let (reports, bad) = scan::stored(dir, digest);
+    if reports.is_empty() && bad.is_empty() {
+        outln!(out, "reports:  none; run one with cant scan {name} SCANNER");
+        return;
+    }
+    let (latest, older) = scan::latest_per_label(&reports);
+    let mut prefix = "reports: ";
+    for r in latest {
+        let ago = days_since(&r.started)
+            .map(|d| format!(", {d} days ago"))
+            .unwrap_or_default();
+        let missing = if r.sarif.is_none() {
+            "; its report is missing"
+        } else {
+            ""
+        };
+        outln!(
+            out,
+            "{prefix} {}: {} ({}, {}{ago}){missing}",
+            r.label,
+            r.summary.line(),
+            r.tool,
+            r.started.replacen('T', " ", 1).replace('Z', " UTC")
+        );
+        prefix = "         ";
+    }
+    let mut more = Vec::new();
+    if older > 0 {
+        more.push(format!("{older} older"));
+    }
+    if !bad.is_empty() {
+        more.push(format!("{} unreadable", bad.len()));
+    }
+    if !more.is_empty() {
+        outln!(out, "{prefix} {}: cant scan --list {name}", more.join(", "));
     }
 }
 
@@ -2292,6 +2352,74 @@ fn finished(run: &str, code: Option<i32>, ok: &[i32]) -> Result<i32, Failure> {
         }
         None => Err(scan_failed(format!("{run} was killed by a signal"))),
     }
+}
+
+/// `cant scan --list [--json] CAN`: every report stored for the can, newest first. Never
+/// downloads: a registry can must have been pulled.
+#[cfg(target_os = "linux")]
+fn scan_list(can: &str, json: bool, out: &mut String) -> Result<ExitCode, Failure> {
+    let home = home_dir()?;
+    let home = std::fs::canonicalize(&home).unwrap_or(home);
+    let (shown, installed) = scanned_can(can, &home, Fetch::Pulled)?;
+    let digest = installed.digest.to_string();
+    let (reports, bad) = scan::stored(&installed.dir, &digest);
+    for (path, why) in &bad {
+        eprintln!("cant: {}: {why}", display_path(path, &home));
+    }
+    if json {
+        let entries: Vec<serde_json::Value> = reports
+            .iter()
+            .map(|r| {
+                let mut v = r.value.clone();
+                v["record_file"] = serde_json::json!(r.record);
+                v["sarif_file"] = serde_json::json!(r.sarif);
+                v
+            })
+            .collect();
+        let text =
+            serde_json::to_string_pretty(&entries).map_err(|e| Failure::new(e.to_string()))?;
+        outln!(out, "{text}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let m = &installed.manifest;
+    if reports.is_empty() {
+        outln!(
+            out,
+            "no reports for {} {} ({}); run one with cant scan {shown} SCANNER",
+            m.name,
+            m.version,
+            installed.digest
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    outln!(
+        out,
+        "reports for {} {} ({}):",
+        m.name,
+        m.version,
+        installed.digest
+    );
+    for r in &reports {
+        let when = r.started.replacen('T', " ", 1).replace('Z', " UTC");
+        outln!(
+            out,
+            "  {when}  {}: {} ({})",
+            r.label,
+            r.summary.line(),
+            r.tool
+        );
+        let file = match &r.sarif {
+            Some(f) => display_path(f, &home),
+            None => format!("{} (its report is missing)", display_path(&r.record, &home)),
+        };
+        outln!(out, "  {:width$}  {file}", "", width = when.len());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scan_list(_can: &str, _json: bool, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans run on Linux only"))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -3103,6 +3231,14 @@ mod tests {
             panic!("not scan");
         };
         assert_eq!((scanner.as_deref(), command.len()), (Some("gl"), 0));
+        let Command::Scan { list, json, .. } =
+            Cli::try_parse_from(["cant", "scan", "--list", "--json", "x.can"])
+                .expect("parse")
+                .command
+        else {
+            panic!("not scan");
+        };
+        assert!(list && json);
         let Command::Scan {
             scanner,
             command,
@@ -3131,6 +3267,10 @@ mod tests {
             &["cant", "scan", "x.can"][..],
             &["cant", "scan", "x.can", "gl", "--", "s"],
             &["cant", "scan", "--ok-exit", "1", "x.can", "gl"],
+            &["cant", "scan", "--list", "x.can", "gl"],
+            &["cant", "scan", "--list", "x.can", "--", "s"],
+            &["cant", "scan", "--list", "--offline", "x.can"],
+            &["cant", "scan", "--json", "x.can", "gl"],
         ] {
             assert!(Cli::try_parse_from(bad).is_err(), "{bad:?}");
         }

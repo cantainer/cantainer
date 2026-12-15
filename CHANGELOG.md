@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant inspect` shows a can's scan reports: the newest of each scanner, with its counts, the
+  scanner's version and the time. `cant scan --list CAN` lists every stored report with its
+  files, and `--json` prints their records for tools. Unreadable records and missing SARIF
+  files are shown, never left out.
+
 ## [0.0.41] - 2026-12-15
 
 ### Added

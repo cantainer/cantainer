@@ -74,3 +74,7 @@ Next to each stored `TIME-NAME.sarif`, `TIME-NAME.json` records the scan (`recor
 
 The reports are in the store, `~/.local/share/cantainer/cans/DIGEST/reports/`, which no cant can
 write; they go when the can does.
+
+`cant scan --list --json CAN` prints the readable records, newest first, as a JSON array: each
+record as above, plus `record_file` and `sarif_file` (null when the SARIF file is gone). Records
+it can't use are named on standard error.

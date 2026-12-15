@@ -588,6 +588,150 @@ pub fn out_dir() -> Result<PathBuf, String> {
     Err(format!("can't create a directory in {}", base.display()))
 }
 
+/// A stored report, read back from its record (`TIME-LABEL.json`).
+#[derive(Debug, Clone)]
+pub struct Stored {
+    pub record: PathBuf,
+    /// The SARIF file next to it; `None` when it's gone.
+    pub sarif: Option<PathBuf>,
+    /// When the scan started, as recorded (`2026-12-15T18:40:44Z`).
+    pub started: String,
+    /// The definition's name, or `ad hoc: SCANNER` for `cant scan CAN -- SCANNER`.
+    pub label: String,
+    /// The scanner as its manifest names it (`gitleaks 8.30.1`), and its converter.
+    pub tool: String,
+    pub summary: Summary,
+    /// The record as stored.
+    pub value: serde_json::Value,
+}
+
+impl Summary {
+    /// The counts a record carries (`results`, `levels`, `security_severity`).
+    pub fn from_record(record: &serde_json::Value) -> Self {
+        let counts = |key: &str| -> BTreeMap<String, u64> {
+            record[key]
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_u64()?)))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Summary {
+            tools: record["tools"]
+                .as_array()
+                .map(|t| {
+                    t.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            results: record["results"].as_u64().unwrap_or(0),
+            levels: counts("levels"),
+            severities: counts("security_severity"),
+        }
+    }
+}
+
+/// `name version` of a program a record names.
+fn tool_name(tool: &serde_json::Value) -> String {
+    let name = tool["name"].as_str().unwrap_or("?");
+    match tool["version"].as_str() {
+        Some(v) if !v.is_empty() => format!("{name} {v}"),
+        _ => name.to_string(),
+    }
+}
+
+/// Reads one record: the report it describes, or why it can't be used.
+fn read_record(path: &Path, digest: &str) -> Result<Stored, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("not a record: {e}"))?;
+    match value["record_version"].as_u64() {
+        Some(1) => {}
+        other => {
+            return Err(format!(
+                "record version {} (written by a newer cant?)",
+                other.map_or_else(|| "missing".to_string(), |v| v.to_string())
+            ));
+        }
+    }
+    let of = value["can"]["digest"].as_str().unwrap_or_default();
+    if of != digest {
+        return Err(format!("a record of another can ({of})"));
+    }
+    let label = match value["definition"]["name"].as_str() {
+        Some(name) => name.to_string(),
+        None => format!(
+            "ad hoc: {}",
+            value["definition"]["command"][0].as_str().unwrap_or("?")
+        ),
+    };
+    let mut tool = tool_name(&value["scanner"]["tool"]);
+    if !value["converter"].is_null() {
+        tool = format!(
+            "{tool}, converted by {}",
+            tool_name(&value["converter"]["tool"])
+        );
+    }
+    let sarif = path.with_extension("sarif");
+    Ok(Stored {
+        record: path.to_path_buf(),
+        sarif: sarif.is_file().then_some(sarif),
+        started: value["started"].as_str().unwrap_or_default().to_string(),
+        label,
+        tool,
+        summary: Summary::from_record(&value),
+        value,
+    })
+}
+
+/// The reports stored for the can in `can_dir` (whose digest is `digest`), newest first, and
+/// the records that can't be used, with why. No `reports/` directory: none of either.
+pub fn stored(can_dir: &Path, digest: &str) -> (Vec<Stored>, Vec<(PathBuf, String)>) {
+    let (mut good, mut bad) = (Vec::new(), Vec::new());
+    let Ok(entries) = std::fs::read_dir(can_dir.join("reports")) else {
+        return (good, bad);
+    };
+    let mut records: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    records.sort();
+    for path in records {
+        match read_record(&path, digest) {
+            Ok(r) => good.push(r),
+            Err(why) => bad.push((path, why)),
+        }
+    }
+    // Newest first. Records carry whole seconds, so one second's reports go by when each
+    // record was written, then by name (`fake-2` after `fake`).
+    let written = |r: &Stored| std::fs::metadata(&r.record).and_then(|m| m.modified()).ok();
+    good.sort_by(|a: &Stored, b: &Stored| {
+        b.started
+            .cmp(&a.started)
+            .then_with(|| written(b).cmp(&written(a)))
+            .then_with(|| b.record.file_stem().cmp(&a.record.file_stem()))
+    });
+    (good, bad)
+}
+
+/// The newest report of each label (`stored`'s order), and how many older ones there are.
+pub fn latest_per_label(reports: &[Stored]) -> (Vec<&Stored>, usize) {
+    let mut seen = Vec::new();
+    let mut latest = Vec::new();
+    for r in reports {
+        if !seen.contains(&&r.label) {
+            seen.push(&r.label);
+            latest.push(r);
+        }
+    }
+    let older = reports.len() - latest.len();
+    (latest, older)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -860,6 +1004,165 @@ mod tests {
         let e = store(&locked, "fake", 0, b"{}", &record).expect_err("read-only");
         assert!(e.contains("can't store the report"), "{e}");
         assert_eq!(std::fs::read_dir(&locked).expect("list").count(), 0);
+    }
+
+    /// A record as `cant scan` writes one, for the can `digest`.
+    fn record(
+        digest: &str,
+        started: &str,
+        name: Option<&str>,
+        converter: bool,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "record_version": 1,
+            "can": {"digest": digest, "name": "x"},
+            "definition": match name {
+                Some(n) => serde_json::json!({"name": n}),
+                None => serde_json::json!({"name": null, "command": ["/s/fake.toml", "{root}"]}),
+            },
+            "scanner": {"tool": {"name": "fake", "version": "1.0"}},
+            "converter": if converter {
+                serde_json::json!({"tool": {"name": "jq", "version": ""}})
+            } else {
+                serde_json::Value::Null
+            },
+            "started": started,
+            "tools": ["fake 1.0"],
+            "results": 3,
+            "levels": {"error": 2, "warning": 1},
+            "security_severity": {"high": 1},
+        })
+    }
+
+    #[test]
+    fn stored_reports_are_read_back_newest_first() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = "sha256:abc";
+        assert_eq!(stored(dir.path(), d).0.len(), 0, "no reports/ at all");
+        let reports = dir.path().join("reports");
+        let put = |stem: &str, value: &serde_json::Value, sarif: bool| {
+            store(&reports, "tmp", 0, b"{}", value).expect("stored");
+            std::fs::rename(
+                reports.join("19700101T000000Z-tmp.json"),
+                reports.join(format!("{stem}.json")),
+            )
+            .expect("rename");
+            let s = reports.join("19700101T000000Z-tmp.sarif");
+            if sarif {
+                std::fs::rename(&s, reports.join(format!("{stem}.sarif"))).expect("rename");
+            } else {
+                std::fs::remove_file(&s).expect("rm");
+            }
+        };
+        put(
+            "a-gl",
+            &record(d, "2026-12-15T10:00:00Z", Some("gl"), false),
+            true,
+        );
+        put(
+            "b-gl",
+            &record(d, "2026-12-16T10:00:00Z", Some("gl"), false),
+            true,
+        );
+        put(
+            "b-gl-2",
+            &record(d, "2026-12-16T10:00:00Z", Some("gl"), false),
+            false,
+        );
+        put(
+            "c-adhoc",
+            &record(d, "2026-12-14T10:00:00Z", None, true),
+            true,
+        );
+        put(
+            "d-other",
+            &record("sha256:def", "2026-12-14T10:00:00Z", Some("gl"), false),
+            true,
+        );
+        let mut newer = record(d, "2026-12-14T10:00:00Z", Some("gl"), false);
+        newer["record_version"] = serde_json::json!(2);
+        put("e-newer", &newer, true);
+        std::fs::write(reports.join("f-broken.json"), "{").expect("write");
+        std::fs::write(reports.join("orphan.sarif"), "{}").expect("write");
+
+        let (good, bad) = stored(dir.path(), d);
+        let names: Vec<_> = good
+            .iter()
+            .map(|r| {
+                r.record
+                    .file_name()
+                    .expect("name")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(
+            names,
+            ["b-gl-2.json", "b-gl.json", "a-gl.json", "c-adhoc.json"]
+        );
+        assert_eq!(good[0].sarif, None, "its SARIF is gone");
+        assert_eq!(good[1].sarif, Some(reports.join("b-gl.sarif")));
+        assert_eq!(
+            (good[0].label.as_str(), good[0].tool.as_str()),
+            ("gl", "fake 1.0")
+        );
+        assert_eq!(good[3].label, "ad hoc: /s/fake.toml");
+        assert_eq!(good[3].tool, "fake 1.0, converted by jq");
+        assert_eq!(
+            good[0].summary.line(),
+            "3 results: 2 error, 1 warning; security severity: 1 high"
+        );
+        assert_eq!(good[0].summary.tools, ["fake 1.0"]);
+        let why: Vec<_> = bad
+            .iter()
+            .map(|(p, w)| {
+                (
+                    p.file_name().expect("name").to_string_lossy().into_owned(),
+                    w.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(why.len(), 3, "{why:?}");
+        assert!(why[0].0 == "d-other.json" && why[0].1.contains("another can (sha256:def)"));
+        assert!(why[1].0 == "e-newer.json" && why[1].1.contains("record version 2"));
+        assert!(why[2].0 == "f-broken.json" && why[2].1.contains("not a record"));
+
+        let (latest, older) = latest_per_label(&good);
+        assert_eq!(latest.len(), 2);
+        assert_eq!(older, 2);
+        assert_eq!(latest[0].record, good[0].record);
+        assert_eq!(latest[1].label, "ad hoc: /s/fake.toml");
+
+        // A record that can't be read at all, and one without a version.
+        let mut unversioned = record(d, "x", Some("gl"), false);
+        unversioned
+            .as_object_mut()
+            .expect("object")
+            .remove("record_version");
+        put("g-old", &unversioned, true);
+        std::fs::create_dir(reports.join("h-dir.json")).expect("mkdir");
+        let (_, bad) = stored(dir.path(), d);
+        assert!(
+            bad.iter()
+                .any(|(_, w)| w.contains("record version missing")),
+            "{bad:?}"
+        );
+        assert_eq!(bad.len(), 5, "{bad:?}");
+    }
+
+    #[test]
+    fn a_records_counts_are_the_scans() {
+        let s = check_sarif(sarif(r#"{"level":"error"},{"level":"note"}"#, "").as_bytes())
+            .expect("valid");
+        let r = serde_json::json!({
+            "tools": s.tools, "results": s.results, "levels": s.levels,
+            "security_severity": s.severities,
+        });
+        assert_eq!(Summary::from_record(&r), s);
+        assert_eq!(
+            Summary::from_record(&serde_json::json!({})).line(),
+            "no results"
+        );
     }
 
     #[test]
