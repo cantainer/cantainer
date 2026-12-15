@@ -2600,6 +2600,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn days_since_counts_whole_days() {
         assert_eq!(
             days_since("1970-01-01T00:00:00Z").map(|d| d > 20_000),

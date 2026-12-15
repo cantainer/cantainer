@@ -264,8 +264,11 @@ mod tests {
 
         // Not listed: files that aren't manifests, and names that can't be typed.
         std::fs::write(user.join("notes.txt"), "").expect("write");
-        let odd = std::ffi::OsStr::from_bytes(b"odd\xff.toml");
-        std::fs::write(user.join(odd), custom).expect("write");
+        // (macOS file systems refuse names that aren't UTF-8.)
+        if cfg!(target_os = "linux") {
+            let odd = std::ffi::OsStr::from_bytes(b"odd\xff.toml");
+            std::fs::write(user.join(odd), custom).expect("write");
+        }
         let names: Vec<String> = catalog.list().into_iter().map(|e| e.name).collect();
         assert!(
             !names
