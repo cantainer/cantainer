@@ -1,5 +1,5 @@
 {
- "version": "0.0.39",
+ "version": "0.0.40",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -53,6 +53,10 @@
      [
       "inspect",
       "Show a cant's manifest, binary, digest and capabilities"
+     ],
+     [
+      "scan",
+      "Run a scanner on a can's files and keep its SARIF report with the can (docs/guides/scan-a-can.md). The scanner runs as a cant: it sees the can's files read-only, and otherwise only what its own manifest grants. Name it with a scanner definition (~/.config/cantainer/scanners/NAME.toml or /etc/cantainer/scanners/NAME.toml), or give it after `--` with `{root}` (the can's files), `{sbom}` (its SBOM) or `{out}` (a file to write the report to) in its arguments, the report on stdout otherwise"
      ],
      [
       "show",
@@ -481,6 +485,47 @@
      },
      "footer": "",
      "command": "cant inspect",
+     "children": []
+    },
+    {
+     "about": "Run a scanner on a can's files and keep its SARIF report with the can (docs/guides/scan-a-can.md). The scanner runs as a cant: it sees the can's files read-only, and otherwise only what its own manifest grants. Name it with a scanner definition (~/.config/cantainer/scanners/NAME.toml or /etc/cantainer/scanners/NAME.toml), or give it after `--` with `{root}` (the can's files), `{sbom}` (its SBOM) or `{out}` (a file to write the report to) in its arguments, the report on stdout otherwise",
+     "usage": "cant scan [OPTIONS] <CAN> <SCANNER>",
+     "sections": {
+      "Arguments": [
+       [
+        "<CAN>",
+        "The can: HOST/NAME:TAG, HOST/NAME@sha256:..., a short name such as server-memory, or a can directory (./x.can)"
+       ],
+       [
+        "[SCANNER]",
+        "The scanner definition's name"
+       ],
+       [
+        "[CANT]...",
+        "After `--`: the scanner (a cant or a can) and its arguments"
+       ]
+      ],
+      "Options": [
+       [
+        "--approve-if-within <NAME>",
+        "For a scanner from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME (as `cant run --approve-if-within`)"
+       ],
+       [
+        "--offline",
+        "Never download: the can and the scanner must be in the store already"
+       ],
+       [
+        "--ok-exit <CODE>",
+        "With a scanner after `--`: an exit code that means the scan finished, findings or not (default 0). Repeatable"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]...",
+     "command": "cant scan",
      "children": []
     },
     {
