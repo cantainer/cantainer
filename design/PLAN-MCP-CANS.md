@@ -580,8 +580,18 @@ Propose each step's plan before building it.
   Scanning untrusted code is a sandbox's job, so the scanner is confined too.
 - [ ] 7.2 **`cant inspect` shows reports**: one line each (`osv-scanner 2.x, 2026-12-10: 0 high,
   2 medium`); `--json` for tools.
-- [ ] 7.3 **osv-scanner on every can's SBOM** in the cans CI: known vulnerabilities in the can's
-  packages (what the backlogged `cant audit` was for). Report-only first.
+- [x] 7.3 **Known vulnerabilities of every can's SBOM** in the cans CI: known vulnerabilities in
+  the can's packages (what the backlogged `cant audit` was for). Report-only first.
+  Done 2026-12-15 (cantainer/cans#11, #24): `ci/osv.py` queries the OSV API, not osv-scanner,
+  which looks Debian packages up by binary name (`libc6`) while OSV lists them by source
+  (`glibc`) and ignores purl qualifiers; npm, PyPI and Go matched fine. Debian packages are
+  queried by source package (from the SBOM's `cantainer:source-package`/`-version`, cant 0.0.40,
+  or else the `.dsc` URL). The table goes into each test job's summary; no SARIF upload yet (7.6).
+  Open question, with evidence: `cant` reads only the `debian` archive on snapshot.debian.org,
+  not `debian-security`, so DSA fixes arrive at point releases. After the first bump
+  (2026-12-15) every Debian-based can still had 9 glibc advisories (fixed in 2.41-12+deb13u6,
+  DSA-6693-1) and qwen3-0.6b 8 more (openssl 3.5.10, libzstd), all in proposed-updates. Reading
+  the security archive too would be a `cant` change (a second archive in `base`); plan separately.
 - [ ] 7.4 **Label lint from test runs**: run a can's `[test]` (or a scripted session) and collect
   what `cant` refused and what the label granted but the run never used (paths, hosts, exec
   targets). Too tight shows as refusals, too loose as unused grants. Needs no scanner; works for
@@ -853,6 +863,10 @@ cans stay private and unrefreshed. Conclusions reached before deferring, for whe
   plain `binary` recipes); more programs belong in Can Hub (Phase 14).
 - Separately, and not deferred with this: a scheduled snapshot bump in the cans repo (move
   `base`, relock, open a PR), since every public can's libc is frozen at its snapshot.
+  **Done 2026-12-15** (cantainer/cans#17, #24, #25): `bump-base.yml` every Tuesday runs
+  `ci/bump-base.py` (sets `[build] base`, relocks a copy, takes back only the Debian tables,
+  writes nothing when no Debian version moved) and opens the PR as the `cantainer-bot` App, so
+  its CI runs. The first, #25 (snapshot 20261215T000000Z), fixed 31 known advisories.
 
 **Why.** Recipes take a program from npm, PyPI or an upstream release archive (`binary`). Many
 programs have none of these: GNU grep, git, jq's distro builds, coreutils ship source only.
