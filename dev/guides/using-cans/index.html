@@ -2340,7 +2340,7 @@ grants, protected paths such as <code>~/.ssh</code> are refused, and nested cant
 </tr>
 <tr>
 <td><code>cant inspect ./NAME.can</code> or <code>cant inspect HOST/NAME:TAG</code></td>
-<td>Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time) and which of its packages are under a copyleft license, then the manifest, the program, the bundled loader and the capabilities. Never downloads: <code>cant pull</code> first.</td>
+<td>Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time), which of its packages are under a copyleft license and the newest report of each scanner run on it (<a href="../scan-a-can/"><code>cant scan</code></a>), then the manifest, the program, the bundled loader and the capabilities. Never downloads: <code>cant pull</code> first.</td>
 </tr>
 <tr>
 <td><code>cant gc [--dry-run] [--now]</code></td>

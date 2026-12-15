@@ -1,5 +1,5 @@
 {
- "version": "0.0.40",
+ "version": "0.0.41",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -507,6 +507,14 @@
       ],
       "Options": [
        [
+        "--list",
+        "List the reports stored for the can, newest first, with their files; download nothing"
+       ],
+       [
+        "--json",
+        "With --list: the reports' records as a JSON array, each with `record_file` and `sarif_file`"
+       ],
+       [
         "--approve-if-within <NAME>",
         "For a scanner from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME (as `cant run --approve-if-within`)"
        ],
@@ -524,7 +532,7 @@
        ]
       ]
      },
-     "footer": "cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]...",
+     "footer": "cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>",
      "command": "cant scan",
      "children": []
     },

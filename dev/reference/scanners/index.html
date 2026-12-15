@@ -2184,6 +2184,9 @@ rule's default, else <code>warning</code>) and, where the result or its rule has
 </table>
 <p>The reports are in the store, <code>~/.local/share/cantainer/cans/DIGEST/reports/</code>, which no cant can
 write; they go when the can does.</p>
+<p><code>cant scan --list --json CAN</code> prints the readable records, newest first, as a JSON array: each
+record as above, plus <code>record_file</code> and <code>sarif_file</code> (null when the SARIF file is gone). Records
+it can't use are named on standard error.</p>
 
 
 

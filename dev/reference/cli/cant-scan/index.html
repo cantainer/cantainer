@@ -1907,6 +1907,14 @@
 </thead>
 <tbody>
 <tr>
+<td><code>--list</code></td>
+<td>List the reports stored for the can, newest first, with their files; download nothing</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>With --list: the reports' records as a JSON array, each with <code>record_file</code> and <code>sarif_file</code></td>
+</tr>
+<tr>
 <td><code>--approve-if-within &lt;NAME&gt;</code></td>
 <td>For a scanner from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME (as <code>cant run --approve-if-within</code>)</td>
 </tr>
@@ -1924,8 +1932,8 @@
 </tr>
 </tbody>
 </table>
-<p>cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]...</p>
-<p><em>Generated from <code>cant scan --help</code>, cant 0.0.40.</em></p>
+<p>cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN></p>
+<p><em>Generated from <code>cant scan --help</code>, cant 0.0.41.</em></p>
 
 
 

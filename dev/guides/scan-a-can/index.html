@@ -944,6 +944,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#reading-the-reports" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reading the reports
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1961,6 +1972,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#reading-the-reports" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reading the reports
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2175,6 +2197,19 @@ beside the definition (here GuardDog is a can you built yourself):</p>
 <p>A report is about one digest: a new version of the can starts with none, and the reports go
 when <code>cant gc</code> removes the can. <code>cant scan</code> exits 1 when the scan failed and stores nothing; it
 exits 0 when the report was stored, whatever it found.</p>
+<h2 id="reading-the-reports">Reading the reports<a class="headerlink" href="#reading-the-reports" title="Permanent link">&para;</a></h2>
+<p><code>cant inspect</code> shows the newest report of each scanner, under the can's contents:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="gp">$ </span>cant<span class="w"> </span>inspect<span class="w"> </span>ghcr.io/cantainer/server-memory
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="go">…</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="go">reports:  guarddog: 11 results: 3 warning, 8 note (guarddog 3.2.0, converted by jq 0.1.0, 2026-12-15 21:25:35 UTC, 0 days ago)</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="go">          gitleaks: no results (gitleaks 8.30.1, 2026-12-15 21:25:34 UTC, 0 days ago)</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="go">          2 older: cant scan --list ghcr.io/cantainer/server-memory</span>
+</code></pre></div>
+<p><code>cant scan --list CAN</code> lists every report stored for the can, newest first, with its SARIF
+file; <code>cant scan --list --json CAN</code> prints the records as a JSON array, for tools. Neither
+downloads anything: a can from a registry must have been pulled. A record that can't be read
+(another can's, one from a newer <code>cant</code>, not JSON) is shown as such, never left out, and so is
+a record whose SARIF file is gone.</p>
 
 
 
