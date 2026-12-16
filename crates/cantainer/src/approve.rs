@@ -246,6 +246,70 @@ pub fn now() -> i64 {
 #[serde(deny_unknown_fields)]
 pub struct Within {
     allow: Allow,
+    /// Reports the can must have (`[[require.report]]`).
+    #[serde(default)]
+    require: Require,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Require {
+    #[serde(default)]
+    report: Vec<ReportRule>,
+}
+
+/// One required report: the newest of `scanner` (from `from`) must exist and be within the
+/// limits given.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportRule {
+    /// The scanner definition's name (`gitleaks`, `osv`, `lint`).
+    scanner: String,
+    max_age_days: Option<u32>,
+    /// The highest `security-severity` band allowed: none, low, medium, high (critical is
+    /// never a limit: it's the absence of one).
+    max_severity: Option<String>,
+    /// The highest SARIF level allowed: none, note, warning (error: no limit).
+    max_level: Option<String>,
+    /// `publisher` (a pulled report, signed by the can's own signer) or `any` (the default:
+    /// also one scanned on this machine).
+    from: Option<String>,
+}
+
+/// Severity bands and SARIF levels, lowest first.
+const SEVERITIES: [&str; 4] = ["low", "medium", "high", "critical"];
+const LEVELS: [&str; 4] = ["none", "note", "warning", "error"];
+
+/// A stored report of the can, as a policy judges it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReportFacts {
+    /// The scanner definition's name (the report's label).
+    pub scanner: String,
+    /// Days since the scan started; `None` when its time can't be read (then it's too old for
+    /// any `max_age_days`).
+    pub age_days: Option<i64>,
+    /// Pulled with the can, signed by its signer (otherwise scanned on this machine).
+    pub publisher: bool,
+    /// Results by security-severity band, and by SARIF level.
+    pub severities: std::collections::BTreeMap<String, u64>,
+    pub levels: std::collections::BTreeMap<String, u64>,
+}
+
+/// Results counted above `max` in `order`: `2 high, 1 critical`; empty when none are.
+fn above(counts: &std::collections::BTreeMap<String, u64>, order: &[&str], max: &str) -> String {
+    let limit = order.iter().position(|w| *w == max);
+    order
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| limit.is_none_or(|l| *i > l))
+        .filter_map(|(_, w)| {
+            counts
+                .get(*w)
+                .filter(|n| **n > 0)
+                .map(|n| format!("{n} {w}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -317,7 +381,83 @@ impl Within {
         for p in w.allow.fs_ro.iter().chain(&w.allow.fs_rw) {
             cant_manifest::PathSpec::parse(p, false).map_err(|e| format!("fs: {e}"))?;
         }
+        for r in &w.require.report {
+            let word = |field: &str, value: &Option<String>, allowed: &[&str]| match value {
+                Some(v) if !allowed.contains(&v.as_str()) => Err(format!(
+                    "require.report ({}): {field} = \"{v}\": write {}",
+                    r.scanner,
+                    allowed
+                        .iter()
+                        .map(|a| format!("\"{a}\""))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+                _ => Ok(()),
+            };
+            if r.scanner.is_empty() {
+                return Err("require.report: scanner is empty".into());
+            }
+            word(
+                "max_severity",
+                &r.max_severity,
+                &["none", "low", "medium", "high"],
+            )?;
+            word("max_level", &r.max_level, &["none", "note", "warning"])?;
+            word("from", &r.from, &["publisher", "any"])?;
+        }
         Ok(w)
+    }
+
+    /// Whether the can's stored reports (`reports`, newest first) meet `[[require.report]]`:
+    /// for each rule, the newest report of its scanner (from where it allows) exists and is
+    /// within its limits. `Err` names the first that isn't.
+    pub fn check_reports(&self, reports: &[ReportFacts]) -> Result<(), String> {
+        for rule in &self.require.report {
+            let publisher = rule.from.as_deref() == Some("publisher");
+            let Some(r) = reports
+                .iter()
+                .find(|r| r.scanner == rule.scanner && (r.publisher || !publisher))
+            else {
+                let whose = if publisher {
+                    " signed by its publisher"
+                } else {
+                    ""
+                };
+                return Err(format!("has no {} report{whose}", rule.scanner));
+            };
+            if let Some(max) = rule.max_age_days {
+                match r.age_days {
+                    Some(age) if age <= i64::from(max) => {}
+                    Some(age) => {
+                        return Err(format!(
+                            "has a report from {} {age} days old (at most {max} allowed)",
+                            rule.scanner
+                        ));
+                    }
+                    None => {
+                        return Err(format!(
+                            "has a report from {} of unknown age (at most {max} days allowed)",
+                            rule.scanner
+                        ));
+                    }
+                }
+            }
+            for (max, counts, order) in [
+                (&rule.max_severity, &r.severities, &SEVERITIES[..]),
+                (&rule.max_level, &r.levels, &LEVELS[..]),
+            ] {
+                if let Some(max) = max {
+                    let over = above(counts, order, max);
+                    if !over.is_empty() {
+                        return Err(format!(
+                            "has a report from {} with {over} (at most {max} allowed)",
+                            rule.scanner
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The envelope as rights, with paths resolved like `resolve` resolves the can's.
@@ -742,5 +882,115 @@ mod tests {
         assert!(Within::load(&file).expect_err("bad").contains("p.toml: "));
         std::fs::write(&file, "[allow]\n").expect("write");
         assert_eq!(Within::load(&file), Ok(Within::default()));
+    }
+
+    fn facts(
+        scanner: &str,
+        age: Option<i64>,
+        publisher: bool,
+        counts: &[(&str, u64)],
+    ) -> ReportFacts {
+        let mut f = ReportFacts {
+            scanner: scanner.into(),
+            age_days: age,
+            publisher,
+            ..ReportFacts::default()
+        };
+        for (k, n) in counts {
+            if SEVERITIES.contains(k) {
+                f.severities.insert((*k).into(), *n);
+            } else {
+                f.levels.insert((*k).into(), *n);
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn report_rules_parse_strictly() {
+        let ok = Within::parse(
+            "[allow]\n[[require.report]]\nscanner = \"gitleaks\"\nmax_age_days = 30\n\
+             max_severity = \"medium\"\nmax_level = \"warning\"\nfrom = \"publisher\"\n",
+        )
+        .expect("parses");
+        assert_eq!(ok.require.report.len(), 1);
+        for (bad, says) in [
+            ("max_severity = \"critical\"", "max_severity = \"critical\""),
+            ("max_level = \"error\"", "max_level = \"error\""),
+            ("from = \"anyone\"", "from = \"anyone\""),
+            ("colour = \"red\"", "unknown field"),
+        ] {
+            let e = Within::parse(&format!(
+                "[allow]\n[[require.report]]\nscanner = \"x\"\n{bad}\n"
+            ))
+            .expect_err(bad);
+            assert!(e.contains(says), "{bad}: {e}");
+        }
+        let e = Within::parse("[allow]\n[[require.report]]\nscanner = \"\"\n").expect_err("empty");
+        assert!(e.contains("scanner is empty"), "{e}");
+    }
+
+    #[test]
+    fn report_rules_check_the_newest_report() {
+        let policy = Within::parse(
+            "[allow]\n[[require.report]]\nscanner = \"gitleaks\"\nmax_age_days = 30\n\
+             max_level = \"warning\"\n\
+             [[require.report]]\nscanner = \"osv\"\nmax_severity = \"medium\"\n\
+             from = \"publisher\"\n",
+        )
+        .expect("parses");
+        let good_osv = facts("osv", Some(1), true, &[("medium", 3), ("warning", 3)]);
+        // Newest first: a newer clean gitleaks report outweighs an older failing one.
+        let reports = [
+            facts("gitleaks", Some(2), false, &[("warning", 1)]),
+            facts("gitleaks", Some(40), true, &[("error", 2)]),
+            good_osv.clone(),
+        ];
+        assert_eq!(policy.check_reports(&reports), Ok(()));
+        assert_eq!(Within::default().check_reports(&[]), Ok(()));
+
+        let check = |reports: &[ReportFacts]| policy.check_reports(reports).expect_err("refused");
+        assert_eq!(
+            check(std::slice::from_ref(&good_osv)),
+            "has no gitleaks report"
+        );
+        assert_eq!(
+            check(&[facts("gitleaks", Some(41), true, &[]), good_osv.clone()]),
+            "has a report from gitleaks 41 days old (at most 30 allowed)"
+        );
+        assert_eq!(
+            check(&[facts("gitleaks", None, true, &[]), good_osv.clone()]),
+            "has a report from gitleaks of unknown age (at most 30 days allowed)"
+        );
+        assert_eq!(
+            check(&[
+                facts("gitleaks", Some(0), true, &[("error", 2), ("note", 1)]),
+                good_osv
+            ]),
+            "has a report from gitleaks with 2 error (at most warning allowed)"
+        );
+        let gitleaks = facts("gitleaks", Some(0), false, &[]);
+        assert_eq!(
+            check(&[gitleaks.clone(), facts("osv", Some(0), false, &[])]),
+            "has no osv report signed by its publisher"
+        );
+        assert_eq!(
+            check(&[
+                gitleaks,
+                facts("osv", Some(0), true, &[("high", 2), ("critical", 1)])
+            ]),
+            "has a report from osv with 2 high, 1 critical (at most medium allowed)"
+        );
+    }
+
+    #[test]
+    fn counts_above_a_limit() {
+        let counts: std::collections::BTreeMap<String, u64> =
+            [("low".to_string(), 1), ("high".to_string(), 0)].into();
+        assert_eq!(above(&counts, &SEVERITIES, "none"), "1 low");
+        assert_eq!(above(&counts, &SEVERITIES, "low"), "");
+        let levels: std::collections::BTreeMap<String, u64> = [("note".to_string(), 2)].into();
+        assert_eq!(above(&levels, &LEVELS, "none"), "2 note");
+        assert_eq!(above(&levels, &LEVELS, "note"), "");
     }
 }

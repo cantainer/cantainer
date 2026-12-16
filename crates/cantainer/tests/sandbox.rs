@@ -4920,3 +4920,73 @@ fn cants_a_cant_may_run_are_followed_once_and_must_exist() {
         stderr(&o)
     );
 }
+
+#[test]
+fn an_approval_policy_may_require_reports() {
+    if !library_ready(&["grep", "sh"]) {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let publisher = Fixture::new();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let reference = format!("{registry}/require-{unique}/grep:1");
+    let can = pack(&publisher, "grep");
+    let o = publisher.cant(&["push", "--quiet", &can, &reference]);
+    assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
+
+    let user = Fixture::new();
+    user.trust_unsigned_from(&reference);
+    let o = user.cant(&["pull", "--quiet", &reference]);
+    assert!(o.status.success(), "pull: {}", stderr(&o));
+    let allow = "[allow]\nfs_ro = [\"$CWD\"]\nnetwork = \"none\"\n\
+                 env = [\"LANG\", \"LC_*\", \"TERM\", \"GREP_COLORS\", \"NO_COLOR\"]\n";
+    let run = |policy: &str, require: &str| {
+        user.approve_policy(policy, &format!("{allow}[[require.report]]\n{require}"));
+        user.cant(&[
+            "run",
+            "--approve-if-within",
+            policy,
+            &reference,
+            "hello",
+            "notes.txt",
+        ])
+    };
+    let refused = |o: Output, why: &str| {
+        assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+        assert!(
+            stderr(&o).contains(&format!("{reference} {why} (not within policy")),
+            "{}",
+            stderr(&o)
+        );
+    };
+    refused(run("plain", "scanner = \"fake\"\n"), "has no fake report");
+
+    // Scanned here, with one error-level result.
+    let fake = fake_scanner(&user, "fakescan", "none");
+    let dir = user.home.join(".config/cantainer/scanners");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("fake.toml"),
+        format!("run = \"{fake}\"\nargs = [\"{{root}}\", \"file\", \"{{out}}\"]\n"),
+    )
+    .expect("write definition");
+    let o = user.cant(&["scan", &reference, "fake"]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+
+    let o = run("plain", "scanner = \"fake\"\nmax_age_days = 1\n");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\n");
+    refused(
+        run("strict", "scanner = \"fake\"\nmax_level = \"warning\"\n"),
+        "has a report from fake with 1 error (at most warning allowed)",
+    );
+    refused(
+        run("signed", "scanner = \"fake\"\nfrom = \"publisher\"\n"),
+        "has no fake report signed by its publisher",
+    );
+}

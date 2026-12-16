@@ -160,6 +160,38 @@ downloads anything: a can from a registry must have been pulled. A record that c
 (another can's, one from a newer `cant`, not JSON) is shown as such, never left out, and so is
 a record whose SARIF file is gone.
 
+## Requiring reports
+
+An approval policy for `--approve-if-within` ([Using cans](using-cans.md)) can require
+reports before a can runs without asking: each `[[require.report]]` names a scanner, and the
+newest report of it for this can and platform must exist and stay within the limits given.
+
+```toml
+# ~/.config/cantainer/approve/agent.toml
+[allow]
+network = ["api.github.com"]
+
+[[require.report]]
+scanner      = "gitleaks"
+from         = "publisher"
+max_age_days = 30
+max_level    = "warning"
+```
+
+```console
+$ canx --approve-if-within agent github-mcp-server
+canx: ghcr.io/cantainer/github-mcp-server:latest has a report from gitleaks with 1 error (at most warning allowed) (not within policy agent, ~/.config/cantainer/approve/agent.toml)
+```
+
+- `max_severity` counts results by their `security-severity` (GitHub's convention: low,
+  medium, high, critical); a result without one isn't counted. `max_level` counts SARIF levels.
+- Only the newest report of the scanner counts: a newer clean scan replaces an older one.
+- `from = "publisher"` takes only reports pulled with the can and signed by its own signer. For
+  an agent that is the safer choice: a report scanned here is trusted as much as the person who
+  ran `cant scan`.
+- A can you approved yourself (`cant approve`, or the prompt) isn't checked against these
+  requirements: they belong to the policy, and approval stays your decision.
+
 `cant lint` keeps its findings in the same place, as the report `lint`: what the sandbox
 refused during a run and what the label grants that the run never used
 ([Checking a label](lint-a-label.md)).

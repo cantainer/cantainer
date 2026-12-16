@@ -186,6 +186,25 @@ pub struct Test {
     /// a protected path can't be granted by the manifest alone.
     #[serde(default)]
     pub grant: Vec<String>,
+    /// With `mcp`: tools to call after `tools/list`, in order (`[[test.call]]`). Each must
+    /// answer without an error, and with `expect` in its text if given.
+    #[serde(default)]
+    pub call: Vec<Call>,
+}
+
+/// One tool call of an MCP test.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "read by the cans CI's test runner, not by cant")
+)]
+pub struct Call {
+    pub tool: String,
+    #[serde(default)]
+    pub arguments: toml::Table,
+    /// Text the result must contain.
+    pub expect: Option<String>,
 }
 
 /// Whether `path` is a plain relative path inside a directory: no `..`, `.`, root or empty
@@ -613,6 +632,14 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         for g in &t.grant {
             if g.is_empty() || g.contains('\0') || g.starts_with('-') {
                 bad.push(format!("test.grant: `{g}` is not a path to grant"));
+            }
+        }
+        if !t.call.is_empty() && !t.mcp {
+            bad.push("test.call goes with `mcp = true`".into());
+        }
+        for (i, c) in t.call.iter().enumerate() {
+            if c.tool.trim().is_empty() {
+                bad.push(format!("test.call {i}: `tool` is empty"));
             }
         }
         for path in t.home.keys() {
@@ -1648,6 +1675,37 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             with_grant.canfile.test.expect("test").grant,
             ["~/.kube/config"]
         );
+        // Tool calls, only with `mcp`.
+        let with_calls = parse(
+            &MEMORY.replacen(
+                "mcp = true",
+                "mcp = true\n[[test.call]]\ntool = \"read_graph\"\n\
+                 [[test.call]]\ntool = \"search_nodes\"\narguments = { query = \"x\" }\nexpect = \"[]\"",
+                1,
+            ),
+            Options::default(),
+        )
+        .expect("test.call");
+        let calls = with_calls.canfile.test.expect("test").call;
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[1].tool, "search_nodes");
+        assert_eq!(calls[1].arguments["query"].as_str(), Some("x"));
+        assert_eq!(calls[1].expect.as_deref(), Some("[]"));
+        assert!(calls[0].arguments.is_empty() && calls[0].expect.is_none());
+        let msg = err(&MEMORY.replacen("mcp = true", "mcp = true\n[[test.call]]\ntool = \" \"", 1));
+        assert!(msg.contains("test.call 0: `tool` is empty"), "{msg}");
+        let msg = err(&MEMORY.replacen(
+            "mcp = true",
+            "run = [\"--version\"]\n[[test.call]]\ntool = \"x\"",
+            1,
+        ));
+        assert!(msg.contains("test.call goes with `mcp = true`"), "{msg}");
+        let msg = err(&MEMORY.replacen(
+            "mcp = true",
+            "mcp = true\n[[test.call]]\ntool = \"x\"\nargs = 1",
+            1,
+        ));
+        assert!(msg.contains("unknown field"), "{msg}");
         for g in ["", "--all", "a\\u0000b"] {
             let msg =
                 err(&MEMORY.replacen("mcp = true", &format!("mcp = true\ngrant = [\"{g}\"]"), 1));

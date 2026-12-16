@@ -604,6 +604,23 @@ fixes; one more thing to forget); `proposed-updates` (not yet released by Debian
 taking the security version whenever it exists (after a point release the main archive's can be
 newer).
 
+### Policies that require reports (2026-12-16, Phase 7.7)
+
+`approve/NAME.toml` gains `[[require.report]]`: `scanner` (the report's label: a definition
+name, `lint`), `max_age_days`, `max_severity` (none/low/medium/high; counts by
+`security-severity` band, as `cant inspect`), `max_level` (none/note/warning; SARIF levels) and
+`from` (`publisher` or `any`). After the rights fit, `Within::check_reports` takes the newest
+stored report per rule (`scan::stored`, newest first; a pulled report has a signer, and only
+reports signed by the can's own signer are ever stored) and refuses with the first failure.
+Checked only on the policy path: a can the user approved isn't held to a policy it wasn't run
+under.
+
+Rejected: requiring reports in the interactive prompt (approval stays the user's call; the
+prompt can show them later); counting results without a `security-severity` as high (scanners
+that don't rate would block everything; `max_level` covers them); taking any report rather than
+the newest (an old failing scan would block a fixed can forever, an old clean one would hide a
+new finding).
+
 ### Label lint: a tracer only for `cant lint` (2026-12-16, Phase 7.4)
 
 `cant lint CANT [ARGS]` runs `cant run` with the same arguments as a child that stops itself

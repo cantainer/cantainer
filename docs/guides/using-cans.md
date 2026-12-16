@@ -207,6 +207,19 @@ Allow? [y/N]
   signers = [{ identity = "https://github.com/cantainer/cans/*", issuer = "https://token.actions.githubusercontent.com" }]
   ```
 
+  A policy may also **require reports** (`cant` 0.0.44): the newest report of a scanner, for
+  this can and platform, must exist and be within limits, or the can is refused
+  ([Scanning a can](scan-a-can.md#requiring-reports)).
+
+  ```toml
+  [[require.report]]
+  scanner      = "gitleaks"   # the scanner definition's name ("lint" too)
+  max_age_days = 30
+  max_severity = "medium"     # no high or critical results; or "none", "low", "high"
+  max_level    = "warning"    # no SARIF errors; or "none", "note"
+  from         = "publisher"  # only a report pulled with the can, signed by its signer; "any" (the default) also takes one scanned here
+  ```
+
   ```console
   $ canx --approve-if-within agent mcp-server-fetch
   canx: ghcr.io/cantainer/mcp-server-fetch:latest wants to network: any host (not within policy agent, ~/.config/cantainer/approve/agent.toml)

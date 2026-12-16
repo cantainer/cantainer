@@ -158,6 +158,7 @@ What CI runs after pulling the built can into an empty store, on every architect
 | `env` | Variables for the test run only (never in the can): `{ GITHUB_PERSONAL_ACCESS_TOKEN = "test" }`. |
 | `run` | Instead of `mcp`: arguments to run with, which must exit 0: `["--version"]`. |
 | `grant` | `--grant` options for the test run, as a user would give them: `["~/.kube/config"]`. A protected path (`~/.ssh`, `~/.kube`, …) is never granted by the manifest alone; the label names it, and the user grants it on the command line. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
+| `[[test.call]]` | With `mcp`: tools to call after `tools/list`, in order. `tool` (its name), `arguments` (a table, the tool's arguments) and `expect` (text the result must contain); each must answer without an error. A test that uses the tools makes [`cant lint`](../guides/lint-a-label.md)'s "unused" list mean something. Added in `cant` 0.0.44: `{ tool = "get_current_time", arguments = { timezone = "UTC" } }`. |
 | `home` | Files for a throwaway home directory the test runs with (`HOME` points at it): relative path to contents, `{ ".kube/config" = "..." }`, for a server that won't start without its configuration. Paths must stay inside the directory. Never in the can. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
 
 A Canfile without `[test]` is refused in `cantainer/cans`. The same test run under

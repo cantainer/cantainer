@@ -635,8 +635,11 @@ Propose each step's plan before building it.
   Report-only with SARIF in GitHub code scanning first; then per-recipe baselines (each accepted
   finding with its reason) and CI fails only on new high findings. A scan that can't finish is
   reported as such, never as clean.
-- [ ] 7.7 **Policy**: `--approve-if-within NAME` (Phase 10) may require reports ("osv-scanner,
+- [x] 7.7 **Policy**: `--approve-if-within NAME` (Phase 10) may require reports ("osv-scanner,
   no high findings, at most 30 days old").
+  Done 2026-12-16 (ARCHITECTURE.md "Policies that require reports"): `[[require.report]]` with
+  `scanner`, `max_age_days`, `max_severity`, `max_level`, `from = "publisher"`; the newest
+  report per scanner counts; approved cans aren't held to it.
 
 Scanner versions are pinned and their release attestations checked, like any other input.
 

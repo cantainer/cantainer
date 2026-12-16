@@ -1111,7 +1111,18 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     if from_registry {
         // Checked by the supervisor and again by the `cant` it starts, which never asks.
         let within = within.as_deref();
-        require_approval(&args.cant, &found.manifest, &ctx, outermost, within)?;
+        // Its directory in the store, where its reports are.
+        let can = match &found.source {
+            catalog::Source::Can(_, digest) => Some((
+                data_dir(&ctx.home)
+                    .join("cans")
+                    .join(digest.trim_start_matches("sha256:")),
+                digest.as_str(),
+            )),
+            _ => None,
+        };
+        let can = can.as_ref().map(|(dir, digest)| (dir.as_path(), *digest));
+        require_approval(&args.cant, &found.manifest, &ctx, outermost, within, can)?;
     }
     if outermost {
         for line in session::reminder(&session::pending(&ctx.home, &ctx.cwd)) {
@@ -1801,6 +1812,7 @@ fn require_approval(
     ctx: &Context,
     may_ask: bool,
     within: Option<&Path>,
+    can: Option<(&Path, &str)>,
 ) -> Result<(), Failure> {
     use approve::Decision;
     let home = &ctx.home;
@@ -1847,6 +1859,7 @@ fn require_approval(
         };
         return policy
             .check(&record, &rights, &resolve, hosts_enforced(&rights))
+            .and_then(|()| policy.check_reports(&can.map(report_facts).unwrap_or_default()))
             .map_err(|why| {
                 let policy = file.file_stem().unwrap_or_default().to_string_lossy();
                 Failure::new(format!(
@@ -1876,6 +1889,24 @@ fn require_approval(
     }
 }
 
+/// The can's stored reports (in `dir`, for its manifest digest), newest first, as an approval
+/// policy judges them. A report with a signer was pulled with the can: only reports signed by
+/// the can's own signer are kept (`scan::store_pulled`).
+#[cfg(target_os = "linux")]
+fn report_facts((dir, digest): (&Path, &str)) -> Vec<approve::ReportFacts> {
+    scan::stored(dir, digest)
+        .0
+        .into_iter()
+        .map(|r| approve::ReportFacts {
+            age_days: days_since(&r.started),
+            publisher: r.signer.is_some(),
+            severities: r.summary.severities,
+            levels: r.summary.levels,
+            scanner: r.label,
+        })
+        .collect()
+}
+
 /// Whether a can with these rights would have its allow list enforced (hosts, not just ports):
 /// the network namespaces work here. Only asked when it has an allow list.
 #[cfg(target_os = "linux")]
@@ -1897,6 +1928,7 @@ fn require_approval(
     _ctx: &Context,
     _may_ask: bool,
     _within: Option<&Path>,
+    _can: Option<(&Path, &str)>,
 ) -> Result<(), Failure> {
     Err(Failure::new("cans run on Linux only"))
 }

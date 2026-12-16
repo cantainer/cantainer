@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- An approval policy (`--approve-if-within NAME`) may require reports: each
+  `[[require.report]]` names a scanner, and the newest report of it for the can must exist and
+  stay within `max_age_days`, `max_severity`, `max_level`, and `from = "publisher"` (only
+  reports signed by the can's own signer). The refusal names what's missing or over the limit.
+- A Canfile's MCP `[test]` may call tools: `[[test.call]]` with `tool`, `arguments` and
+  `expect`, so a test (and `cant lint` on it) covers real work.
+
 ## [0.0.43] - 2026-12-16
 
 ### Added
