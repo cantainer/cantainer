@@ -1237,13 +1237,13 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   distribution. Done 2026-12-16: [design/research/MACOS.md](research/MACOS.md) recommends go on
   Apple silicon (minimum macOS 14), with nested cants keeping the parent's profile (Seatbelt
   doesn't stack), stdio files granted by path, and host allow lists enforced on every Mac.
-- [ ] 12.2 Decision with the maintainer (route, minimum macOS, what changes in CLAUDE.md's
+- [x] 12.2 Decision with the maintainer (route, minimum macOS, what changes in CLAUDE.md's
   constraints), then a design and step plan here, proposed before building.
   Decided so far (maintainer, 2026-12-16): the profile is applied **in-process through
   libsystem_sandbox** (`sandbox_check`, `sandbox_init_with_parameters`, `sandbox_free_error`, one
   documented unsafe shim; MACOS.md §8), not by chaining `/usr/bin/sandbox-exec`; and a cache of
-  compiled profiles is a step of this phase (12.9); **Apple silicon only, no Intel**. Still to
-  confirm: minimum macOS 14 (MACOS.md's recommendation).
+  compiled profiles is a step of this phase (12.9); **Apple silicon only, no Intel**; **minimum
+  macOS 14**. Done 2026-12-16.
 - [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (no `darwin-x64`:
   Apple silicon only).
 
