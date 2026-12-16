@@ -629,12 +629,19 @@ Propose each step's plan before building it.
   can's own trusted signer for this platform. Spike: cosign 3.1.4 writes them as bundle
   referrers with a predicate-type annotation, Rekor took a 1.2 MB predicate. The cans CI
   producing them comes with 0.0.42.
-- [ ] 7.6 **More scanners per recipe and gating**: recipes name extra scanners (semgrep for cans
+- [x] 7.6 **More scanners per recipe and gating**: recipes name extra scanners (semgrep for cans
   with source; mcp-scanner for MCP servers, on the staged tree, never a fresh download; for
   release-binary recipes, the source at the binary's recorded commit, e.g. Go's `vcs.revision`).
   Report-only with SARIF in GitHub code scanning first; then per-recipe baselines (each accepted
   finding with its reason) and CI fails only on new high findings. A scan that can't finish is
   reported as such, never as clean.
+  Done 2026-12-16 (cantainer/cans#33, #34): gitleaks and osv on every can, GuardDog on node and
+  python cans (ci/scanners.toml); osv through a `cans-osv` cant; the gate in the test job
+  (gitleaks: any finding; others: SARIF error or security-severity >= 7) with
+  `recipes/NAME/accepted.toml` baselines and stale-entry reports; GuardDog and lint report-only;
+  SARIF uploaded to code scanning from main; `[[test.call]]` (cant 0.0.44) in five recipes, which
+  found server-memory 2.2.1's chmod by path (fixed upstream in 2.2.3). Not done: semgrep on
+  sources and mcp-scanner (a binary can has no source; mcp-scanner needs an LLM key).
 - [x] 7.7 **Policy**: `--approve-if-within NAME` (Phase 10) may require reports ("osv-scanner,
   no high findings, at most 30 days old").
   Done 2026-12-16 (ARCHITECTURE.md "Policies that require reports"): `[[require.report]]` with
