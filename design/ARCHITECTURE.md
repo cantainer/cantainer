@@ -934,7 +934,9 @@ unchanged.
 ### macOS: native, no VMs (direction decided 2026-12-16; design pending, Phase 12.2)
 
 `cant` on macOS will enforce a can's label with Seatbelt profiles generated from the same
-`Rights` that Landlock gets, applied by `/usr/bin/sandbox-exec`, and cans gain darwin builds. The
+`Rights` that Landlock gets, applied in-process (`sandbox_init_with_parameters`, through one
+documented unsafe shim; the maintainer prefers it to chaining `/usr/bin/sandbox-exec`) before
+`cant` execs the program, and cans gain darwin builds. The
 12.1 spike (design/research/MACOS.md) found this enforces what a label says, files, exec, network
 through `cant-proxy` and macOS services, with two differences from Linux:
 - nested cants can't narrow (Seatbelt doesn't stack);

@@ -26,9 +26,9 @@ profiles and scripts are in [`macos-spike/`](macos-spike/README.md).
 
 ## Method
 
-**Applying profiles.** `sandbox-exec -f PROFILE -D NAME=VALUE… PROGRAM ARGS`, the same
-mechanism Codex CLI and Anthropic's sandbox-runtime use. It's a system binary: no unsafe code, no
-private API from `cant`. Profiles are SBPL (`(version 1) (deny default) (allow …)`), written by
+**Applying profiles.** In the spike, `sandbox-exec -f PROFILE -D NAME=VALUE… PROGRAM ARGS`, the
+same mechanism Codex CLI and Anthropic's sandbox-runtime use. `cant` itself would apply the
+profile in-process (§8). Profiles are SBPL (`(version 1) (deny default) (allow …)`), written by
 hand here. In `cant` they would be generated from `cant_policy::Rights`.
 
 **Watching what a program does:**
@@ -189,10 +189,10 @@ dyld shared cache), as the kernel does on Linux. No Debian packages, no loader t
   | `/usr/bin/true` | 1.75 ms | 7.52 ms (`allow default`), 7.64 ms (the real profile) |
   | `node -e 0` | 24.3 ms | 30.5 ms |
 
-  The cost is `sandbox-exec` itself (about 6 ms), not the profile's size. Compiling the profile
-  in-process (`sandbox_init`) might save some of it. That call is deprecated and undocumented
-  for profile strings, and would need an unsafe FFI shim, so it isn't recommended unless 6 ms
-  matters.
+  The cost is mostly compiling the profile: `sandbox_compile_string` alone takes about 5-13 ms for
+  a small profile (§8). Applying the profile in-process (§8) saves only `sandbox-exec`'s own
+  start-up, not the compile. Only caching the compiled bytecode, as WebKit and Chromium do, would
+  remove the compile, and that depends on private structures.
 
 ## 6. Distribution
 
@@ -225,9 +225,83 @@ dyld shared cache), as the kernel does on Linux. No Debian packages, no loader t
 | Watched cants' supervisor and sessions | Portable in principle (file snapshots); untested |
 | `/proc/self/exe` limits | None |
 
+## 8. Applying the profile in-process (research, 2026-12-16)
+
+The maintainer prefers `cant` to apply the profile to its own process and then exec the program,
+as on Linux, over chaining `/usr/bin/sandbox-exec`. Research of the projects that do this
+(sources below; the claims marked "tested" were reproduced with small C programs on this Mac):
+
+**The API.** There's no public kernel interface: libsandbox compiles SBPL in user space and hands
+the kernel undocumented bytecode. The usable layer is libsystem_sandbox (part of libSystem):
+- `int sandbox_init_with_parameters(const char *profile, uint64_t flags, const char *const params[], char **errorbuf)`:
+  - compiles and applies in one call;
+  - `params` is a flat NULL-terminated `{"KEY", "VALUE", …, NULL}` array;
+  - returns 0, or -1 with `*errorbuf` set, freed with `void sandbox_free_error(char *)`.
+  - It isn't declared in the SDK's `sandbox.h`; callers declare it themselves.
+- `int sandbox_check(pid_t, const char *op, int type, ...)`: `sandbox_check(getpid(), NULL, 0)`
+  returns 1 when the process is already sandboxed.
+- `sandbox_compile_string` + `sandbox_apply` (in `libsandbox.1`) only help when caching
+  compiled bytecode, which needs the private `sandbox_profile_t` layout.
+
+All are exported on macOS 27.2 and work (tested). No report was found of them breaking in macOS
+14, 15 or 26.
+
+**Who uses it:**
+
+| Project | How |
+|---|---|
+| Nix (`darwin-derivation-builder.cc`) | `sandbox_init_with_parameters` in the forked child, then exec: the pattern `cant` wants |
+| Firefox (`security/sandbox/mac/Sandbox.mm`) | `sandbox_init_with_parameters`, raw profile string |
+| Chromium (`sandbox/mac/seatbelt.cc`) | `sandbox_init_with_parameters`, or compiled bytecode (`sandbox_compile_string`) sent to the helper, which applies it before loading any framework |
+| WebKit (`AuxiliaryProcessMac.mm`) | `sandbox_compile_*` + `sandbox_apply`, bytecode cached on disk |
+| Codex CLI, sandbox-runtime, Bazel | `/usr/bin/sandbox-exec` |
+
+**Their documentation states the status plainly:**
+- Chromium: Apple "deprecated the sandbox functions, and did not supply replacements"; SBPL has
+  "no official OS-provided documentation".
+- The SDK's `sandbox.h`: "deprecated and may be removed in a future release".
+- Apple's DTS on the forums calls this use unsupported.
+- The named profiles (`kSBXProfile*`) are killed when built against SDK 27+; raw profile strings
+  are unaffected.
+
+**Behaviour confirmed (tested):**
+- The sandbox is inherited across `fork` and `execve`.
+- The exec itself is checked: the profile must allow `process-exec` of the program and reads of
+  dyld and the system libraries.
+- A second `sandbox_init_with_parameters` in a sandboxed process fails with EPERM (so §2 is the
+  kernel's rule, not `sandbox-exec`'s).
+- `fstat` of an inherited descriptor is checked by path (§5).
+
+**Limits other projects hit:**
+- Patterns over 65535 bytes serialized, and string literals over about 1 KB, are rejected (Nix
+  #4119; an Apple forum report). Paths go in as `(param …)` and the profile must stay small.
+- A syntax error's message points into Apple's prelude, not the profile's line, so `cant` must
+  generate profiles it has tested, never user-written text.
+
+**Design for 12.2.** One `unsafe` FFI shim in `cant-launch`, macOS only (a second documented
+exception to `#![forbid(unsafe_code)]`, after `flush_coverage`):
+1. `sandbox_check(getpid(), NULL, 0)`: already sandboxed means refuse clearly, since nesting
+   always fails. That's how a nested cant is detected.
+2. `sandbox_init_with_parameters(profile, 0, params, &err)`, with every path canonicalized and
+   passed as a parameter; an error becomes `cant: …` and `sandbox_free_error`.
+3. `execve` the program, exactly as on Linux.
+
+This matches Linux's "no supervisor, `cant` execs the program". There's no dependence on
+`/usr/bin/sandbox-exec`, and no gain in security or speed: the same compiled profile is enforced
+by the same kernel code. The Rust crates that wrap this (`birdcage`, archived; `gaol`, 2019;
+`macos-sandbox-sys`, unaudited) aren't worth a dependency for three functions.
+
+Sources: Chromium `sandbox/mac/seatbelt.cc`, `seatbelt.h`, `sandbox_serializer.cc`,
+`seatbelt_exec.cc`, `seatbelt_sandbox_design.md`, `README.md`; WebKit
+`Source/WebKit/Shared/mac/AuxiliaryProcessMac.mm`, `Source/WTF/wtf/spi/darwin/SandboxSPI.h`;
+Firefox `security/sandbox/mac/Sandbox.mm`; Nix
+`src/libstore/darwin/build/darwin-derivation-builder.cc`; Codex
+`codex-rs/sandboxing/src/seatbelt.rs`; sandbox-runtime `src/sandbox/macos-sandbox-utils.ts`;
+https://bdash.net.nz/posts/sandboxing-on-macos/ ; https://developer.apple.com/forums/thread/777509 ;
+the macOS SDK's `sandbox.h`, `libsystem_sandbox.tbd`, `libsandbox.1.tbd`, `man 3 sandbox_init`.
+
 ## Not answered in the timebox
 
-- `sandbox_init` in-process instead of `sandbox-exec`: only worth it for start-up time.
 - Whether GitHub's macOS arm64 runners allow `sandbox-exec`, and on which macOS versions the
   profiles work unchanged: to check first in 12.2.
 - A real `cant` code path: profile generation from `Rights`, the store and pull on macOS,
@@ -239,8 +313,8 @@ dyld shared cache), as the kernel does on Linux. No Debian packages, no loader t
 
 **Go for native macOS on Apple silicon, minimum macOS 14:**
 
-1. **`cant-launch` gets a darwin backend:** a Seatbelt profile from `Rights`, applied with
-   `/usr/bin/sandbox-exec`:
+1. **`cant-launch` gets a darwin backend:** a Seatbelt profile from `Rights`, applied in-process
+   with `sandbox_init_with_parameters` through one documented unsafe shim (§8), then `execve`:
    - paths resolved;
    - stdio files granted by path;
    - a fixed, reviewed `mach-lookup` list (logging for all; TLS trust only with network).
