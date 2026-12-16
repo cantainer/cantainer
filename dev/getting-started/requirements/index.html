@@ -444,6 +444,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#macos-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        macOS (experimental)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-a-machine" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1921,6 +1932,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#macos-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        macOS (experimental)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#check-a-machine" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2038,7 +2060,8 @@
 
 
 <h1 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h1>
-<p>Cantainer runs on Linux only. It needs no root, no daemon and no container runtime.</p>
+<p>Cantainer runs on Linux, and (experimental, from source for now) on macOS with Apple silicon.
+It needs no root, no daemon and no container runtime.</p>
 <table>
 <thead>
 <tr>
@@ -2069,15 +2092,49 @@
 <td>Needed to limit a cant to named hosts. On Ubuntu 24.04 and later this needs Cantainer's <code>.deb</code> or <code>cant setup apparmor</code>; in Docker, a seccomp profile. See <a href="../install/#network-allow-lists-apparmor-and-docker">Install</a>.</td>
 </tr>
 <tr>
-<td><strong>macOS, Windows</strong></td>
+<td><strong>macOS</strong></td>
+<td>14 or later, Apple silicon</td>
+<td>Experimental, and only <code>cant run</code> of installed programs so far: see <a href="#macos-experimental">macOS</a>. Intel Macs aren't supported.</td>
+</tr>
+<tr>
+<td><strong>Windows</strong></td>
 <td>not supported</td>
-<td>Use a Linux VM or WSL 2 with a recent kernel.</td>
+<td>Use WSL 2 with a recent kernel.</td>
 </tr>
 </tbody>
 </table>
 <p>Newer kernels add protections that <code>cant</code> uses automatically: signal and abstract-socket scoping
 from Landlock ABI 6 (Linux 6.12), and pathname Unix socket rules from ABI 9. The
 <a href="../../security/#known-limitations">security page</a> lists what each one closes.</p>
+<h2 id="macos-experimental">macOS (experimental)<a class="headerlink" href="#macos-experimental" title="Permanent link">&para;</a></h2>
+<p>On macOS, <code>cant</code> enforces a cant's label with macOS's own sandbox (Seatbelt): it generates a
+profile from the same rights Landlock gets on Linux, applies it to itself, and then starts the
+program. No VM, no daemon. Build <code>cant</code> from source on a Mac with Apple silicon and macOS 14 or
+later; packages follow.</p>
+<p>What works so far:</p>
+<ul>
+<li><code>cant run</code> of installed programs (<code>cat</code>, <code>grep</code>, <code>head</code>, <code>curl</code>, your own manifests), with
+  files, <code>exec</code> targets, <code>fs.ensure_dirs</code> and <code>network = true</code> or <code>false</code> enforced, and
+  <code>--explain</code> showing the profile;</li>
+<li><code>cant check</code>.</li>
+</ul>
+<p>Not yet on macOS, each refused with a clear message: cans and <code>canx</code> (pulling, approval,
+signatures), network allow lists (<code>network = { allow = [...] }</code>, <code>--allow-host</code>), cants that
+may write the project directory (git, cargo, agent-sh), and <code>cant lint</code>.</p>
+<p>Differences from Linux:</p>
+<ul>
+<li><strong>A cant run by a cant keeps the enclosing cant's sandbox.</strong> macOS doesn't let a sandboxed
+  program narrow its sandbox further, so the inner cant gets what the outer one may do, never
+  more, and <code>cant</code> says so when it starts.</li>
+<li><strong><code>cant</code> refuses to run inside a sandbox it didn't make</strong> (another tool's), rather than run a
+  cant without one.</li>
+<li><strong>A program without access to its working directory can't call <code>getcwd</code></strong> (it needs to open
+  the directory on macOS); shells print a warning and carry on.</li>
+<li><strong><code>/bin/sh</code> is a stub</strong> that reads <code>/private/var/select/sh</code> and runs bash: name <code>/bin/bash</code> or
+  <code>/bin/zsh</code> in a manifest.</li>
+<li>Also protected on macOS: <code>~/Library/Keychains</code>, <code>~/Library/Cookies</code>, Mail, Messages, Safari,
+  browsers' profiles and the privacy database (secret), and <code>~/Library/LaunchAgents</code> (read-only).</li>
+</ul>
 <h2 id="check-a-machine">Check a machine<a class="headerlink" href="#check-a-machine" title="Permanent link">&para;</a></h2>
 <p><code>cant check</code> reports what this kernel supports and exits with status 1 if cants can't run:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>cant<span class="w"> </span>check

@@ -1349,6 +1349,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#macos-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        macOS (experimental)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#known-limitations" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2029,6 +2040,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#macos-experimental" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        macOS (experimental)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#known-limitations" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2138,6 +2160,11 @@ that matters. Report vulnerabilities privately (below).</p>
 <td><strong>The Linux kernel: namespaces</strong></td>
 <td>host allow lists (a private network whose only way out is <code>cant</code>'s proxy); read-only <code>node_modules</code> and <code>.venv</code> for cants that write the project; a dynamic can's program starting itself, with the can's loader bound over its interpreter path (<code>cant</code> 0.0.35)</td>
 <td>Only where unprivileged user namespaces work.</td>
+</tr>
+<tr>
+<td><strong>macOS: Seatbelt</strong> (experimental)</td>
+<td>the same file, exec and network rights, from a profile <code>cant</code> generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution, are reachable</td>
+<td>Inherited by every process the cant starts. Applied through libsystem_sandbox, which Apple deprecated without a replacement (Chromium, Firefox and Nix use it the same way). See <a href="#macos-experimental">macOS</a>.</td>
 </tr>
 <tr>
 <td><strong><code>cant</code> itself</strong></td>
@@ -2307,6 +2334,21 @@ design does about each, are in its section 10. In short:</p>
   never runs it, so an install as root executes nothing it finds.
   <code>cant-seccomp.json</code> is Docker's default profile plus <code>unshare</code> with only
   <code>CLONE_NEWUSER|CLONE_NEWNET</code>.</li>
+</ul>
+<h2 id="macos-experimental">macOS (experimental)<a class="headerlink" href="#macos-experimental" title="Permanent link">&para;</a></h2>
+<p>On macOS (Apple silicon, 14 or later) a Seatbelt profile does what Landlock and seccomp do on
+Linux. It's deny by default, so unlike seccomp's deny list everything not named is refused,
+macOS services included. Its limits, beyond those listed below:</p>
+<ul>
+<li><strong>Nested cants aren't narrowed.</strong> macOS can't add a sandbox to a sandboxed process, so a cant
+  run by a cant keeps the enclosing cant's sandbox: it never gets more than the outer cant, but
+  isn't held to its own, narrower label. <code>cant</code> prints a notice when this happens. <code>cant</code>
+  refuses to run at all inside a sandbox some other tool made.</li>
+<li><strong>The sandbox's interface is unsupported.</strong> Apple deprecated libsystem_sandbox without a
+  replacement and documents neither it nor the profile language; a macOS release could change
+  them. The macOS CI runs on the oldest supported macOS and the latest.</li>
+<li><strong>Not yet on macOS:</strong> host allow lists, cans and their signatures, and cants that write the
+  project directory. Each is refused, never run without enforcement.</li>
 </ul>
 <h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
 <p>(Functional limitations, such as <code>git config</code> in the <code>git</code> cant and programs that check

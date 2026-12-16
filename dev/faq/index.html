@@ -1917,7 +1917,9 @@ installing the package, or <code>cant setup apparmor</code> on Ubuntu for host a
 kernels add protections automatically. <code>cant check</code> reports what yours supports
 (<a href="../getting-started/requirements/">Requirements</a>).</dd>
 <dt><strong>Does it work on macOS or Windows?</strong></dt>
-<dd>Not natively; it uses Linux kernel features. Use a Linux VM or WSL 2.</dd>
+<dd>macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
+<code>cant run</code> works, cans come next (<a href="../getting-started/requirements/#macos-experimental">Requirements</a>).
+Windows: use WSL 2.</dd>
 <dt><strong>Can it run existing programs?</strong></dt>
 <dd>Yes, unmodified native binaries. <code>cant run</code> uses the programs already installed, and a can
 carries the same binaries with their libraries. Nothing is recompiled.</dd>
