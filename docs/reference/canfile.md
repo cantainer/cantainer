@@ -181,6 +181,27 @@ the label grants that the test never used.
   for more than the approved label is caught by the approval prompt, which shows only the
   difference ([CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §5).
 
+### 3.6 `[about]` (optional)
+
+How a catalog files the can ([Can Hub](https://cantainer.github.io/cans/) and the
+[catalog format](catalog-format.md)). It helps people find the can and is never part of its
+label: `cant build` checks it, then leaves it out of the can.
+
+```toml
+[about]
+category = "mcp-server"
+keywords = ["memory", "knowledge-graph"]
+homepage = "https://github.com/modelcontextprotocol/servers"
+```
+
+| Field | Meaning |
+|---|---|
+| `category` | One of `mcp-server`, `developer-tools`, `security`, `data`, `web`, `ai-model`, `cloud`, `productivity`. |
+| `keywords` | Search words: at most 10, each 1 to 32 of `a-z`, `0-9` and `-`. |
+| `homepage` | The upstream project's page, an `https://` URL. |
+
+Added in `cant` 0.0.45; earlier versions refuse a Canfile with `[about]`.
+
 ## 4. The generated part: `[lock]`
 
 Written by `cant build --lock`, which resolves the sources, downloads them, checks them (against

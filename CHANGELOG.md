@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A Canfile may say how a catalog files the can: `[about]` with `category` (a fixed list),
+  `keywords` and `homepage`. `cant build` checks it; it never reaches the can's label.
+- `spec/catalog-format.md`: the catalog format v1, the JSON file Can Hub publishes.
+
 ## [0.0.44] - 2026-12-16
 
 ### Added

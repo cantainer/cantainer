@@ -105,6 +105,77 @@ pub struct Canfile {
     #[serde(default)]
     pub env: EnvSpec,
     pub test: Option<Test>,
+    /// What a catalog shows about the can (`[about]`): words for finding it, never part of
+    /// its label or manifest (spec/catalog-format.md).
+    #[serde(default)]
+    pub about: About,
+}
+
+/// `[about]`: how a catalog files the can. `cant build` checks it and otherwise ignores it.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    /// One of [`CATEGORIES`].
+    pub category: Option<String>,
+    /// Search words: at most 10, each 1-32 of `a-z`, `0-9` and `-`.
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    /// The upstream project's page, an https:// URL.
+    pub homepage: Option<String>,
+}
+
+/// The categories a catalog knows (spec/catalog-format.md §4.1).
+pub const CATEGORIES: &[&str] = &[
+    "mcp-server",
+    "developer-tools",
+    "security",
+    "data",
+    "web",
+    "ai-model",
+    "cloud",
+    "productivity",
+];
+
+/// Checks `[about]`, one problem per line into `bad`.
+fn check_about(about: &About, bad: &mut Vec<String>) {
+    if let Some(c) = &about.category
+        && !CATEGORIES.contains(&c.as_str())
+    {
+        bad.push(format!(
+            "about.category `{}` is not one of: {}",
+            c.escape_debug(),
+            CATEGORIES.join(", ")
+        ));
+    }
+    if about.keywords.len() > 10 {
+        bad.push(format!(
+            "about.keywords: {} keywords, at most 10",
+            about.keywords.len()
+        ));
+    }
+    for (i, k) in about.keywords.iter().enumerate() {
+        let ok = (1..=32).contains(&k.len())
+            && k.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !ok {
+            bad.push(format!(
+                "about.keywords[{i}] `{}`: 1 to 32 of a-z, 0-9 and -",
+                k.escape_debug()
+            ));
+        }
+    }
+    if let Some(h) = &about.homepage {
+        let ok = h.len() <= 2048
+            && h.strip_prefix("https://")
+                .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+            && !h.chars().any(|c| c.is_whitespace() || c.is_control());
+        if !ok {
+            bad.push(format!(
+                "about.homepage `{}` must be an https:// URL",
+                h.escape_debug()
+            ));
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -533,6 +604,7 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
             canfile.canfile_version
         ));
     }
+    check_about(&canfile.about, &mut bad);
     let runtime = parse_runtime(&canfile.build.runtime)
         .map_err(|e| bad.push(e))
         .ok();
@@ -1580,6 +1652,72 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             e.contains("build.source_url is for the binary runtime"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn about_is_optional_and_checked() {
+        assert_eq!(ok(MEMORY).canfile.about, About::default());
+        let with = format!(
+            "{MEMORY}\n[about]\ncategory = \"mcp-server\"\nkeywords = [\"memory\", \"knowledge-graph\"]\n\
+             homepage = \"https://github.com/modelcontextprotocol/servers\"\n"
+        );
+        let about = ok(&with).canfile.about;
+        assert_eq!(about.category.as_deref(), Some("mcp-server"));
+        assert_eq!(about.keywords, ["memory", "knowledge-graph"]);
+        assert_eq!(
+            about.homepage.as_deref(),
+            Some("https://github.com/modelcontextprotocol/servers")
+        );
+        // Every category parses.
+        for c in CATEGORIES {
+            ok(&format!("{MEMORY}\n[about]\ncategory = \"{c}\"\n"));
+        }
+        let cases = [
+            (
+                "category = \"nope\"",
+                "about.category `nope` is not one of: mcp-server",
+            ),
+            (
+                "category = \"web\\u001b[31m\"",
+                "about.category `web\\u{1b}[31m`",
+            ),
+            (
+                "keywords = [\"Memory\"]",
+                "about.keywords[0] `Memory`: 1 to 32",
+            ),
+            ("keywords = [\"\"]", "about.keywords[0] ``: 1 to 32"),
+            ("keywords = [\"a b\"]", "about.keywords[0] `a b`"),
+            (
+                "keywords = [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]",
+                "about.keywords[0] `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`",
+            ),
+            (
+                "keywords = [\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\"]",
+                "about.keywords: 11 keywords, at most 10",
+            ),
+            (
+                "homepage = \"http://example.com\"",
+                "about.homepage `http://example.com`",
+            ),
+            (
+                "homepage = \"javascript:alert(1)\"",
+                "must be an https:// URL",
+            ),
+            ("homepage = \"https://\"", "about.homepage `https://`"),
+            ("homepage = \"https:///x\"", "about.homepage `https:///x`"),
+            ("homepage = \"https://a b\"", "about.homepage `https://a b`"),
+            (
+                "homepage = \"https://a\\u0007\"",
+                "about.homepage `https://a\\u{7}`",
+            ),
+            ("tagline = \"x\"", "unknown field `tagline`"),
+        ];
+        for (line, want) in cases {
+            let e = err(&format!("{MEMORY}\n[about]\n{line}\n"));
+            assert!(e.contains(want), "{line}: {e}");
+        }
+        let long = format!("homepage = \"https://{}\"", "a".repeat(2048));
+        assert!(err(&format!("{MEMORY}\n[about]\n{long}\n")).contains("must be an https:// URL"));
     }
 
     #[test]
