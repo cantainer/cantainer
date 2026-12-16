@@ -945,6 +945,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#reports-from-the-publisher" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reports from the publisher
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-the-reports" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1973,6 +1984,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#reports-from-the-publisher" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reports from the publisher
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-the-reports" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2094,8 +2116,8 @@ keeps the scanner's report with the can. Any scanner works that writes
 code scanning reads (gitleaks, osv-scanner, grype, trivy, opengrep, semgrep and many more), and
 any other through a converter.</p>
 <blockquote>
-<p><strong>Status: experimental</strong> (<code>cant</code> 0.0.41). Reports stay on your machine for now; showing them
-in <code>cant inspect</code>, shipping them with a can, and requiring them before a can runs come next
+<p><strong>Status: experimental</strong> (<code>cant</code> 0.0.41; reports in <code>cant inspect</code> and from the publisher
+since 0.0.42). Requiring reports before a can runs comes next
 (<a href="https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md">the plan</a>, Phase 7).</p>
 </blockquote>
 <h2 id="the-scanner-is-sandboxed-too">The scanner is sandboxed too<a class="headerlink" href="#the-scanner-is-sandboxed-too" title="Permanent link">&para;</a></h2>
@@ -2197,13 +2219,35 @@ beside the definition (here GuardDog is a can you built yourself):</p>
 <p>A report is about one digest: a new version of the can starts with none, and the reports go
 when <code>cant gc</code> removes the can. <code>cant scan</code> exits 1 when the scan failed and stores nothing; it
 exits 0 when the report was stored, whatever it found.</p>
+<h2 id="reports-from-the-publisher">Reports from the publisher<a class="headerlink" href="#reports-from-the-publisher" title="Permanent link">&para;</a></h2>
+<p>A report can also travel with the can, signed by whoever made it. The publisher scans the can,
+then attests each report with cosign:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="gp">$ </span>cant<span class="w"> </span>scan<span class="w"> </span>--predicate<span class="w"> </span>./server-memory.can<span class="w"> </span>&gt;<span class="w"> </span>reports.json<span class="w">       </span><span class="c1"># the reports scanned here</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="gp">$ </span>jq<span class="w"> </span>-c<span class="w"> </span><span class="s1">'.[]'</span><span class="w"> </span>reports.json<span class="w"> </span><span class="p">|</span><span class="w"> </span><span class="k">while</span><span class="w"> </span><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>p<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="go">    printf '%s' "$p" &gt; report.json</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="go">    cosign attest --yes --type https://cantainer.github.io/cantainer/spec/report/v1 \</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="go">      --predicate report.json ghcr.io/you/server-memory@sha256:…</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="go">  done</span>
+</code></pre></div>
+<p>When you pull the can, <code>cant pull</code> fetches the reports attached to it and keeps those signed by
+the signer your <a href="../using-cans/#trust-policy">trust policy</a> requires for the can itself, about
+your platform's build:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="gp">$ </span>cant<span class="w"> </span>pull<span class="w"> </span>ghcr.io/cantainer/server-memory
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="go">…</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="go">signature: signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main …</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="go">reports: 2 signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main (cant inspect ghcr.io/cantainer/server-memory)</span>
+</code></pre></div>
+<p>A report signed by anyone else is left out, and <code>cant pull</code> says so. With <code>signature = "none"</code>
+in the trust policy, no report is kept from the registry: only your own scans count. The
+SARIF of a pulled report is checked as a local one's is.</p>
 <h2 id="reading-the-reports">Reading the reports<a class="headerlink" href="#reading-the-reports" title="Permanent link">&para;</a></h2>
-<p><code>cant inspect</code> shows the newest report of each scanner, under the can's contents:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="gp">$ </span>cant<span class="w"> </span>inspect<span class="w"> </span>ghcr.io/cantainer/server-memory
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="go">…</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="go">reports:  guarddog: 11 results: 3 warning, 8 note (guarddog 3.2.0, converted by jq 0.1.0, 2026-12-15 21:25:35 UTC, 0 days ago)</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="go">          gitleaks: no results (gitleaks 8.30.1, 2026-12-15 21:25:34 UTC, 0 days ago)</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="go">          2 older: cant scan --list ghcr.io/cantainer/server-memory</span>
+<p><code>cant inspect</code> shows the newest report of each scanner, under the can's contents, and where it
+comes from: <code>scanned here</code>, or <code>signed by</code> its signer:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="gp">$ </span>cant<span class="w"> </span>inspect<span class="w"> </span>ghcr.io/cantainer/server-memory
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">…</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="go">reports:  guarddog: 11 results: 3 warning, 8 note (guarddog 3.2.0, converted by jq 0.1.0, 2026-12-15 21:25:35 UTC, 0 days ago; scanned here)</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="go">          gitleaks: no results (gitleaks 8.30.1, 2026-12-15 21:25:34 UTC, 0 days ago; signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main)</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="go">          2 older: cant scan --list ghcr.io/cantainer/server-memory</span>
 </code></pre></div>
 <p><code>cant scan --list CAN</code> lists every report stored for the can, newest first, with its SARIF
 file; <code>cant scan --list --json CAN</code> prints the records as a JSON array, for tools. Neither

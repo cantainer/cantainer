@@ -515,6 +515,10 @@
         "With --list: the reports' records as a JSON array, each with `record_file` and `sarif_file`"
        ],
        [
+        "--predicate",
+        "Print what to attest for the reports scanned here, as a JSON array of `{\"record\": \u2026, \"sarif\": \u2026}` (one `cosign attest --type https://cantainer.github.io/cantainer/spec/report/v1` predicate each); download nothing"
+       ],
+       [
         "--approve-if-within <NAME>",
         "For a scanner from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME (as `cant run --approve-if-within`)"
        ],
