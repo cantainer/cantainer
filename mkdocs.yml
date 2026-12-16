@@ -123,6 +123,7 @@ nav:
       - Pipes, exit codes and the terminal: guides/pipelines.md
       - Using cans: guides/using-cans.md
       - Scanning a can: guides/scan-a-can.md
+      - Checking a label: guides/lint-a-label.md
       - CI and containers: guides/ci-and-containers.md
   - MCP servers: mcp/index.md
   - AI agents: agents/index.md

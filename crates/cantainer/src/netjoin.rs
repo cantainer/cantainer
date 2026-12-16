@@ -229,6 +229,21 @@ pub struct Supervisor {
     listener: std::os::unix::net::UnixListener,
     rules: cant_proxy::Rules,
     cant: String,
+    /// `cant lint`'s log of the proxy's decisions (one JSON line each).
+    lint_log: Option<PathBuf>,
+}
+
+/// Appends `line` to the file at `path` (created if missing); a failure only loses the line.
+#[cfg(target_os = "linux")]
+fn append_line(path: &Path, line: &str) {
+    use std::io::Write as _;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -270,7 +285,13 @@ impl Supervisor {
                 ..cant_proxy::Rules::default()
             },
             cant: cant.to_string(),
+            lint_log: None,
         })
+    }
+
+    /// Also log each decision to `path`, for `cant lint`.
+    pub fn log_to(&mut self, path: PathBuf) {
+        self.lint_log = Some(path);
     }
 
     /// The socket's path, for [`NETNS_ENV`].
@@ -324,9 +345,13 @@ impl Supervisor {
             forwarders.push(l);
         }
         let cant = self.cant.clone();
+        let lint_log = self.lint_log.clone();
         let log: cant_proxy::Log = std::sync::Arc::new(move |d: &cant_proxy::Decision| {
             if let Some(line) = refusal_line(&cant, d) {
                 eprintln!("cant: {line}");
+            }
+            if let (Some(path), Some(line)) = (&lint_log, crate::lint::host_line(d)) {
+                append_line(path, &line);
             }
         });
         cant_proxy::Proxy::new(self.rules.clone(), log).serve(listener);

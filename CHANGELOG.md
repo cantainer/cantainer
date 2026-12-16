@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant lint CANT [ARGS]` runs a cant exactly as `cant run` would, traced, then lists what the
+  sandbox refused (files, sockets, hosts outside an allow list) and what the label grants that
+  the run never used (paths, writable paths only read, programs and cants never run, allow-list
+  hosts never reached, `network` or `unix_sockets` unused). For a can, the findings are kept as
+  a report beside it (`cant inspect`, `cant scan --list`). Linux on x86_64 and aarch64; it needs
+  `ptrace` of one's own child (`kernel.yama.ptrace_scope` 0 or 1).
+
 ## [0.0.42] - 2026-12-16
 
 ### Added

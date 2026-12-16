@@ -12,6 +12,8 @@ mod canx;
 mod catalog;
 mod compose;
 mod install;
+#[cfg(target_os = "linux")]
+mod lint;
 mod netinfo;
 mod netjoin;
 #[cfg(target_os = "linux")]
@@ -87,6 +89,11 @@ enum Command {
     /// refused
     #[command(override_usage = "cant x [OPTIONS] <REF> [ARGS]...")]
     X(XArgs),
+    /// Run a cant as `cant run` would, traced, and compare what it did with what its label
+    /// grants: what the sandbox refused (too tight?) and what the run never used (too loose?).
+    /// A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64
+    #[command(override_usage = "cant lint [OPTIONS] <CANT> [ARGS]...")]
+    Lint(RunCommand),
     /// Make a can from a cant: its program, the program's libraries (libc and the loader
     /// included), the manifest's `[pack]` files and an SBOM, as an OCI layout directory
     Pack {
@@ -389,6 +396,11 @@ struct RunOptions {
     /// now (otherwise the digest pulled first is used). New rights are asked about again
     #[arg(long)]
     refresh: bool,
+
+    /// Set by `cant lint` on the `cant run` it traces: stop until the tracer is attached, and
+    /// log the network proxy's decisions to FILE
+    #[arg(long, hide = true, value_name = "FILE")]
+    lint_log: Option<PathBuf>,
 }
 
 /// Whether running a registry can may download it.
@@ -543,6 +555,7 @@ fn main() -> ExitCode {
             run(run_args, false, &mut out)
         }),
         Command::X(args) => x(args, &mut out),
+        Command::Lint(c) => lint_command(c, &mut out),
         Command::Inspect { cant } => inspect(&cant, &mut out),
         Command::Scan {
             list: true,
@@ -1052,6 +1065,12 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     let nested = std::env::var_os(POLICY_ENV).is_some()
         || std::env::var_os(session::SUPERVISED_ENV).is_some()
         || netns.is_some();
+    // Traced by `cant lint`: wait, stopped, until the tracer has attached.
+    #[cfg(target_os = "linux")]
+    if args.opts.lint_log.is_some() && !nested {
+        rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::STOP)
+            .map_err(|e| Failure::new(format!("can't wait to be traced: {e}")))?;
+    }
     let fetch = if nested {
         Fetch::Pulled
     } else if args.opts.offline {
@@ -1105,7 +1124,8 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
             .then(|| plan.effective.net_allow.clone())
             .flatten();
         if watched || allow.is_some() {
-            return run_supervised(&ctx, &plan, watched, allow, strict);
+            let lint_log = args.opts.lint_log.as_deref();
+            return run_supervised(&ctx, &plan, watched, allow, strict, lint_log);
         }
     }
     if !plan.readonly.is_empty() {
@@ -1142,6 +1162,7 @@ fn run_supervised(
     watched: bool,
     allow: Option<Vec<cant_manifest::net::HostPort>>,
     strict: bool,
+    lint_log: Option<&Path>,
 ) -> Result<ExitCode, Failure> {
     let cant = &plan.cant;
     let session = if watched {
@@ -1155,7 +1176,7 @@ fn run_supervised(
         None
     };
     let (mut env, after) = match allow {
-        Some(list) => network_setup(plan, list, strict)?,
+        Some(list) => network_setup(plan, list, strict, lint_log)?,
         None => (Vec::new(), None),
     };
     if !plan.readonly.is_empty() {
@@ -1193,6 +1214,7 @@ fn network_setup(
     plan: &Plan,
     allow: Vec<cant_manifest::net::HostPort>,
     strict: bool,
+    lint_log: Option<&Path>,
 ) -> Result<NetSetup, Failure> {
     let probe = netinfo::probe();
     #[cfg(target_os = "linux")]
@@ -1204,8 +1226,11 @@ fn network_setup(
             .map(|g| g.host.clone())
             .collect();
         let loopback = plan.effective.net_loopback;
-        let sup = netjoin::Supervisor::new(&plan.cant, allow, user, loopback)
+        let mut sup = netjoin::Supervisor::new(&plan.cant, allow, user, loopback)
             .map_err(|e| Failure::new(format!("can't set up {}'s proxy: {e}", plan.cant)))?;
+        if let Some(path) = lint_log {
+            sup.log_to(path.to_path_buf());
+        }
         let env = vec![(netjoin::NETNS_ENV, sup.path().as_os_str().to_owned())];
         let cant = plan.cant.clone();
         let after: supervise::AfterSpawn = Box::new(move |pid| {
@@ -1216,6 +1241,7 @@ fn network_setup(
         return Ok((env, Some(after)));
     }
     drop(allow);
+    let _ = lint_log; // the proxy runs only where namespaces work
     let why = netinfo::not_enforced(
         &plan.cant,
         &plan.effective,
@@ -2286,6 +2312,126 @@ fn scan_command(can: &str, how: ScanArgs, out: &mut String) -> Result<ExitCode, 
         display_path(&stored.with_extension("sarif"), &home)
     );
     Ok(ExitCode::SUCCESS)
+}
+
+/// `cant lint`: runs `cant run` with the same arguments under the tracer, then compares what
+/// the run did with the label ([`lint::findings`]). The program's exit status is lint's. For a
+/// can, the findings are stored as a report beside it.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn lint_command(c: RunCommand, out: &mut String) -> Result<ExitCode, Failure> {
+    lint::trace::ptrace_allowed().map_err(Failure::new)?;
+    let (cant, args) = split_command(c.command)?;
+    if c.opts.explain {
+        return Err(Failure::new(
+            "cant lint runs the cant; for its policy, use cant run --explain",
+        ));
+    }
+    let home = canonical_home()?;
+    let fetch = if c.opts.offline {
+        Fetch::Offline
+    } else if c.opts.refresh {
+        Fetch::Refresh
+    } else {
+        Fetch::Missing
+    };
+    // The label as `cant run` will apply it (pulled here first if needed).
+    let (_found, _ctx, plan, _) = prepare(
+        &cant,
+        &args,
+        &c.opts.grants,
+        (&c.opts.allow_hosts, c.opts.allow_loopback),
+        fetch,
+    )?;
+    let label = lint::Label::of(&plan.effective);
+    let exe = std::env::current_exe()
+        .map_err(|e| Failure::new(format!("cannot find the cant executable: {e}")))?;
+    let dir = scan::out_dir().map_err(Failure::new)?;
+    let hosts_log = dir.join("hosts.jsonl");
+    // `cant run` with exactly the arguments `cant lint` was given.
+    let given: Vec<OsString> = std::env::args_os()
+        .skip(1)
+        .skip_while(|a| a != "lint")
+        .skip(1)
+        .collect();
+    let mut child = std::process::Command::new(&exe);
+    child
+        .arg("run")
+        .arg("--lint-log")
+        .arg(&hosts_log)
+        .args(&given);
+    let started = scan::now();
+    let traced = lint::trace::run(child, &exe);
+    let finished = scan::now();
+    let hosts = std::fs::read_to_string(&hosts_log).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    let traced = traced.map_err(Failure::new)?;
+
+    let findings = lint::findings(
+        &traced.events,
+        &label,
+        &lint::read_hosts(&hosts),
+        &lint::user_may,
+    );
+    eprint!("{}", findings.text(&plan.cant, &|p| display_path(p, &home)));
+    // A can keeps the findings as a report; a cant of this system's files has nothing to keep
+    // them beside.
+    if let Ok((shown, can)) = scanned_can(&cant, &home, Fetch::Pulled) {
+        let _store_lock = cant_pack::gc::lock_store_shared(&data_dir(&home));
+        let sarif = findings.sarif(install::own_version());
+        let bytes = serde_json::to_vec_pretty(&sarif).map_err(|e| Failure::new(e.to_string()))?;
+        let summary = scan::check_sarif(&bytes).map_err(Failure::new)?;
+        let record = serde_json::json!({
+            "record_version": 1,
+            "can": {
+                "reference": shown,
+                "name": can.manifest.name,
+                "version": can.manifest.version,
+                "digest": can.digest.to_string(),
+            },
+            "definition": { "name": "lint" },
+            "scanner": {
+                "tool": {
+                    "run": "cant lint",
+                    "name": "cant lint",
+                    "version": install::own_version(),
+                    "digest": null,
+                },
+                "args": args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>(),
+                "grants": c.opts.grants.iter()
+                    .map(|g| format!("{}:{}", g.path.display(), g.access))
+                    .collect::<Vec<_>>(),
+                "exit": traced.status,
+            },
+            "converter": null,
+            "started": scan::iso(started),
+            "finished": scan::iso(finished),
+            "tools": summary.tools,
+            "results": summary.results,
+            "levels": summary.levels,
+            "security_severity": summary.severities,
+        });
+        let stored = scan::store(&can.dir.join("reports"), "lint", started, &bytes, &record)
+            .map_err(Failure::new)?;
+        eprintln!(
+            "lint: report {}",
+            display_path(&stored.with_extension("sarif"), &home)
+        );
+    }
+    let _ = out;
+    Ok(ExitCode::from(u8::try_from(traced.status).unwrap_or(1)))
+}
+
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
+fn lint_command(_c: RunCommand, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new(
+        "cant lint needs Linux on x86_64 or aarch64 (its tracer reads those registers)",
+    ))
 }
 
 /// What a finished scan produced.

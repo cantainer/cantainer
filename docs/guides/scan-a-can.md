@@ -159,3 +159,7 @@ file; `cant scan --list --json CAN` prints the records as a JSON array, for tool
 downloads anything: a can from a registry must have been pulled. A record that can't be read
 (another can's, one from a newer `cant`, not JSON) is shown as such, never left out, and so is
 a record whose SARIF file is gone.
+
+`cant lint` keeps its findings in the same place, as the report `lint`: what the sandbox
+refused during a run and what the label grants that the run never used
+([Checking a label](lint-a-label.md)).

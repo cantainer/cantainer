@@ -4727,3 +4727,158 @@ fn agent_sh_cant_change_a_shared_package_store() {
     let o = agent(&f, &f.work, WRITES);
     check_writes(&o, &store);
 }
+
+// ---- cant lint ------------------------------------------------------------------------------
+
+/// Whether this system lets a process trace its own child (`cant lint`).
+fn ptrace_ready() -> bool {
+    let scope = std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").unwrap_or_default();
+    matches!(scope.trim(), "" | "0" | "1")
+        && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
+}
+
+#[test]
+fn lint_shows_what_was_refused_and_what_went_unused() {
+    if !library_ready(&["sh"]) || !ptrace_ready() {
+        return;
+    }
+    let f = Fixture::new();
+    let notes = f.work.join("notes.txt");
+    let other = f.home.join("other.txt");
+    std::fs::write(&other, "not granted\n").expect("write");
+    let unused = f.home.join("unused");
+    std::fs::create_dir_all(&unused).expect("mkdir");
+    let rw = f.work.join("rw");
+    std::fs::create_dir_all(&rw).expect("mkdir");
+    std::fs::write(rw.join("f"), "x\n").expect("write");
+    let script = format!(
+        "read l < {notes}; read l < {other} 2>/dev/null; read l < {rw}/f; exit 3",
+        notes = notes.display(),
+        other = other.display(),
+        rw = rw.display()
+    );
+    let m = f.manifest(
+        "linted",
+        &format!(
+            "[entrypoint]\npath = \"sh\"\nargs = [\"-c\", \"{script}\"]\n[args]\noperands = \"none\"\n\
+             [capabilities]\nnetwork = false\nfs.ro = [\"{notes}\", \"{unused}\"]\nfs.rw = [\"{rw}\"]\n",
+            notes = notes.display(),
+            unused = unused.display(),
+            rw = rw.display()
+        ),
+    );
+    let m = m.to_str().expect("utf8");
+    let check = |o: &Output| {
+        let err = stderr(o);
+        assert_eq!(o.status.code(), Some(3), "the program's status: {err}");
+        assert!(err.contains("lint: refused to linted"), "{err}");
+        assert!(err.contains("  read ~/other.txt\n"), "{err}");
+        assert!(err.contains("  ~/unused: never used\n"), "{err}");
+        assert!(
+            err.contains("  ~/proj/rw: granted for writing, only read\n"),
+            "{err}"
+        );
+        assert!(
+            !err.contains("notes.txt"),
+            "a used grant isn't listed: {err}"
+        );
+    };
+    // A cant of this system's files: findings printed, nothing stored.
+    let o = f.cant(&["lint", m]);
+    check(&o);
+    assert!(!stderr(&o).contains("lint: report"), "{}", stderr(&o));
+    // --explain isn't lint's.
+    let o = f.cant(&["lint", "--explain", m]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("cant run --explain"), "{}", stderr(&o));
+
+    // A can: the findings are kept as a report beside it.
+    let can = pack(&f, m);
+    let o = f.cant(&["lint", &can]);
+    check(&o);
+    assert!(stderr(&o).contains("lint: report "), "{}", stderr(&o));
+    let o = f.cant(&["scan", "--list", &can]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("lint: 3 results: 1 warning, 2 note"),
+        "{}",
+        stdout(&o)
+    );
+    let stored = reports(&f);
+    assert_eq!(stored.len(), 1);
+    let r: serde_json::Value = serde_json::from_str(&stored[0].0).expect("record JSON");
+    assert_eq!(r["definition"]["name"], "lint");
+    assert_eq!(r["scanner"]["exit"], 3);
+}
+
+#[test]
+fn lint_of_an_allow_list_names_hosts_refused_and_unused() {
+    if !library_ready(&["curl"]) || !ptrace_ready() || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let m = f.manifest(
+        "curl-listed",
+        "[entrypoint]\npath = \"curl\"\n[args]\noperands = \"none\"\n\
+         [capabilities]\nnetwork = { allow = [\"example.com:443\", \"example.org:443\"] }\n\
+         fs.ro = [\"/etc/ssl\", \"/etc/resolv.conf\"]\n",
+    );
+    let m = m.to_str().expect("utf8");
+    // Refused by the proxy before any lookup: no network needed.
+    let o = f.cant(&[
+        "lint",
+        m,
+        "-sS",
+        "--max-time",
+        "5",
+        "https://not-listed.invalid",
+    ]);
+    let err = stderr(&o);
+    assert!(
+        err.contains("  reach not-listed.invalid:443 (not in the allow list)\n"),
+        "{err}"
+    );
+    assert!(
+        err.contains("  example.com:443: in the allow list, never reached\n"),
+        "{err}"
+    );
+    assert!(
+        err.contains("  example.org:443: in the allow list, never reached\n"),
+        "{err}"
+    );
+}
+
+#[test]
+fn lint_sees_renames_and_links() {
+    if !library_ready(&["mv", "ln"]) || !ptrace_ready() {
+        return;
+    }
+    let f = Fixture::new();
+    let dir = f.work.join("d");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("a"), "x\n").expect("write");
+    for (name, program, args) in [
+        ("mover", "mv", vec!["d/a", "d/b"]),
+        ("linker", "ln", vec!["d/b", "d/c"]),
+    ] {
+        let m = f.manifest(
+            name,
+            &format!(
+                "[entrypoint]\npath = \"{program}\"\n[args]\noperands = \"none\"\n\
+                 [capabilities]\nnetwork = false\nfs.rw = [\"{}\"]\n",
+                dir.display()
+            ),
+        );
+        let mut argv = vec!["lint", m.to_str().expect("utf8")];
+        argv.extend(args);
+        let o = f.cant(&argv);
+        let err = stderr(&o);
+        assert!(o.status.success(), "{name}: {err}");
+        // The directory was changed: its write grant counts as used.
+        assert!(
+            err.contains(&format!("lint: {name} used everything")),
+            "{err}"
+        );
+    }
+    assert!(dir.join("c").exists());
+}

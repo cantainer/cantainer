@@ -604,6 +604,40 @@ fixes; one more thing to forget); `proposed-updates` (not yet released by Debian
 taking the security version whenever it exists (after a point release the main archive's can be
 newer).
 
+### Label lint: a tracer only for `cant lint` (2026-12-16, Phase 7.4)
+
+`cant lint CANT [ARGS]` runs `cant run` with the same arguments as a child that stops itself
+(`SIGSTOP`, hidden `--lint-log FILE`), attaches with `PTRACE_SEIZE` (TRACESYSGOOD, EXEC,
+FORK/VFORK/CLONE, EXITKILL) and resumes it. Syscall stops record opens (`openat`, `openat2`,
+x86_64's `open`/`creat`), the calls Landlock governs (`mkdirat`, `unlinkat`, `renameat*`,
+`linkat`, `symlinkat`, `mknodat`, `truncate`), `execve*` and `socket` with their results.
+Paths are made absolute through `/proc/PID/cwd` or `/proc/PID/fd/N`, canonical outside
+`/proc`. A process counts once it executes something other than `cant`, and so do its
+children; `cant`'s own setup isn't recorded. Registers come from `nix`'s safe `getregs`
+(x86_64 and aarch64 on musl; its arch-neutral `PTRACE_GET_SYSCALL_INFO` wrapper is glibc-only),
+strings from `process_vm_readv`: no unsafe code. riscv64 refuses.
+
+The findings are a pure function of the events, the effective policy's label grants
+(`Origin::Manifest`, `ManifestExec`, `Cant`; never the can's files, libraries, runtime files or
+`--grant`) and the proxy's decisions, which the supervisor logs as JSON lines to the
+`--lint-log` file:
+
+- refused: `EACCES`/`EPERM` on a path that `access(2)` from the tracer allows (otherwise it's
+  file permissions), refused socket families, hosts the proxy refused;
+- unused: label paths no successful event fell under (the label's own grants are credited
+  before those of the cants it may run), writable paths only read, cants never executed,
+  allow-list hosts never reached, `network` or `unix_sockets` with no socket opened.
+
+For a can they are stored as a report (`definition.name = "lint"`, tool `cant lint`, SARIF
+rules `refused-path`, `refused-socket`, `refused-host`, `unused-grant`), so 7.2's listing and
+7.5's attestations take them as they are.
+
+Rejected: Landlock's audit log (kernel 6.15+, root to read, and it says nothing about unused
+grants); strace (an external tool, output to parse); seccomp user notification (unsafe ioctls
+or libseccomp in C); fanotify (unprivileged marks aren't recursive and never see refusals);
+static analysis (paths built at run time); a tracer in every `cant run` (the no-supervisor
+decision stands: only lint traces).
+
 ### Reports as attestations (2026-12-16, Phase 7.5)
 
 Scan reports travel with a can as **cosign attestations** of its index digest, predicate type

@@ -21,6 +21,11 @@ description: >-
 | **Your configuration** | what manifests, trust policy entries and approvals allow | A manifest that grants `network = true` is honoured. |
 | **Nothing** | see [Known limitations](#known-limitations) | |
 
+`cant lint` ([Checking a label](../guides/lint-a-label.md)) traces a cant with `ptrace` from
+outside its sandbox, with your rights, and only reads what the cant's processes ask of the
+kernel. The traced cant is confined exactly as under `cant run`, and its seccomp filter still
+denies it `ptrace`. Every other `cant run` is untraced.
+
 ## How it fails
 
 `cant` fails closed where weakening would be silent, and degrades only with a warning:

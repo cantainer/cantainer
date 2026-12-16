@@ -21,6 +21,8 @@ cant-registry = { path = "crates/cant-registry", version = "=0.0.42" }
 cant-proxy = { path = "crates/cant-proxy", version = "=0.0.42" }
 
 libc = "0.2.191"
+# `cant lint`'s tracer: safe wrappers for ptrace and process_vm_readv (no unsafe code here).
+nix = { version = "0.32.0", default-features = false, features = ["ptrace", "uio", "process", "signal"] }
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
 clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = "4.6.11"

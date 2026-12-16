@@ -609,10 +609,17 @@ Propose each step's plan before building it.
   the security archive too would be a `cant` change (a second archive in `base`); plan separately.
   **Answered in 0.0.40** (2026-12-15): `--lock` reads `<suite>-security` at the same time and
   takes newer packages from it (ARCHITECTURE.md "Debian security updates").
-- [ ] 7.4 **Label lint from test runs**: run a can's `[test]` (or a scripted session) and collect
+- [x] 7.4 **Label lint from test runs**: run a can's `[test]` (or a scripted session) and collect
   what `cant` refused and what the label granted but the run never used (paths, hosts, exec
   targets). Too tight shows as refusals, too loose as unused grants. Needs no scanner; works for
   every can.
+  Done 2026-12-16 (ARCHITECTURE.md "Label lint: a tracer only for `cant lint`"): `cant lint`
+  traces a `cant run` child with ptrace (`nix`, safe wrappers; x86_64 and aarch64), stores the
+  findings as the report `lint`. Spike: traced through the plain, mount-namespace and
+  network-namespace launches; server-memory's MCP test 0.44 s traced. First findings:
+  mcp-server-fetch is refused `/etc/ssl/openssl.cnf` and gconv modules, and never opens a
+  socket in its test; server-memory's test never touches `~/.local/share/mcp-memory`. The cans
+  CI runs each `[test]` under lint next (report-only).
 - [x] 7.5 **Reports travel with the can**: `cant push` attaches them as OCI referrers (with the
   ghcr.io tag fallback, as planned for signatures), `cant pull` fetches them. Rides on Phase 10's
   signing work: a report is signed by whoever produced it (the cans CI identity).
