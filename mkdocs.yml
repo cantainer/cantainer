@@ -133,6 +133,7 @@ nav:
       - Manifest: reference/manifest.md
       - Canfile: reference/canfile.md
       - Can format: reference/can-format.md
+      - Catalog format: reference/catalog-format.md
       - Scanner definitions: reference/scanners.md
       - Environment, files, exit codes: reference/environment.md
   - Security: security/index.md
