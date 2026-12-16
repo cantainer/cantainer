@@ -25,6 +25,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # As ci.yml: rust-cache keys on RUST*/CARGO* variables, so verify finds main's cache only if
+  # these match (0.0.42's verify missed it over this one).
+  RUST_BACKTRACE: "1"
   # Fingerprint of packaging/signing-key.asc. The secret key must match it.
   SIGNING_KEY_FPR: 93B111A25A4873A32AFAEF6DDEC03DB83F0D540B
 

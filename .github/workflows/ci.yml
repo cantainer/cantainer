@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# release.yml's verify restores the test job's cache, whose key includes these: keep the two
+# workflows' CARGO*/RUST* variables the same.
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
