@@ -2781,6 +2781,10 @@ be written in the Canfile, where a reviewer sees it.</p>
 <td><code>--grant</code> options for the test run, as a user would give them: <code>["~/.kube/config"]</code>. A protected path (<code>~/.ssh</code>, <code>~/.kube</code>, …) is never granted by the manifest alone; the label names it, and the user grants it on the command line. Added 2026-12-01 (<code>cant</code> 0.0.17) for kubernetes-mcp-server.</td>
 </tr>
 <tr>
+<td><code>[[test.call]]</code></td>
+<td>With <code>mcp</code>: tools to call after <code>tools/list</code>, in order. <code>tool</code> (its name), <code>arguments</code> (a table, the tool's arguments) and <code>expect</code> (text the result must contain); each must answer without an error. A test that uses the tools makes <a href="../../guides/lint-a-label/"><code>cant lint</code></a>'s "unused" list mean something. Added in <code>cant</code> 0.0.44: <code>{ tool = "get_current_time", arguments = { timezone = "UTC" } }</code>.</td>
+</tr>
+<tr>
 <td><code>home</code></td>
 <td>Files for a throwaway home directory the test runs with (<code>HOME</code> points at it): relative path to contents, <code>{ ".kube/config" = "..." }</code>, for a server that won't start without its configuration. Paths must stay inside the directory. Never in the can. Added 2026-12-01 (<code>cant</code> 0.0.17) for kubernetes-mcp-server.</td>
 </tr>

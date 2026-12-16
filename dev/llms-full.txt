@@ -1483,6 +1483,19 @@ Allow? [y/N]
   signers = [{ identity = "https://github.com/cantainer/cans/*", issuer = "https://token.actions.githubusercontent.com" }]
   ```
 
+  A policy may also **require reports** (`cant` 0.0.44): the newest report of a scanner, for
+  this can and platform, must exist and be within limits, or the can is refused
+  ([Scanning a can](scan-a-can.md#requiring-reports)).
+
+  ```toml
+  [[require.report]]
+  scanner      = "gitleaks"   # the scanner definition's name ("lint" too)
+  max_age_days = 30
+  max_severity = "medium"     # no high or critical results; or "none", "low", "high"
+  max_level    = "warning"    # no SARIF errors; or "none", "note"
+  from         = "publisher"  # only a report pulled with the can, signed by its signer; "any" (the default) also takes one scanned here
+  ```
+
   ```console
   $ canx --approve-if-within agent mcp-server-fetch
   canx: ghcr.io/cantainer/mcp-server-fetch:latest wants to network: any host (not within policy agent, ~/.config/cantainer/approve/agent.toml)
@@ -1817,6 +1830,38 @@ file; `cant scan --list --json CAN` prints the records as a JSON array, for tool
 downloads anything: a can from a registry must have been pulled. A record that can't be read
 (another can's, one from a newer `cant`, not JSON) is shown as such, never left out, and so is
 a record whose SARIF file is gone.
+
+## Requiring reports
+
+An approval policy for `--approve-if-within` ([Using cans](using-cans.md)) can require
+reports before a can runs without asking: each `[[require.report]]` names a scanner, and the
+newest report of it for this can and platform must exist and stay within the limits given.
+
+```toml
+# ~/.config/cantainer/approve/agent.toml
+[allow]
+network = ["api.github.com"]
+
+[[require.report]]
+scanner      = "gitleaks"
+from         = "publisher"
+max_age_days = 30
+max_level    = "warning"
+```
+
+```console
+$ canx --approve-if-within agent github-mcp-server
+canx: ghcr.io/cantainer/github-mcp-server:latest has a report from gitleaks with 1 error (at most warning allowed) (not within policy agent, ~/.config/cantainer/approve/agent.toml)
+```
+
+- `max_severity` counts results by their `security-severity` (GitHub's convention: low,
+  medium, high, critical); a result without one isn't counted. `max_level` counts SARIF levels.
+- Only the newest report of the scanner counts: a newer clean scan replaces an older one.
+- `from = "publisher"` takes only reports pulled with the can and signed by its own signer. For
+  an agent that is the safer choice: a report scanned here is trusted as much as the person who
+  ran `cant scan`.
+- A can you approved yourself (`cant approve`, or the prompt) isn't checked against these
+  requirements: they belong to the policy, and approval stays your decision.
 
 `cant lint` keeps its findings in the same place, as the report `lint`: what the sandbox
 refused during a run and what the label grants that the run never used
@@ -2550,7 +2595,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.42.*
+*Generated from `cant --help`, cant 0.0.43.*
 
 
 ---
@@ -3043,6 +3088,7 @@ What CI runs after pulling the built can into an empty store, on every architect
 | `env` | Variables for the test run only (never in the can): `{ GITHUB_PERSONAL_ACCESS_TOKEN = "test" }`. |
 | `run` | Instead of `mcp`: arguments to run with, which must exit 0: `["--version"]`. |
 | `grant` | `--grant` options for the test run, as a user would give them: `["~/.kube/config"]`. A protected path (`~/.ssh`, `~/.kube`, …) is never granted by the manifest alone; the label names it, and the user grants it on the command line. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
+| `[[test.call]]` | With `mcp`: tools to call after `tools/list`, in order. `tool` (its name), `arguments` (a table, the tool's arguments) and `expect` (text the result must contain); each must answer without an error. A test that uses the tools makes [`cant lint`](../guides/lint-a-label.md)'s "unused" list mean something. Added in `cant` 0.0.44: `{ tool = "get_current_time", arguments = { timezone = "UTC" } }`. |
 | `home` | Files for a throwaway home directory the test runs with (`HOME` points at it): relative path to contents, `{ ".kube/config" = "..." }`, for a server that won't start without its configuration. Paths must stay inside the directory. Never in the can. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
 
 A Canfile without `[test]` is refused in `cantainer/cans`. The same test run under
@@ -5797,7 +5843,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.42.*
+*Generated from `cant approve --help`, cant 0.0.43.*
 
 
 ---
@@ -5830,7 +5876,7 @@ cant build [OPTIONS] <CANFILE>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.42.*
+*Generated from `cant build --help`, cant 0.0.43.*
 
 
 ---
@@ -5854,7 +5900,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.42.*
+*Generated from `cant check --help`, cant 0.0.43.*
 
 
 ---
@@ -5884,7 +5930,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.42.*
+*Generated from `cant completions --help`, cant 0.0.43.*
 
 
 ---
@@ -5914,7 +5960,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.42.*
+*Generated from `cant diff --help`, cant 0.0.43.*
 
 
 ---
@@ -5940,7 +5986,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.42.*
+*Generated from `cant gc --help`, cant 0.0.43.*
 
 
 ---
@@ -5970,7 +6016,7 @@ cant inspect <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.42.*
+*Generated from `cant inspect --help`, cant 0.0.43.*
 
 
 ---
@@ -5997,7 +6043,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.42.*
+*Generated from `cant install --help`, cant 0.0.43.*
 
 
 ---
@@ -6027,7 +6073,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.42.*
+*Generated from `cant keep --help`, cant 0.0.43.*
 
 
 ---
@@ -6064,7 +6110,7 @@ cant lint [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant lint --help`, cant 0.0.42.*
+*Generated from `cant lint --help`, cant 0.0.43.*
 
 
 ---
@@ -6088,7 +6134,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.42.*
+*Generated from `cant list --help`, cant 0.0.43.*
 
 
 ---
@@ -6118,7 +6164,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.42.*
+*Generated from `cant log --help`, cant 0.0.43.*
 
 
 ---
@@ -6149,7 +6195,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.42.*
+*Generated from `cant merge --help`, cant 0.0.43.*
 
 
 ---
@@ -6180,7 +6226,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.42.*
+*Generated from `cant new --help`, cant 0.0.43.*
 
 
 ---
@@ -6211,7 +6257,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.42.*
+*Generated from `cant pack --help`, cant 0.0.43.*
 
 
 ---
@@ -6239,7 +6285,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.42.*
+*Generated from `cant proxy --help`, cant 0.0.43.*
 
 
 ---
@@ -6271,7 +6317,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.42.*
+*Generated from `cant pull --help`, cant 0.0.43.*
 
 
 ---
@@ -6304,7 +6350,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.42.*
+*Generated from `cant push --help`, cant 0.0.43.*
 
 
 ---
@@ -6335,7 +6381,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.42.*
+*Generated from `cant revert --help`, cant 0.0.43.*
 
 
 ---
@@ -6365,7 +6411,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.42.*
+*Generated from `cant revoke --help`, cant 0.0.43.*
 
 
 ---
@@ -6395,7 +6441,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.42.*
+*Generated from `cant rm --help`, cant 0.0.43.*
 
 
 ---
@@ -6432,7 +6478,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.42.*
+*Generated from `cant run --help`, cant 0.0.43.*
 
 
 ---
@@ -6472,7 +6518,7 @@ cant scan [OPTIONS] <CAN> <SCANNER>
 
 cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>
 
-*Generated from `cant scan --help`, cant 0.0.42.*
+*Generated from `cant scan --help`, cant 0.0.43.*
 
 
 ---
@@ -6498,7 +6544,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.42.*
+*Generated from `cant setup apparmor --help`, cant 0.0.43.*
 
 
 ---
@@ -6528,7 +6574,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.42.*
+*Generated from `cant setup --help`, cant 0.0.43.*
 
 
 ---
@@ -6558,7 +6604,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.42.*
+*Generated from `cant show --help`, cant 0.0.43.*
 
 
 ---
@@ -6588,7 +6634,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.42.*
+*Generated from `cant verify --help`, cant 0.0.43.*
 
 
 ---
@@ -6626,7 +6672,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.42.*
+*Generated from `cant x --help`, cant 0.0.43.*
 
 
 ---
@@ -6667,4 +6713,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.42.*
+*Generated from `canx --help`, cant 0.0.43.*
