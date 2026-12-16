@@ -1,0 +1,23 @@
+(version 1)
+(deny default)
+; the program, run from its can
+(allow process-exec (literal (string-append (param "CAN") "/bin/node")) (literal "/usr/bin/true"))
+(allow file-read* (subpath (param "CAN")))
+; macOS's own libraries (the dyld shared cache), time zones, devices every program gets
+(allow file-read* (subpath "/usr/lib") (subpath "/System/Library")
+                  (subpath "/private/var/db/timezone") (literal "/private/etc/localtime")
+                  (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random")
+                  (literal "/dev/autofs_nowait") (literal "/dev/dtracehelper"))
+(allow file-write-data (literal "/dev/null") (literal "/dev/dtracehelper"))
+(allow file-ioctl (literal "/dev/dtracehelper"))
+; stat of the directories above the can and the grants (realpath walks them)
+(allow file-read-metadata (literal "/") (literal "/Users") (literal (param "HOME"))
+       (literal "/etc") (literal "/var") (literal "/private") (literal "/private/var") (literal "/private/etc"))
+; the directories above the can and the grant, one by one (the launcher would list them)
+(allow file-read-metadata (literal (param "A1")) (literal (param "A2")) (literal (param "A3")) (literal (param "A4")) (literal (param "A5")))
+(allow file-read-data (literal "/"))
+; the label: fs.ensure_dirs ~/.local/share/mcp-memory
+(allow file-read* file-write* (subpath (param "DATA")))
+(allow sysctl-read)
+; logging only
+(allow mach-lookup (global-name "com.apple.logd") (global-name "com.apple.diagnosticd"))

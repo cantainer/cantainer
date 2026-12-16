@@ -931,6 +931,19 @@ the registry an optional feature, which leaves the shipped configuration unlinte
 targets. Also accepted: the release binary grows from 3.1 to 8.9 MB; startup of `cant run` is
 unchanged.
 
+### macOS: native, no VMs (direction decided 2026-12-16; design pending, Phase 12.2)
+
+`cant` on macOS will enforce a can's label with Seatbelt profiles generated from the same
+`Rights` that Landlock gets, applied by `/usr/bin/sandbox-exec`, and cans gain darwin builds. The
+12.1 spike (design/research/MACOS.md) found this enforces what a label says, files, exec, network
+through `cant-proxy` and macOS services, with two differences from Linux:
+- nested cants can't narrow (Seatbelt doesn't stack);
+- inherited stdio files need path grants.
+
+*Rejected (maintainer, 2026-12-16: "No vms. Not an option"):* running the Linux cans in a per-run
+micro-VM (Virtualization.framework, libkrun, Apple's Containerization). It was the earlier
+recommendation, for keeping one artifact and one security model.
+
 ## Cans (design only)
 
 ### `cant build`: recipes for cans (2026-11-29, in progress)

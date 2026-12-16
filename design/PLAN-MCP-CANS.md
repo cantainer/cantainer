@@ -1225,31 +1225,18 @@ Claude Code, Cursor), where `cant` doesn't run: today the docs say "use a Linux 
 macOS answer, Phase 11's npm and PyPI channels mostly reach people who get an error. This phase
 lifts CLAUDE.md's "Linux only at runtime" constraint, so the maintainer decides after the spike.
 
-**Two routes** (neither verified for this project yet):
-- **A. Linux cans in a small VM.** `cant` on macOS starts a lightweight Linux VM
-  (Virtualization.framework, or Apple's `container`/Containerization on macOS 26 and Apple
-  silicon), runs the real `cant` inside it, forwards stdin/stdout, and shares only the granted
-  paths (one share per grant). Same cans, same enforcement, plus a VM boundary; costs startup
-  time and memory per run (matters little for MCP servers, which live for a session), and the
-  network has to leave through the VM with the proxy still in front. Tension with "no daemon":
-  one VM per run keeps it daemonless.
-- **B. Seatbelt** (`sandbox_init` profiles, used by Chromium, Codex CLI and Anthropic's
-  sandbox-runtime). Paths and exec rules map onto Landlock's; the network rule "localhost:PORT
-  only" fits `cant-proxy`. But every can needs a darwin build (new `cant build` presets, about
-  twice the cans CI, macOS runners), Apple silicon needs every binary signed (ad hoc, after
-  stripping; `apple-codesign` can do it from Linux), the API is deprecated though still working,
-  and nested cants may not be able to narrow a profile (to check). A second security model, with
-  its own threat model.
-
-**Recommended:** A first, since it keeps one artifact format and one security model.
+**Route: native (maintainer, 2026-12-16: "No vms. Not an option").** Running Linux cans in a VM
+(Virtualization.framework, libkrun, Apple's Containerization) was the earlier recommendation and is
+rejected (ARCHITECTURE.md). macOS gets its own enforcement from Seatbelt (`sandbox-exec`
+profiles generated from the same `Rights`), and cans gain darwin builds. The spike's results and
+recommendation are in [design/research/MACOS.md](research/MACOS.md).
 
 **Steps:**
-- [ ] 12.1 Spike (like Phase 6's netns spike): on an Apple silicon Mac, measure route A's cold and
-  warm start, memory, and stdio pass-through for an MCP handshake with server-memory; check that
-  sharing only the granted paths works and what the program can see outside them; how network
-  traffic leaves the VM and whether `cant-proxy` can stay the only way out; macOS and hardware
-  versions required. For B: whether a second profile can narrow a sandboxed process, and what
-  a darwin build of one Go and one Node can takes. Report in `design/research/MACOS.md`.
+- [x] 12.1 Spike, native route (#35): Seatbelt against the Linux guarantees, nesting, network
+  through `cant-proxy`, darwin cans (Go, Node, Python), signing from Linux, process behaviour,
+  distribution. Done 2026-12-16: [design/research/MACOS.md](research/MACOS.md) recommends go on
+  Apple silicon (minimum macOS 14), with nested cants keeping the parent's profile (Seatbelt
+  doesn't stack), stdio files granted by path, and host allow lists enforced on every Mac.
 - [ ] 12.2 Decision with the maintainer (route, minimum macOS, what changes in CLAUDE.md's
   constraints), then a design and step plan here, proposed before building.
 - [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (and

@@ -1,0 +1,15 @@
+(version 1)
+(deny default)
+(allow process-exec (literal "/usr/bin/curl"))
+(allow file-read* (subpath "/usr/lib") (subpath "/System/Library") (subpath "/private/var/db/timezone")
+       (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (literal "/private/etc/ssl/cert.pem") (subpath "/private/etc/ssl"))
+(allow file-read-metadata (literal "/") (literal "/etc") (literal "/private") (literal "/private/etc"))
+(allow file-read-data (literal "/"))
+(allow sysctl-read)
+(allow mach-lookup (global-name "com.apple.logd") (global-name "com.apple.diagnosticd"))
+; macOS TLS: certificate trust
+(allow mach-lookup (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.TrustEvaluationAgent") (global-name "com.apple.SystemConfiguration.configd"))
+(allow file-read* (subpath "/Library/Keychains") (subpath "/System/Library/Keychains") (subpath "/private/var/db/mds"))
+; the only way out: the proxy beside the cant
+(allow network-outbound (remote ip "localhost:18080"))
+(allow system-socket)
