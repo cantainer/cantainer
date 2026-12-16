@@ -1239,8 +1239,38 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   doesn't stack), stdio files granted by path, and host allow lists enforced on every Mac.
 - [ ] 12.2 Decision with the maintainer (route, minimum macOS, what changes in CLAUDE.md's
   constraints), then a design and step plan here, proposed before building.
+  Decided so far (maintainer, 2026-12-16): the profile is applied **in-process through
+  libsystem_sandbox** (`sandbox_check`, `sandbox_init_with_parameters`, `sandbox_free_error`, one
+  documented unsafe shim; MACOS.md §8), not by chaining `/usr/bin/sandbox-exec`; and a cache of
+  compiled profiles is a step of this phase (12.9). Still to decide: Apple silicon only, minimum
+  macOS 14.
 - [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (and
   `darwin-x64` if the route supports Intel Macs).
+
+**Proposed steps after 12.2** (each planned and approved before it's built; order may change):
+- [ ] 12.4 **Launch on macOS:** `cant-launch` darwin backend. An SBPL profile generated from
+  `Rights` (resolved paths, protected paths, powerbox grants, `exec` targets, a reviewed
+  `mach-lookup` list); the shim (refuse when `sandbox_check` says already sandboxed); stdio files
+  granted by path; `cant run` of manifests (system programs as cants), `--explain`, denial messages.
+- [ ] 12.5 **Network on macOS:** `cant-proxy` beside the cant, the profile allowing only its port;
+  allow lists, `--allow-host`, `--allow-loopback`, upstream proxies; `network = false` and `true`.
+- [ ] 12.6 **Cans on macOS:** store, pull, signature and trust policy, approval prompt, `canx`,
+  `inspect`, `gc`, `rm`, `scan` (the Linux-only code paths, made portable).
+- [ ] 12.7 **Darwin cans:** `darwin/arm64` in the can format (spec), `cant build` for darwin on
+  Linux (binary archives, nodejs.org and python-build-standalone runtimes, no system libraries,
+  binaries never stripped or re-signed with apple-codesign), SBOM, `cant merge` with three
+  platforms.
+- [ ] 12.8 **CI:** cantainer's tests on a macOS arm64 runner; the cans CI builds darwin variants and
+  tests them there (through `canx` too).
+- [ ] 12.9 **Compiled-profile cache** (maintainer, 2026-12-16): `sandbox_compile_string` +
+  `sandbox_apply` with compiled profiles kept in the protected store, keyed by the macOS build and
+  the profile's digest; a run whose profile isn't cached compiles as usual. Measured before and
+  after (target: the 5-13 ms compile gone on a hit).
+- [ ] 12.10 **`cant lint` on macOS** from Seatbelt's own reports (`with report`, the refusal log),
+  in place of ptrace.
+- [ ] 12.11 **Docs and security:** install and usage on macOS, SECURITY.md's macOS guarantees and
+  limits (nested cants keep the parent's profile; unsupported Apple API), CLAUDE.md's constraints.
+- Then 12.3 and a release.
 
 ## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)
 
