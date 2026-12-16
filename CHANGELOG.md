@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.42] - 2026-12-16
+
 ### Added
 
 - `cant inspect` shows a can's scan reports: the newest of each scanner, with its counts, the
@@ -860,7 +862,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.41...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.42...HEAD
+[0.0.42]: https://github.com/cantainer/cantainer/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/cantainer/cantainer/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/cantainer/cantainer/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/cantainer/cantainer/compare/v0.0.38...v0.0.39
