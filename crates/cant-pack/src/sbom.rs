@@ -453,7 +453,7 @@ pub fn copyleft_without_source(sbom: &Value) -> Vec<String> {
 
 /// What `cant inspect` says about an installed can's contents, from its `sbom.json` and
 /// `tree.json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Summary {
     /// Files in the root.
     pub files: usize,
@@ -465,6 +465,9 @@ pub struct Summary {
     pub licensed: usize,
     /// The copyleft ones, as "name version".
     pub copyleft: Vec<String>,
+    /// License (an SPDX id, a license name or an expression, as the SBOM writes it) → how
+    /// many packages declare it.
+    pub licenses: std::collections::BTreeMap<String, usize>,
     /// When it was packed or built (`metadata.timestamp`), as written.
     pub built: Option<String>,
 }
@@ -510,6 +513,17 @@ impl Summary {
                 .iter()
                 .filter(|c| c["licenses"].as_array().is_some_and(|l| !l.is_empty()))
                 .count();
+            for c in &libraries {
+                for l in c["licenses"].as_array().into_iter().flatten() {
+                    let name = l["license"]["id"]
+                        .as_str()
+                        .or_else(|| l["license"]["name"].as_str())
+                        .or_else(|| l["expression"].as_str());
+                    if let Some(name) = name {
+                        *summary.licenses.entry(name.to_string()).or_default() += 1;
+                    }
+                }
+            }
             summary.copyleft = libraries
                 .iter()
                 .filter(|c| {
@@ -535,6 +549,56 @@ impl Summary {
 #[cfg(test)]
 mod tests {
     use super::{apply_dpkg_versions, parse_dpkg_search, parse_rpm_query};
+
+    #[test]
+    fn the_summary_counts_files_packages_licenses_and_copyleft() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("tree.json"),
+            r#"{"version":1,"entrypoint":{"path":"bin/x"},"entries":[
+                {"path":"bin","type":"dir"},
+                {"path":"bin/x","type":"file","size":10,"digest":"sha256:00"},
+                {"path":"lib/y","type":"file","size":5,"digest":"sha256:01"},
+                {"path":"lib/z","type":"symlink","target":"y"}]}"#,
+        )
+        .expect("tree");
+        // Without an SBOM: the files only.
+        let s = super::Summary::read(dir.path()).expect("summary");
+        assert_eq!((s.files, s.bytes, s.packages), (2, 15, 0));
+        assert!(s.licenses.is_empty() && s.built.is_none());
+        std::fs::write(
+            dir.path().join("sbom.json"),
+            r#"{"metadata":{"timestamp":"2026-12-16T09:12:00Z"},"components":[
+                {"type":"library","name":"a","version":"1","licenses":[{"license":{"id":"MIT"}}],
+                 "components":[{"type":"library","name":"a-inner","version":"2",
+                                "licenses":[{"license":{"id":"MIT"}}]}]},
+                {"type":"library","name":"libc6","version":"2.41",
+                 "licenses":[{"license":{"id":"LGPL-2.1-or-later"}},{"license":{"name":"Custom"}}],
+                 "properties":[{"name":"cantainer:copyleft","value":"true"}]},
+                {"type":"library","name":"b","version":"3","licenses":[{"expression":"MIT OR Apache-2.0"}]},
+                {"type":"library","name":"c","version":"4"},
+                {"type":"file","name":"bin/x"}]}"#,
+        )
+        .expect("sbom");
+        let s = super::Summary::read(dir.path()).expect("summary");
+        assert_eq!((s.packages, s.licensed), (5, 4));
+        assert_eq!(s.copyleft, ["libc6 2.41"]);
+        assert_eq!(s.built.as_deref(), Some("2026-12-16T09:12:00Z"));
+        let licenses: Vec<_> = s.licenses.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        assert_eq!(
+            licenses,
+            [
+                ("Custom", 1),
+                ("LGPL-2.1-or-later", 1),
+                ("MIT", 2),
+                ("MIT OR Apache-2.0", 1)
+            ]
+        );
+        // It serializes as cant inspect --json prints it.
+        let v = serde_json::to_value(&s).expect("json");
+        assert_eq!(v["licenses"]["MIT"], 2);
+        assert_eq!(v["copyleft"][0], "libc6 2.41");
+    }
 
     #[test]
     fn dpkg_output_is_read_into_packages() {

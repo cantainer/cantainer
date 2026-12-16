@@ -259,7 +259,7 @@ pub fn expand(args: &[String], places: &Places) -> Result<Expanded, String> {
 }
 
 /// What a SARIF report says, counted.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Summary {
     /// Each run's tool, `name version` (or `name`).
     pub tools: Vec<String>,

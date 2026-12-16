@@ -2316,6 +2316,20 @@ fn a_scanner_sees_the_cans_files_read_only_and_nothing_else() {
         shown.contains(&format!("\n          ad hoc: {fake}: 1 result: 1 error")),
         "{shown}"
     );
+    let o = f.cant(&["inspect", "--json", &can]);
+    let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    let labels: Vec<_> = j["reports"]
+        .as_array()
+        .expect("reports")
+        .iter()
+        .map(|r| r["label"].as_str().expect("label").to_string())
+        .collect();
+    assert_eq!(labels.len(), 3, "{j}");
+    assert!(labels.iter().any(|l| l == "conv"), "{labels:?}");
+    let conv = &j["reports"][labels.iter().position(|l| l == "conv").expect("conv")];
+    assert_eq!(conv["summary"]["results"], 1);
+    assert_eq!(conv["summary"]["levels"]["note"], 1);
+    assert_eq!(conv["signer"], serde_json::Value::Null, "scanned here");
     let o = f.cant(&["scan", "--list", &can]);
     let listed = stdout(&o);
     assert!(o.status.success(), "{listed}{}", stderr(&o));
@@ -3055,6 +3069,55 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     assert!(shown.contains("\ncontents: "), "{shown}");
     assert!(shown.contains(" files, "), "{shown}");
     assert!(shown.contains("\nbuilt:    "), "{shown}");
+    // --json: the same facts, as one object (docs/reference/inspect-json.md).
+    let o = user.cant(&["inspect", "--json", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    assert_eq!(j["schema"], 1);
+    assert_eq!(
+        (j["name"].as_str(), j["version"].as_str()),
+        (Some("tool"), Some("0.0.0"))
+    );
+    assert_eq!(j["source"]["kind"], "can");
+    let can_digest = j["source"]["digest"].as_str().expect("digest");
+    assert!(can_digest.starts_with("sha256:"), "{j}");
+    assert!(
+        j["platform"]
+            .as_str()
+            .expect("platform")
+            .starts_with("linux/"),
+        "{j}"
+    );
+    assert_eq!(j["pin"]["reference"], reference.as_str());
+    assert!(
+        j["pin"]["index"]
+            .as_str()
+            .expect("index")
+            .starts_with("sha256:"),
+        "{j}"
+    );
+    assert_eq!(j["pin"]["manifest"], can_digest);
+    assert!(j["pin"]["since"].as_u64().is_some(), "{j}");
+    assert_eq!(j["signature"]["signer"], serde_json::Value::Null);
+    assert!(j["signature"]["entry"].as_str().is_some(), "{j}");
+    assert!(j["rights"].get("network").is_none(), "no network: {j}");
+    assert!(
+        j["label"]
+            .as_array()
+            .expect("label")
+            .contains(&serde_json::json!({ "text": "no network", "notable": false })),
+        "{j}"
+    );
+    assert!(j["sbom"]["files"].as_u64().expect("files") > 0, "{j}");
+    assert!(j["sbom"]["built"].as_str().is_some(), "{j}");
+    assert_eq!(j["reports"], serde_json::json!([]));
+    assert!(
+        j["entrypoint"]["digest"]
+            .as_str()
+            .expect("digest")
+            .starts_with("sha256:"),
+        "{j}"
+    );
     let o = user.cant(&["approve", &reference]);
     assert!(o.status.success(), "{}", stderr(&o));
     let o = user.cant(&["inspect", &reference]);
@@ -3125,6 +3188,13 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let o = publisher.cant(&["inspect", &local]);
     assert!(stdout(&o).contains("\nit may:\n"), "{}", stdout(&o));
     assert!(!stdout(&o).contains("pinned:"), "{}", stdout(&o));
+    let o = publisher.cant(&["inspect", "--json", &local]);
+    let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    assert_eq!(j["source"]["kind"], "can");
+    assert_eq!(
+        (&j["pin"], &j["signature"]),
+        (&serde_json::Value::Null, &serde_json::Value::Null)
+    );
     assert_eq!(installed_cans(&publisher).len(), 1);
     let o = publisher.cant(&["gc"]);
     assert!(!stdout(&o).contains("removed can"), "{}", stdout(&o));
@@ -3135,6 +3205,19 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let o = publisher.cant(&["inspect", "grep"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(!stdout(&o).contains("it may:"), "{}", stdout(&o));
+    // --json for a built-in cant and a manifest file: the label, no can facts.
+    let o = publisher.cant(&["inspect", "--json", "grep"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    assert_eq!(j["source"], serde_json::json!({ "kind": "builtin" }));
+    assert!(j.get("pin").is_none() && j.get("sbom").is_none(), "{j}");
+    assert!(j["label"].as_array().is_some_and(|l| !l.is_empty()), "{j}");
+    let m = publisher.manifest("plain", base);
+    let o = publisher.cant(&["inspect", "--json", m.to_str().expect("utf8")]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    assert_eq!(j["source"]["kind"], "file");
+    assert_eq!(j["source"]["path"], m.to_str().expect("utf8"));
     // A store that was never made: nothing to do.
     let fresh = Fixture::new();
     let o = fresh.cant(&["gc"]);

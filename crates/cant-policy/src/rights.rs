@@ -68,7 +68,7 @@ impl Net {
 }
 
 /// One line of a label: a right in plain words, and whether it deserves attention.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Line {
     pub text: String,
     /// Any network, writes outside the current directory, shells, Unix sockets, permission

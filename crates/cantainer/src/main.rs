@@ -194,6 +194,10 @@ enum Command {
     },
     /// Show a cant's manifest, binary, digest and capabilities
     Inspect {
+        /// Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin,
+        /// the signature, the SBOM summary and the newest report of each scanner
+        #[arg(long)]
+        json: bool,
         /// Cant name or path to a manifest
         cant: String,
     },
@@ -556,7 +560,8 @@ fn main() -> ExitCode {
         }),
         Command::X(args) => x(args, &mut out),
         Command::Lint(c) => lint_command(c, &mut out),
-        Command::Inspect { cant } => inspect(&cant, &mut out),
+        Command::Inspect { cant, json: false } => inspect(&cant, &mut out),
+        Command::Inspect { cant, json: true } => inspect_json(&cant, &mut out),
         Command::Scan {
             list: true,
             json,
@@ -1596,6 +1601,91 @@ fn inspect(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     }
     Ok(ExitCode::SUCCESS)
 }
+
+/// `cant inspect --json`: the facts `cant inspect` prints, as one JSON object with
+/// `"schema": 1` (docs/reference/inspect-json.md). What a catalog generator reads.
+fn inspect_json(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
+    let (found, ctx, plan, _) = prepare(name, &[], &[], (&[], false), Fetch::Pulled)?;
+    let digest = cant_store::Digest::of_file(&plan.entrypoint)
+        .map_err(|e| Failure::new(format!("{}: {e}", plan.entrypoint.display())))?;
+    let m = &found.manifest;
+    let rights = cant_policy::Rights::of(m);
+    let mut v = serde_json::json!({
+        "schema": 1,
+        "name": m.name,
+        "version": m.version,
+        "description": m.description,
+        "source": source_json(&found.source),
+        "entrypoint": { "path": plan.entrypoint, "digest": digest.to_string() },
+        "rights": rights,
+        "label": rights.lines(),
+    });
+    if let catalog::Source::Can(_, can) = &found.source {
+        can_json(&mut v, name, can, &ctx.home);
+    }
+    let text = serde_json::to_string_pretty(&v).map_err(|e| Failure::new(e.to_string()))?;
+    outln!(out, "{text}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Where `cant inspect --json` found a cant: `{"kind": "file", "path": …}`, `{"kind":
+/// "builtin"}` or `{"kind": "can", "digest": …}` (the installed can's manifest digest).
+fn source_json(source: &catalog::Source) -> serde_json::Value {
+    match source {
+        catalog::Source::File(p) => serde_json::json!({ "kind": "file", "path": p }),
+        catalog::Source::Builtin(_) => serde_json::json!({ "kind": "builtin" }),
+        catalog::Source::Can(_, digest) => serde_json::json!({ "kind": "can", "digest": digest }),
+    }
+}
+
+/// The facts only an installed can has: platform, pin and signature (a pulled can), preset,
+/// SBOM summary, and the newest report of each scanner. Absent facts are `null`.
+#[cfg(target_os = "linux")]
+fn can_json(v: &mut serde_json::Value, name: &str, digest: &str, home: &Path) {
+    let p = cant_pack::layout::this_platform();
+    v["platform"] = serde_json::json!(format!("{}/{}", p.os, p.architecture));
+    let reference = cant_registry::parse(name).ok();
+    let data = data_dir(home);
+    v["pin"] = reference
+        .as_ref()
+        .and_then(|r| cant_registry::pin(&data, r))
+        .map_or(serde_json::Value::Null, |pin| {
+            serde_json::json!({
+                "reference": pin.reference,
+                "index": pin.index,
+                "manifest": pin.manifest.to_string(),
+                "since": pin
+                    .since
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs()),
+            })
+        });
+    v["signature"] = reference
+        .as_ref()
+        .and_then(|r| cant_registry::signature(&data, r).ok().flatten())
+        .map_or(serde_json::Value::Null, |r| serde_json::json!(r));
+    v["preset"] = serde_json::json!(can_preset(home, digest));
+    let dir = data.join("cans").join(digest.trim_start_matches("sha256:"));
+    v["sbom"] = cant_pack::sbom::Summary::read(&dir)
+        .map_or(serde_json::Value::Null, |s| serde_json::json!(s));
+    let (reports, _) = scan::stored(&dir, digest);
+    let (latest, _) = scan::latest_per_label(&reports);
+    v["reports"] = latest
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "label": r.label,
+                "tool": r.tool,
+                "started": r.started,
+                "summary": r.summary,
+                "signer": r.signer,
+            })
+        })
+        .collect();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn can_json(_v: &mut serde_json::Value, _name: &str, _digest: &str, _home: &Path) {}
 
 /// How a pulled can (a registry reference) was signed, as recorded when it was pulled, and
 /// whether this version may run: what `cant run` would decide, without asking or recording.

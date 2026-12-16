@@ -22,6 +22,9 @@ Security-relevant changes are listed under **Security**.
   sandbox (macOS can't narrow it), and `cant` refuses to run inside another tool's sandbox.
   Cans, `canx`, host allow lists, cants that write the project directory and `cant lint`
   refuse on macOS for now. Build from source; packages follow.
+- `cant inspect --json`: the label (rights and plain-words lines), pin, signature record,
+  preset, SBOM summary (now with license counts) and newest report per scanner, as one JSON
+  object with `"schema": 1` (docs/reference/inspect-json.md).
 
 ### Fixed
 
