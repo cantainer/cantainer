@@ -521,7 +521,7 @@
     },
     {
      "about": "Show a cant's manifest, binary, digest and capabilities",
-     "usage": "cant inspect <CANT>",
+     "usage": "cant inspect [OPTIONS] <CANT>",
      "sections": {
       "Arguments": [
        [
@@ -530,6 +530,10 @@
        ]
       ],
       "Options": [
+       [
+        "--json",
+        "Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin, the signature, the SBOM summary and the newest report of each scanner"
+       ],
        [
         "-h, --help",
         "Print help"

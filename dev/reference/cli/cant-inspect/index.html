@@ -1012,6 +1012,8 @@
       
         
       
+        
+      
     
     
     
@@ -1161,6 +1163,33 @@
     
   
   Catalog format
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../inspect-json/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Inspect JSON
 
     
   </span>
@@ -1930,7 +1959,7 @@
      definitions in crates/cantainer/src, not this page. -->
 
 <p>Show a cant's manifest, binary, digest and capabilities</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>cant inspect &lt;CANT&gt;
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>cant inspect [OPTIONS] &lt;CANT&gt;
 </code></pre></div>
 <h2 id="arguments">Arguments<a class="headerlink" href="#arguments" title="Permanent link">&para;</a></h2>
 <table>
@@ -1956,6 +1985,10 @@
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>--json</code></td>
+<td>Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin, the signature, the SBOM summary and the newest report of each scanner</td>
+</tr>
 <tr>
 <td><code>-h, --help</code></td>
 <td>Print help</td>

@@ -52,6 +52,7 @@ Documentation of Cantainer dev. The full text of every page: https://cantainer.g
 - [Canfile](https://cantainer.github.io/cantainer/dev/reference/canfile/): Reference for the Canfile, the recipe cant build turns into a reproducible can: pinned sources, Node, Python and binary presets, label, tests, lock.
 - [Can format](https://cantainer.github.io/cantainer/dev/reference/can-format/): The can format: an open specification for executables packed with their libraries, permissions and SBOM as OCI artifacts.
 - [Catalog format](https://cantainer.github.io/cantainer/dev/reference/catalog-format/): The catalog format: a JSON file listing a publisher's cans, their versions, digests and labels, for search. Untrusted metadata; trust comes from the can.
+- [Inspect JSON](https://cantainer.github.io/cantainer/dev/reference/inspect-json/): cant inspect --json: a cant's label, pin, signature, SBOM summary and newest reports as one JSON object, schema 1, for scripts and catalog generators.
 - [Scanner definitions](https://cantainer.github.io/cantainer/dev/reference/scanners/): Reference for cant scan's scanner definitions: the scanner, its arguments and placeholders, finished exit codes, converters, and the report record.
 - [Environment, files, exit codes](https://cantainer.github.io/cantainer/dev/reference/environment/): Reference: cant's exit statuses, the environment variables it reads and sets, and the files and directories it uses.
 
