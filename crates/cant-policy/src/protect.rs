@@ -69,6 +69,41 @@ pub const READ_ONLY_HOME_PATHS: &[&str] = &[
     ".local/share/cantainer",
 ];
 
+/// Also secret on macOS: the login keychains, browsers' and Mail's data, Messages, and the
+/// privacy database that records which apps may use the camera, microphone or files.
+pub const MACOS_SECRET_HOME_PATHS: &[&str] = &[
+    "Library/Keychains",
+    "Library/Cookies",
+    "Library/Mail",
+    "Library/Messages",
+    "Library/Safari",
+    "Library/Application Support/com.apple.TCC",
+    "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Firefox",
+];
+
+/// Also read-only on macOS: launch agents, which macOS runs at login (persistence outside any
+/// sandbox).
+pub const MACOS_READ_ONLY_HOME_PATHS: &[&str] = &["Library/LaunchAgents"];
+
+/// The protected lists for this system: the common ones, plus macOS's on macOS.
+fn lists() -> Vec<(&'static [&'static str], Access)> {
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(unused_mut, reason = "macOS adds lists")
+    )]
+    let mut lists = vec![
+        (SECRET_HOME_PATHS, Access::NONE),
+        (READ_ONLY_HOME_PATHS, Access::RX),
+    ];
+    #[cfg(target_os = "macos")]
+    {
+        lists.push((MACOS_SECRET_HOME_PATHS, Access::NONE));
+        lists.push((MACOS_READ_ONLY_HOME_PATHS, Access::RX));
+    }
+    lists
+}
+
 /// One protected path and the most access any implicit grant may have there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtectedPath {
@@ -108,10 +143,7 @@ impl Protected {
     /// tools differ in whether they honor the variables, so both places count.
     pub fn new(xdg: &Xdg) -> Self {
         let mut paths = Vec::new();
-        for (list, max) in [
-            (SECRET_HOME_PATHS, Access::NONE),
-            (READ_ONLY_HOME_PATHS, Access::RX),
-        ] {
+        for (list, max) in lists() {
             for rel in list {
                 let places = std::iter::once(xdg.home.join(rel)).chain(xdg.relocated(rel));
                 for literal in places {
@@ -172,6 +204,17 @@ mod tests {
                 .map(|x| x.1),
             Some(Collision::Is)
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn macos_adds_its_own_secrets_and_launch_agents() {
+        let p = protected();
+        let keychain = Path::new("/nonexistent-home/Library/Keychains/login.keychain-db");
+        let agents = Path::new("/nonexistent-home/Library/LaunchAgents/x.plist");
+        assert!(p.check(keychain, Access::R).is_some());
+        assert!(p.check(agents, Access::R).is_none(), "readable");
+        assert!(p.check(agents, Access::RW).is_some(), "not writable");
     }
 
     #[test]

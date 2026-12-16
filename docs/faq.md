@@ -20,7 +20,9 @@ description: >-
     ([Requirements](getting-started/requirements.md)).
 
 **Does it work on macOS or Windows?**
-:   Not natively; it uses Linux kernel features. Use a Linux VM or WSL 2.
+:   macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
+    `cant run` works, cans come next ([Requirements](getting-started/requirements.md#macos-experimental)).
+    Windows: use WSL 2.
 
 **Can it run existing programs?**
 :   Yes, unmodified native binaries. `cant run` uses the programs already installed, and a can

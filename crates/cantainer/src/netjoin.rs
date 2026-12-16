@@ -59,10 +59,6 @@ pub fn refusal_line(cant: &str, d: &cant_proxy::Decision) -> Option<String> {
 /// `all_proxy`, the first one set (`http://`, `socks5://` or `socks5h://`, with or without a
 /// login), and their `NO_PROXY` (or `no_proxy`), whose hosts are dialled directly. A value that
 /// can't be used is reported (without its password) and not used. `get` reads a variable.
-#[cfg_attr(
-    all(not(target_os = "linux"), not(test)),
-    expect(dead_code, reason = "only Linux supervises")
-)]
 pub fn upstream_from(
     get: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> (

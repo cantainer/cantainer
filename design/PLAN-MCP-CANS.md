@@ -1248,7 +1248,7 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   Apple silicon only).
 
 **Proposed steps after 12.2** (each planned and approved before it's built; order may change):
-- [ ] 12.4 (#137) **Launch on macOS:** `cant-launch` darwin backend. An SBPL profile generated from
+- [x] 12.4 (#137, done 2026-12-16) **Launch on macOS:** `cant-launch` darwin backend. An SBPL profile generated from
   `Rights` (resolved paths, protected paths, powerbox grants, `exec` targets, a reviewed
   `mach-lookup` list); the shim (refuse when `sandbox_check` says already sandboxed); stdio files
   granted by path; `cant run` of manifests (system programs as cants), `--explain`, denial messages.

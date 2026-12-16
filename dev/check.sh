@@ -32,6 +32,10 @@ targets=(
   aarch64-unknown-linux-musl
   riscv64gc-unknown-linux-gnu
 )
+# macOS on Apple silicon (Phase 12): linted where it can be built, on a Mac.
+if [ "$(uname -s)" = Darwin ]; then
+  targets+=(aarch64-apple-darwin)
+fi
 
 cargo fmt --all -- --check
 # CI builds with --locked from what is committed: a Cargo.lock changed here but not committed

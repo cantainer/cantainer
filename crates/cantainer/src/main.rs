@@ -907,7 +907,9 @@ fn open_can(
     _home: &Path,
     _fetch: Fetch,
 ) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
-    Err(Failure::new("cans run on Linux only"))
+    Err(Failure::new(
+        "cans run on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// `--allow-host`'s value.
@@ -1103,6 +1105,16 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         }
         return Ok(ExitCode::SUCCESS);
     }
+    // macOS: no namespace and proxy yet (Phase 12.5), so an allow list can't be enforced, and
+    // a cant is never run without what its label says.
+    #[cfg(target_os = "macos")]
+    if plan.policy.network && plan.policy.net_allow.is_some() {
+        return Err(Failure::new(format!(
+            "can't run {}: {}",
+            plan.cant,
+            cant_launch::LaunchError::NotYetOnMacos("a network allow list")
+        )));
+    }
     // The `cant` a supervisor started just runs the program; everything else happens in the
     // supervisor. Nested cants (inside another cant) don't supervise or remind either: the
     // outermost one covers them, and they couldn't write the session directory anyway.
@@ -1251,18 +1263,31 @@ fn network_setup(
         });
         return Ok((env, Some(after)));
     }
-    drop(allow);
-    let _ = lint_log; // the proxy runs only where namespaces work
-    let why = netinfo::not_enforced(
+    let _ = (allow, lint_log); // the proxy runs only where namespaces work
+    let mut warn = |why: &str| eprintln!("cant: {why}");
+    ports_only(
         &plan.cant,
         &plan.effective,
         probe.as_ref(),
-        &cant_launch::netns::facts(),
-    );
+        strict,
+        &mut warn,
+    )
+}
+
+/// Where namespaces don't work: the cant runs with its allow list's ports only, after `warn`
+/// says why its hosts can't be enforced; or (`strict`, for `canx`) it's refused.
+fn ports_only(
+    cant: &str,
+    effective: &cant_policy::Policy,
+    probe: Option<&Result<(), cant_launch::netns::Failure>>,
+    strict: bool,
+    warn: &mut dyn FnMut(&str),
+) -> Result<NetSetup, Failure> {
+    let why = netinfo::not_enforced(cant, effective, probe, &cant_launch::netns::facts());
     if strict {
         return Err(Failure::new(netinfo::refused_ports_only(&why)));
     }
-    eprintln!("cant: {why}");
+    warn(&why);
     Ok((
         vec![(netjoin::NETNS_ENV, netjoin::UNAVAILABLE.into())],
         None,
@@ -1518,6 +1543,15 @@ fn print_explain(
     }
     if !plan.missing_libs.is_empty() {
         outln!(out, "libraries not found: {}", plan.missing_libs.join(", "));
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        // What macOS enforces: the Seatbelt profile, its parameters written in (standard
+        // descriptors that are files or terminals are added when it runs).
+        outln!(out, "seatbelt profile:");
+        for line in cant_launch::seatbelt_profile(plan).lines() {
+            outln!(out, "  {line}");
+        }
     }
 }
 
@@ -1930,7 +1964,9 @@ fn require_approval(
     _within: Option<&Path>,
     _can: Option<(&Path, &str)>,
 ) -> Result<(), Failure> {
-    Err(Failure::new("cans run on Linux only"))
+    Err(Failure::new(
+        "cans run on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// `cant approve REF`: approve a pulled can's rights for its repository and signer.
@@ -2001,7 +2037,9 @@ fn approve_command(
     _allow_downgrade: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be approved on Linux only"))
+    Err(Failure::new(
+        "cans can be approved on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// `cant revoke REF`: forget the approval for a repository.
@@ -2027,7 +2065,9 @@ fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
 
 #[cfg(not(target_os = "linux"))]
 fn revoke_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be approved on Linux only"))
+    Err(Failure::new(
+        "cans can be approved on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// `cant gc`: see cant_pack::gc.
@@ -2097,7 +2137,9 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
 
 #[cfg(not(target_os = "linux"))]
 fn gc_command(_dry_run: bool, _now: bool, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans are stored on Linux only"))
+    Err(Failure::new(
+        "cans are stored on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// `cant rm REF`: forgets the pin, so `cant gc` may remove the can.
@@ -2123,7 +2165,9 @@ fn rm_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
 
 #[cfg(not(target_os = "linux"))]
 fn rm_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans are stored on Linux only"))
+    Err(Failure::new(
+        "cans are stored on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// `cant scan`'s options, besides the can.
@@ -2647,17 +2691,23 @@ fn scan_predicates(can: &str, out: &mut String) -> Result<ExitCode, Failure> {
 
 #[cfg(not(target_os = "linux"))]
 fn scan_predicates(_can: &str, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans run on Linux only"))
+    Err(Failure::new(
+        "cans run on Linux only so far (macOS support is coming)",
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
 fn scan_list(_can: &str, _json: bool, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans run on Linux only"))
+    Err(Failure::new(
+        "cans run on Linux only so far (macOS support is coming)",
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
 fn scan_command(_can: &str, _how: ScanArgs, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans run on Linux only"))
+    Err(Failure::new(
+        "cans run on Linux only so far (macOS support is coming)",
+    ))
 }
 
 /// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
@@ -3015,7 +3065,7 @@ fn push(
     _quiet: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be pushed on Linux only"))
+    Err(Failure::new("cans can be pushed on Linux only so far"))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -3025,12 +3075,14 @@ fn pull(
     _sources: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be pulled on Linux only"))
+    Err(Failure::new(
+        "cans can be pulled on Linux only so far (macOS support is coming)",
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
 fn pack(_name: &str, _output: Option<PathBuf>, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be packed on Linux only"))
+    Err(Failure::new("cans can be packed on Linux only so far"))
 }
 
 fn show(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
@@ -3209,6 +3261,37 @@ fn setup_apparmor(print: bool, remove: bool, out: &mut String) -> Result<ExitCod
 }
 
 fn check(out: &mut String) -> ExitCode {
+    // macOS only: on Linux `probe_kernel` applies a Landlock ruleset to this process, which
+    // must come after the package-tree probe below.
+    #[cfg(target_os = "macos")]
+    if let Some((version, ok)) = cant_launch::probe_kernel().seatbelt {
+        // macOS: a Seatbelt profile instead of Landlock and seccomp (Phase 12).
+        outln!(
+            out,
+            "system:   macOS {} on {}",
+            version.as_deref().unwrap_or("(version unknown)"),
+            std::env::consts::ARCH
+        );
+        return match ok {
+            Ok(()) => {
+                outln!(
+                    out,
+                    "sandbox:  Seatbelt (a profile per cant, applied in-process)"
+                );
+                outln!(
+                    out,
+                    "network:  on or off; host allow lists aren't enforced on macOS yet"
+                );
+                outln!(out, "ok: cants can run here");
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                outln!(out, "sandbox:  {why}");
+                outln!(out, "cants cannot run here");
+                ExitCode::from(1)
+            }
+        };
+    }
     let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .map(|s| s.trim().to_owned())
         .unwrap_or_else(|_| std::env::consts::OS.to_owned());
@@ -3217,42 +3300,11 @@ fn check(out: &mut String) -> ExitCode {
     // Landlock-restricted process can't mount.
     let readonly = netinfo::probe_readonly();
     let support = cant_launch::probe_kernel();
-    let mut ok = true;
-    match support.landlock_abi {
-        Some(abi) if abi >= 4 => {
-            outln!(out, "landlock: ABI {abi} (filesystem and TCP rules)");
-        }
-        Some(abi) if abi >= 3 => {
-            outln!(
-                out,
-                "landlock: ABI {abi} (filesystem rules; no TCP rules, seccomp blocks network)"
-            );
-        }
-        Some(abi) => {
-            outln!(
-                out,
-                "landlock: ABI {abi} (too old: at least 3 / Linux 6.2 is required)"
-            );
-            ok = false;
-        }
-        None => {
-            outln!(
-                out,
-                "landlock: not available (kernel without Landlock, or not in the `lsm=` list)"
-            );
-            ok = false;
-        }
-    }
-    outln!(
-        out,
-        "seccomp:  {}",
-        if support.seccomp_arch {
-            format!("supported on {}", std::env::consts::ARCH)
-        } else {
-            ok = false;
-            format!("not supported on {}", std::env::consts::ARCH)
-        }
-    );
+    let (landlock, landlock_ok) = landlock_line(support.landlock_abi);
+    let (seccomp, seccomp_ok) = seccomp_line(support.seccomp_arch);
+    outln!(out, "landlock: {landlock}");
+    outln!(out, "seccomp:  {seccomp}");
+    let ok = landlock_ok && seccomp_ok;
     let probe = netinfo::probe();
     outln!(
         out,
@@ -3268,6 +3320,40 @@ fn check(out: &mut String) -> ExitCode {
         "pkgtrees: {}",
         netinfo::readonly_line(readonly.as_ref())
     );
+    verdict_line(out, ok)
+}
+
+/// `cant check`'s Landlock line, and whether that ABI is enough.
+fn landlock_line(abi: Option<i32>) -> (String, bool) {
+    match abi {
+        Some(abi) if abi >= 4 => (format!("ABI {abi} (filesystem and TCP rules)"), true),
+        Some(abi) if abi >= 3 => (
+            format!("ABI {abi} (filesystem rules; no TCP rules, seccomp blocks network)"),
+            true,
+        ),
+        Some(abi) => (
+            format!("ABI {abi} (too old: at least 3 / Linux 6.2 is required)"),
+            false,
+        ),
+        None => (
+            "not available (kernel without Landlock, or not in the `lsm=` list)".to_string(),
+            false,
+        ),
+    }
+}
+
+/// `cant check`'s seccomp line, and whether seccomp works here.
+fn seccomp_line(supported: bool) -> (String, bool) {
+    let arch = std::env::consts::ARCH;
+    if supported {
+        (format!("supported on {arch}"), true)
+    } else {
+        (format!("not supported on {arch}"), false)
+    }
+}
+
+/// `cant check`'s last line and exit code.
+fn verdict_line(out: &mut String, ok: bool) -> ExitCode {
     if ok {
         outln!(out, "ok: cants can run here");
         ExitCode::SUCCESS
@@ -3580,5 +3666,76 @@ mod tests {
         use std::os::unix::ffi::OsStringExt as _;
         let e = split_command(vec![OsString::from_vec(vec![0xff])]).expect_err("utf8");
         assert!(e.message.ends_with("is not valid UTF-8"), "{}", e.message);
+    }
+
+    #[test]
+    fn check_reports_each_landlock_abi_and_seccomp() {
+        assert_eq!(
+            landlock_line(Some(6)),
+            ("ABI 6 (filesystem and TCP rules)".to_string(), true)
+        );
+        let (three, ok) = landlock_line(Some(3));
+        assert!(ok && three.contains("no TCP rules"), "{three}");
+        let (two, ok) = landlock_line(Some(2));
+        assert!(!ok && two.contains("too old"), "{two}");
+        let (none, ok) = landlock_line(None);
+        assert!(!ok && none.starts_with("not available"), "{none}");
+        assert!(seccomp_line(true).1);
+        let (no, ok) = seccomp_line(false);
+        assert!(!ok && no.starts_with("not supported on"), "{no}");
+        let mut out = String::new();
+        assert_eq!(verdict_line(&mut out, true), ExitCode::SUCCESS);
+        assert_eq!(verdict_line(&mut out, false), ExitCode::from(1));
+        assert_eq!(out, "ok: cants can run here\ncants cannot run here\n");
+    }
+
+    #[test]
+    fn an_unknown_preset_is_named_as_such() {
+        let mut out = String::new();
+        print_preset(&mut out, "cobol");
+        assert_eq!(
+            out,
+            "built by:     cant build, preset cobol (unknown to this cant)\n"
+        );
+    }
+
+    #[test]
+    fn without_namespaces_an_allow_list_runs_on_its_ports_or_canx_refuses() {
+        let policy = cant_policy::Policy {
+            network: true,
+            net_allow: Some(vec![
+                cant_manifest::net::HostPort::parse("example.com:443").expect("entry"),
+            ]),
+            ..cant_policy::Policy::default()
+        };
+        let failed = Err(cant_launch::netns::Failure {
+            step: cant_launch::netns::Step::Unshare,
+            errno: 1,
+        });
+        let mut said = Vec::new();
+        let (env, after) = ports_only("web", &policy, Some(&failed), false, &mut |w| {
+            said.push(w.to_string());
+        })
+        .expect("ports only");
+        assert_eq!(env, vec![(netjoin::NETNS_ENV, netjoin::UNAVAILABLE.into())]);
+        assert!(after.is_none());
+        let [why] = said.as_slice() else {
+            panic!("one warning: {said:?}");
+        };
+        assert!(why.contains("web"), "{why}");
+        let Err(e) = ports_only("web", &policy, Some(&failed), true, &mut |_| {}) else {
+            panic!("canx runs it with its ports only");
+        };
+        assert!(e.message.contains("--allow-ports-only"), "{}", e.message);
+        assert!(e.message.starts_with(why.as_str()), "{}", e.message);
+    }
+
+    #[test]
+    fn explain_lists_what_the_user_granted_right_after_the_arguments() {
+        let ranks: Vec<u8> = [Origin::User, Origin::Manifest, Origin::Runtime]
+            .iter()
+            .map(origin_rank)
+            .collect();
+        assert_eq!(ranks, [1, 2, 7]);
     }
 }

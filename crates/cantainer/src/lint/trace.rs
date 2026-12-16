@@ -613,4 +613,17 @@ mod tests {
         assert_eq!(read_bytes(me, text.as_ptr() as u64, 4, true), None);
         assert_eq!(read_bytes(me, 0, 8, true), None);
     }
+
+    #[test]
+    fn a_cant_that_never_stops_to_be_traced_is_reported_plainly() {
+        let missing = std::process::Command::new("/nonexistent/cant");
+        let e = run(missing, Path::new("/nonexistent/cant")).expect_err("no program");
+        assert!(e.starts_with("can't start cant: "), "{e}");
+        // One that exits before stopping itself (a usage error): its status, no events.
+        let mut quick = std::process::Command::new("/bin/sh");
+        quick.args(["-c", "exit 4"]);
+        let t = run(quick, Path::new("/bin/sh")).expect("traced");
+        assert_eq!(t.status, 4);
+        assert!(t.events.is_empty());
+    }
 }

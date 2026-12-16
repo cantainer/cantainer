@@ -56,7 +56,8 @@ pub fn run(
 ) -> std::io::Result<Outcome> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "supervision needs Linux",
+        "a cant that may write the project directory runs under a supervisor, which only Linux \
+         has so far (macOS support is coming)",
     ))
 }
 
@@ -231,5 +232,18 @@ mod linux {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         Ok(Outcome { status, killed })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn forwarded_signals_and_the_rest() {
+            for raw in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2] {
+                assert_eq!(to_signal(raw).map(Signal::as_raw), Some(raw));
+            }
+            assert_eq!(to_signal(signal_hook::consts::SIGWINCH), None);
+        }
     }
 }

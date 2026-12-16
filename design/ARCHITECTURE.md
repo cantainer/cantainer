@@ -942,6 +942,26 @@ through `cant-proxy` and macOS services, with two differences from Linux:
 - nested cants can't narrow (Seatbelt doesn't stack);
 - inherited stdio files need path grants.
 
+As built (12.4, `crates/cant-launch/src/darwin/`):
+- `profile.rs` (pure, tested on every platform) turns the `Policy` into SBPL: deny default; each
+  grant as `subpath` read/write/exec; stat of the directories above them; a fixed base
+  (process-fork, signals within the sandbox, sysctl-read, `/` and the `/etc` `/var` `/tmp`
+  links); `mach-lookup` of logging only, plus trust, network configuration and opendirectoryd's
+  libinfo (name resolution) with `network = true`. Paths are parameters, never literals.
+- `mod.rs` plans like Linux minus ELF resolution: macOS's libraries (`/usr/lib`,
+  `/System/Library`, the cryptexes) are runtime grants. At exec: pending files, then
+  `sys::apply` with the standard descriptors that are files or terminals granted by path
+  (`F_GETPATH`), then `execve`.
+- `sys.rs` is the shim: `sandbox_check`, `sandbox_init_with_parameters`, `sandbox_free_error`.
+- Nesting: already sandboxed with `CANT_POLICY` set means a cant inside a cant: nothing is
+  applied, a notice is printed. Already sandboxed without it: refused (`ForeignSandbox`).
+- Allow lists, cans, supervised (project-writing) cants and `lint` are refused on macOS until
+  their steps (12.5-12.10). Refused at launch, not when planning, so `inspect` and `--explain`
+  work.
+- Considered and rejected: granting `file-read-data` on the working directory so `getcwd` works
+  without a grant. macOS's `getcwd` opens the directory, which would let every cant list it;
+  Linux cants can't.
+
 *Rejected (maintainer, 2026-12-16: "No vms. Not an option"):* running the Linux cans in a per-run
 micro-VM (Virtualization.framework, libkrun, Apple's Containerization). It was the earlier
 recommendation, for keeping one artifact and one security model.

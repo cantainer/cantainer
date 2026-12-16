@@ -14,13 +14,15 @@
 //! program, exactly as if it had been run directly. Restrictions are inherited by everything
 //! it starts and cannot be lifted.
 //!
-//! Linux only. On other systems every entry point returns [`LaunchError::Unsupported`], so the
-//! workspace still builds on macOS for editing.
+//! Linux, and macOS on Apple silicon (14 and later), where a Seatbelt profile takes the place of
+//! Landlock and seccomp ([`darwin`]). On other systems every entry point returns
+//! [`LaunchError::Unsupported`], so the workspace still builds there.
 
-// No unsafe code, except in coverage builds (`cargo llvm-cov` sets `cfg(coverage)`): there,
-// `flush_coverage` calls the profiler runtime. Shipped and normal builds forbid unsafe code.
-#![cfg_attr(not(coverage), forbid(unsafe_code))]
-#![cfg_attr(coverage, deny(unsafe_code))]
+// No unsafe code, except (1) in coverage builds (`cargo llvm-cov` sets `cfg(coverage)`), where
+// `flush_coverage` calls the profiler runtime, and (2) on macOS, where `darwin::sys` calls
+// libsystem_sandbox (CLAUDE.md, "Hard constraints"). Everywhere else unsafe code is forbidden.
+#![cfg_attr(not(any(coverage, target_os = "macos")), forbid(unsafe_code))]
+#![cfg_attr(any(coverage, target_os = "macos"), deny(unsafe_code))]
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,10 @@ use cant_policy::Policy;
 #[cfg(target_os = "linux")]
 mod linux;
 
+pub mod darwin;
 pub mod netns;
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+mod pending;
 pub mod readonly;
 
 #[cfg(target_os = "linux")]
@@ -264,9 +269,29 @@ impl Plan {
 /// Errors from planning or launching.
 #[derive(Debug, thiserror::Error)]
 pub enum LaunchError {
-    /// Not running on Linux.
-    #[error("cants run on Linux only (this is {})", std::env::consts::OS)]
+    /// Not running on Linux, or macOS on Apple silicon.
+    #[error(
+        "cants run on Linux, and on macOS with Apple silicon (this is {} on {})",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )]
     Unsupported,
+    /// Something `cant` doesn't do on macOS yet (Phase 12).
+    #[error("{0} can't run on macOS yet")]
+    NotYetOnMacos(&'static str),
+    /// macOS is older than cants support.
+    #[error("this is macOS {version}; cants need macOS {min} or later")]
+    MacosTooOld { version: u32, min: u32 },
+    /// Already inside a macOS sandbox that isn't a cant's: another can't be added, and running
+    /// without one isn't an option.
+    #[error(
+        "{cant} can't run here: this process is already inside a macOS sandbox cant didn't \
+         make, and macOS can't add {cant}'s on top of it"
+    )]
+    ForeignSandbox { cant: String },
+    /// Applying the Seatbelt profile failed.
+    #[error("can't sandbox {cant}: {why}")]
+    Sandbox { cant: String, why: String },
     /// The CPU architecture has no seccomp support in this build.
     #[error("unsupported CPU architecture {0}")]
     UnsupportedArch(&'static str),
@@ -356,6 +381,8 @@ pub struct KernelSupport {
     pub landlock_abi: Option<i32>,
     /// Whether this build can install seccomp filters on this architecture.
     pub seccomp_arch: bool,
+    /// macOS only: the version, and whether a Seatbelt profile can be applied here.
+    pub seatbelt: Option<(Option<String>, Result<(), String>)>,
 }
 
 /// Whether package-manager trees can be mounted read-only here ([`readonly`]): enters a user +
@@ -390,8 +417,21 @@ pub fn plan(
     linux::plan(manifest, built, user_args, parent, home, can)
 }
 
+/// Completes `built` into a launch plan.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn plan(
+    manifest: &cant_manifest::Manifest,
+    built: cant_policy::Built,
+    user_args: &[OsString],
+    parent: Option<&Policy>,
+    home: &std::path::Path,
+    can: Option<&CanStart>,
+) -> Result<Plan, LaunchError> {
+    darwin::plan(manifest, built, user_args, parent, home, can)
+}
+
 /// Completes `built` into a launch plan (unsupported on this OS).
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
 pub fn plan(
     _manifest: &cant_manifest::Manifest,
     _built: cant_policy::Built,
@@ -410,8 +450,14 @@ pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
     linux::exec(plan, warn)
 }
 
+/// Enforces `plan` and replaces the current process with the program.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
+    darwin::exec(plan, warn)
+}
+
 /// Enforces `plan` and replaces the current process (unsupported on this OS).
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
 pub fn exec(_plan: Plan, _warn: &mut dyn FnMut(&str)) -> LaunchError {
     LaunchError::Unsupported
 }
@@ -428,16 +474,123 @@ pub fn probe_kernel() -> KernelSupport {
             target_arch = "aarch64",
             target_arch = "riscv64"
         )),
+        seatbelt: None,
     }
 }
 
-/// Probes kernel support (nothing is supported on this OS).
-#[cfg(not(target_os = "linux"))]
+/// Probes macOS support: the version, and whether a profile can be applied.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub fn probe_kernel() -> KernelSupport {
     KernelSupport {
         landlock_abi: None,
         seccomp_arch: false,
+        seatbelt: Some(darwin::probe()),
     }
+}
+
+/// Probes kernel support (nothing is supported on this OS).
+#[cfg(not(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64"))))]
+pub fn probe_kernel() -> KernelSupport {
+    KernelSupport {
+        landlock_abi: None,
+        seccomp_arch: false,
+        seatbelt: None,
+    }
+}
+
+/// The Seatbelt profile `plan` would apply on macOS here, its parameters written in
+/// (`--explain`; the standard descriptors are added when it runs).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn seatbelt_profile(plan: &Plan) -> String {
+    darwin::profile::profile(&plan.policy, &darwin::profile::Extras::default()).expanded()
+}
+
+/// Refuses, with a clear message, when an enclosing cant may not run `program`.
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+pub(crate) fn parent_may_run(
+    manifest: &cant_manifest::Manifest,
+    parent: Option<&Policy>,
+    program: &Path,
+    home: &Path,
+) -> Result<(), LaunchError> {
+    if let Some(parent) = parent
+        && !parent.access_at(program).contains(cant_policy::Access::RX)
+    {
+        return Err(LaunchError::ParentCannotRun {
+            cant: manifest.name.clone(),
+            shown: cant_policy::display_path(program, home),
+        });
+    }
+    Ok(())
+}
+
+/// The policy in effect inside an enclosing cant: `intersect(parent, policy)`. Refuses early,
+/// with a clear message, when the enclosing cant may not run the program or doesn't allow a
+/// file the user named; everything else is left to the kernel (and `--explain`).
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+pub(crate) fn attenuate(
+    manifest: &cant_manifest::Manifest,
+    parent: Option<&Policy>,
+    program: &Path,
+    policy: &Policy,
+    home: &Path,
+) -> Result<Policy, LaunchError> {
+    parent_may_run(manifest, parent, program, home)?;
+    let Some(parent) = parent else {
+        return Ok(policy.clone());
+    };
+    if let Some(g) = cant_policy::not_permitted_by(parent, policy)
+        .into_iter()
+        .find(|g| matches!(g.origin, cant_policy::Origin::Argument { .. }))
+    {
+        return Err(LaunchError::ParentDenies {
+            cant: manifest.name.clone(),
+            verb: g.access.verb(),
+            shown: cant_policy::display_path(&g.path, home),
+        });
+    }
+    Ok(cant_policy::intersect(parent, policy))
+}
+
+/// The program's environment: what the policy passes from ours (never [`POLICY_ENV`] or the
+/// registry credentials), `[env] set`, and the effective policy in [`POLICY_ENV`].
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+pub(crate) fn environment(
+    policy: &Policy,
+    set: &[(String, OsString)],
+    effective: &Policy,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(k, _)| {
+            k != POLICY_ENV
+                && k.to_str()
+                    .is_some_and(|k| policy.passes_env(k) && !k.starts_with(WITHHELD_ENV_PREFIX))
+        })
+        .collect();
+    for (name, value) in set {
+        env.retain(|(k, _)| k != name.as_str());
+        env.push((name.into(), value.clone()));
+    }
+    if let Ok(text) = effective.to_toml() {
+        env.push((POLICY_ENV.into(), text.into()));
+    }
+    // Coverage builds only: a `cant` this program runs (a nested cant) writes its profile too.
+    #[cfg(coverage)]
+    if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE")
+        && !env.iter().any(|(k, _)| k == "LLVM_PROFILE_FILE")
+    {
+        env.push(("LLVM_PROFILE_FILE".into(), v));
+    }
+    env
+}
+
+/// `argv[0]`: the program's name as found (`vim` for `/usr/bin/vim.basic`).
+#[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
+pub(crate) fn argv0(program: &Path) -> OsString {
+    program
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_else(|| program.as_os_str().to_os_string())
 }
 
 /// Writes this process's coverage profile now. Only in coverage builds (`cargo llvm-cov`);

@@ -879,6 +879,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_link_without_a_target_is_refused() {
+        // The tar crate won't write one, so the header is filled in by hand.
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(tar::EntryType::Symlink);
+        h.set_size(0);
+        h.set_mode(0o777);
+        h.as_gnu_mut().expect("gnu").name[..5].copy_from_slice(b"bin/x");
+        h.set_cksum();
+        let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut b = tar::Builder::new(gz);
+        b.append(&h, std::io::empty()).expect("append");
+        let bytes = b.into_inner().expect("tar").finish().expect("gz");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = dir.path().join("a.tar.gz");
+        std::fs::write(&a, bytes).expect("write");
+        let e = unpack(
+            &a,
+            Kind::Tar(Compression::Gzip),
+            None,
+            &dir.path().join("out"),
+            |_| true,
+        )
+        .expect_err("no target");
+        assert!(e.contains("`bin/x` is a link without a target"), "{e}");
+    }
+
+    #[test]
     fn plain_sources_and_walking() {
         let dir = tempfile::tempdir().expect("tempdir");
         let src = dir.path().join("tool-linux-arm64");

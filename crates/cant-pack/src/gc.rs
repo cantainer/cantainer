@@ -21,8 +21,8 @@ use std::time::{Duration, SystemTime};
 
 use cant_store::Digest;
 
-use crate::Error;
 use crate::tree::{Kind, Tree};
+use crate::{Error, io};
 
 /// How long an unpinned can stays after its last use, unless `--now`.
 pub const GRACE: Duration = Duration::from_secs(14 * 24 * 3600);
@@ -30,13 +30,6 @@ pub const GRACE: Duration = Duration::from_secs(14 * 24 * 3600);
 pub const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 3600);
 /// The file whose mtime records a can's last use, in its directory.
 pub const USED: &str = "used";
-
-fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
-    move |e| Error::Io {
-        path: path.to_path_buf(),
-        source: e,
-    }
-}
 
 /// Shared or exclusive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -649,5 +642,19 @@ mod tests {
         assert!(age(&m, SystemTime::now()) < Duration::from_secs(60));
         touch_used(Path::new("/proc/no-such-dir"));
         assert_eq!(bytes_under(Path::new("/no/such"), false), 0);
+    }
+
+    #[test]
+    fn a_fresh_install_in_progress_and_strays_in_the_store_are_left_alone() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data = tmp.path();
+        can(data, "kept", &["k"]);
+        let busy = data.join("cans/.tmp-123");
+        std::fs::create_dir_all(&busy).expect("mkdir");
+        let stray = data.join("store/blobs/sha256/stray");
+        std::fs::write(&stray, b"not a shard").expect("write");
+        collect(data, &opts(&[])).expect("gc");
+        assert!(busy.exists(), "a pull may still be writing it");
+        assert!(stray.exists(), "not an object of ours");
     }
 }

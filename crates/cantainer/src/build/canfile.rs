@@ -70,6 +70,10 @@ impl Base {
 
     /// The suite's security updates (`trixie-security`), which Debian's main archive only takes
     /// at point releases; None for suites that have none (sid, unstable, experimental).
+    #[cfg_attr(
+        all(not(target_os = "linux"), not(test)),
+        expect(dead_code, reason = "Debian packages are fetched on Linux only")
+    )]
     pub fn security_suite(&self) -> Option<String> {
         (!matches!(
             self.suite.as_str(),
@@ -1529,6 +1533,27 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
             .map(|_| ())
             .expect_err("refused")
             .join("\n")
+    }
+
+    #[test]
+    fn a_bad_base_and_url_only_fields_on_pypi_are_refused() {
+        let based = FETCH.replace(
+            "run = \"mcp_server_fetch\"",
+            "run = \"mcp_server_fetch\"\nbase = \"ubuntu:noble\"",
+        );
+        let e = err(&based);
+        assert!(
+            e.starts_with("build.base: base `ubuntu:noble`: expected debian:"),
+            "{e}"
+        );
+        let arched = FETCH.replace(
+            "run = \"mcp_server_fetch\"",
+            "run = \"mcp_server_fetch\"\narch = { amd64 = \"x86_64\" }",
+        );
+        assert_eq!(
+            err(&arched),
+            "build.arch and build.checksums go with a `url` source"
+        );
     }
 
     #[test]

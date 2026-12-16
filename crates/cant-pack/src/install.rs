@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 use cant_manifest::{CAN_MANIFEST_VERSION, Manifest};
 use cant_store::{Digest, FsStore};
 
-use crate::Error;
 use crate::layout::{
     BUNDLE_GZIP_MEDIA_TYPE, BUNDLE_MEDIA_TYPE, BUNDLE_XZ_MEDIA_TYPE, FILE_DIGEST_ANNOTATION,
     FILE_GZIP_MEDIA_TYPE, FILE_MEDIA_TYPE, FILE_XZ_MEDIA_TYPE, Reader, XZ_MEMORY_LIMIT_KIB,
 };
+use crate::{Error, io};
 
 /// How a compressed layer is compressed: gzip (formats 2 and 3) or xz (format 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,13 +56,6 @@ pub struct Installed {
     pub root: PathBuf,
     pub manifest: Manifest,
     pub tree: Tree,
-}
-
-fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
-    move |e| Error::Io {
-        path: path.to_path_buf(),
-        source: e,
-    }
 }
 
 /// Checks that a can's manifest and tree agree, and parses both.

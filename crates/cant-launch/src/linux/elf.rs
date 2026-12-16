@@ -323,19 +323,27 @@ fn kind_of(path: &Path) -> Option<Kind> {
     })
 }
 
+/// This machine's Debian multiarch triplet (as [`triplet`] names an ELF machine's).
+#[cfg(target_arch = "x86_64")]
+const HOST_TRIPLET: &str = "x86_64-linux-gnu";
+#[cfg(target_arch = "aarch64")]
+const HOST_TRIPLET: &str = "aarch64-linux-gnu";
+#[cfg(target_arch = "riscv64")]
+const HOST_TRIPLET: &str = "riscv64-linux-gnu";
+#[cfg(not(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    target_arch = "riscv64"
+)))]
+const HOST_TRIPLET: &str = "unknown";
+
 /// Directories from `/etc/ld.so.conf` (with `include`s) followed by the system defaults.
 fn system_dirs() -> &'static [PathBuf] {
     static DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     DIRS.get_or_init(|| {
         let mut dirs = Vec::new();
         parse_ld_so_conf(Path::new("/etc/ld.so.conf"), &mut dirs, 0);
-        let triplet = if cfg!(target_arch = "x86_64") {
-            "x86_64-linux-gnu"
-        } else if cfg!(target_arch = "aarch64") {
-            "aarch64-linux-gnu"
-        } else {
-            "unknown"
-        };
+        let triplet = HOST_TRIPLET;
         for d in [
             format!("/lib/{triplet}"),
             format!("/usr/lib/{triplet}"),
@@ -1211,5 +1219,16 @@ mod tests {
         );
         assert!(glob_last_component(Path::new("/")).is_empty());
         assert!(!system_dirs().is_empty());
+    }
+
+    #[test]
+    fn the_host_triplet_is_the_one_its_own_elf_machine_has() {
+        let machine = match std::env::consts::ARCH {
+            "x86_64" => 62,
+            "aarch64" => 183,
+            "riscv64" => 243,
+            _ => return,
+        };
+        assert_eq!(HOST_TRIPLET, triplet(machine));
     }
 }

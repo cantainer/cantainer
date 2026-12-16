@@ -57,6 +57,15 @@ pub(crate) fn timestamp() -> String {
 }
 
 /// Seconds since 1970 as RFC 3339 UTC (`2026-11-29T00:00:00Z`).
+/// An I/O error at `path`, for `map_err`.
+#[cfg(target_os = "linux")]
+pub(crate) fn io(path: &std::path::Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
+    move |e| Error::Io {
+        path: path.to_path_buf(),
+        source: e,
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub fn rfc3339(secs: u64) -> String {
     let days = i64::try_from(secs / 86_400).unwrap_or(0);

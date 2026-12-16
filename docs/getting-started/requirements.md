@@ -6,7 +6,8 @@ description: >-
 
 # Requirements
 
-Cantainer runs on Linux only. It needs no root, no daemon and no container runtime.
+Cantainer runs on Linux, and (experimental, from source for now) on macOS with Apple silicon.
+It needs no root, no daemon and no container runtime.
 
 | | Required | Notes |
 |---|---|---|
@@ -14,11 +15,44 @@ Cantainer runs on Linux only. It needs no root, no daemon and no container runti
 | **Network rules** | Linux 6.7 or later (Landlock ABI 4) | Below it, seccomp blocks the network for cants without network access, and port limits aren't available. |
 | **Architecture** | x86_64 or aarch64 | Release binaries and packages are built for both. riscv64 builds from source; other architectures are unsupported. |
 | **Host allow lists** | unprivileged user and network namespaces | Needed to limit a cant to named hosts. On Ubuntu 24.04 and later this needs Cantainer's `.deb` or `cant setup apparmor`; in Docker, a seccomp profile. See [Install](install.md#network-allow-lists-apparmor-and-docker). |
-| **macOS, Windows** | not supported | Use a Linux VM or WSL 2 with a recent kernel. |
+| **macOS** | 14 or later, Apple silicon | Experimental, and only `cant run` of installed programs so far: see [macOS](#macos-experimental). Intel Macs aren't supported. |
+| **Windows** | not supported | Use WSL 2 with a recent kernel. |
 
 Newer kernels add protections that `cant` uses automatically: signal and abstract-socket scoping
 from Landlock ABI 6 (Linux 6.12), and pathname Unix socket rules from ABI 9. The
 [security page](../security/index.md#known-limitations) lists what each one closes.
+
+## macOS (experimental)
+
+On macOS, `cant` enforces a cant's label with macOS's own sandbox (Seatbelt): it generates a
+profile from the same rights Landlock gets on Linux, applies it to itself, and then starts the
+program. No VM, no daemon. Build `cant` from source on a Mac with Apple silicon and macOS 14 or
+later; packages follow.
+
+What works so far:
+
+- `cant run` of installed programs (`cat`, `grep`, `head`, `curl`, your own manifests), with
+  files, `exec` targets, `fs.ensure_dirs` and `network = true` or `false` enforced, and
+  `--explain` showing the profile;
+- `cant check`.
+
+Not yet on macOS, each refused with a clear message: cans and `canx` (pulling, approval,
+signatures), network allow lists (`network = { allow = [...] }`, `--allow-host`), cants that
+may write the project directory (git, cargo, agent-sh), and `cant lint`.
+
+Differences from Linux:
+
+- **A cant run by a cant keeps the enclosing cant's sandbox.** macOS doesn't let a sandboxed
+  program narrow its sandbox further, so the inner cant gets what the outer one may do, never
+  more, and `cant` says so when it starts.
+- **`cant` refuses to run inside a sandbox it didn't make** (another tool's), rather than run a
+  cant without one.
+- **A program without access to its working directory can't call `getcwd`** (it needs to open
+  the directory on macOS); shells print a warning and carry on.
+- **`/bin/sh` is a stub** that reads `/private/var/select/sh` and runs bash: name `/bin/bash` or
+  `/bin/zsh` in a manifest.
+- Also protected on macOS: `~/Library/Keychains`, `~/Library/Cookies`, Mail, Messages, Safari,
+  browsers' profiles and the privacy database (secret), and `~/Library/LaunchAgents` (read-only).
 
 ## Check a machine
 

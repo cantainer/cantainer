@@ -338,10 +338,7 @@ pub fn wheels(report: &Value) -> Result<BTreeMap<String, Wheel>, String> {
 /// Debug builds can read PyPI's JSON API from elsewhere (`CANT_BUILD_PYPI_JSON`, a base URL
 /// such as `file:///…`), so tests don't need the network; a released `cant` always asks PyPI.
 fn pypi_base() -> String {
-    match std::env::var("CANT_BUILD_PYPI_JSON") {
-        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => m.trim_end_matches('/').to_string(),
-        _ => "https://pypi.org".into(),
-    }
+    super::service_base("CANT_BUILD_PYPI_JSON", "https://pypi.org")
 }
 
 /// A release's source distribution in PyPI's JSON for it (`/pypi/<name>/<version>/json`):

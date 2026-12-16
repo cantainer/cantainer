@@ -252,9 +252,7 @@ fn parse_contents(reader: impl BufRead) -> Result<HashMap<String, String>, Strin
         if !interesting(&path) {
             continue;
         }
-        let Some(first) = owners.split(',').next() else {
-            continue;
-        };
+        let first = owners.split(',').next().unwrap_or(owners);
         let pkg = first.rsplit('/').next().unwrap_or(first);
         out.entry(path).or_insert_with(|| pkg.to_string());
     }
@@ -828,7 +826,8 @@ mod tests {
             "usr/lib/aarch64-linux-gnu/libc.so.6                       libs/libc6\n\
              lib/ld-linux-aarch64.so.1   libs/libc6,libs/other\n\
              usr/share/doc/libc6/copyright   doc/libc6\n\
-             usr/lib/with space/x.so   libs/spacey\n",
+             usr/lib/with space/x.so   libs/spacey\n\
+             FILE-WITHOUT-OWNERS\n",
         ))
         .expect("contents");
         assert_eq!(owners["usr/lib/aarch64-linux-gnu/libc.so.6"], "libc6");

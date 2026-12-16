@@ -489,6 +489,10 @@ pub(crate) mod tests {
     }
 
     /// A new P-256 public key (cosign's default kind), PEM.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "used by Linux-only tests")
+    )]
     pub(crate) fn new_key_pem() -> String {
         let rng = ring::rand::SystemRandom::new();
         let pkcs8 = sig::EcdsaKeyPair::generate_pkcs8(&sig::ECDSA_P256_SHA256_ASN1_SIGNING, &rng)

@@ -131,10 +131,7 @@ impl Files {
         if self.exclude.iter().any(|p| glob::matches(p, &r)) {
             return Ok(());
         }
-        let host = std::fs::canonicalize(host).map_err(|e| Error::Io {
-            path: host.to_path_buf(),
-            source: e,
-        })?;
+        let host = std::fs::canonicalize(host).map_err(crate::io(host))?;
         if let Some(existing) = self.map.get(&r) {
             if existing.host != host {
                 return Err(Error::Invalid(vec![format!(
@@ -168,10 +165,7 @@ impl Files {
             )]));
         };
         let resolved = std::fs::canonicalize(dir)
-            .map_err(|e| Error::Io {
-                path: dir.to_path_buf(),
-                source: e,
-            })?
+            .map_err(crate::io(dir))?
             .join(name);
         for root in [self.sysroot.as_deref(), self.stage_root.as_deref()]
             .into_iter()
@@ -247,16 +241,10 @@ impl Files {
         elf_roots: &[PathBuf],
         budget: &mut usize,
     ) -> Result<(), Error> {
-        let meta = std::fs::metadata(path).map_err(|e| Error::Io {
-            path: path.to_path_buf(),
-            source: e,
-        })?;
+        let meta = std::fs::metadata(path).map_err(crate::io(path))?;
         if meta.is_dir() {
             let mut names: Vec<_> = std::fs::read_dir(path)
-                .map_err(|e| Error::Io {
-                    path: path.to_path_buf(),
-                    source: e,
-                })?
+                .map_err(crate::io(path))?
                 .filter_map(Result::ok)
                 .map(|e| e.file_name())
                 .collect();
@@ -319,10 +307,7 @@ fn bundle_files(
     let mut groups: BTreeMap<&str, Vec<(String, &String, &Source, u64)>> = BTreeMap::new();
     for (path, src) in map {
         let size = std::fs::metadata(&src.host)
-            .map_err(|e| Error::Io {
-                path: src.host.clone(),
-                source: e,
-            })?
+            .map_err(crate::io(&src.host))?
             .len();
         if size >= BUNDLE_MAX_FILE || is_elf(&src.host) {
             continue;
@@ -346,21 +331,12 @@ fn bundle_files(
             continue;
         }
         group.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut bundle = std::fs::File::create(&tmp).map_err(|e| Error::Io {
-            path: tmp.clone(),
-            source: e,
-        })?;
+        let mut bundle = std::fs::File::create(&tmp).map_err(crate::io(&tmp))?;
         let mut placed = Vec::with_capacity(group.len());
         let mut offset = 0u64;
         for (_, path, src, _) in &group {
-            let bytes = std::fs::read(&src.host).map_err(|e| Error::Io {
-                path: src.host.clone(),
-                source: e,
-            })?;
-            std::io::Write::write_all(&mut bundle, &bytes).map_err(|e| Error::Io {
-                path: tmp.clone(),
-                source: e,
-            })?;
+            let bytes = std::fs::read(&src.host).map_err(crate::io(&src.host))?;
+            std::io::Write::write_all(&mut bundle, &bytes).map_err(crate::io(&tmp))?;
             let len = bytes.len() as u64;
             placed.push((
                 (*path).clone(),
@@ -428,10 +404,7 @@ pub fn pack_with(
         notes: Vec::new(),
         stage_root: opts.stage_root.clone(),
         sysroot: match &opts.sysroot {
-            Some(s) => Some(std::fs::canonicalize(s).map_err(|e| Error::Io {
-                path: s.clone(),
-                source: e,
-            })?),
+            Some(s) => Some(std::fs::canonicalize(s).map_err(crate::io(s))?),
             None => None,
         },
     };

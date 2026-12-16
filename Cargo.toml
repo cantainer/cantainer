@@ -56,8 +56,9 @@ thiserror = "2.0.21"
 toml = "1.1.8"
 
 [workspace.lints.rust]
-# `deny`, not `forbid`, so that cant-launch can allow its one coverage-only function (see
-# cant_launch::flush_coverage); every crate still declares `#![forbid(unsafe_code)]` itself.
+# `deny`, not `forbid`, so that cant-launch can allow its two documented exceptions: the
+# coverage-only cant_launch::flush_coverage, and the macOS sandbox shim cant_launch::darwin::sys.
+# Every crate still declares `#![forbid(unsafe_code)]` itself (cant-launch: except there).
 unsafe_code = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 missing_debug_implementations = "warn"

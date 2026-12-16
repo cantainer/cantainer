@@ -246,11 +246,16 @@ pub fn parse(s: &str) -> Result<Reference, Error> {
 
 /// Credentials from `CANT_REGISTRY_USER` and `CANT_REGISTRY_TOKEN`, or anonymous.
 pub fn credentials() -> RegistryAuth {
-    match (
-        std::env::var("CANT_REGISTRY_USER"),
-        std::env::var("CANT_REGISTRY_TOKEN"),
-    ) {
-        (Ok(user), Ok(token)) if !user.is_empty() && !token.is_empty() => {
+    auth(
+        std::env::var("CANT_REGISTRY_USER").ok(),
+        std::env::var("CANT_REGISTRY_TOKEN").ok(),
+    )
+}
+
+/// Basic authentication when both a user and a token are given, else anonymous.
+fn auth(user: Option<String>, token: Option<String>) -> RegistryAuth {
+    match (user, token) {
+        (Some(user), Some(token)) if !user.is_empty() && !token.is_empty() => {
             RegistryAuth::Basic(user, token)
         }
         _ => RegistryAuth::Anonymous,
@@ -1367,5 +1372,65 @@ mod tests {
             &parse("ghcr.io/a/b@sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").expect("parse"),
         );
         assert!(p.starts_with("/data/refs/ghcr.io/a/b/"));
+    }
+
+    #[test]
+    fn too_many_requests_in_an_error_envelope_is_a_rate_limit() {
+        use oci_client::errors::OciDistributionError as E;
+        let envelope = |code: &str| {
+            Error::Registry(E::RegistryError {
+                envelope: serde_json::from_str(&format!(r#"{{"errors":[{{"code":"{code}"}}]}}"#))
+                    .expect("envelope"),
+                url: "u".into(),
+            })
+        };
+        let limited = envelope("TOOMANYREQUESTS");
+        assert!(rate_limited(&limited) && transient(&limited));
+        let unknown = envelope("MANIFEST_UNKNOWN");
+        assert!(!rate_limited(&unknown) && !transient(&unknown));
+    }
+
+    #[test]
+    fn credentials_need_both_a_user_and_a_token() {
+        let basic = auth(Some("u".into()), Some("t".into()));
+        assert!(matches!(basic, RegistryAuth::Basic(u, t) if u == "u" && t == "t"));
+        for (user, token) in [
+            (None, Some("t")),
+            (Some("u"), None),
+            (Some(""), Some("t")),
+            (Some("u"), Some("")),
+        ] {
+            assert!(matches!(
+                auth(user.map(Into::into), token.map(Into::into)),
+                RegistryAuth::Anonymous
+            ));
+        }
+    }
+
+    #[test]
+    fn a_blob_is_read_only_when_it_matches_its_descriptor() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let blobs = dir.path().join("blobs/sha256");
+        std::fs::create_dir_all(&blobs).expect("mkdir");
+        let d = Digest::of_bytes(b"blob");
+        std::fs::write(blobs.join(d.hex()), b"blob").expect("write");
+        let desc = Descriptor::new("m", d, 4);
+        assert_eq!(read_blob(dir.path(), &desc).expect("read"), b"blob");
+        let short = Descriptor::new("m", d, 3);
+        let e = read_blob(dir.path(), &short).expect_err("size");
+        assert!(
+            e.to_string().contains("doesn't match its descriptor"),
+            "{e}"
+        );
+        let mut bad = desc.clone();
+        bad.digest = "nope".into();
+        assert!(
+            read_blob(dir.path(), &bad)
+                .expect_err("digest")
+                .to_string()
+                .contains("bad digest")
+        );
+        let missing = Descriptor::new("m", Digest::of_bytes(b"other"), 5);
+        assert!(read_blob(dir.path(), &missing).is_err());
     }
 }

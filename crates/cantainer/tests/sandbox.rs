@@ -1066,6 +1066,13 @@ fn new_takes_a_path_and_names_a_missing_program() {
     let o = f.cant(&["new", "/no/such/program"]);
     assert_eq!(o.status.code(), Some(125));
     assert!(stderr(&o).contains("/no/such/program: "), "{}", stderr(&o));
+    let o = f.cant(&["new", "/"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("/: no usable file name"),
+        "{}",
+        stderr(&o)
+    );
     let o = f.cant(&["new", "no-such-program-here"]);
     assert_eq!(o.status.code(), Some(125));
     assert!(
@@ -1826,6 +1833,13 @@ fn watched_cant_changes_are_reported_and_revertible() {
     assert!(!f.work.join(".git/hooks/post-checkout").exists());
     assert_eq!(f.cant(&["verify"]).status.code(), Some(0));
     assert!(stdout(&f.cant(&["log"])).contains("reverted"));
+    let work = f.work.to_str().expect("utf8");
+    assert!(stdout(&f.cant(&["log", work])).contains("reverted"));
+    let elsewhere = f.home.to_str().expect("utf8");
+    assert_eq!(
+        stdout(&f.cant(&["log", elsewhere])),
+        "no sessions with changes\n"
+    );
 }
 
 #[test]
@@ -1920,6 +1934,19 @@ fn supervision_keeps_exit_status_signals_and_stdin() {
         .expect("write");
     let o = child.wait_with_output().expect("wait");
     assert_eq!(stdout(&o), "through\n", "{}", stderr(&o));
+
+    // Where its session can't be recorded, a watched cant doesn't run at all.
+    let state = f.home.join(".local/state");
+    std::fs::create_dir_all(f.home.join(".local")).expect("mkdir");
+    let _ = std::fs::remove_dir_all(&state);
+    std::fs::write(&state, "not a directory").expect("write");
+    let o = run_tool(&f, &m, "exit 0");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("refusing to run it unwatched"),
+        "{}",
+        stderr(&o)
+    );
 }
 
 #[test]
@@ -2858,24 +2885,26 @@ fn git_as_a_can_works() {
     f.works(&[&can, "--version"], "git version");
 }
 
+/// Writes `bytes` as a blob of the layout at `layout`: its digest and size.
+fn layout_blob(layout: &Path, bytes: &[u8]) -> (String, usize) {
+    let o = Command::new("sha256sum")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut c| {
+            use std::io::Write as _;
+            c.stdin.take().expect("stdin").write_all(bytes)?;
+            c.wait_with_output()
+        })
+        .expect("sha256sum");
+    let hex = String::from_utf8(o.stdout).expect("utf8")[..64].to_string();
+    std::fs::write(layout.join("blobs/sha256").join(&hex), bytes).expect("write blob");
+    (format!("sha256:{hex}"), bytes.len())
+}
+
 /// Copies the can at `src` to `dst` as a build for the other architecture (same files, the
 /// same config; its manifest differs by an annotation), so `cant merge` can join the two.
 fn other_platform(src: &Path, dst: &Path) {
-    fn blob(layout: &Path, bytes: &[u8]) -> (String, usize) {
-        let o = Command::new("sha256sum")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut c| {
-                use std::io::Write as _;
-                c.stdin.take().expect("stdin").write_all(bytes)?;
-                c.wait_with_output()
-            })
-            .expect("sha256sum");
-        let hex = String::from_utf8(o.stdout).expect("utf8")[..64].to_string();
-        std::fs::write(layout.join("blobs/sha256").join(&hex), bytes).expect("write blob");
-        (format!("sha256:{hex}"), bytes.len())
-    }
     let read = |layout: &Path, digest: &str| -> serde_json::Value {
         let hex = digest.trim_start_matches("sha256:");
         serde_json::from_slice(&std::fs::read(layout.join("blobs/sha256").join(hex)).expect("read"))
@@ -2904,11 +2933,11 @@ fn other_platform(src: &Path, dst: &Path) {
         index["manifests"][0]["digest"].as_str().expect("digest"),
     );
     manifest["annotations"]["org.example.build"] = arch.into();
-    let (d, n) = blob(dst, &serde_json::to_vec(&manifest).expect("json"));
+    let (d, n) = layout_blob(dst, &serde_json::to_vec(&manifest).expect("json"));
     index["manifests"][0]["digest"] = d.into();
     index["manifests"][0]["size"] = n.into();
     index["manifests"][0]["platform"]["architecture"] = arch.into();
-    let (d, n) = blob(dst, &serde_json::to_vec(&index).expect("json"));
+    let (d, n) = layout_blob(dst, &serde_json::to_vec(&index).expect("json"));
     top["manifests"][0]["digest"] = d.into();
     top["manifests"][0]["size"] = n.into();
     std::fs::write(
@@ -3849,6 +3878,58 @@ fn a_can_goes_through_a_registry() {
         stdout(&o),
         stderr(&o)
     );
+    // A layout whose index doesn't say it's a can isn't pushed.
+    let plain = publisher.home.join("grep-plain.can");
+    assert!(
+        Command::new("cp")
+            .arg("-a")
+            .arg(&can)
+            .arg(&plain)
+            .status()
+            .expect("cp")
+            .success()
+    );
+    let mut top: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(plain.join("index.json")).expect("read"))
+            .expect("json");
+    let hex = top["manifests"][0]["digest"].as_str().expect("digest")[7..].to_string();
+    let mut index: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(plain.join("blobs/sha256").join(hex)).expect("read"))
+            .expect("json");
+    index.as_object_mut().expect("index").remove("artifactType");
+    let (d, n) = layout_blob(&plain, &serde_json::to_vec(&index).expect("json"));
+    top["manifests"][0]["digest"] = d.into();
+    top["manifests"][0]["size"] = n.into();
+    std::fs::write(
+        plain.join("index.json"),
+        serde_json::to_vec(&top).expect("json"),
+    )
+    .expect("write");
+    let o = publisher.cant(&[
+        "push",
+        "-q",
+        plain.to_str().expect("utf8"),
+        &format!("{registry}/test-{unique}/grep:plain"),
+    ]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("not a can"), "{}", stderr(&o));
+
+    // The other platform's build alone: nothing for this machine to pull.
+    let foreign_ref = format!("{registry}/test-{unique}/grep:foreign");
+    let o = publisher.cant(&["push", "-q", foreign.to_str().expect("utf8"), &foreign_ref]);
+    assert!(
+        o.status.success(),
+        "push foreign: {}{}",
+        stdout(&o),
+        stderr(&o)
+    );
+    let o = fresh.cant(&["pull", "-q", &foreign_ref]);
+    assert_eq!(o.status.code(), Some(125), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!("{foreign_ref} has no build for linux/")),
+        "{}",
+        stderr(&o)
+    );
     fresh.approve(&merged_ref);
     fresh.works(&[&merged_ref, "hello", "notes.txt"], "hello\n");
 }
@@ -4044,6 +4125,14 @@ fn signed_cans_pull_only_with_their_signers_signature() {
         stderr(&o).contains("is older than the newest version you approved")
             && stderr(&o).contains("cant approve --allow-downgrade"),
         "{}",
+        stderr(&o)
+    );
+    // inspect says the same, without asking.
+    let o = user.cant(&["inspect", &reference]);
+    assert!(
+        stdout(&o).contains("this version is older than the newest approved"),
+        "{}{}",
+        stdout(&o),
         stderr(&o)
     );
     let o = user.cant(&["approve", &reference]);
@@ -4786,7 +4875,18 @@ fn lint_shows_what_was_refused_and_what_went_unused() {
     // A cant of this system's files: findings printed, nothing stored.
     let o = f.cant(&["lint", m]);
     check(&o);
+    // Offline or refreshed makes no difference to a manifest of this system's files.
+    check(&f.cant(&["lint", "--offline", m]));
+    check(&f.cant(&["lint", "--refresh", m]));
     assert!(!stderr(&o).contains("lint: report"), "{}", stderr(&o));
+    // A program killed by a signal ends lint as a shell says it: 128 + the signal.
+    let killed = f.manifest(
+        "killed",
+        "[entrypoint]\npath = \"sh\"\nargs = [\"-c\", \"kill -KILL $$\"]\n[args]\noperands = \"none\"\n\
+         [capabilities]\nnetwork = false\n",
+    );
+    let o = f.cant(&["lint", killed.to_str().expect("utf8")]);
+    assert_eq!(o.status.code(), Some(137), "{}", stderr(&o));
     // --explain isn't lint's.
     let o = f.cant(&["lint", "--explain", m]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
@@ -4919,6 +5019,21 @@ fn cants_a_cant_may_run_are_followed_once_and_must_exist() {
         "{}",
         stderr(&o)
     );
+    // One whose own label reaches a protected path: refused, naming both.
+    std::fs::write(
+        dir.join("secretive.toml"),
+        "manifest_version = 1\nname = \"secretive\"\nversion = \"0.0.0\"\n\
+         [entrypoint]\npath = \"true\"\n[capabilities]\nfs.ro = [\"~/.ssh\"]\n",
+    )
+    .expect("write manifest");
+    write("curious", "\"secretive\"");
+    let o = f.cant(&["run", "--explain", "curious"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stdout(&o));
+    assert!(
+        stderr(&o).contains("curious may run `secretive`, but"),
+        "{}",
+        stderr(&o)
+    );
 }
 
 #[test]
@@ -4989,4 +5104,75 @@ fn an_approval_policy_may_require_reports() {
         run("signed", "scanner = \"fake\"\nfrom = \"publisher\"\n"),
         "has no fake report signed by its publisher",
     );
+}
+
+#[test]
+fn a_library_that_is_gone_is_named_by_explain() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let dir = f.work.join("c");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("nope.c"), "int nope(void) { return 0; }\n").expect("write");
+    std::fs::write(
+        dir.join("main.c"),
+        "int nope(void);\nint main(void) { return nope(); }\n",
+    )
+    .expect("write");
+    let cc = |args: &[&str]| {
+        Command::new("cc")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    if !cc(&["-shared", "-fPIC", "-o", "libnope.so", "nope.c"])
+        || !cc(&["-o", "uses-nope", "main.c", "-L.", "-lnope"])
+    {
+        eprintln!("SKIP: no working cc");
+        return;
+    }
+    std::fs::remove_file(dir.join("libnope.so")).expect("rm");
+    let m = f.manifest(
+        "uses-nope",
+        &format!(
+            "[entrypoint]\npath = \"{}\"\n[args]\noperands = \"none\"\n",
+            dir.join("uses-nope").display()
+        ),
+    );
+    let o = f.cant(&["run", "--explain", m.to_str().expect("utf8")]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("libraries not found: libnope.so"),
+        "{}",
+        stdout(&o)
+    );
+}
+
+#[test]
+fn a_script_is_not_packed_and_leaves_no_can_behind() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let script = f.work.join("script");
+    std::fs::write(&script, "#!/bin/sh\necho hi\n").expect("write");
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    let m = f.manifest(
+        "script",
+        &format!(
+            "[entrypoint]\npath = \"{}\"\n[args]\noperands = \"none\"\n",
+            script.display()
+        ),
+    );
+    let o = f.cant(&["pack", m.to_str().expect("utf8"), "-o", "script.can"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("can't pack script: ") && stderr(&o).contains("is a script"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!f.work.join("script.can").exists());
 }

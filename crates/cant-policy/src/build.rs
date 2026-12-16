@@ -225,6 +225,14 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
+    /// A manifest path that doesn't parse or resolve (validation refuses these first).
+    fn invalid(&self, raw: &str, e: impl std::fmt::Display) -> PolicyError {
+        self.io_err(
+            Path::new(raw),
+            io::Error::new(io::ErrorKind::InvalidInput, e.to_string()),
+        )
+    }
+
     fn io_err(&self, path: &Path, source: io::Error) -> PolicyError {
         PolicyError::Io {
             cant: self.manifest.name.clone(),
@@ -310,12 +318,8 @@ impl Builder<'_> {
 
     /// Grants a manifest path if it exists.
     fn grant_spec(&mut self, raw: &str, access: Access, origin: Origin) -> Result<(), PolicyError> {
-        let spec = PathSpec::parse(raw, matches!(origin, Origin::ManifestExec)).map_err(|e| {
-            self.io_err(
-                Path::new(raw),
-                io::Error::new(io::ErrorKind::InvalidInput, e),
-            )
-        })?;
+        let spec = PathSpec::parse(raw, matches!(origin, Origin::ManifestExec))
+            .map_err(|e| self.invalid(raw, e))?;
         if spec == PathSpec::CwdChildren {
             return self.grant_cwd_children(access, origin);
         }
@@ -395,20 +399,10 @@ impl Builder<'_> {
     /// `fs.ensure_dirs` / `fs.ensure_files`: an entry in the current directory that the
     /// launcher creates (empty) if missing, then grants read-write.
     fn grant_ensure(&mut self, raw: &str, dir: bool) -> Result<(), PolicyError> {
-        let spec = PathSpec::parse(raw, false).map_err(|e| {
-            self.io_err(
-                Path::new(raw),
-                io::Error::new(io::ErrorKind::InvalidInput, e),
-            )
-        })?;
+        let spec = PathSpec::parse(raw, false).map_err(|e| self.invalid(raw, e))?;
         let path = spec
             .resolve(&self.ctx.home, &self.ctx.cwd, self.ctx.can.as_deref())
-            .map_err(|e| {
-                self.io_err(
-                    Path::new(raw),
-                    io::Error::new(io::ErrorKind::InvalidInput, e),
-                )
-            })?;
+            .map_err(|e| self.invalid(raw, e))?;
         let origin = Origin::Manifest;
         match std::fs::symlink_metadata(&path) {
             Ok(m) if (dir && m.file_type().is_dir()) || (!dir && m.file_type().is_file()) => {
@@ -1248,5 +1242,28 @@ set = { FIXED = "fixed.example.com:8443" }
         assert_eq!(display_path(Path::new("/home/u/.ssh"), home), "~/.ssh");
         assert_eq!(display_path(Path::new("/home/u"), home), "~");
         assert_eq!(display_path(Path::new("/home/uu"), home), "/home/uu");
+    }
+
+    #[test]
+    fn paths_validation_would_refuse_are_refused_here_too() {
+        let f = fixture();
+        let manifest = Manifest::from_toml_str(CAT).expect("manifest");
+        let ctx = Context::new(f.home.clone(), f.work.clone());
+        let mut b = Builder {
+            manifest: &manifest,
+            ctx: &ctx,
+            unlocked: Vec::new(),
+            policy: Policy::default(),
+            skipped: Vec::new(),
+        };
+        let e = b.grant_ensure("$CAN/data", true).expect_err("not a can");
+        assert!(e.to_string().contains("$CAN"), "{e}");
+        let e = b.grant_ensure("relative", true).expect_err("relative");
+        assert!(e.to_string().contains("relative"), "{e}");
+        let e = b
+            .grant_spec("relative", Access::R, Origin::Manifest)
+            .expect_err("relative");
+        assert!(e.to_string().contains("relative"), "{e}");
+        assert!(b.policy.grants.is_empty());
     }
 }

@@ -711,7 +711,11 @@ mod tests {
         work: PathBuf,
     }
 
-    fn fx() -> Fx {
+    /// `None` (the test skips) unless the sessions go under the fixture's home.
+    fn fx() -> Option<Fx> {
+        if !isolated() {
+            return None;
+        }
         let dir = tempfile::tempdir().expect("tempdir");
         let root = std::fs::canonicalize(dir.path()).expect("canonical");
         let home = root.join("home");
@@ -719,11 +723,11 @@ mod tests {
         std::fs::create_dir_all(work.join(".git/hooks")).expect("mkdir");
         std::fs::create_dir_all(&home).expect("mkdir");
         std::fs::write(work.join(".git/config"), "[core]\n\tbare = false\n").expect("write");
-        Fx {
+        Some(Fx {
             _dir: dir,
             home,
             work,
-        }
+        })
     }
 
     /// Sessions go under `home`, unless XDG_STATE_HOME points elsewhere; then these tests
@@ -748,10 +752,7 @@ mod tests {
 
     #[test]
     fn running_sessions_and_states_refuse_what_they_must() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         let id = s.short().to_string();
         // Still running (this process is its supervisor): diff says so, revert refuses.
@@ -798,10 +799,7 @@ mod tests {
 
     #[test]
     fn unchanged_run_leaves_no_session() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         assert!(finish(s, &before).expect("finish").is_none());
         assert!(list(&f.home).is_empty());
@@ -809,10 +807,7 @@ mod tests {
 
     #[test]
     fn changes_open_a_session_that_reverts_exactly() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         plant(&f);
         let msg = finish(s, &before).expect("finish").expect("changes");
@@ -839,10 +834,7 @@ mod tests {
 
     #[test]
     fn revert_refuses_files_changed_again_unless_forced() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         plant(&f);
         finish(s, &before).expect("finish").expect("changes");
@@ -860,10 +852,7 @@ mod tests {
 
     #[test]
     fn revert_does_not_follow_a_planted_symlink() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         std::fs::write(f.work.join(".git/hooks/pre-commit"), "original\n").expect("write");
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         // The cant replaces the hooks directory with a link to somewhere it wants written.
@@ -892,10 +881,7 @@ mod tests {
 
     #[test]
     fn revert_restores_symlinks_and_recreates_removed_directories() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         // Before: .envrc is a symlink (to a shared file), and .vscode has a task.
         std::os::unix::fs::symlink("../shared.envrc", f.work.join(".envrc")).expect("symlink");
         std::fs::create_dir_all(f.work.join(".vscode")).expect("mkdir");
@@ -920,10 +906,7 @@ mod tests {
 
     #[test]
     fn revert_leaves_a_directory_that_now_holds_other_files() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         // The cant adds a .vscode directory with a task.
         std::fs::create_dir_all(f.work.join(".vscode")).expect("mkdir");
@@ -942,10 +925,7 @@ mod tests {
 
     #[test]
     fn keep_closes_and_dead_supervisor_is_finished_later() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
         plant(&f);
         // The supervisor dies before checking: pretend by pointing `running` at a dead PID.
@@ -964,12 +944,121 @@ mod tests {
 
     #[test]
     fn short_or_unknown_ids_are_refused() {
-        if !isolated() {
-            return;
-        }
-        let f = fx();
+        let Some(f) = fx() else { return };
         assert!(find(&f.home, "ab").is_err());
         assert!(find(&f.home, "zzzz").is_err());
         assert!(find(&f.home, "abcd").is_err());
+    }
+
+    /// Writes a session directory by hand, as `begin` and `write_meta` would.
+    fn recorded(home: &Path, id: &str, meta: &str, cwd: &Path) -> PathBuf {
+        let path = root(home).join(id);
+        std::fs::create_dir_all(&path).expect("mkdir");
+        std::fs::write(path.join("meta"), meta).expect("meta");
+        std::fs::write(path.join("directory"), cwd.to_str().expect("utf-8")).expect("dir");
+        path
+    }
+
+    #[test]
+    fn corrupt_ambiguous_and_old_sessions() {
+        let Some(f) = fx() else { return };
+        assert_eq!(log(&f.home, None), "no sessions with changes\n");
+        let ok =
+            |state: &str, started: u64| format!("cant=git\nstarted={started}\nstate={state}\nx\n");
+        let a = "abcd".to_string() + &"0".repeat(28);
+        let b = "abcd".to_string() + &"1".repeat(28);
+        recorded(&f.home, &a, &ok("open", now()), &f.work);
+        recorded(&f.home, &b, &ok("kept", now()), &f.work);
+        let e = find(&f.home, "abcd").expect_err("two");
+        assert_eq!(e, "2 sessions start with abcd; give more digits");
+        assert_eq!(find(&f.home, "abcd0").expect("one").id, a);
+        // Unreadable ones are skipped: a bad name, an unknown state, no start.
+        recorded(&f.home, "not-a-session", &ok("open", 1), &f.work);
+        recorded(&f.home, &"e".repeat(32), &ok("paused", 1), &f.work);
+        recorded(&f.home, &"f".repeat(32), "cant=git\nstate=open\n", &f.work);
+        assert_eq!(list(&f.home).len(), 2);
+        // A closed session older than a month goes when the next one begins; an open one stays.
+        let old = now() - KEEP_CLOSED_SECS - 10;
+        let reverted = recorded(&f.home, &"c".repeat(32), &ok("reverted", old), &f.work);
+        let open = recorded(&f.home, &"d".repeat(32), &ok("open", old), &f.work);
+        let (s, _) = begin(&f.home, &f.work, "git").expect("begin");
+        assert!(!reverted.exists() && open.exists());
+        std::fs::remove_file(s.path.join("running")).expect("rm");
+    }
+
+    #[test]
+    fn a_session_with_no_changes_worth_reporting_says_so() {
+        let Some(f) = fx() else { return };
+        let id = "9".repeat(32);
+        let path = recorded(
+            &f.home,
+            &id,
+            &format!("cant=git\nstarted={}\nstate=open\n", now()),
+            &f.work,
+        );
+        let snap = watch::collect(&f.work);
+        watch::save(&path.join("before"), &snap).expect("before");
+        watch::save(&path.join("after"), &snap).expect("after");
+        let text = describe(&find(&f.home, "9999").expect("find")).expect("diff");
+        assert!(text.ends_with("no changes worth reporting\n"), "{text}");
+        let msg = revert(find(&f.home, "9999").expect("find"), false).expect("nothing");
+        assert_eq!(msg, "session 999999: nothing to revert");
+        assert!(log(&f.home, Some(Path::new("/elsewhere"))).starts_with("no sessions"));
+    }
+
+    #[test]
+    fn a_directory_that_is_not_utf8_is_refused() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let Some(f) = fx() else { return };
+        let odd = f.work.join(std::ffi::OsStr::from_bytes(b"\xff"));
+        std::fs::create_dir(&odd).expect("mkdir");
+        let e = begin(&f.home, &odd, "git").expect_err("utf-8");
+        assert_eq!(e.to_string(), "directory name is not UTF-8");
+    }
+
+    #[test]
+    fn an_original_too_large_to_keep_is_not_reverted() {
+        let Some(f) = fx() else { return };
+        let big = vec![b'x'; usize::try_from(watch::MAX_BLOB).expect("size") + 1];
+        std::fs::write(f.work.join(".envrc"), &big).expect("write");
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        std::fs::write(f.work.join(".envrc"), "evil\n").expect("write");
+        finish(s, &before).expect("finish").expect("changes");
+        let id = pending(&f.home, &f.work)[0].short().to_string();
+        let e = revert(find(&f.home, &id).expect("find"), false).expect_err("too large");
+        assert_eq!(
+            e,
+            "can't revert .envrc: the original was larger than 1024 KiB and wasn't kept"
+        );
+        assert_eq!(
+            std::fs::read(f.work.join(".envrc")).expect("read"),
+            b"evil\n"
+        );
+    }
+
+    #[test]
+    fn pending_finishes_or_closes_what_it_can() {
+        let Some(f) = fx() else { return };
+        let meta = |state: &str| format!("cant=git\nstarted={}\nstate={state}\n", now());
+        // Running, its supervisor gone, nothing recorded before: skipped.
+        recorded(&f.home, &"1".repeat(32), &meta("running"), &f.work);
+        // Running, supervisor gone, nothing changed since: finished, not pending.
+        let quiet = recorded(&f.home, &"2".repeat(32), &meta("running"), &f.work);
+        watch::save(&quiet.join("before"), &watch::collect(&f.work)).expect("before");
+        // Open but its snapshots are gone: still pending, for the user to look at.
+        recorded(&f.home, &"3".repeat(32), &meta("open"), &f.work);
+        // Open, and the file it added is gone again: closed as reverted.
+        let back = recorded(&f.home, &"4".repeat(32), &meta("open"), &f.work);
+        watch::save(&back.join("before"), &watch::collect(&f.work)).expect("before");
+        std::fs::write(f.work.join(".envrc"), "x\n").expect("write");
+        watch::save(&back.join("after"), &watch::collect(&f.work)).expect("after");
+        std::fs::remove_file(f.work.join(".envrc")).expect("rm");
+
+        let open: Vec<String> = pending(&f.home, &f.work)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(open, vec!["3".repeat(32)]);
+        assert_eq!(find(&f.home, "4444").expect("find").state, State::Reverted);
     }
 }

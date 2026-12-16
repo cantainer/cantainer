@@ -880,4 +880,65 @@ mod tests {
         };
         assert!(config_executes(&off).is_none());
     }
+
+    #[test]
+    fn every_kind_of_runnable_file_is_named() {
+        for (path, why) in [
+            ("sub/.git", "points git at another directory"),
+            (".pre-commit-config.yaml", "pre-commit runs"),
+            (".cargo/config.toml", "cargo runs programs"),
+            (".husky/pre-push", "core.hooksPath"),
+            (".githooks/x", "core.hooksPath"),
+            (".idea/runConfigurations/a.xml", "JetBrains"),
+        ] {
+            let got = file_executes(path).unwrap_or_default();
+            assert!(got.contains(why), "{path}: {got}");
+        }
+        assert_eq!(file_executes("src/main.rs"), None);
+    }
+
+    #[test]
+    fn git_settings_that_run_code_or_are_benign() {
+        let set = |section: &str, key: &str, value: &str| Setting {
+            section: section.into(),
+            key: key.into(),
+            value: value.into(),
+        };
+        assert_eq!(
+            config_executes(&set("include", "path", "~/x")),
+            Some("include.path = ~/x".into())
+        );
+        assert_eq!(
+            config_executes(&set("", "fsmonitor", "/tmp/evil")),
+            Some("fsmonitor = /tmp/evil".into())
+        );
+        assert_eq!(config_executes(&set("core", "path", "x")), None);
+        assert!(config_benign(&set("user", "email", "a@b")));
+        assert!(config_benign(&set("submodule.lib", "url", "https://x")));
+        assert!(!config_benign(&set("submodule.lib", "update", "!sh")));
+        assert!(!config_benign(&set("alias", "co", "checkout")));
+        // A key without a value is `true`, as git reads it.
+        let parsed = parse_config("[core]\n\tbare\n");
+        assert!(parsed.contains(&set("core", "bare", "true")), "{parsed:?}");
+    }
+
+    #[test]
+    fn binary_large_and_oversized_config_files() {
+        let entry = |kind, content: Option<&[u8]>| Entry {
+            kind,
+            mode: 0o644,
+            digest: String::new(),
+            content: content.map(<[u8]>::to_vec),
+        };
+        let bin = entry(FileKind::File, Some(&[0xff, 0, 1]));
+        assert_eq!(lines_of(Some(&bin)), vec!["(binary, 3 bytes)".to_string()]);
+        let big = entry(FileKind::File, None);
+        assert_eq!(
+            lines_of(Some(&big)),
+            vec!["(large or unreadable)".to_string()]
+        );
+        let (why, benign) = classify(".git/config", Kind::Modified, None, Some(&big));
+        assert_eq!(why, vec![".git/config is too large to inspect".to_string()]);
+        assert!(!benign);
+    }
 }

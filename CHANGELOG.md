@@ -13,6 +13,29 @@ Security-relevant changes are listed under **Security**.
 - A Canfile may say how a catalog files the can: `[about]` with `category` (a fixed list),
   `keywords` and `homepage`. `cant build` checks it; it never reaches the can's label.
 - `spec/catalog-format.md`: the catalog format v1, the JSON file Can Hub publishes.
+- **macOS on Apple silicon (14 and later), experimental:** `cant run` enforces a cant's label
+  with macOS's own sandbox (Seatbelt). `cant` generates a profile from the same rights Landlock
+  gets on Linux, deny by default (macOS services included), applies it to itself through
+  libsystem_sandbox, and starts the program: no VM, no daemon. Files, `exec` targets,
+  `fs.ensure_dirs` and `network = true`/`false` are enforced; `--explain` prints the profile and
+  `cant check` reports the macOS version. A cant run by a cant keeps the enclosing cant's
+  sandbox (macOS can't narrow it), and `cant` refuses to run inside another tool's sandbox.
+  Cans, `canx`, host allow lists, cants that write the project directory and `cant lint`
+  refuse on macOS for now. Build from source; packages follow.
+
+### Fixed
+
+- On riscv64, a program's libraries are also looked for in the default multiarch directories
+  (`/lib/riscv64-linux-gnu`, `/usr/lib/riscv64-linux-gnu`) when `/etc/ld.so.conf` doesn't name
+  them; `cant` looked in `/lib/unknown` instead.
+
+### Security
+
+- On macOS, `~/Library/Keychains`, `~/Library/Cookies`, Mail, Messages, Safari, browsers'
+  profiles and the privacy database (`com.apple.TCC`) are protected like `~/.ssh`, and
+  `~/Library/LaunchAgents` is read-only like the shell's startup files.
+- The macOS sandbox shim is the only unsafe code in shipped builds, and only on macOS: three
+  libsystem_sandbox functions behind a safe API (CLAUDE.md's documented exception).
 
 ## [0.0.44] - 2026-12-16
 

@@ -119,10 +119,7 @@ fn modules(info: &str) -> Vec<(String, String, Option<String>)> {
 /// (`CANT_BUILD_DEPSDEV=file:///…`, with `CANT_BUILD_ALLOW_FILE_URLS`), so tests don't need
 /// the network; a released `cant` always asks api.deps.dev.
 fn depsdev_base() -> String {
-    match std::env::var("CANT_BUILD_DEPSDEV") {
-        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => m.trim_end_matches('/').to_string(),
-        _ => "https://api.deps.dev".into(),
-    }
+    super::service_base("CANT_BUILD_DEPSDEV", "https://api.deps.dev")
 }
 
 /// Percent-encodes a path segment (module paths have slashes, versions may have `+`).
@@ -185,10 +182,7 @@ fn licenses_of(json: &str) -> Option<String> {
 /// The Go module proxy. Debug builds can read a local directory instead
 /// (`CANT_BUILD_GOPROXY=file:///…`, with `CANT_BUILD_ALLOW_FILE_URLS`).
 fn goproxy_base() -> String {
-    match std::env::var("CANT_BUILD_GOPROXY") {
-        Ok(m) if cfg!(debug_assertions) && !m.is_empty() => m.trim_end_matches('/').to_string(),
-        _ => "https://proxy.golang.org".into(),
-    }
+    super::service_base("CANT_BUILD_GOPROXY", "https://proxy.golang.org")
 }
 
 /// The proxy's case encoding: each capital letter becomes `!` and its lowercase.

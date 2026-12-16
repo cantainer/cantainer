@@ -1,12 +1,17 @@
 name: macos
 
-# Linux-only code is cfg-gated; the workspace must still build on macOS, where the maintainer
-# edits it. This was a job in ci.yml until 2026-12-01, when macOS runners were often
-# unavailable: queued jobs were cancelled after about 15 minutes and took whole CI runs with
-# them. Weekly and on demand now; a missing cfg gate also shows up at once on the
-# maintainer's Mac.
+# cants run on macOS (Apple silicon, 14 and later) under a Seatbelt profile (Phase 12,
+# design/research/MACOS.md). This workflow lints and tests on Apple silicon runners: the
+# oldest supported macOS and the latest. It's a workflow of its own, not a job in ci.yml:
+# macOS runners were often unavailable in 2026, and a queued macOS job must not hold up or
+# cancel the Linux CI.
 
 on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -14,11 +19,25 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - run: rustup show
-      - run: cargo check --workspace --all-targets
+        with:
+          persist-credentials: false
+      - run: rustup show && sw_vers && uname -m
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      # The end-to-end tests against Seatbelt, by name, so a skip ("cants can't run here")
+      # is visible in the log.
+      - run: cargo test -p cantainer --test sandbox_macos --locked -- --nocapture

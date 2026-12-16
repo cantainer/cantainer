@@ -155,16 +155,19 @@ pub struct ImageIndex {
     pub annotations: BTreeMap<String, String>,
 }
 
-/// The OCI platform names of this machine.
-pub fn this_platform() -> Platform {
-    let architecture = match std::env::consts::ARCH {
+/// The OCI name of a Rust architecture name.
+fn oci_arch(arch: &str) -> &str {
+    match arch {
         "x86_64" => "amd64",
         "aarch64" => "arm64",
-        "riscv64" => "riscv64",
-        other => other,
-    };
+        other => other, // riscv64 is the same in both
+    }
+}
+
+/// The OCI platform names of this machine.
+pub fn this_platform() -> Platform {
     Platform {
-        architecture: architecture.into(),
+        architecture: oci_arch(std::env::consts::ARCH).into(),
         os: std::env::consts::OS.into(),
     }
 }
@@ -856,5 +859,24 @@ mod tests {
             w.put_bundle_compressed(&big).expect("bundle").0.media_type,
             BUNDLE_MEDIA_TYPE
         );
+    }
+
+    #[test]
+    fn architectures_have_their_oci_names() {
+        assert_eq!(oci_arch("x86_64"), "amd64");
+        assert_eq!(oci_arch("aarch64"), "arm64");
+        assert_eq!(oci_arch("riscv64"), "riscv64");
+    }
+
+    #[test]
+    fn a_blob_that_does_not_match_its_name_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let w = Writer::create(&dir.path().join("can")).expect("writer");
+        let source = dir.path().join("f");
+        std::fs::write(&source, b"real").expect("write");
+        // A blob already under that digest, with other bytes in it.
+        std::fs::write(w.blob_path(&Digest::of_bytes(b"real")), b"fake").expect("plant");
+        let e = w.put_file(FILE_MEDIA_TYPE, &source).expect_err("mismatch");
+        assert!(e.to_string().contains("changed while being packed"), "{e}");
     }
 }

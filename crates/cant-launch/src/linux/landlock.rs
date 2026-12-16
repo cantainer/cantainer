@@ -173,16 +173,17 @@ pub fn restrict(policy: &Policy, proxy: Option<u16>) -> Result<Enforced, LaunchE
         .restrict_self()
         .map_err(|e| err("restrict_self", e))?;
     let fully = status.ruleset == RulesetStatus::FullyEnforced;
-    let abi = match (&status.ruleset, abi_number(status.landlock)) {
-        (RulesetStatus::NotEnforced, _) | (_, None) => {
-            return Err(LaunchError::LandlockUnavailable);
-        }
-        (_, Some(abi)) => abi,
-    };
-    if abi < MIN_ABI {
-        return Err(LaunchError::LandlockTooOld { abi });
-    }
+    let abi = enforced_abi(&status.ruleset, abi_number(status.landlock))?;
     Ok(Enforced { abi, fully })
+}
+
+/// The ABI a ruleset was enforced with, or why that isn't enough to run a cant.
+fn enforced_abi(ruleset: &RulesetStatus, abi: Option<i32>) -> Result<i32, LaunchError> {
+    match (ruleset, abi) {
+        (RulesetStatus::NotEnforced, _) | (_, None) => Err(LaunchError::LandlockUnavailable),
+        (_, Some(abi)) if abi < MIN_ABI => Err(LaunchError::LandlockTooOld { abi }),
+        (_, Some(abi)) => Ok(abi),
+    }
 }
 
 /// Reports the kernel's Landlock ABI by applying a no-op ruleset to the calling process
@@ -286,5 +287,52 @@ mod tests {
         let tty = landlock_access(Access::RW, false, true);
         assert!(tty.contains(AccessFs::IoctlDev));
         assert!(!landlock_access(Access::RW, false, false).contains(AccessFs::IoctlDev));
+    }
+
+    #[test]
+    fn a_grant_that_is_gone_fails_before_anything_is_restricted() {
+        use cant_policy::{Grant, Origin};
+        let grant = |path: &str, access| Grant {
+            path: path.into(),
+            access,
+            origin: Origin::Runtime,
+            create: false,
+            dir: false,
+        };
+        let policy = Policy {
+            grants: vec![
+                grant("/", Access::NONE), // no rights: no rule
+                grant("/nonexistent/cant-test", Access::R),
+            ],
+            ..Policy::default()
+        };
+        match restrict(&policy, None) {
+            Err(LaunchError::Landlock(why)) => {
+                assert!(why.starts_with("grant /nonexistent/cant-test: "), "{why}");
+            }
+            other => panic!("expected the missing grant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_ruleset_needs_landlock_enforcing_it_at_abi_3_or_later() {
+        let partly = RulesetStatus::PartiallyEnforced;
+        assert!(matches!(
+            enforced_abi(&RulesetStatus::NotEnforced, Some(6)),
+            Err(LaunchError::LandlockUnavailable)
+        ));
+        assert!(matches!(
+            enforced_abi(&partly, None),
+            Err(LaunchError::LandlockUnavailable)
+        ));
+        assert!(matches!(
+            enforced_abi(&partly, Some(2)),
+            Err(LaunchError::LandlockTooOld { abi: 2 })
+        ));
+        assert!(matches!(enforced_abi(&partly, Some(3)), Ok(3)));
+        assert!(matches!(
+            enforced_abi(&RulesetStatus::FullyEnforced, Some(6)),
+            Ok(6)
+        ));
     }
 }

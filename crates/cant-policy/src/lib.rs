@@ -28,5 +28,8 @@ pub use build::{
 pub use dirs::Xdg;
 pub use policy::{Grant, Origin, Policy, UserHostGrant, intersect, not_permitted_by, union_allow};
 pub use powerbox::{FileArg, file_args, url_args};
-pub use protect::{Collision, Protected, ProtectedPath, READ_ONLY_HOME_PATHS, SECRET_HOME_PATHS};
+pub use protect::{
+    Collision, MACOS_READ_ONLY_HOME_PATHS, MACOS_SECRET_HOME_PATHS, Protected, ProtectedPath,
+    READ_ONLY_HOME_PATHS, SECRET_HOME_PATHS,
+};
 pub use rights::{Line, Net, Rights};

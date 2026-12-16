@@ -45,15 +45,18 @@ fn err(e: impl std::fmt::Display) -> LaunchError {
 }
 
 fn target_arch() -> Result<TargetArch, LaunchError> {
-    if cfg!(target_arch = "x86_64") {
-        Ok(TargetArch::x86_64)
-    } else if cfg!(target_arch = "aarch64") {
-        Ok(TargetArch::aarch64)
-    } else if cfg!(target_arch = "riscv64") {
-        Ok(TargetArch::riscv64)
-    } else {
-        Err(LaunchError::UnsupportedArch(std::env::consts::ARCH))
-    }
+    #[cfg(target_arch = "x86_64")]
+    return Ok(TargetArch::x86_64);
+    #[cfg(target_arch = "aarch64")]
+    return Ok(TargetArch::aarch64);
+    #[cfg(target_arch = "riscv64")]
+    return Ok(TargetArch::riscv64);
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    )))]
+    Err(LaunchError::UnsupportedArch(std::env::consts::ARCH))
 }
 
 /// Syscalls refused outright.

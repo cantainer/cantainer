@@ -505,4 +505,10 @@ mod tests {
         let none = policy("[[trust]]\nmatch = \"r.io/*\"\nsignature = \"none\"");
         assert_eq!(requirement(&none.entries[0]), "nothing");
     }
+
+    #[test]
+    fn times_past_what_a_calendar_holds_are_still_shown() {
+        assert_eq!(utc(0), "1970-01-01 00:00 UTC");
+        assert_eq!(utc(i64::MAX), format!("{} s after 1970", i64::MAX));
+    }
 }

@@ -34,6 +34,22 @@ pub(crate) fn allow_file_urls() -> bool {
     cfg!(debug_assertions) && std::env::var_os("CANT_BUILD_ALLOW_FILE_URLS").is_some()
 }
 
+/// A service's base URL: `default`, unless a debug build is pointed elsewhere through the
+/// environment variable `var` (a local `file:///…` directory, so tests don't need the network).
+/// A released `cant` always asks the real service.
+#[cfg(target_os = "linux")]
+pub(crate) fn service_base(var: &str, default: &str) -> String {
+    pick_base(std::env::var(var).ok(), cfg!(debug_assertions), default)
+}
+
+#[cfg(target_os = "linux")]
+fn pick_base(set: Option<String>, debug: bool, default: &str) -> String {
+    match set {
+        Some(m) if debug && !m.is_empty() => m.trim_end_matches('/').to_string(),
+        _ => default.to_string(),
+    }
+}
+
 /// Reads and validates a Canfile.
 pub fn read(path: &Path) -> Result<Recipe, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -204,6 +220,23 @@ mod tests {
     fn explained(text: &str) -> String {
         let r = canfile::parse(text, Options::default()).expect("valid");
         explain(Path::new("recipes/x/Canfile"), &r)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_debug_builds_ask_another_service() {
+        let local = || Some("file:///srv/proxy/".to_string());
+        assert_eq!(pick_base(local(), true, "https://x"), "file:///srv/proxy");
+        assert_eq!(pick_base(local(), false, "https://x"), "https://x");
+        assert_eq!(
+            pick_base(Some(String::new()), true, "https://x"),
+            "https://x"
+        );
+        assert_eq!(pick_base(None, true, "https://x"), "https://x");
+        assert_eq!(
+            service_base("CANT_BUILD_NO_SUCH_SERVICE", "https://x"),
+            "https://x"
+        );
     }
 
     #[test]
