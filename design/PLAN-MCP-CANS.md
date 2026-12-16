@@ -1270,6 +1270,11 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   in place of ptrace.
 - [ ] 12.11 (#144) **Docs and security:** install and usage on macOS, SECURITY.md's macOS guarantees and
   limits (nested cants keep the parent's profile; unsupported Apple API), CLAUDE.md's constraints.
+- [ ] 12.12 (no issue yet) **Watched cants on macOS:** the supervisor, sessions and `cant
+  diff/revert/keep/log` for cants that write the project directory (`git`, `cargo`,
+  `agent-sh`); 12.4 refuses them on macOS. Mostly portable code (`session.rs`, `watch.rs`);
+  the supervisor's signal forwarding and leftover-process kill need a macOS path (no
+  `PR_SET_CHILD_SUBREAPER`: a process group, or kqueue `NOTE_EXIT`).
 - Then 12.3 and a release.
 
 ## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)
