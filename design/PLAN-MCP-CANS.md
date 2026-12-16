@@ -1703,6 +1703,7 @@ tested against a private catalog.
 - [ ] 14.4 **Can Hub, the catalog site** (maintainer, 2026-12-16: a Pages site of its own on
   `cantainer/cans`, where people search for cans and each can has its page). Lives in
   `cantainer/cans` (cantainer/cans#36, moved from cantainer#47); serves `https://cantainer.github.io/cans/`.
+  **Detailed plan: [CAN-HUB-SITE.md](CAN-HUB-SITE.md)** (steps 14.4a-e, decisions).
   Builds on 14.2: it renders `index.json` and the verified facts behind it, and never reads a
   Canfile for rights, digests or signers. It can be built and tested against a fixture index
   before 14.2 lands.
