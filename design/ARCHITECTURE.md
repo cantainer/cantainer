@@ -604,6 +604,29 @@ fixes; one more thing to forget); `proposed-updates` (not yet released by Debian
 taking the security version whenever it exists (after a point release the main archive's can be
 newer).
 
+### Reports as attestations (2026-12-16, Phase 7.5)
+
+Scan reports travel with a can as **cosign attestations** of its index digest, predicate type
+`https://cantainer.github.io/cantainer/spec/report/v1`, predicate `{record, sarif}`. cosign
+signs them (keyless in CI), logs them in Rekor and stores them as Sigstore-bundle referrers, the
+same transport as signatures, with the predicate type in the referrer manifest's annotations,
+so `cant pull` lists the referrers once and picks signatures (16 of 1 MiB at most) and reports
+(32 of 16 MiB) apart without downloading the rest. `sigstore::verify_attestation` shares the
+signature check and differs only in the predicate type.
+
+A pulled report is kept only if signed by the signer the trust policy requires **for the can
+itself**: who may publish the can may vouch for what is in it. A `signature = "none"` entry
+keeps none. Kept reports pass the checks a local scan's do (record version 1, SARIF 2.1.0),
+must be about this platform's manifest digest, and get `from` (signer, issuer, logged, bundle
+digest: a re-pull doesn't duplicate). Labels from someone else's record go into file names only
+if they are a plain name. `cant` still signs nothing: `cant scan --predicate` prints what to
+attest.
+
+Rejected: reports inside the can (a new digest, and the publisher's signature would no longer
+match); `cant push` uploading unsigned report referrers (anyone with push access could vouch);
+a separate list of report signers now (a policy field when a third party scans cans);
+predicates holding only a SARIF digest (Rekor accepted a 1.2 MB predicate in the spike).
+
 ### Unknown licenses get their source pinned (2026-12-15)
 
 `cant build --lock` pinned a source pointer (CANS.md §8) only for a package whose SPDX

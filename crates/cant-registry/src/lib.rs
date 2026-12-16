@@ -484,6 +484,10 @@ pub struct Pulled {
     pub reused: usize,
     /// How its signature was checked.
     pub signature: signed::Record,
+    /// The scan reports attached to it, signed by its signer (for every platform: the caller
+    /// keeps those about this one), and why others were left out.
+    pub reports: Vec<signed::PulledReport>,
+    pub skipped_reports: Vec<String>,
 }
 
 #[cfg(target_os = "linux")]
@@ -533,7 +537,7 @@ pub fn pull(
     // Shared with other pulls and runs; `cant gc` waits for it (cant_pack::gc).
     let _store_lock = cant_pack::gc::lock_store(data, cant_pack::gc::Mode::Shared, || {})
         .map_err(|e| msg(e.to_string()))?;
-    let (staging, digest, downloaded, reused, signature, _lock) =
+    let (staging, digest, downloaded, reused, (signature, reports, skipped_reports), _lock) =
         pull_into(reference, &store, data, auth, policy, report)?;
     let can = cant_pack::install::install(&staging, data)?;
     let _ = std::fs::remove_dir_all(&staging);
@@ -543,6 +547,8 @@ pub fn pull(
         downloaded,
         reused,
         signature,
+        reports,
+        skipped_reports,
     };
     record_ref(data, reference, &pulled)?;
     Ok(pulled)
@@ -599,7 +605,7 @@ fn pull_into(
         String,
         usize,
         usize,
-        signed::Record,
+        (signed::Record, Vec<signed::PulledReport>, Vec<String>),
         std::fs::File,
     ),
     Error,
@@ -622,6 +628,8 @@ fn pull_into(
         }
         let signature =
             signed::check(&client, reference, auth, &top_digest, policy, data, report).await?;
+        let (reports, skipped_reports) =
+            signed::reports(&client, reference, auth, &top_digest, policy, data, report).await;
         let platform = this_platform();
         let mdesc = top
             .manifests
@@ -833,7 +841,14 @@ fn pull_into(
             &staging.join("index.json"),
             &serde_json::to_vec(&layout_index).map_err(|e| msg(e.to_string()))?,
         )?;
-        Ok((staging, top_digest, downloaded, reused, signature, lock))
+        Ok((
+            staging,
+            top_digest,
+            downloaded,
+            reused,
+            (signature, reports, skipped_reports),
+            lock,
+        ))
     })
 }
 

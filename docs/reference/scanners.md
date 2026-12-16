@@ -75,6 +75,11 @@ Next to each stored `TIME-NAME.sarif`, `TIME-NAME.json` records the scan (`recor
 The reports are in the store, `~/.local/share/cantainer/cans/DIGEST/reports/`, which no cant can
 write; they go when the can does.
 
+A report pulled with its can (spec/can-format.md §7.1) also has `from`: `signer`, `issuer`,
+`logged` (when the transparency log recorded it) and `bundle` (its referrer's digest, so a
+second pull doesn't store it again). Reports scanned here have none. `cant scan --predicate
+CAN` prints `{"record": …, "sarif": …}` for each report scanned here, the predicate to attest.
+
 `cant scan --list --json CAN` prints the readable records, newest first, as a JSON array: each
 record as above, plus `record_file` and `sarif_file` (null when the SARIF file is gone). Records
 it can't use are named on standard error.

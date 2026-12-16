@@ -613,9 +613,15 @@ Propose each step's plan before building it.
   what `cant` refused and what the label granted but the run never used (paths, hosts, exec
   targets). Too tight shows as refusals, too loose as unused grants. Needs no scanner; works for
   every can.
-- [ ] 7.5 **Reports travel with the can**: `cant push` attaches them as OCI referrers (with the
+- [x] 7.5 **Reports travel with the can**: `cant push` attaches them as OCI referrers (with the
   ghcr.io tag fallback, as planned for signatures), `cant pull` fetches them. Rides on Phase 10's
   signing work: a report is signed by whoever produced it (the cans CI identity).
+  Done 2026-12-16 (ARCHITECTURE.md "Reports as attestations"): a report is a cosign
+  attestation (`cosign attest --type .../spec/report/v1`, predicate `{record, sarif}` from
+  `cant scan --predicate`), not uploaded by `cant push`; `cant pull` keeps those signed by the
+  can's own trusted signer for this platform. Spike: cosign 3.1.4 writes them as bundle
+  referrers with a predicate-type annotation, Rekor took a 1.2 MB predicate. The cans CI
+  producing them comes with 0.0.42.
 - [ ] 7.6 **More scanners per recipe and gating**: recipes name extra scanners (semgrep for cans
   with source; mcp-scanner for MCP servers, on the staged tree, never a fresh download; for
   release-binary recipes, the source at the binary's recorded commit, e.g. Go's `vcs.revision`).

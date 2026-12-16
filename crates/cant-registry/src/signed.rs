@@ -14,11 +14,41 @@ use crate::sigstore::{self, BUNDLE_MEDIA_TYPE, Signer};
 use crate::trust::{Entry, Policy, Rule};
 use crate::{Error, Reference, Report, msg, retry};
 
-/// At most this many signatures of one can are looked at (a registry can list any number).
-const MAX_SIGNATURES: usize = 16;
+/// What a referrer bundle is, by the predicate type cosign writes in its manifest's
+/// annotations (`dev.sigstore.bundle.predicateType`), and how many of how large are looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// `cosign sign`: at most 16, each about 10 KB (1 MiB at most). A bundle without the
+    /// annotation counts as one (older cosign), and its predicate is checked when verified.
+    Signature,
+    /// A scan report (`cosign attest --type` [`sigstore::REPORT_PREDICATE`]): at most 32, each
+    /// up to 16 MiB (the SARIF log is inside).
+    Report,
+}
 
-/// A Sigstore bundle is about 10 KB; anything much larger isn't one.
-const MAX_BUNDLE: u64 = 1 << 20;
+impl Kind {
+    fn wants(self, predicate_type: Option<&str>) -> bool {
+        match self {
+            Kind::Signature => predicate_type.is_none_or(|t| t == sigstore::COSIGN_PREDICATE),
+            Kind::Report => predicate_type == Some(sigstore::REPORT_PREDICATE),
+        }
+    }
+    fn max_count(self) -> usize {
+        match self {
+            Kind::Signature => 16,
+            Kind::Report => 32,
+        }
+    }
+    fn max_size(self) -> u64 {
+        match self {
+            Kind::Signature => 1 << 20,
+            Kind::Report => 16 << 20,
+        }
+    }
+}
+
+/// The manifest annotation in which cosign names a bundle's predicate type.
+const PREDICATE_ANNOTATION: &str = "dev.sigstore.bundle.predicateType";
 
 /// A time (seconds since the epoch) as `2026-12-06 11:50 UTC`.
 pub fn utc(seconds: i64) -> String {
@@ -153,13 +183,17 @@ pub(crate) async fn check(
         Rule::Unsigned => return Ok(record(None)),
         Rule::Signed(signer) => signer,
     };
-    let bundles = bundles(
+    let bundles: Vec<String> = bundles(
         client,
         &reference.clone_with_digest(digest.into()),
         auth,
         report,
+        Kind::Signature,
     )
-    .await?;
+    .await?
+    .into_iter()
+    .map(|(text, _)| text)
+    .collect();
     if bundles.is_empty() {
         return Err(msg(format!(
             "{reference} isn't signed, and the {} requires {}",
@@ -209,14 +243,89 @@ async fn trust_root(data: &Path) -> Result<TrustedRoot, Error> {
     })
 }
 
-/// The Sigstore bundles that refer to `subject` (a reference by digest), through the
-/// referrers API or its tag fallback (GHCR has only the fallback).
+/// A scan report attached to a can, verified: what its attestation says (the predicate:
+/// `record` and `sarif`, unchecked here), who signed it, and its bundle's manifest digest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PulledReport {
+    pub predicate: serde_json::Value,
+    pub signer: String,
+    pub issuer: Option<String>,
+    pub logged: Option<i64>,
+    pub bundle: String,
+}
+
+/// The scan reports attached to the can whose index is `digest`, signed by the signer its
+/// policy entry requires for the can itself; and, in words, the ones left out and why. A
+/// `signature = "none"` entry trusts no one to vouch for reports: none are kept. Reports are
+/// extra: failing to fetch them leaves a note, never fails the pull.
+pub(crate) async fn reports(
+    client: &Client,
+    reference: &Reference,
+    auth: &RegistryAuth,
+    digest: &str,
+    policy: &Policy,
+    data: &Path,
+    report: Report<'_>,
+) -> (Vec<PulledReport>, Vec<String>) {
+    let repository = format!("{}/{}", reference.registry(), reference.repository());
+    let Ok(entry) = policy.find(&repository) else {
+        return (Vec::new(), Vec::new());
+    };
+    let Rule::Signed(signer) = &entry.rule else {
+        return (Vec::new(), Vec::new());
+    };
+    let subject = reference.clone_with_digest(digest.into());
+    let found = match bundles(client, &subject, auth, report, Kind::Report).await {
+        Ok(found) => found,
+        Err(e) => {
+            return (
+                Vec::new(),
+                vec![format!("its reports couldn't be fetched: {e}")],
+            );
+        }
+    };
+    if found.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let root = match trust_root(data).await {
+        Ok(root) => root,
+        Err(e) => {
+            return (
+                Vec::new(),
+                vec![format!("its reports couldn't be checked: {e}")],
+            );
+        }
+    };
+    let (mut kept, mut skipped) = (Vec::new(), Vec::new());
+    for (text, bundle) in found {
+        match sigstore::verify_attestation(&text, digest, signer, &root, sigstore::REPORT_PREDICATE)
+        {
+            Ok((v, predicate)) => kept.push(PulledReport {
+                predicate,
+                signer: v.signer,
+                issuer: v.issuer,
+                logged: v.logged,
+                bundle,
+            }),
+            Err(e) => skipped.push(match sigstore::claimed_signer(&text) {
+                Some(claimed) => format!("a report signed by {claimed}: {e}"),
+                None => format!("a report: {e}"),
+            }),
+        }
+    }
+    (kept, skipped)
+}
+
+/// The Sigstore bundles of `kind` that refer to `subject` (a reference by digest), through
+/// the referrers API or its tag fallback (GHCR has only the fallback), each with its
+/// manifest's digest.
 async fn bundles(
     client: &Client,
     subject: &Reference,
     auth: &RegistryAuth,
     report: Report<'_>,
-) -> Result<Vec<String>, Error> {
+    kind: Kind,
+) -> Result<Vec<(String, String)>, Error> {
     let index = retry("the can's signatures", report, || async {
         Ok(client
             .pull_referrers(subject, Some(BUNDLE_MEDIA_TYPE))
@@ -224,7 +333,15 @@ async fn bundles(
     })
     .await?;
     let mut found = Vec::new();
-    for m in index.manifests.iter().take(MAX_SIGNATURES) {
+    let wanted = index.manifests.iter().filter(|m| {
+        let predicate = m
+            .annotations
+            .as_ref()
+            .and_then(|a| a.get(PREDICATE_ANNOTATION))
+            .map(String::as_str);
+        kind.wants(predicate)
+    });
+    for m in wanted.take(kind.max_count()) {
         let at = subject.clone_with_digest(m.digest.clone());
         let (bytes, _) = retry("a signature's manifest", report, || async {
             Ok(client
@@ -241,7 +358,7 @@ async fn bundles(
         let Some(layer) = manifest
             .layers
             .iter()
-            .find(|l| l.media_type == BUNDLE_MEDIA_TYPE && l.size <= MAX_BUNDLE)
+            .find(|l| l.media_type == BUNDLE_MEDIA_TYPE && l.size <= kind.max_size())
         else {
             continue;
         };
@@ -257,7 +374,7 @@ async fn bundles(
             continue;
         }
         if let Ok(text) = String::from_utf8(blob) {
-            found.push(text);
+            found.push((text, m.digest.clone()));
         }
     }
     Ok(found)

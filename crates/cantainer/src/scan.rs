@@ -545,9 +545,19 @@ pub fn store(
     sarif: &[u8],
     record: &serde_json::Value,
 ) -> Result<PathBuf, String> {
+    store_as(reports, &format!("{}-{label}", compact(at)), sarif, record)
+}
+
+/// [`store`] under the file name `base` (`TIME-LABEL`), `-2`, `-3`… if taken.
+fn store_as(
+    reports: &Path,
+    base: &str,
+    sarif: &[u8],
+    record: &serde_json::Value,
+) -> Result<PathBuf, String> {
+    let base = base.to_string();
     let io = |e: std::io::Error| format!("can't store the report in {}: {e}", reports.display());
     std::fs::create_dir_all(reports).map_err(io)?;
-    let base = format!("{}-{label}", compact(at));
     let stem = (1..)
         .map(|n| {
             if n == 1 {
@@ -601,8 +611,21 @@ pub struct Stored {
     /// The scanner as its manifest names it (`gitleaks 8.30.1`), and its converter.
     pub tool: String,
     pub summary: Summary,
+    /// Who vouched for it, for a report pulled with the can (`from.signer`); `None` for one
+    /// scanned on this machine.
+    pub signer: Option<String>,
     /// The record as stored.
     pub value: serde_json::Value,
+}
+
+impl Stored {
+    /// Where it comes from: "signed by SIGNER" or "scanned here".
+    pub fn origin(&self) -> String {
+        match &self.signer {
+            Some(s) => format!("signed by {s}"),
+            None => "scanned here".to_string(),
+        }
+    }
 }
 
 impl Summary {
@@ -683,6 +706,7 @@ fn read_record(path: &Path, digest: &str) -> Result<Stored, String> {
         label,
         tool,
         summary: Summary::from_record(&value),
+        signer: value["from"]["signer"].as_str().map(str::to_owned),
         value,
     })
 }
@@ -716,6 +740,135 @@ pub fn stored(can_dir: &Path, digest: &str) -> (Vec<Stored>, Vec<(PathBuf, Strin
             .then_with(|| b.record.file_stem().cmp(&a.record.file_stem()))
     });
     (good, bad)
+}
+
+/// What storing the reports pulled with a can did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PulledStored {
+    /// Newly stored.
+    pub kept: usize,
+    /// Stored by an earlier pull already (the same bundle).
+    pub already: usize,
+    /// About another platform's build of the can: other bytes, not kept.
+    pub other_platform: usize,
+    /// Left out, and why.
+    pub problems: Vec<String>,
+}
+
+/// A label from someone else's record, safe as part of a file name: the definition's name if
+/// it is one (`gitleaks`), otherwise `report`.
+fn safe_label(name: Option<&str>) -> String {
+    match name {
+        Some(n)
+            if !n.is_empty()
+                && n.len() <= 64
+                && n.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+                && n.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) =>
+        {
+            n.to_string()
+        }
+        Some(_) => "report".to_string(),
+        None => "adhoc".to_string(),
+    }
+}
+
+/// `20261215T184044Z` from a record's `2026-12-15T18:40:44Z`, if it is one.
+fn compact_of(iso: &str) -> Option<String> {
+    let c: String = iso.chars().filter(|c| !matches!(c, '-' | ':')).collect();
+    let b = c.as_bytes();
+    (b.len() == 16
+        && b[8] == b'T'
+        && b[15] == b'Z'
+        && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit))
+    .then_some(c)
+}
+
+/// Stores the reports pulled with the can in `can_dir` (platform manifest `digest`): those
+/// about this platform's build whose record and SARIF pass the checks a local scan's do, each
+/// with `from` (who signed it, when, which bundle), once per bundle.
+pub fn store_pulled(
+    can_dir: &Path,
+    digest: &str,
+    pulled: &[cant_registry::signed::PulledReport],
+) -> PulledStored {
+    let mut out = PulledStored::default();
+    let (existing, _) = stored(can_dir, digest);
+    // Bundles stored before, and in this call (a registry may list one twice).
+    let mut seen: std::collections::BTreeSet<String> = existing
+        .iter()
+        .filter_map(|s| s.value["from"]["bundle"].as_str().map(str::to_owned))
+        .collect();
+    for p in pulled {
+        let record = &p.predicate["record"];
+        if record["can"]["digest"].as_str() != Some(digest) {
+            out.other_platform += 1;
+            continue;
+        }
+        if seen.contains(&p.bundle) {
+            out.already += 1;
+            continue;
+        }
+        let checked = (|| {
+            if record["record_version"].as_u64() != Some(1) {
+                return Err("its record isn't version 1".to_string());
+            }
+            let started = record["started"]
+                .as_str()
+                .and_then(compact_of)
+                .ok_or("its record has no start time".to_string())?;
+            let sarif = serde_json::to_vec(&p.predicate["sarif"]).map_err(|e| e.to_string())?;
+            check_sarif(&sarif)?;
+            Ok((started, sarif))
+        })();
+        let (started, sarif) = match checked {
+            Ok(c) => c,
+            Err(e) => {
+                out.problems
+                    .push(format!("a report signed by {}: {e}", p.signer));
+                continue;
+            }
+        };
+        let mut record = record.clone();
+        record["from"] = serde_json::json!({
+            "signer": p.signer,
+            "issuer": p.issuer,
+            "logged": p.logged,
+            "bundle": p.bundle,
+        });
+        let base = format!(
+            "{started}-{}",
+            safe_label(record["definition"]["name"].as_str())
+        );
+        match store_as(&can_dir.join("reports"), &base, &sarif, &record) {
+            Ok(_) => {
+                out.kept += 1;
+                seen.insert(p.bundle.clone());
+            }
+            Err(e) => out.problems.push(e),
+        }
+    }
+    out
+}
+
+/// The predicates to attest for the reports scanned on this machine (`cant scan --predicate`):
+/// `{"record": …, "sarif": …}` each, newest first. Pulled reports aren't included: attesting
+/// someone else's report is theirs to do.
+pub fn predicates(reports: &[Stored]) -> Result<Vec<serde_json::Value>, String> {
+    reports
+        .iter()
+        .filter(|r| r.signer.is_none())
+        .map(|r| {
+            let file = r
+                .sarif
+                .as_ref()
+                .ok_or_else(|| format!("{}: its report is missing", r.record.display()))?;
+            let text = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            let sarif: serde_json::Value =
+                serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+            Ok(serde_json::json!({ "record": r.value, "sarif": sarif }))
+        })
+        .collect()
 }
 
 /// The newest report of each label (`stored`'s order), and how many older ones there are.
@@ -1148,6 +1301,146 @@ mod tests {
             "{bad:?}"
         );
         assert_eq!(bad.len(), 5, "{bad:?}");
+    }
+
+    #[test]
+    fn pulled_reports_are_checked_kept_once_and_marked_with_their_signer() {
+        use cant_registry::signed::PulledReport;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = "sha256:abc";
+        let sarif = serde_json::from_str::<serde_json::Value>(&sarif(r#"{"level":"error"}"#, ""))
+            .expect("json");
+        let pulled =
+            |record: serde_json::Value, sarif: serde_json::Value, bundle: &str| PulledReport {
+                predicate: serde_json::json!({"record": record, "sarif": sarif}),
+                signer: "https://ci".into(),
+                issuer: Some("https://issuer".into()),
+                logged: Some(1),
+                bundle: bundle.into(),
+            };
+        let good = record(d, "2026-12-15T10:00:00Z", Some("gitleaks"), false);
+        let mut evil = good.clone();
+        evil["definition"]["name"] = serde_json::json!("../../x");
+        let mut v2 = good.clone();
+        v2["record_version"] = serde_json::json!(2);
+        let mut timeless = good.clone();
+        timeless["started"] = serde_json::json!("yesterday");
+        let reports = [
+            pulled(good.clone(), sarif.clone(), "sha256:b1"),
+            pulled(good.clone(), sarif.clone(), "sha256:b1"), // listed twice
+            pulled(
+                record("sha256:arm", "2026-12-15T10:00:00Z", Some("gl"), false),
+                sarif.clone(),
+                "sha256:b2",
+            ),
+            pulled(evil, sarif.clone(), "sha256:b3"),
+            pulled(v2, sarif.clone(), "sha256:b4"),
+            pulled(timeless, sarif.clone(), "sha256:b5"),
+            pulled(
+                good.clone(),
+                serde_json::json!({"version": "1"}),
+                "sha256:b6",
+            ),
+        ];
+        let out = store_pulled(dir.path(), d, &reports);
+        assert_eq!(
+            (out.kept, out.already, out.other_platform),
+            (2, 1, 1),
+            "{out:?}"
+        );
+        assert_eq!(out.problems.len(), 3, "{out:?}");
+        assert!(out.problems[0].contains("isn't version 1"), "{out:?}");
+        assert!(out.problems[1].contains("no start time"), "{out:?}");
+        assert!(out.problems[2].contains("not SARIF 2.1.0"), "{out:?}");
+        // Again: nothing new.
+        let again = store_pulled(dir.path(), d, &reports[..1]);
+        assert_eq!((again.kept, again.already), (0, 1));
+
+        let (kept, bad) = stored(dir.path(), d);
+        assert!(bad.is_empty(), "{bad:?}");
+        let names: Vec<_> = kept
+            .iter()
+            .map(|r| {
+                r.record
+                    .file_name()
+                    .expect("name")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert!(
+            names.contains(&"20261215T100000Z-gitleaks.json".to_string()),
+            "{names:?}"
+        );
+        assert!(
+            names.contains(&"20261215T100000Z-report.json".to_string()),
+            "{names:?}"
+        );
+        assert!(kept.iter().all(|r| r.origin() == "signed by https://ci"));
+        assert_eq!(
+            kept[0].value["from"]["bundle"]
+                .as_str()
+                .map(|b| b.starts_with("sha256:b")),
+            Some(true)
+        );
+        // Not attested again by whoever pulled them.
+        assert!(predicates(&kept).expect("predicates").is_empty());
+    }
+
+    #[test]
+    fn predicates_carry_the_record_and_the_sarif_of_local_scans() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = "sha256:abc";
+        let r = record(d, "2026-12-15T10:00:00Z", Some("gl"), false);
+        store(
+            &dir.path().join("reports"),
+            "gl",
+            1_797_337_845,
+            b"{\"version\":\"2.1.0\"}",
+            &r,
+        )
+        .expect("stored");
+        let (local, _) = stored(dir.path(), d);
+        assert_eq!(local[0].origin(), "scanned here");
+        let p = predicates(&local).expect("predicates");
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0]["record"]["definition"]["name"], "gl");
+        assert_eq!(p[0]["sarif"]["version"], "2.1.0");
+        // A missing or unreadable SARIF file stops it: nothing half-attested.
+        let sarif = local[0].sarif.clone().expect("sarif");
+        std::fs::write(&sarif, "{").expect("write");
+        assert!(predicates(&local).is_err());
+        std::fs::remove_file(&sarif).expect("rm");
+        let (left, _) = stored(dir.path(), d);
+        assert!(
+            predicates(&left)
+                .expect_err("missing")
+                .contains("its report is missing")
+        );
+        let mut gone = left[0].clone();
+        gone.sarif = Some(dir.path().join("nowhere.sarif"));
+        assert!(predicates(&[gone]).is_err());
+    }
+
+    #[test]
+    fn labels_and_times_from_others_records_are_checked() {
+        assert_eq!(safe_label(Some("gitleaks")), "gitleaks");
+        assert_eq!(safe_label(Some("../x")), "report");
+        assert_eq!(safe_label(Some("")), "report");
+        assert_eq!(safe_label(Some(&"a".repeat(65))), "report");
+        assert_eq!(safe_label(None), "adhoc");
+        assert_eq!(
+            compact_of("2026-12-15T18:40:44Z").as_deref(),
+            Some("20261215T184044Z")
+        );
+        for bad in [
+            "2026-12-15",
+            "2026-12-15T18:40:44",
+            "x026-12-15T18:40:44Z",
+            "2026-12-15X18:40:44Z",
+        ] {
+            assert_eq!(compact_of(bad), None, "{bad}");
+        }
     }
 
     #[test]

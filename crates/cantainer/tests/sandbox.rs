@@ -3900,7 +3900,8 @@ fn signed_cans_pull_only_with_their_signers_signature() {
         .expect("time")
         .as_nanos();
     let reference = format!("{registry}/signed-{unique}/grep:1");
-    let o = publisher.cant(&["push", "--quiet", &pack(&publisher, "grep"), &reference]);
+    let layout = pack(&publisher, "grep");
+    let o = publisher.cant(&["push", "--quiet", &layout, &reference]);
     assert!(o.status.success(), "push: {}{}", stdout(&o), stderr(&o));
     let digest = stdout(&o)
         .split('(')
@@ -3950,8 +3951,59 @@ fn signed_cans_pull_only_with_their_signers_signature() {
             &signed,
         ],
     );
+    // A scan report attested with the same key, and one with another key.
+    let fake = fake_scanner(&publisher, "fakescan", "none");
+    let o = publisher.cant(&["scan", &layout, "--", &fake, "{root}", "stdout"]);
+    assert!(o.status.success(), "scan: {}{}", stdout(&o), stderr(&o));
+    let o = publisher.cant(&["scan", "--predicate", &layout]);
+    let predicates: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    assert_eq!(predicates.as_array().map(Vec::len), Some(1), "{predicates}");
+    std::fs::write(keys.join("report.json"), predicates[0].to_string()).expect("write");
+    for key in ["cosign.key", "other.key"] {
+        run_cosign(
+            &cosign,
+            &keys,
+            &[
+                "attest",
+                "--key",
+                key,
+                "--yes",
+                "--allow-http-registry",
+                "--type",
+                "https://cantainer.github.io/cantainer/spec/report/v1",
+                "--predicate",
+                "report.json",
+                &signed,
+            ],
+        );
+    }
+
     let o = user.cant(&["pull", "--quiet", &reference]);
     assert!(o.status.success(), "pull: {}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("\nreports: 1 signed by key sha256:"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(
+        stdout(&o).contains("\nreport left out: a report: "),
+        "{}",
+        stdout(&o)
+    );
+    let o = user.cant(&["inspect", &reference]);
+    assert!(
+        stdout(&o).contains("\nreports:  ad hoc: ")
+            && stdout(&o).contains("; signed by key sha256:"),
+        "{}",
+        stdout(&o)
+    );
+    // Pulled again: kept from before, not twice.
+    let o = user.cant(&["pull", "--quiet", &reference]);
+    assert!(
+        stdout(&o).contains(", 1 kept from before"),
+        "{}",
+        stdout(&o)
+    );
     assert!(
         stdout(&o).contains("signature: signed by key sha256:"),
         "{}",

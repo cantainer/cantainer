@@ -11,8 +11,8 @@ keeps the scanner's report with the can. Any scanner works that writes
 code scanning reads (gitleaks, osv-scanner, grype, trivy, opengrep, semgrep and many more), and
 any other through a converter.
 
-> **Status: experimental** (`cant` 0.0.41). Reports stay on your machine for now; showing them
-> in `cant inspect`, shipping them with a can, and requiring them before a can runs come next
+> **Status: experimental** (`cant` 0.0.41; reports in `cant inspect` and from the publisher
+> since 0.0.42). Requiring reports before a can runs comes next
 > ([the plan](https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md), Phase 7).
 
 ## The scanner is sandboxed too
@@ -112,15 +112,45 @@ A report is about one digest: a new version of the can starts with none, and the
 when `cant gc` removes the can. `cant scan` exits 1 when the scan failed and stores nothing; it
 exits 0 when the report was stored, whatever it found.
 
+## Reports from the publisher
+
+A report can also travel with the can, signed by whoever made it. The publisher scans the can,
+then attests each report with cosign:
+
+```console
+$ cant scan --predicate ./server-memory.can > reports.json       # the reports scanned here
+$ jq -c '.[]' reports.json | while read -r p; do
+    printf '%s' "$p" > report.json
+    cosign attest --yes --type https://cantainer.github.io/cantainer/spec/report/v1 \
+      --predicate report.json ghcr.io/you/server-memory@sha256:…
+  done
+```
+
+When you pull the can, `cant pull` fetches the reports attached to it and keeps those signed by
+the signer your [trust policy](using-cans.md#trust-policy) requires for the can itself, about
+your platform's build:
+
+```console
+$ cant pull ghcr.io/cantainer/server-memory
+…
+signature: signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main …
+reports: 2 signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main (cant inspect ghcr.io/cantainer/server-memory)
+```
+
+A report signed by anyone else is left out, and `cant pull` says so. With `signature = "none"`
+in the trust policy, no report is kept from the registry: only your own scans count. The
+SARIF of a pulled report is checked as a local one's is.
+
 ## Reading the reports
 
-`cant inspect` shows the newest report of each scanner, under the can's contents:
+`cant inspect` shows the newest report of each scanner, under the can's contents, and where it
+comes from: `scanned here`, or `signed by` its signer:
 
 ```console
 $ cant inspect ghcr.io/cantainer/server-memory
 …
-reports:  guarddog: 11 results: 3 warning, 8 note (guarddog 3.2.0, converted by jq 0.1.0, 2026-12-15 21:25:35 UTC, 0 days ago)
-          gitleaks: no results (gitleaks 8.30.1, 2026-12-15 21:25:34 UTC, 0 days ago)
+reports:  guarddog: 11 results: 3 warning, 8 note (guarddog 3.2.0, converted by jq 0.1.0, 2026-12-15 21:25:35 UTC, 0 days ago; scanned here)
+          gitleaks: no results (gitleaks 8.30.1, 2026-12-15 21:25:34 UTC, 0 days ago; signed by https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main)
           2 older: cant scan --list ghcr.io/cantainer/server-memory
 ```
 

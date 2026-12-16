@@ -14,6 +14,11 @@ Security-relevant changes are listed under **Security**.
   scanner's version and the time. `cant scan --list CAN` lists every stored report with its
   files, and `--json` prints their records for tools. Unreadable records and missing SARIF
   files are shown, never left out.
+- Scan reports travel with the can: a publisher attests each report with `cosign attest --type
+  https://cantainer.github.io/cantainer/spec/report/v1` (`cant scan --predicate CAN` prints
+  the predicates), and `cant pull` keeps those signed by the can's own trusted signer, about
+  this platform's build, checked like a local scan's; `cant inspect` and `cant scan --list`
+  say who each report comes from. spec/can-format.md §7.1.
 
 ## [0.0.41] - 2026-12-15
 

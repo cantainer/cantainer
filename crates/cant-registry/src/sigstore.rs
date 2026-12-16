@@ -56,9 +56,41 @@ pub fn verify(
     signer: &Signer,
     root: &TrustedRoot,
 ) -> Result<Verified, String> {
+    verify_statement(bundle, digest, signer, root, COSIGN_PREDICATE).map(|(v, _)| v)
+}
+
+/// Checks `bundle` as an attestation of the index `digest` with predicate type
+/// `predicate_type` (`cosign attest --type`) by `signer`, as [`verify`] checks a signature:
+/// what it says, and the predicate.
+pub fn verify_attestation(
+    bundle: &str,
+    digest: &str,
+    signer: &Signer,
+    root: &TrustedRoot,
+    predicate_type: &str,
+) -> Result<(Verified, serde_json::Value), String> {
+    verify_statement(bundle, digest, signer, root, predicate_type)
+}
+
+/// The predicate type of a scan report attached to a can (`cosign attest --type`;
+/// spec/can-format.md, "Scan reports").
+pub const REPORT_PREDICATE: &str = "https://cantainer.github.io/cantainer/spec/report/v1";
+
+fn verify_statement(
+    bundle: &str,
+    digest: &str,
+    signer: &Signer,
+    root: &TrustedRoot,
+    predicate_type: &str,
+) -> Result<(Verified, serde_json::Value), String> {
     install();
-    let bundle = Bundle::from_json(bundle).map_err(|e| format!("unreadable signature: {e}"))?;
-    predicate(&bundle)?;
+    let what = if predicate_type == COSIGN_PREDICATE {
+        "signature"
+    } else {
+        "attestation"
+    };
+    let bundle = Bundle::from_json(bundle).map_err(|e| format!("unreadable {what}: {e}"))?;
+    let predicate = predicate(&bundle, predicate_type)?;
     let hex = digest
         .strip_prefix("sha256:")
         .ok_or_else(|| format!("can't check a signature of {digest} (not sha256)"))?;
@@ -71,11 +103,14 @@ pub fn verify(
             let result = verifier
                 .verify(artifact, &bundle, &policy)
                 .map_err(|e| e.to_string())?;
-            Ok(Verified {
-                signer: identity.clone(),
-                issuer: Some(issuer.clone()),
-                logged: result.integrated_time().map(|t| t.as_second()),
-            })
+            Ok((
+                Verified {
+                    signer: identity.clone(),
+                    issuer: Some(issuer.clone()),
+                    logged: result.integrated_time().map(|t| t.as_second()),
+                },
+                predicate,
+            ))
         }
         Signer::Key { pem } => {
             let fingerprint = key_fingerprint(pem)?;
@@ -84,11 +119,14 @@ pub fn verify(
             let result = verifier
                 .verify(artifact, &bundle, &policy)
                 .map_err(|e| e.to_string())?;
-            Ok(Verified {
-                signer: fingerprint,
-                issuer: None,
-                logged: result.integrated_time().map(|t| t.as_second()),
-            })
+            Ok((
+                Verified {
+                    signer: fingerprint,
+                    issuer: None,
+                    logged: result.integrated_time().map(|t| t.as_second()),
+                },
+                predicate,
+            ))
         }
     }
 }
@@ -111,27 +149,35 @@ pub fn claimed_signer(bundle: &str) -> Option<String> {
     info.identity.map(|i| i.as_str().to_string())
 }
 
-/// Only cosign's signing statement counts as a signature: an attestation (an SBOM, a scan
-/// report) of the same digest by the same workflow says something else.
-fn predicate(bundle: &Bundle) -> Result<(), String> {
+/// The predicate of the in-toto statement in `bundle`, which must have type `wanted`: cosign's
+/// signing statement for a signature (an attestation of the same digest by the same workflow,
+/// an SBOM or a scan report, says something else), a report's type for a report.
+fn predicate(bundle: &Bundle, wanted: &str) -> Result<serde_json::Value, String> {
     use sigstore_verify::types::bundle::SignatureContent;
+    let what = if wanted == COSIGN_PREDICATE {
+        "a cosign signature"
+    } else {
+        "the attestation wanted"
+    };
     let SignatureContent::DsseEnvelope(envelope) = &bundle.content else {
-        return Err("not a cosign signature (no DSSE envelope)".into());
+        return Err(format!("not {what} (no DSSE envelope)"));
     };
     #[derive(serde::Deserialize)]
     struct Statement {
         #[serde(rename = "predicateType")]
         predicate_type: String,
+        #[serde(default)]
+        predicate: serde_json::Value,
     }
     let statement: Statement = serde_json::from_slice(envelope.payload.as_bytes())
-        .map_err(|e| format!("not a cosign signature ({e})"))?;
-    if statement.predicate_type != COSIGN_PREDICATE {
+        .map_err(|e| format!("not {what} ({e})"))?;
+    if statement.predicate_type != wanted {
         return Err(format!(
-            "not a cosign signature (predicate {})",
+            "not {what} (predicate {})",
             statement.predicate_type
         ));
     }
-    Ok(())
+    Ok(statement.predicate)
 }
 
 /// Makes [`RingProvider`] `sigstore-verify`'s backend, once per process. Anything that uses
@@ -276,6 +322,56 @@ pub(crate) mod tests {
             let e = verify(BUNDLE, DIGEST, &signer, &root()).expect_err("refused");
             assert!(e.contains("mismatch"), "{identity} {issuer}: {e}");
         }
+    }
+
+    /// cosign 3.1.4's attestation of a scan report (`cosign attest --key --type
+    /// REPORT_PREDICATE`) on a test can's index in a local registry, logged in Rekor.
+    const REPORT: &str = include_str!("../testdata/report-key.sigstore.json");
+    const REPORT_KEY: &str = include_str!("../testdata/report-key.pub");
+    const REPORT_DIGEST: &str = include_str!("../testdata/report-key.digest");
+
+    #[test]
+    fn a_report_attestation_verifies_and_isnt_a_signature() {
+        let key = Signer::Key {
+            pem: REPORT_KEY.into(),
+        };
+        let digest = REPORT_DIGEST.trim();
+        let (v, predicate) =
+            verify_attestation(REPORT, digest, &key, &root(), REPORT_PREDICATE).expect("verifies");
+        assert!(
+            v.signer.starts_with("key sha256:") && v.logged.is_some(),
+            "{v:?}"
+        );
+        assert_eq!(predicate["record"]["record_version"], 1);
+        assert_eq!(predicate["sarif"]["version"], "2.1.0");
+        // Not a signature of the can, and a signature isn't a report.
+        let e = verify(REPORT, digest, &key, &root()).expect_err("not a signature");
+        assert!(
+            e.contains(&format!(
+                "not a cosign signature (predicate {REPORT_PREDICATE})"
+            )),
+            "{e}"
+        );
+        let e = verify_attestation(BUNDLE, DIGEST, &release(), &root(), REPORT_PREDICATE)
+            .expect_err("not a report");
+        assert!(
+            e.contains(
+                "not the attestation wanted (predicate https://sigstore.dev/cosign/sign/v1)"
+            ),
+            "{e}"
+        );
+        // Another key, another digest.
+        let other = Signer::Key {
+            pem: "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----\n".into(),
+        };
+        assert!(verify_attestation(REPORT, digest, &other, &root(), REPORT_PREDICATE).is_err());
+        let zeros = format!("sha256:{}", "0".repeat(64));
+        assert!(verify_attestation(REPORT, &zeros, &key, &root(), REPORT_PREDICATE).is_err());
+        assert!(
+            verify_attestation("{", digest, &key, &root(), REPORT_PREDICATE)
+                .expect_err("unreadable")
+                .starts_with("unreadable attestation")
+        );
     }
 
     #[test]

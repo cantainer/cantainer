@@ -287,6 +287,30 @@ otherwise in local policy (never in a per-run flag that a caller such as an agen
   user's own), MUST check the signer's identity against policy (a valid signature from *someone*
   is not enough), and SHOULD record the signed time so that it can detect a downgrade (§9).
 
+### 7.1 Scan reports
+
+A scan report about a can (what a scanner found in its files) travels as an **attestation**,
+a Sigstore bundle stored and found exactly as a signature is (§7), whose in-toto statement has
+the same subject (the index digest) and `predicateType`
+`https://cantainer.github.io/cantainer/spec/report/v1`. `cosign attest --type <that URI>
+--predicate FILE` writes one; the manifest of its referrer carries the annotation
+`dev.sigstore.bundle.predicateType` with the type, so a client can pick reports without
+downloading other bundles.
+
+The predicate is `{"record": RECORD, "sarif": SARIF}`:
+
+- `SARIF` is the scanner's report, a SARIF 2.1.0 log.
+- `RECORD` describes the scan (`record_version` 1): `can` (`digest`: the **platform manifest**
+  the scanner read; one index can carry reports for each platform), `definition`, `scanner`
+  and `converter` (each a `tool` with `name`, `version`, `digest`, `network`), `started` and
+  `finished` (UTC, `YYYY-MM-DDTHH:MM:SSZ`), `tools`, and the counts `results`, `levels`,
+  `security_severity` (the record `cant scan` writes; docs/reference/scanners.md).
+
+A runtime SHOULD keep a report only if its signer is one its policy trusts to vouch for the
+can, MUST check that the SARIF is a SARIF 2.1.0 log, and MUST NOT take a report about another
+platform's manifest for this one's. A report is evidence about the can's files, never a
+permission.
+
 ## 8. Honest labels
 
 A runtime that cannot enforce some part of a manifest MUST NOT show the label as if it could.
@@ -325,6 +349,6 @@ vulnerable or over-privileged version.
 | `application/vnd.cantainer.can.bundle.v1+xz` | a bundle, xz-compressed (format 4) |
 | `application/vnd.cantainer.can.sources.v1` | `artifactType` of a source-code referrer (design/CANS.md §8) |
 | `application/vnd.cyclonedx+json` | SBOM |
-| `application/vnd.dev.sigstore.bundle.v0.3+json` | signature |
+| `application/vnd.dev.sigstore.bundle.v0.3+json` | signature, and scan report (§7.1) |
 
 These names are provisional until the format reaches 1.0.

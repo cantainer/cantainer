@@ -208,6 +208,12 @@ enum Command {
         /// `sarif_file`
         #[arg(long, conflicts_with_all = ["scanner", "command", "approve_if_within", "offline", "ok_exit"])]
         json: bool,
+        /// Print what to attest for the reports scanned here, as a JSON array of
+        /// `{"record": …, "sarif": …}` (one `cosign attest --type
+        /// https://cantainer.github.io/cantainer/spec/report/v1` predicate each); download
+        /// nothing
+        #[arg(long, conflicts_with_all = ["list", "json", "scanner", "command", "approve_if_within", "offline", "ok_exit"])]
+        predicate: bool,
         /// For a scanner from a registry that isn't approved yet: run it without asking if
         /// everything it asks for is within the policy NAME (as `cant run --approve-if-within`)
         #[arg(long, value_name = "NAME", value_parser = policy_name)]
@@ -225,7 +231,7 @@ enum Command {
         /// The scanner definition's name
         #[arg(
             value_parser = scanner_name,
-            required_unless_present_any = ["command", "list"],
+            required_unless_present_any = ["command", "list", "predicate"],
             conflicts_with_all = ["command", "list"]
         )]
         scanner: Option<String>,
@@ -545,6 +551,11 @@ fn main() -> ExitCode {
             ..
         } => scan_list(&can, json, &mut out),
         Command::Scan {
+            predicate: true,
+            can,
+            ..
+        } => scan_predicates(&can, &mut out),
+        Command::Scan {
             approve_if_within,
             offline,
             ok_exit,
@@ -844,6 +855,30 @@ fn pull_can(
         ),
         format!("signature: {}", pulled.signature.summary()),
     ];
+    // The reports attached to it by its signer, about this platform's build.
+    let stored = scan::store_pulled(
+        &pulled.can.dir,
+        &pulled.can.digest.to_string(),
+        &pulled.reports,
+    );
+    if stored.kept + stored.already > 0 {
+        let signers: std::collections::BTreeSet<&str> =
+            pulled.reports.iter().map(|r| r.signer.as_str()).collect();
+        let signers: Vec<&str> = signers.into_iter().collect();
+        let before = if stored.already > 0 {
+            format!(", {} kept from before", stored.already)
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "reports: {} signed by {}{before} (cant inspect {reference})",
+            stored.kept + stored.already,
+            signers.join(", ")
+        ));
+    }
+    for why in stored.problems.iter().chain(&pulled.skipped_reports) {
+        lines.push(format!("report left out: {why}"));
+    }
     if pulled.signature.signer.is_none() {
         lines.push(format!(
             "warning: this can is NOT signed; it runs with what its manifest declares. \
@@ -1647,11 +1682,12 @@ fn print_reports(out: &mut String, dir: &Path, digest: &str, name: &str) {
         };
         outln!(
             out,
-            "{prefix} {}: {} ({}, {}{ago}){missing}",
+            "{prefix} {}: {} ({}, {}{ago}; {}){missing}",
             r.label,
             r.summary.line(),
             r.tool,
-            r.started.replacen('T', " ", 1).replace('Z', " UTC")
+            r.started.replacen('T', " ", 1).replace('Z', " UTC"),
+            r.origin()
         );
         prefix = "         ";
     }
@@ -2403,10 +2439,11 @@ fn scan_list(can: &str, json: bool, out: &mut String) -> Result<ExitCode, Failur
         let when = r.started.replacen('T', " ", 1).replace('Z', " UTC");
         outln!(
             out,
-            "  {when}  {}: {} ({})",
+            "  {when}  {}: {} ({}; {})",
             r.label,
             r.summary.line(),
-            r.tool
+            r.tool,
+            r.origin()
         );
         let file = match &r.sarif {
             Some(f) => display_path(f, &home),
@@ -2415,6 +2452,24 @@ fn scan_list(can: &str, json: bool, out: &mut String) -> Result<ExitCode, Failur
         outln!(out, "  {:width$}  {file}", "", width = when.len());
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `cant scan --predicate CAN`: the reports scanned here, as attestation predicates.
+#[cfg(target_os = "linux")]
+fn scan_predicates(can: &str, out: &mut String) -> Result<ExitCode, Failure> {
+    let home = home_dir()?;
+    let (_, installed) = scanned_can(can, &home, Fetch::Pulled)?;
+    let (reports, _) = scan::stored(&installed.dir, &installed.digest.to_string());
+    let predicates = scan::predicates(&reports).map_err(Failure::new)?;
+    let text =
+        serde_json::to_string_pretty(&predicates).map_err(|e| Failure::new(e.to_string()))?;
+    outln!(out, "{text}");
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn scan_predicates(_can: &str, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans run on Linux only"))
 }
 
 #[cfg(not(target_os = "linux"))]
