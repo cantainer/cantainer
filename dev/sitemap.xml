@@ -91,6 +91,9 @@
         <loc>https://cantainer.github.io/cantainer/dev/guides/ci-and-containers/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/dev/guides/lint-a-label/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/dev/guides/pipelines/</loc>
       </url>
       <url>
@@ -140,6 +143,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-keep/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-lint/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-list/</loc>

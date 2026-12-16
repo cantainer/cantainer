@@ -1818,6 +1818,110 @@ downloads anything: a can from a registry must have been pulled. A record that c
 (another can's, one from a newer `cant`, not JSON) is shown as such, never left out, and so is
 a record whose SARIF file is gone.
 
+`cant lint` keeps its findings in the same place, as the report `lint`: what the sandbox
+refused during a run and what the label grants that the run never used
+([Checking a label](lint-a-label.md)).
+
+
+---
+
+Page: Checking a label
+URL: https://cantainer.github.io/cantainer/dev/guides/lint-a-label/
+
+# Checking a label
+
+A cant's label (its manifest's capabilities) is written by hand, so it can be wrong in two
+ways:
+
+- **Too tight:** the program needs something the label doesn't grant. It breaks, or works
+  less well, and the sandbox's refusals are easy to miss (a program that can't read
+  `/etc/ssl/openssl.cnf` often carries on with its defaults).
+- **Too loose:** the label grants more than the program needs, and everyone who approves it
+  approves too much.
+
+`cant lint` runs the cant once, exactly as `cant run` would, and then tells you both:
+
+```console
+$ cant lint ghcr.io/cantainer/mcp-server-fetch < session.jsonl
+…the program's own output…
+lint: refused to mcp-server-fetch (too tight, or rightly denied):
+  read /etc/ssl/openssl.cnf
+  read /proc/self/maps
+  read /usr/lib/aarch64-linux-gnu/gconv/gconv-modules
+lint: granted to mcp-server-fetch but not used in this run (one run is one path through the program; unused is not unneeded):
+  network: granted, no network socket opened
+lint: report ~/.local/share/cantainer/cans/a52b88…/reports/20261216T100753Z-lint.sarif
+```
+
+> **Status: experimental** (`cant` 0.0.43). Linux on x86_64 or aarch64.
+
+## Running it
+
+`cant lint` takes everything `cant run` takes: the cant or can, its arguments and the same
+options (`--grant`, `--allow-host`, `--approve-if-within`, `--offline`…). Standard input,
+output and the terminal are the program's, so an MCP server can be driven by its client as
+usual, and the exit status is the program's.
+
+What it reports is only as good as the run: lint sees what this run did. Run what the program
+is for, such as a test suite, an MCP session that calls each tool, or the commands you'd type,
+and read "unused" as "not needed **in this run**".
+
+## What the lists mean
+
+**Refused** lists what the sandbox said no to:
+
+- a file the program tried to read, write, create, remove or run (Landlock's and the seccomp
+  filter's refusals);
+- a socket it wasn't allowed to open: a network socket without `network`, a Unix socket
+  without `unix_sockets`;
+- a host the network proxy refused, for a cant with an allow list.
+
+A refusal you would get outside the sandbox too (a file only root may read) isn't listed:
+that's the file's permissions, not the label. Not every refusal is a mistake in the label.
+Many programs probe for files they can do without (`/proc/self/maps`, locale files), and a
+denial of `~/.ssh` is the point. Each one is a question: does the program need this to do
+its job?
+
+**Unused** lists what the label grants and the run never touched:
+
+- a path in `capabilities.fs` (`~/.local/share/mcp-memory: never used`), or a writable path
+  that was only read (`granted for writing, only read`);
+- a program in `capabilities.exec`, or a cant in `capabilities.cants` that never ran;
+- `network` with no network socket opened, a host in the allow list never reached, and
+  `unix_sockets` with no Unix socket opened.
+
+The can's own files, its libraries and the files every program gets (`/dev/null`, the CPU
+count) aren't the label's choice, so they're never listed. Neither are your own `--grant`s.
+
+## The report
+
+For a can (a published one, or a can directory), the findings are also kept as a report beside
+it, like a scanner's: SARIF 2.1.0 from the tool `cant lint`, with refusals as warnings
+(`refused-path`, `refused-socket`, `refused-host`) and unused grants as notes (`unused-grant`).
+`cant inspect` shows the newest, and `cant scan --list` lists them all
+([Scanning a can](scan-a-can.md#reading-the-reports)). A cant that runs this system's files
+has no fixed contents to keep a report beside; its findings are only printed.
+
+## How it works, and its limits
+
+`cant lint` starts `cant run` as its child and traces it with `ptrace`, from outside the
+sandbox. The traced `cant` stops itself before it does anything, the tracer attaches, and
+from then on every process and thread is followed. Nothing is recorded until the cant's program
+starts: `cant`'s own setup isn't the label's business. Every other `cant run` stays as it
+always is, with no tracer and no supervisor.
+
+- It needs `ptrace` of one's own child: `kernel.yama.ptrace_scope` 0 or 1 (the default on
+  most distributions), and a container that allows `ptrace` (Docker's default profile does on
+  kernels from 4.8). With scope 2 or 3, `cant lint` says so and runs nothing.
+- Linux on x86_64 or aarch64: the tracer reads those processors' registers. On other
+  processors `cant lint` refuses.
+- A traced program runs slower, which matters only for timing-sensitive programs. The cans
+  CI's MCP tests take about a second more.
+- What the program leaves running when it exits stays stopped, and is killed when `cant lint`
+  ends.
+- A cant started by this one (`capabilities.cants`) counts as run when one of its programs
+  starts. Its own label is checked by linting it on its own.
+
 
 ---
 
@@ -2409,6 +2513,7 @@ cant <COMMAND>
 |---|---|
 | [`run`](cant-run.md) | Run a cant: `cant run cat notes.txt` |
 | [`x`](cant-x.md) | Run a published can: `cant x server-memory` (also installed as `canx`). Like `cant run`, but only for registry references and short names, and an allow list it can't enforce is refused |
+| [`lint`](cant-lint.md) | Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64 |
 | [`pack`](cant-pack.md) | Make a can from a cant: its program, the program's libraries (libc and the loader included), the manifest's `[pack]` files and an SBOM, as an OCI layout directory |
 | [`build`](cant-build.md) | Build a can from a Canfile (docs/reference/canfile.md; experimental). `--explain` shows what it would build and the full label without building anything |
 | [`merge`](cant-merge.md) | Merge builds of one can for different platforms (from `cant pack` on each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest, so the can declares the same rights on every platform |
@@ -2445,7 +2550,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.41.*
+*Generated from `cant --help`, cant 0.0.42.*
 
 
 ---
@@ -2940,7 +3045,9 @@ What CI runs after pulling the built can into an empty store, on every architect
 | `grant` | `--grant` options for the test run, as a user would give them: `["~/.kube/config"]`. A protected path (`~/.ssh`, `~/.kube`, …) is never granted by the manifest alone; the label names it, and the user grants it on the command line. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
 | `home` | Files for a throwaway home directory the test runs with (`HOME` points at it): relative path to contents, `{ ".kube/config" = "..." }`, for a server that won't start without its configuration. Paths must stay inside the directory. Never in the can. Added 2026-12-01 (`cant` 0.0.17) for kubernetes-mcp-server. |
 
-A Canfile without `[test]` is refused in `cantainer/cans`.
+A Canfile without `[test]` is refused in `cantainer/cans`. The same test run under
+[`cant lint`](../guides/lint-a-label.md) checks the label: what the sandbox refused and what
+the label grants that the test never used.
 
 ### 3.5 Versions and tags (Docker conventions)
 
@@ -3504,6 +3611,11 @@ URL: https://cantainer.github.io/cantainer/dev/security/
 | **`cant` itself** | building the policy (the program's libraries, the powerbox, protected paths, attenuation); the host check in its proxy; signature verification and the trust policy; approval; the store's digests | Runs before the sandbox starts, as you. |
 | **Your configuration** | what manifests, trust policy entries and approvals allow | A manifest that grants `network = true` is honoured. |
 | **Nothing** | see [Known limitations](#known-limitations) | |
+
+`cant lint` ([Checking a label](../guides/lint-a-label.md)) traces a cant with `ptrace` from
+outside its sandbox, with your rights, and only reads what the cant's processes ask of the
+kernel. The traced cant is confined exactly as under `cant run`, and its seccomp filter still
+denies it `ptrace`. Every other `cant run` is untraced.
 
 ## How it fails
 
@@ -5685,7 +5797,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.41.*
+*Generated from `cant approve --help`, cant 0.0.42.*
 
 
 ---
@@ -5718,7 +5830,7 @@ cant build [OPTIONS] <CANFILE>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.41.*
+*Generated from `cant build --help`, cant 0.0.42.*
 
 
 ---
@@ -5742,7 +5854,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.41.*
+*Generated from `cant check --help`, cant 0.0.42.*
 
 
 ---
@@ -5772,7 +5884,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.41.*
+*Generated from `cant completions --help`, cant 0.0.42.*
 
 
 ---
@@ -5802,7 +5914,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.41.*
+*Generated from `cant diff --help`, cant 0.0.42.*
 
 
 ---
@@ -5828,7 +5940,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.41.*
+*Generated from `cant gc --help`, cant 0.0.42.*
 
 
 ---
@@ -5858,7 +5970,7 @@ cant inspect <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.41.*
+*Generated from `cant inspect --help`, cant 0.0.42.*
 
 
 ---
@@ -5885,7 +5997,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.41.*
+*Generated from `cant install --help`, cant 0.0.42.*
 
 
 ---
@@ -5915,7 +6027,44 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.41.*
+*Generated from `cant keep --help`, cant 0.0.42.*
+
+
+---
+
+URL: https://cantainer.github.io/cantainer/dev/reference/cli/cant-lint/
+
+# `cant lint`
+
+<!-- Generated by scripts/docs/cli.py from the binary's --help; edit the clap
+     definitions in crates/cantainer/src, not this page. -->
+
+Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64
+
+```text
+cant lint [OPTIONS] <CANT> [ARGS]...
+```
+
+## Arguments
+
+| | |
+|---|---|
+| `<CANT>...` | Cant name (looked up in ~/.config/cantainer/cants, /etc/cantainer/cants, then the built-in cants) or path to a manifest, then the program's arguments: files named there are granted as the manifest declares. Options after the name are the program's |
+
+## Options
+
+| | |
+|---|---|
+| `--explain` | Print the effective policy and exit without running anything |
+| `--grant <PATH[:ACCESS]>` | Also grant PATH (default access `r`; `rw`, `rx`, `rwx` also accepted). Needed to reach protected paths such as ~/.ssh. Repeatable |
+| `--allow-host <HOST[:PORT]>` | For a cant with a network allow list: also allow HOST[:PORT] (port 443 by default). It may be a private host or an IP address (`10.0.0.5:6443`, `[fd00::1]:443`). Repeatable |
+| `--allow-loopback` | Let the hosts you allow (with --allow-host, a URL argument or a variable such as GRAFANA_URL) be loopback or this machine's own addresses: services on this machine |
+| `--approve-if-within <NAME>` | For a can from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME, refuse otherwise (for agents and CI; see docs/guides/using-cans.md). The policy is ~/.config/cantainer/approve/NAME.toml or /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is stored: each run checks again |
+| `--offline` | For a can from a registry: never download; run only what is in the store |
+| `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
+| `-h, --help` | Print help |
+
+*Generated from `cant lint --help`, cant 0.0.42.*
 
 
 ---
@@ -5939,7 +6088,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.41.*
+*Generated from `cant list --help`, cant 0.0.42.*
 
 
 ---
@@ -5969,7 +6118,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.41.*
+*Generated from `cant log --help`, cant 0.0.42.*
 
 
 ---
@@ -6000,7 +6149,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.41.*
+*Generated from `cant merge --help`, cant 0.0.42.*
 
 
 ---
@@ -6031,7 +6180,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.41.*
+*Generated from `cant new --help`, cant 0.0.42.*
 
 
 ---
@@ -6062,7 +6211,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.41.*
+*Generated from `cant pack --help`, cant 0.0.42.*
 
 
 ---
@@ -6090,7 +6239,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.41.*
+*Generated from `cant proxy --help`, cant 0.0.42.*
 
 
 ---
@@ -6122,7 +6271,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.41.*
+*Generated from `cant pull --help`, cant 0.0.42.*
 
 
 ---
@@ -6155,7 +6304,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.41.*
+*Generated from `cant push --help`, cant 0.0.42.*
 
 
 ---
@@ -6186,7 +6335,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.41.*
+*Generated from `cant revert --help`, cant 0.0.42.*
 
 
 ---
@@ -6216,7 +6365,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.41.*
+*Generated from `cant revoke --help`, cant 0.0.42.*
 
 
 ---
@@ -6246,7 +6395,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.41.*
+*Generated from `cant rm --help`, cant 0.0.42.*
 
 
 ---
@@ -6283,7 +6432,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.41.*
+*Generated from `cant run --help`, cant 0.0.42.*
 
 
 ---
@@ -6323,7 +6472,7 @@ cant scan [OPTIONS] <CAN> <SCANNER>
 
 cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>
 
-*Generated from `cant scan --help`, cant 0.0.41.*
+*Generated from `cant scan --help`, cant 0.0.42.*
 
 
 ---
@@ -6349,7 +6498,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.41.*
+*Generated from `cant setup apparmor --help`, cant 0.0.42.*
 
 
 ---
@@ -6379,7 +6528,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.41.*
+*Generated from `cant setup --help`, cant 0.0.42.*
 
 
 ---
@@ -6409,7 +6558,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.41.*
+*Generated from `cant show --help`, cant 0.0.42.*
 
 
 ---
@@ -6439,7 +6588,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.41.*
+*Generated from `cant verify --help`, cant 0.0.42.*
 
 
 ---
@@ -6477,7 +6626,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.41.*
+*Generated from `cant x --help`, cant 0.0.42.*
 
 
 ---
@@ -6518,4 +6667,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.41.*
+*Generated from `canx --help`, cant 0.0.42.*

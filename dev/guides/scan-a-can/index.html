@@ -21,7 +21,7 @@
     <link rel="prev" href="../using-cans/">
   
   
-    <link rel="next" href="../ci-and-containers/">
+    <link rel="next" href="../lint-a-label/">
   
   <link rel="icon" href="../../assets/logo.svg">
   <link rel="describedby" href="../../llms.txt">
@@ -699,6 +699,8 @@
       
         
       
+        
+      
     
     
     
@@ -970,6 +972,33 @@
   
 </nav>
       
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lint-a-label/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking a label
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2059,6 +2088,8 @@
       
         
       
+        
+      
     
     
     
@@ -2254,6 +2285,9 @@ file; <code>cant scan --list --json CAN</code> prints the records as a JSON arra
 downloads anything: a can from a registry must have been pulled. A record that can't be read
 (another can's, one from a newer <code>cant</code>, not JSON) is shown as such, never left out, and so is
 a record whose SARIF file is gone.</p>
+<p><code>cant lint</code> keeps its findings in the same place, as the report <code>lint</code>: what the sandbox
+refused during a run and what the label grants that the run never used
+(<a href="../lint-a-label/">Checking a label</a>).</p>
 
 
 
@@ -2311,13 +2345,13 @@ a record whose SARIF file is gone.</p>
         
         
           
-          <a href="../ci-and-containers/" class="md-footer__link md-footer__link--next" aria-label="Next: CI and containers">
+          <a href="../lint-a-label/" class="md-footer__link md-footer__link--next" aria-label="Next: Checking a label">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                CI and containers
+                Checking a label
               </div>
             </div>
             <div class="md-footer__button md-icon">

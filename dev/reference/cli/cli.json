@@ -1,5 +1,5 @@
 {
- "version": "0.0.41",
+ "version": "0.0.42",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -13,6 +13,10 @@
      [
       "x",
       "Run a published can: `cant x server-memory` (also installed as `canx`). Like `cant run`, but only for registry references and short names, and an allow list it can't enforce is refused"
+     ],
+     [
+      "lint",
+      "Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64"
      ],
      [
       "pack",
@@ -229,6 +233,55 @@
      },
      "footer": "",
      "command": "cant x",
+     "children": []
+    },
+    {
+     "about": "Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64",
+     "usage": "cant lint [OPTIONS] <CANT> [ARGS]...",
+     "sections": {
+      "Arguments": [
+       [
+        "<CANT>...",
+        "Cant name (looked up in ~/.config/cantainer/cants, /etc/cantainer/cants, then the built-in cants) or path to a manifest, then the program's arguments: files named there are granted as the manifest declares. Options after the name are the program's"
+       ]
+      ],
+      "Options": [
+       [
+        "--explain",
+        "Print the effective policy and exit without running anything"
+       ],
+       [
+        "--grant <PATH[:ACCESS]>",
+        "Also grant PATH (default access `r`; `rw`, `rx`, `rwx` also accepted). Needed to reach protected paths such as ~/.ssh. Repeatable"
+       ],
+       [
+        "--allow-host <HOST[:PORT]>",
+        "For a cant with a network allow list: also allow HOST[:PORT] (port 443 by default). It may be a private host or an IP address (`10.0.0.5:6443`, `[fd00::1]:443`). Repeatable"
+       ],
+       [
+        "--allow-loopback",
+        "Let the hosts you allow (with --allow-host, a URL argument or a variable such as GRAFANA_URL) be loopback or this machine's own addresses: services on this machine"
+       ],
+       [
+        "--approve-if-within <NAME>",
+        "For a can from a registry that isn't approved yet: run it without asking if everything it asks for is within the policy NAME, refuse otherwise (for agents and CI; see docs/guides/using-cans.md). The policy is ~/.config/cantainer/approve/NAME.toml or /etc/cantainer/approve/NAME.toml, never a file named on the command line. Nothing is stored: each run checks again"
+       ],
+       [
+        "--offline",
+        "For a can from a registry: never download; run only what is in the store"
+       ],
+       [
+        "--refresh",
+        "For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant lint",
      "children": []
     },
     {

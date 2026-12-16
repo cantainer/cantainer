@@ -697,6 +697,8 @@
       
         
       
+        
+      
     
     
     
@@ -837,6 +839,33 @@
     
   
   Scanning a can
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/lint-a-label/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking a label
 
     
   </span>
@@ -1959,6 +1988,10 @@
 <td>Run a published can: <code>cant x server-memory</code> (also installed as <code>canx</code>). Like <code>cant run</code>, but only for registry references and short names, and an allow list it can't enforce is refused</td>
 </tr>
 <tr>
+<td><a href="cant-lint/"><code>lint</code></a></td>
+<td>Run a cant as <code>cant run</code> would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (<code>cant scan --list</code>). Linux on x86_64 or aarch64</td>
+</tr>
+<tr>
 <td><a href="cant-pack/"><code>pack</code></a></td>
 <td>Make a can from a cant: its program, the program's libraries (libc and the loader included), the manifest's <code>[pack]</code> files and an SBOM, as an OCI layout directory</td>
 </tr>
@@ -2077,7 +2110,7 @@
 </table>
 <p><code>canx</code> is the same program under another name, for published cans: <a href="canx/"><code>canx</code></a>.</p>
 <p>There is no cantainerd. No daemon. You cant.</p>
-<p><em>Generated from <code>cant --help</code>, cant 0.0.41.</em></p>
+<p><em>Generated from <code>cant --help</code>, cant 0.0.42.</em></p>
 
 
 

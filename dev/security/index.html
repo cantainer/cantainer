@@ -697,6 +697,8 @@
       
         
       
+        
+      
     
     
     
@@ -837,6 +839,33 @@
     
   
   Scanning a can
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/lint-a-label/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking a label
 
     
   </span>
@@ -2098,6 +2127,10 @@ that matters. Report vulnerabilities privately (below).</p>
 </tr>
 </tbody>
 </table>
+<p><code>cant lint</code> (<a href="../guides/lint-a-label/">Checking a label</a>) traces a cant with <code>ptrace</code> from
+outside its sandbox, with your rights, and only reads what the cant's processes ask of the
+kernel. The traced cant is confined exactly as under <code>cant run</code>, and its seccomp filter still
+denies it <code>ptrace</code>. Every other <code>cant run</code> is untraced.</p>
 <h2 id="how-it-fails">How it fails<a class="headerlink" href="#how-it-fails" title="Permanent link">&para;</a></h2>
 <p><code>cant</code> fails closed where weakening would be silent, and degrades only with a warning:</p>
 <table>
