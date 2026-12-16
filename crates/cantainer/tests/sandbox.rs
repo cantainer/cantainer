@@ -4882,3 +4882,41 @@ fn lint_sees_renames_and_links() {
     }
     assert!(dir.join("c").exists());
 }
+
+#[test]
+fn cants_a_cant_may_run_are_followed_once_and_must_exist() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let dir = f.home.join(".config/cantainer/cants");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let write = |name: &str, cants: &str| {
+        std::fs::write(
+            dir.join(format!("{name}.toml")),
+            format!(
+                "manifest_version = 1\nname = \"{name}\"\nversion = \"0.0.0\"\n\
+                 [entrypoint]\npath = \"true\"\n[capabilities]\ncants = [{cants}]\n"
+            ),
+        )
+        .expect("write manifest");
+    };
+    // top may run left and right, and both may run leaf: leaf is added once.
+    write("top", "\"left\", \"right\"");
+    write("left", "\"leaf\"");
+    write("right", "\"leaf\", \"top\"");
+    write("leaf", "");
+    // (right may run top again: the cycle ends too.)
+    let o = f.cant(&["run", "--explain", "top"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("cant:         top"), "{}", stdout(&o));
+    // A cant it may run that doesn't exist is an error naming both.
+    write("broken", "\"no-such-cant\"");
+    let o = f.cant(&["run", "--explain", "broken"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stdout(&o));
+    assert!(
+        stderr(&o).contains("broken may run `no-such-cant`, but"),
+        "{}",
+        stderr(&o)
+    );
+}
