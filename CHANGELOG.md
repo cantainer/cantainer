@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.44] - 2026-12-16
+
 ### Added
 
 - An approval policy (`--approve-if-within NAME`) may require reports: each
@@ -882,7 +884,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.43...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.44...HEAD
+[0.0.44]: https://github.com/cantainer/cantainer/compare/v0.0.43...v0.0.44
 [0.0.43]: https://github.com/cantainer/cantainer/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/cantainer/cantainer/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/cantainer/cantainer/compare/v0.0.40...v0.0.41
