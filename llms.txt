@@ -2,7 +2,7 @@
 
 > Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 
-Documentation of Cantainer 0.0.42. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
+Documentation of Cantainer 0.0.43. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
 
 
 ## Home
@@ -30,6 +30,7 @@ Documentation of Cantainer 0.0.42. The full text of every page: https://cantaine
 - [Pipes, exit codes and the terminal](https://cantainer.github.io/cantainer/latest/guides/pipelines/): Cants in shell pipelines: standard input, output and error, exit codes, signals and the terminal behave as without cant.
 - [Using cans](https://cantainer.github.io/cantainer/latest/guides/using-cans/): Pack, push, pull and run cans: executables shipped as OCI artifacts with their libraries and permissions, signed, checked and approved before they run.
 - [Scanning a can](https://cantainer.github.io/cantainer/latest/guides/scan-a-can/): Run any security scanner on a can's exact files with cant scan: the scanner is sandboxed too, and its SARIF report is kept with the can.
+- [Checking a label](https://cantainer.github.io/cantainer/latest/guides/lint-a-label/): Check a cant's label against a real run with cant lint: what the sandbox refused, and what the label grants that the run never used.
 - [CI and containers](https://cantainer.github.io/cantainer/latest/guides/ci-and-containers/): Running Cantainer in CI (GitHub Actions) and in Docker containers: installing cant, approving cans without a terminal, and enabling host allow lists.
 
 ## MCP servers
