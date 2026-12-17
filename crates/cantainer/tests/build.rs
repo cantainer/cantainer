@@ -2325,10 +2325,28 @@ fn a_darwin_can_is_built_on_linux_from_upstreams_own_files() {
     let license = f.file("LICENSE", b"MIT\n");
     let macho = cant_pack::macho::fixture::arm64_program();
     let program = f.file("darwin-tool", &macho);
-    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    let readme = f.file("README", b"read me\n");
+    // Both archives ship `share/`: on Linux its ELF files would get their libraries
+    // (`[pack] elf_roots`), a darwin build has none, so the platforms' `[pack]` differ whatever
+    // the program is (a static `cant` needs no Debian copyright files).
+    f.archive(&[
+        ("tool", Path::new(CANT)),
+        ("LICENSE", &license),
+        ("share/README", &readme),
+    ]);
     // Upstream's darwin archive keeps the program elsewhere: it goes to `build.run` in the can.
-    darwin_archive(&f, &[("macos/tool", &program), ("LICENSE", &license)]);
-    let canfile = f.canfile(&darwin_table(&f, "macos/tool"));
+    darwin_archive(
+        &f,
+        &[
+            ("macos/tool", &program),
+            ("LICENSE", &license),
+            ("share/README", &readme),
+        ],
+    );
+    let canfile = f.canfile(&format!(
+        "include = [\"share\"]\n{}",
+        darwin_table(&f, "macos/tool")
+    ));
     let canfile = canfile.to_str().expect("utf8");
 
     let o = f.cant(&["build", "--lock", canfile]);
@@ -2533,7 +2551,7 @@ fn darwin_builds_refuse_what_a_mac_wouldnt_run() {
         ],
     );
     let with = f.canfile(&format!(
-        "darwin = {{ url = \"file://{}/dist/tool_Darwin_{{arch}}.tar.gz\", run = \"macos/tool\", include = [\"tool\"] }}",
+        "darwin = {{ url = \"file://{}/dist/tool_Darwin_{{arch}}.tar.gz\", arch = {{ arm64 = \"arm64\" }}, run = \"macos/tool\", include = [\"tool\"] }}",
         f.root.display()
     ));
     let c = with.to_str().expect("utf8");
