@@ -139,8 +139,10 @@ Differences from Linux:
 - **An allowlisted cant may still look up users and groups** (`id`, `getpwuid`, which git and
   ssh call) through macOS's directory service, which can also resolve names. Its own name
   lookups fail, and its connections go only to the proxy.
-- **A program without access to its working directory can't call `getcwd`** (it needs to open
-  the directory on macOS); shells print a warning and carry on.
+- **A cant may list the names in its working directory** (not read the files in it or anything
+  below): macOS's `getcwd` opens the directory, and programs such as Node call it at start. On
+  Linux that needs a grant. From a protected directory (`~/.ssh`) it can't, and `getcwd` fails
+  there.
 - **`/bin/sh` is a stub** that runs the shell the system chose (`/private/var/select/sh`, bash
   by default): a cant that may run `sh` may run that shell too.
 - **macOS's own programs can't go into a can.** macOS starts its programs (`/usr/bin`, `/bin`,
@@ -4093,6 +4095,10 @@ macOS services included. Its limits, beyond those listed below:
   machine's loopback while the cant runs: other cants can't reach it, but an unsandboxed program
   of yours could use it, and only to reach the list's hosts. An allowlisted cant keeps
   user and group lookups (macOS's directory service, which can resolve names too).
+- **The working directory's names are visible.** macOS's `getcwd` needs to read the directory
+  (Node calls it at start), so every cant may list the names in its working directory, never
+  the files in it or anything below. On Linux that needs a grant. Not from a protected
+  directory (`~/.ssh`); started in your home directory, a cant could list its names.
 - **Cans:** a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).

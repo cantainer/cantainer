@@ -2175,8 +2175,10 @@ later; packages follow.</p>
 <li><strong>An allowlisted cant may still look up users and groups</strong> (<code>id</code>, <code>getpwuid</code>, which git and
   ssh call) through macOS's directory service, which can also resolve names. Its own name
   lookups fail, and its connections go only to the proxy.</li>
-<li><strong>A program without access to its working directory can't call <code>getcwd</code></strong> (it needs to open
-  the directory on macOS); shells print a warning and carry on.</li>
+<li><strong>A cant may list the names in its working directory</strong> (not read the files in it or anything
+  below): macOS's <code>getcwd</code> opens the directory, and programs such as Node call it at start. On
+  Linux that needs a grant. From a protected directory (<code>~/.ssh</code>) it can't, and <code>getcwd</code> fails
+  there.</li>
 <li><strong><code>/bin/sh</code> is a stub</strong> that runs the shell the system chose (<code>/private/var/select/sh</code>, bash
   by default): a cant that may run <code>sh</code> may run that shell too.</li>
 <li><strong>macOS's own programs can't go into a can.</strong> macOS starts its programs (<code>/usr/bin</code>, <code>/bin</code>,
