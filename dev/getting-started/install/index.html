@@ -2265,7 +2265,8 @@
 
 
 <h1 id="installing-cantainer">Installing Cantainer<a class="headerlink" href="#installing-cantainer" title="Permanent link">&para;</a></h1>
-<p>Cantainer runs on <strong>Linux ≥ 6.2</strong> (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The
+<p>Cantainer runs on <strong>Linux ≥ 6.2</strong> (≥ 6.7 for Landlock network rules), x86_64 or aarch64, and,
+experimentally, on <strong>macOS 14 or later on Apple silicon</strong> (npm, PyPI, the binary). The
 package is called <strong><code>cantainer</code></strong>; it installs the command <strong><code>cant</code></strong>, and <strong><code>canx</code></strong>, the same
 binary under another name for running published cans (<a href="../../canx/">canx</a>).</p>
 <table>
@@ -2348,14 +2349,15 @@ network allow lists need (<a href="#network-allow-lists-apparmor-and-docker">bel
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>brew<span class="w"> </span>upgrade<span class="w"> </span>cantainer<span class="w">                  </span><span class="c1"># update</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>brew<span class="w"> </span>uninstall<span class="w"> </span>cantainer<span class="w">                </span><span class="c1"># remove</span>
 </code></pre></div>
-<p><strong>macOS:</strong> cants need a Linux kernel, so the formula is Linux-only and <code>brew install</code> refuses on
-a Mac. Use Cantainer inside a Linux VM (<a href="https://github.com/cantainer/cantainer/blob/main/CONTRIBUTING.md#setup">CONTRIBUTING.md</a> has a Lima
-setup).</p>
+<p><strong>macOS:</strong> the formula is Linux-only for now, and <code>brew install</code> refuses on a Mac. On a Mac
+with Apple silicon, install with <a href="#npm">npm</a>, <a href="#pypi">PyPI</a> or the <a href="#static-binary">binary</a>
+(experimental, <code>cant</code> 0.0.45 and later).</p>
 <h2 id="npm">npm<a class="headerlink" href="#npm" title="Permanent link">&para;</a></h2>
-<p>For MCP clients and anyone who has Node.js (18 or newer) on Linux. npm fetches the binary;
-<code>cant install</code> then copies it onto your <code>PATH</code>, so later runs don't go through Node:</p>
+<p>For MCP clients and anyone who has Node.js (18 or newer) on Linux, or on macOS 14 or later on
+Apple silicon (experimental, <code>cant</code> 0.0.45 and later). npm fetches the binary; <code>cant install</code>
+then copies it onto your <code>PATH</code>, so later runs don't go through Node:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">     </span><span class="c1"># cant and canx in ~/.local/bin</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional: /usr/local/bin, with the AppArmor profile</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
 </code></pre></div>
 <p>An MCP client's configuration then names the command: <code>{"command": "canx", "args":
 ["server-memory"]}</code>. To update, run the first line again with <code>@cantainer/canx@latest</code>; <code>cant
@@ -2366,8 +2368,8 @@ launcher (an MCP client can do the same, with the version pinned: <code>{"comman
 ["-y", "@cantainer/canx@X.Y.Z", "server-memory"]}</code>). It costs a Node start on every run and
 keeps a Node process between the client and the server.</p>
 <p><code>@cantainer/canx</code> is a small launcher (Node built-ins only, no install scripts, no downloads)
-that starts the static binary from <code>@cantainer/canx-linux-x64</code> or <code>@cantainer/canx-linux-arm64</code>,
-which npm picks for your machine. That binary is the release's, byte for byte (checked when the
+that starts the binary from <code>@cantainer/canx-linux-x64</code>, <code>@cantainer/canx-linux-arm64</code> or
+<code>@cantainer/canx-darwin-arm64</code>, which npm picks for your machine. That binary is the release's, byte for byte (checked when the
 packages are built), published with npm provenance by the release workflow; <code>cant install</code>
 copies that file, it downloads nothing. What an npm install gives up:</p>
 <ul>
@@ -2375,17 +2377,20 @@ copies that file, it downloads nothing. What an npm install gives up:</p>
   directory only root can write may have one. <code>sudo ~/.local/bin/cant install --system</code> makes
   that copy (in <code>/usr/local/bin</code>) and loads its profile. Without it, <code>canx</code> refuses a can with
   an allow list unless you pass <code>--allow-ports-only</code>.</li>
-<li><strong>Linux only.</strong> On macOS and Windows <code>canx</code> says so and exits; run it in a Linux VM (or WSL 2).</li>
+<li><strong>Linux and macOS on Apple silicon only.</strong> On an Intel Mac and on Windows <code>canx</code> says so and
+  exits; run it in a Linux VM (or WSL 2).</li>
 <li><strong>No shell completions or man pages.</strong> <code>cant completions</code> and <code>cant man</code> write them.</li>
 <li><code>--omit=optional</code> leaves out the binary; <code>canx</code> then names the missing package.</li>
 </ul>
-<p>A cant that runs other cants (such as <code>agent-sh</code>) works either way: through the launcher, the
-binary's directory comes first on the program's <code>PATH</code>, so a nested <code>cant</code> is the binary.</p>
+<p>A cant that runs other cants (such as <code>agent-sh</code>) works either way on Linux: through the
+launcher, the binary's directory comes first on the program's <code>PATH</code>, so a nested <code>cant</code> is the
+binary. (macOS doesn't run such cants yet.)</p>
 <h2 id="pypi">PyPI<a class="headerlink" href="#pypi" title="Permanent link">&para;</a></h2>
-<p>For MCP clients and anyone who has Python (3.8 or newer) on Linux. The <code>canx</code> wheel holds the
-static binary as the <code>canx</code> command itself; <code>cant install</code> copies it onto your <code>PATH</code>:</p>
+<p>For MCP clients and anyone who has Python (3.8 or newer) on Linux, or on macOS 14 or later on
+Apple silicon (experimental, <code>cant</code> 0.0.45 and later, an arm64 Python). The <code>canx</code> wheel holds
+the binary as the <code>canx</code> command itself; <code>cant install</code> copies it onto your <code>PATH</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">               </span><span class="c1"># cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional: /usr/local/bin, with the AppArmor profile</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
 </code></pre></div>
 <p>An MCP client's configuration then names the command: <code>{"command": "canx", "args":
 ["server-memory"]}</code>. <strong>Try it without installing:</strong> <code>uvx canx server-memory</code> (or <code>pipx run canx
@@ -2397,8 +2402,9 @@ for those. Don't mix the two in one directory: <code>cant install</code> refuses
 <code>cant</code> script (it says so; <code>--force</code> replaces it).</p>
 <p>The wheels are built from the release tarballs, byte for byte, and published with PyPI
 attestations by the release workflow. The limits are npm's above: host allow lists on Ubuntu
-24.04 and later need <code>cant install --system</code>; Linux only (elsewhere pip and uv install a
-fallback that says so and exits); no shell completions or man pages (<code>cant completions</code>, <code>cant
+24.04 and later need <code>cant install --system</code>; Linux and macOS on Apple silicon only (elsewhere,
+and with a Python running under Rosetta, pip and uv install a fallback that says so and exits);
+no shell completions or man pages (<code>cant completions</code>, <code>cant
 man</code>).</p>
 <h2 id="static-binary">Static binary<a class="headerlink" href="#static-binary" title="Permanent link">&para;</a></h2>
 <p>Download <code>cant-vX.Y.Z-&lt;arch&gt;-unknown-linux-musl.tar.gz</code> from the
