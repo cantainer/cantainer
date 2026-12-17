@@ -1244,8 +1244,13 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   documented unsafe shim; MACOS.md §8), not by chaining `/usr/bin/sandbox-exec`; and a cache of
   compiled profiles is a step of this phase (12.9); **Apple silicon only, no Intel**; **minimum
   macOS 14**. Done 2026-12-16.
-- [ ] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (no `darwin-x64`:
-  Apple silicon only).
+- [x] 12.3 Then Phase 11's npm and PyPI packages gain a `darwin-arm64` package (no `darwin-x64`:
+  Apple silicon only). Done 2026-12-17, released in 0.0.45: `@cantainer/canx-darwin-arm64` (its
+  0.0.0 placeholder and trusted publishers set up by the maintainer) and a `macosx_14_0_arm64`
+  `canx` wheel, each the release's darwin binary byte for byte; `macos.yml` installs and uses
+  both (npm, npx, pip, pipx, uv); `NPM_PLATFORMS`/`PYPI_PLATFORMS` limit builds to the tarballs
+  at hand, and releases before 0.0.45 re-publish Linux only. npm showed its first staged
+  publishes for two packages before they went live by themselves.
 
 **Proposed steps after 12.2** (each planned and approved before it's built; order may change):
 - [x] 12.4 (#137, done 2026-12-16) **Launch on macOS:** `cant-launch` darwin backend. An SBPL profile generated from
