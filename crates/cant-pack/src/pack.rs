@@ -743,6 +743,27 @@ mod tests {
     }
 
     #[test]
+    fn a_darwin_cans_program_must_be_a_mach_o_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let elf = dir.path().join("linux-tool");
+        std::fs::write(&elf, b"\x7fELF and the rest").expect("write");
+        let script = dir.path().join("script");
+        std::fs::write(&script, b"#!/bin/sh\necho hi\n").expect("write");
+        for (program, why) in [
+            (&elf, "is a Linux program, not one for macOS"),
+            (
+                &script,
+                "not a Mach-O executable (a darwin can's program must be one)",
+            ),
+        ] {
+            match darwin_closure(program) {
+                Err(Error::Invalid(v)) => assert!(v[0].contains(why), "{v:?}"),
+                other => panic!("expected {why}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn programs_on_the_macos_system_volume_are_apples() {
         for p in [
             "/usr/bin/grep",
