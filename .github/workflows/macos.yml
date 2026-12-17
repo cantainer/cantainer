@@ -10,9 +10,9 @@ name: macos
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -48,3 +48,22 @@ jobs:
       - run: cargo test -p cantainer --test sandbox_macos --locked -- --nocapture
         env:
           CANT_TEST_REGISTRY: 127.0.0.1:5000
+      # What release.yml's darwin row does, so the release tarball is checked on every change and
+      # not first at a tag: a release build that links only macOS's own libraries, is signed,
+      # runs, and packs with packaging/tarball.sh (GNU tar is `gtar` on the runners).
+      - name: The release build and tarball
+        run: |
+          cargo build --release --locked -p cantainer
+          bin=target/release/cant
+          file "$bin" | grep -q 'Mach-O 64-bit executable arm64'
+          otool -L "$bin"
+          if otool -L "$bin" | tail -n +2 | awk '{print $1}' | grep -Ev '^/(usr/lib|System/Library)/'; then
+            echo "::error::cant links a library macOS doesn't have"; exit 1
+          fi
+          codesign -v "$bin"
+          "$bin" check
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "cantainer") | .version')
+          packaging/tarball.sh "$version" aarch64-apple-darwin "$bin" "$RUNNER_TEMP/dist"
+          tar -tvzf "$RUNNER_TEMP/dist/cant-v$version-aarch64-apple-darwin.tar.gz" | grep -q "/canx -> cant$"
+          d=$(mktemp -d) && tar -xzf "$RUNNER_TEMP/dist/cant-v$version-aarch64-apple-darwin.tar.gz" -C "$d"
+          "$d/cant-v$version-aarch64-apple-darwin/canx" --version | grep -qx "canx $version"

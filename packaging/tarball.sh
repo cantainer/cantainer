@@ -42,6 +42,11 @@ find "$work/$name" -type d -exec chmod 0755 {} +
 
 # Reproducible archive: fixed order, owner and timestamps.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct)}"
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+# GNU tar's options: macOS's tar is bsdtar, so GNU tar is `gtar` there (Homebrew's gnu-tar,
+# on GitHub's macOS runners).
+tar=tar
+tar --version 2>/dev/null | grep -q 'GNU tar' || tar=gtar
+command -v "$tar" >/dev/null || { echo "tarball.sh: GNU tar is needed (brew install gnu-tar)" >&2; exit 1; }
+"$tar" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
   -C "$work" -cf - "$name" | gzip -9n > "$outdir/$name.tar.gz"
 echo "$outdir/$name.tar.gz"

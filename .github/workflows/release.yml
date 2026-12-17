@@ -85,6 +85,10 @@ jobs:
             runner: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
+          # macOS on Apple silicon (Phase 12): the oldest hosted Apple silicon runner. Linked
+          # against libSystem as every macOS program is, signed ad hoc by the linker.
+          - target: aarch64-apple-darwin
+            runner: macos-15
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.target }}
@@ -98,8 +102,10 @@ jobs:
       - run: rustup show && rustup target add "$TARGET"
       # musl-gcc for the C and assembly in ring (the registry client's TLS crypto).
       - run: dev/apt-install.sh musl-tools
+        if: runner.os == 'Linux'
       - run: cargo build --release --locked -p cantainer --target "$TARGET"
       - name: Static, runs, right version
+        if: runner.os == 'Linux'
         run: |
           bin="target/$TARGET/release/cant"
           file "$bin"
@@ -107,9 +113,28 @@ jobs:
           "$bin" --version | grep -qx "cant $VERSION"
           "$bin" check || echo "::warning::this runner's kernel cannot sandbox cants"
       - name: Install programs used by the demo tests
+        if: runner.os == 'Linux'
         run: dev/apt-install.sh vim curl jq tree ripgrep
       - name: Sandbox tests against the static build
+        if: runner.os == 'Linux'
         run: cargo test --locked -p cantainer --target "$TARGET" --test sandbox
+      - name: macOS's libraries only, signed, runs, right version
+        if: runner.os == 'macOS'
+        run: |
+          bin="target/$TARGET/release/cant"
+          file "$bin"
+          file "$bin" | grep -q 'Mach-O 64-bit executable arm64'
+          # Only the system's libraries: nothing from Homebrew or the runner.
+          otool -L "$bin"
+          if otool -L "$bin" | tail -n +2 | awk '{print $1}' | grep -Ev '^/(usr/lib|System/Library)/'; then
+            echo "::error::cant links a library macOS doesn't have"; exit 1
+          fi
+          codesign -v "$bin"
+          "$bin" --version | grep -qx "cant $VERSION"
+          "$bin" check
+      - name: macOS sandbox tests
+        if: runner.os == 'macOS'
+        run: cargo test --locked -p cantainer --target "$TARGET" --test sandbox_macos
       - name: Tarball (with canx, a symlink to cant)
         run: |
           packaging/tarball.sh "$VERSION" "$TARGET" "target/$TARGET/release/cant" dist

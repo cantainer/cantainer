@@ -46,6 +46,8 @@ Security-relevant changes are listed under **Security**.
   signed arm64 code, or a Linux (ELF) file, is refused at build time. The SBOM names the
   platform (`cantainer:platform`, on every can) and, for darwin, the oldest macOS it needs.
 - `cant merge` joins a darwin build with the Linux ones (any number of platforms).
+- Releases include `cant` for macOS on Apple silicon: `cant-vX.Y.Z-aarch64-apple-darwin.tar.gz`
+  (experimental), in the signed `SHA256SUMS`; `cargo binstall cantainer` finds it on a Mac.
 
 ### Changed
 

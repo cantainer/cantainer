@@ -1263,7 +1263,11 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
 - [ ] 12.8 (#141) **CI:** cantainer's tests on a macOS arm64 runner; the cans CI builds darwin variants and
   tests them there (through `canx` too). A can with a darwin build is refused by `cant` 0.0.44
   and earlier (its platforms' `[pack]` differ): the cans CI and users need 0.0.45 first, so
-  darwin variants are published only after that release.
+  darwin variants are published only after that release. Plan approved 2026-12-17 (decisions:
+  release 0.0.45 first with a darwin binary and setup-cant on macOS; every recipe whose darwin
+  build passes; darwin reports too): Part 1 cantainer (darwin tarball in releases), Part 2
+  setup-cant on macOS runners, Part 3 the cans CI (darwin build row on Linux, test and reports
+  rows on macos-15, zot instead of Docker, osv on macOS).
 - [ ] 12.9 (#142) **Compiled-profile cache** (maintainer, 2026-12-16): `sandbox_compile_string` +
   `sandbox_apply` with compiled profiles kept in the protected store, keyed by the macOS build and
   the profile's digest; a run whose profile isn't cached compiles as usual. Measured before and

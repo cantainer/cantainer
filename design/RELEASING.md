@@ -35,7 +35,7 @@ builds and publishes everything after a maintainer approves.
 | Job | What | Notes |
 |---|---|---|
 | `verify` | tag = crate version, tag is on `main`, changelog section exists, fmt, clippy, tests, `cargo publish --dry-run` | restores main's compiled dependencies from ci.yml's `test` job (`shared-key: test`), never saves |
-| `build` | (alongside `verify`, not after it) static musl binaries for x86_64 (`ubuntu-latest`) and aarch64 (`ubuntu-24.04-arm`), checks they are static and print the right version, runs the sandbox tests against them, packs `cant-vX-TARGET.tar.gz` | `packaging/tarball.sh` |
+| `build` | (alongside `verify`, not after it) static musl binaries for x86_64 (`ubuntu-latest`) and aarch64 (`ubuntu-24.04-arm`), checks they are static and print the right version, runs the sandbox tests against them; since 0.0.45 also `aarch64-apple-darwin` on `macos-15` (only macOS's own libraries, signed ad hoc by the linker, `cant check`, the `sandbox_macos` tests; checked on every change by `macos.yml` too). Packs `cant-vX-TARGET.tar.gz` (GNU tar, `gtar` on macOS). Only the GitHub release and `cargo binstall` use the darwin tarball: every other channel names its Linux tarballs | `packaging/tarball.sh` |
 | `publish` | environment `release`, after approval | steps below, in order |
 
 `publish` steps:
