@@ -88,7 +88,8 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
 | `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it checks its own name, or finds files next to itself (for plugins alone, `beside_loader` does better: the can then runs everywhere). Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
-| `beside_loader` | no | Files of the package or archive (glob patterns as in `exclude`: `*`, `?`, `**`) that are also placed in the directory of the program's loader in the can (`lib/` or `lib64/`): `["llama-b13171/libggml-cpu-*.so"]`. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so `/proc/self/exe` is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (`cant` 0.0.36). |
+| `beside_loader` | no | Files of the package or archive (glob patterns as in `exclude`: `*`, `?`, `**`) that are also placed in the directory of the program's loader in the can (`lib/` or `lib64/`): `["llama-b13171/libggml-cpu-*.so"]`. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so `/proc/self/exe` is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (`cant` 0.0.36). A darwin build (§3.2.2) has no loader and ignores it. |
+| `darwin` | no | `[build.darwin]`: build the can for macOS on Apple silicon too (§3.2.2), with `cant build --platform darwin/arm64` on Linux (`cant` 0.0.45). |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.
@@ -133,6 +134,45 @@ What a build does with them:
 
 Not supported yet: per-architecture resources, copyleft resources (there is no field for their
 source yet, so `cant push` would refuse the can), and resources taken from an OCI registry.
+
+### 3.2.2 macOS builds: `[build.darwin]`
+
+A Canfile with a `[build.darwin]` table also builds a **darwin/arm64** can, for macOS on Apple
+silicon: `cant build --platform darwin/arm64` on any Linux machine, from upstream's own darwin
+files. macOS supplies the system libraries (libSystem, the frameworks), so a darwin can has no
+Debian packages and no loader, and nothing in it is stripped: a Mach-O file changed after it was
+signed is killed at start, so upstream's bytes and signatures are kept. Every Mach-O file the
+system would load (programs, dylibs, Python's extension modules) must be arm64 code (thin, or
+universal with an arm64 slice) and signed, and no ELF file may be in the can: `cant build`
+refuses either, naming the file, instead of making a can that fails on the Mac.
+
+For **`node`** and **`python`** the table is empty: nodejs.org and python-build-standalone build
+every version for macOS.
+
+```toml
+[build.darwin]
+```
+
+For **`binary`** it names upstream's darwin archive. Fields left out are `[build]`'s:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `url` | yes | The darwin archive, with `{version}` and `{arch}`. |
+| `arch` | no | Upstream's name for arm64: `{ arm64 = "arm64" }`. Default: `build.arch.arm64`. |
+| `checksums` | no | Upstream's checksum file for it. Default: `build.checksums`. |
+| `run` | no | Where the program is in the darwin archive. Default: `build.run`. It is placed at `build.run` in the can, so the label (its entrypoint) is the same on every platform. |
+| `include` | no | Paths of the darwin archive to ship (their libraries are `.dylib`, not `.so`). Default: `build.include`. |
+
+```toml
+[build.darwin]
+url = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Darwin_{arch}.tar.gz"
+```
+
+`cant merge` then joins the darwin build with the Linux ones into one can (every platform
+declares the same rights; each platform's `[pack]` says how its own tree was made). The label is
+the same on every platform, so a server that needs other grants on macOS than on Linux needs
+them in the one label. Added in `cant` 0.0.45; earlier versions refuse a Canfile with
+`[build.darwin]`.
 
 ### 3.3 The label: `[capabilities]`, `[args]`, `[env]`
 
@@ -223,8 +263,13 @@ Written by `cant build --lock`, which resolves the sources, downloads them, chec
 | `[lock.bundled.<arch>."<name>"]` | For the `python` runtime: what python-build-standalone built this CPython from: `cpython` (its source) and each library its modules link (from `python/PYTHON.json` in the release's full archive), with `version`, `url`, `sha256` and `license` as its `pythonbuild/downloads.json` pins them at the release's tag. The SBOM lists the libraries inside the `cpython` component; the URLs are where their sources are. |
 | `[lock.gomod.<arch>."<module>"]` | For a `binary` program built by Go with modules: each module compiled into it, from the build information it carries (what `go version -m` lists), with `version`, `sum` (its `go.sum` hash) and `license` (the SPDX expression [deps.dev](https://deps.dev) gives, when it knows one). A replaced module is its replacement. A module under a copyleft license (MPL-2.0, GPL…), or one deps.dev knows no license for, also has `source`: its zip on proxy.golang.org (`url`, `sha256`); a module built from the program's own checkout (`(devel)`, `v2.4.0+dirty`) has none, its source being the program's (`source_url`). The SBOM lists them inside the program's component, with `source-distribution` references. Locking asks deps.dev once per module; building reads only the lock. |
 
-`[lock.inputs]` also records the `base`; a lock made before system libraries were pinned has
-none, reads as stale, and must be remade.
+`[lock.inputs]` also records the `base`, and `[build.darwin]` as written; a lock made before
+system libraries were pinned has no `base`, reads as stale, and must be remade.
+
+The per-architecture tables are keyed `amd64` and `arm64` for the Linux builds and
+`"darwin/arm64"` for the darwin build (`[lock.source."darwin/arm64"]`,
+`[lock.pypi."darwin/arm64"."<name>"]`). A darwin build has no `libs` or `tools`: macOS supplies
+the system libraries, and nothing is stripped.
 
 **Checked 2026-11-29:** `npm ci` accepts a `package-lock.json` rebuilt from `[lock.npm]`, and
 installs the same tree as from npm's own lock, provided the dependency edges are kept (with only
@@ -300,6 +345,9 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
 6. Label additions: `env.set.OPENSSL_CONF = "/dev/null"` (Node reads the host's
    `/etc/ssl/openssl.cnf` at startup and exits when it's denied), `env.pass = ["HOME"]`
    (`os.homedir()` otherwise reads `/etc/passwd`, which is denied).
+7. **darwin** (§3.2.2): `bin/node` from nodejs.org's `darwin-arm64` tarball, as shipped. npm
+   still runs on this machine's Node, with `--os=darwin --cpu=arm64`, so packages with native
+   code get their macOS builds (esbuild's `@esbuild/darwin-arm64`; checked 2026-12-17).
 
 ### `binary`
 
@@ -327,6 +375,8 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
 4. The archive's license file (`LICENSE*`, `COPYING*`) is kept; if there is none, `license` is
    required.
 5. Label additions: none.
+6. **darwin** (§3.2.2): `[build.darwin]`'s archive; `run` must be a signed arm64 Mach-O
+   executable. Go programs' modules are read from it as on Linux.
 
 ### `python@<version>+<build>` (2026-11-30, `cant` 0.0.12)
 
@@ -353,6 +403,10 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
    standard library from its own path, which a can's loader hides), `env.pass = ["HOME"]`
    (`os.path.expanduser` otherwise reads `/etc/passwd`, which is denied).
 7. The SBOM names CPython, and every wheel claims exactly the files its `RECORD` lists.
+8. **darwin** (§3.2.2): python-build-standalone's `aarch64-apple-darwin` build, and wheels for
+   macOS 11 to 14 (`macosx_*_arm64` or `universal2`), so the can runs on every macOS `cant`
+   supports. pip and `compileall` run on this machine's CPython of the same release: bytecode is
+   the same on every platform of one CPython version.
 
 ## 6. What `cant build` guarantees
 
@@ -377,7 +431,10 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
   file the upstream file's digest (CycloneDX `pedigree`), so the can traces back to
   `nodejs.org`'s published checksums.
 - **The label** is the human part's `[capabilities]`, `[args]` and `[env]` plus the preset's
-  documented additions, nothing else.
+  documented additions, nothing else, and the same for every platform.
+- **darwin builds** (§3.2.2) are upstream's files byte for byte: no file is stripped or
+  re-signed, so every signature is upstream's. The SBOM names the platform
+  (`cantainer:platform`) and the oldest macOS the can needs (`cantainer:requires`).
 
 ## 7. Examples
 
@@ -454,6 +511,10 @@ pass = ["GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST", "GITHUB_TOOLSETS", "GITHU
 mcp = true
 env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
 
+# The macOS build (§3.2.2): upstream's darwin archive, otherwise as above.
+[build.darwin]
+url = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Darwin_{arch}.tar.gz"
+
 # --- generated by `cant build --lock`; do not edit below this line ---
 [lock.source.amd64]
 url = "https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_x86_64.tar.gz"
@@ -461,7 +522,22 @@ sha256 = "…"
 [lock.source.arm64]
 url = "https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_arm64.tar.gz"
 sha256 = "…"
+[lock.source."darwin/arm64"]
+url = "https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Darwin_arm64.tar.gz"
+sha256 = "…"
 ```
+
+Built for each platform and joined into one can:
+
+```sh
+cant build github-mcp-server.Canfile -o linux-arm64.can                          # on arm64 Linux
+cant build github-mcp-server.Canfile -o linux-amd64.can                          # on amd64 Linux
+cant build github-mcp-server.Canfile --platform darwin/arm64 -o darwin-arm64.can # on either
+cant merge linux-amd64.can linux-arm64.can darwin-arm64.can -o github-mcp-server.can
+```
+
+Checked 2026-12-17: built on arm64 Linux, the darwin can of 2.3.0 answers MCP `initialize` on a
+Mac, as do darwin builds of `server-memory` (node) and `mcp-server-fetch` (python).
 
 What is known (2026-11-29, from the release archive, not from running it): the archive holds
 `github-mcp-server` (a static Go executable, 28 MB on arm64), `LICENSE` (MIT) and `README.md`;

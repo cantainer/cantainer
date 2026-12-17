@@ -6,30 +6,23 @@ use std::path::Path;
 use cant_registry::fetch::Expect;
 
 use super::archive::{self, Kind};
-use super::canfile::{Lock, Pinned, Recipe};
-use super::make::{Env, Staged, check_elf, check_listed, is_license_name};
+use super::canfile::{Lock, Pinned, Recipe, is_darwin};
+use super::make::{Env, Staged, check_listed, check_program, is_license_name};
 
-/// Resolves the sources of every architecture the Canfile builds and pins them.
-pub fn lock(
-    r: &Recipe,
-    arch: &BTreeMap<String, String>,
-    checksums: Option<&str>,
-    env: &Env,
-) -> Result<Lock, String> {
-    let version = &r.canfile.version;
+/// Resolves the sources of every platform the Canfile builds and pins them.
+pub fn lock(r: &Recipe, env: &Env) -> Result<Lock, String> {
     let mut source = BTreeMap::new();
-    for a in arch.keys() {
-        let url = r.source.url_for(version, a).expect("listed");
+    for a in r.targets() {
+        let url = r.url_for(&a).expect("listed");
         let got = env.fetch(&url, &Expect::Anything)?;
-        if let Some(c) = checksums {
-            let sums_url = c.replace("{version}", version).replace("{arch}", &arch[a]);
+        if let Some(sums_url) = r.checksums_for(&a) {
             let sums = env.fetch(&sums_url, &Expect::Anything)?;
             let text =
                 std::fs::read_to_string(&sums.path).map_err(|e| format!("{sums_url}: {e}"))?;
             check_listed(&text, &url, &got.sha256).map_err(|e| format!("{sums_url}: {e}"))?;
         }
         source.insert(
-            a.clone(),
+            a,
             Pinned {
                 url,
                 sha256: got.sha256,
@@ -42,18 +35,28 @@ pub fn lock(
     })
 }
 
-/// Whether an archive member is `build.run` or under a `build.include` path: what the build
-/// unpacks besides license files, and what `--lock` reads libraries for.
-pub fn from_source(r: &Recipe, p: &str) -> bool {
-    p == r.canfile.build.run
-        || r.canfile
-            .build
-            .include
+/// Whether a member of lock key `key`'s archive is its program or under one of its `include`
+/// paths: what the build unpacks besides license files, and what `--lock` reads libraries for.
+pub fn from_source(r: &Recipe, key: &str, p: &str) -> bool {
+    p == r.run_in_source(key)
+        || r.include_for(key)
             .iter()
             .any(|i| p == i || p.starts_with(&format!("{i}/")))
 }
 
-/// Stages this architecture's build under `staged.app`.
+/// The error for a source without its program: names the field that says where it is.
+pub fn no_program(r: &Recipe, key: &str) -> String {
+    let run = r.run_in_source(key);
+    let field = if is_darwin(key) && run != r.canfile.build.run {
+        "build.darwin.run"
+    } else {
+        "build.run"
+    };
+    format!("the source has no `{run}` ({field})")
+}
+
+/// Stages lock key `arch`'s build under `staged.app`. A darwin program found elsewhere in its
+/// archive (`[build.darwin] run`) is moved to `build.run`, the path every platform's label names.
 pub fn stage(
     r: &Recipe,
     lock: &Lock,
@@ -69,15 +72,15 @@ pub fn stage(
         )
     })?;
     let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
-    let run = &r.canfile.build.run;
-    let include = &r.canfile.build.include;
+    let run = r.run_in_source(arch);
+    let include = r.include_for(arch);
     match archive::kind(&pinned.url) {
         kind @ (Kind::Tar(_) | Kind::Zip) => {
             let run_dir = Path::new(run)
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned());
             let u = archive::unpack(&got.path, kind, None, &staged.app, |p| {
-                from_source(r, p)
+                from_source(r, arch, p)
                     || (is_license_name(p) && {
                         let dir = Path::new(p)
                             .parent()
@@ -99,10 +102,23 @@ pub fn stage(
             }
         }
     }
-    let program = staged.app.join(run);
-    if !program.is_file() {
-        return Err(format!("the source has no `{run}` (build.run)"));
+    let found = staged.app.join(run);
+    if !found.is_file() {
+        return Err(no_program(r, arch));
     }
-    check_elf(&program, arch)?;
+    let program = staged.app.join(&r.canfile.build.run);
+    if found != program {
+        if program.exists() {
+            return Err(format!(
+                "`{}` (build.run) is in the darwin archive too, beside its program `{run}`",
+                r.canfile.build.run
+            ));
+        }
+        if let Some(parent) = program.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        std::fs::rename(&found, &program).map_err(|e| format!("{}: {e}", program.display()))?;
+    }
+    check_program(&program, arch)?;
     Ok(())
 }

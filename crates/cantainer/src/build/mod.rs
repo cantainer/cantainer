@@ -96,10 +96,11 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
     match &r.source {
         Source::Npm { package, version } => line("source:", &format!("npm {package}@{version}")),
         Source::Pypi { package, version } => line("source:", &format!("pypi {package}=={version}")),
-        Source::Url { arch, .. } => {
-            for a in arch.keys() {
-                if let Some(u) = r.source.url_for(&c.version, a) {
-                    line(&format!("{a}:"), &u);
+        Source::Url { .. } => {
+            for a in r.targets() {
+                if let Some(u) = r.url_for(&a) {
+                    let label = if canfile::is_darwin(&a) { "darwin" } else { &a };
+                    line(&format!("{label}:"), &u);
                 }
             }
         }

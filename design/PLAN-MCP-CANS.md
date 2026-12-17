@@ -1256,12 +1256,14 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   allow lists, `--allow-host`, `--allow-loopback`, upstream proxies; `network = false` and `true`.
 - [x] 12.6 (#139, done 2026-12-17) **Cans on macOS:** store, pull, signature and trust policy, approval prompt, `canx`,
   `inspect`, `gc`, `rm`, `scan` (the Linux-only code paths, made portable).
-- [ ] 12.7 (#140) **Darwin cans:** (`cant pack` of a Mach-O on a Mac and the `darwin/arm64` platform landed in 12.6) `darwin/arm64` in the can format (spec), `cant build` for darwin on
-  Linux (binary archives, nodejs.org and python-build-standalone runtimes, no system libraries,
-  binaries never stripped or re-signed with apple-codesign), SBOM, `cant merge` with three
-  platforms.
+- [x] 12.7 (#140, done 2026-12-17) **Darwin cans:** (`cant pack` of a Mach-O on a Mac and the `darwin/arm64` platform landed in 12.6) `darwin/arm64` in the can format (spec §2.1, §4.5), `cant build --platform darwin/arm64` on
+  Linux for Canfiles with `[build.darwin]` (binary archives, nodejs.org and python-build-standalone runtimes, no system libraries,
+  binaries never stripped or re-signed; signed arm64 Mach-O checked at build time), SBOM platform, `cant merge` with three
+  platforms (manifests equal apart from `[pack]`; decisions 2026-12-17 in ARCHITECTURE.md).
 - [ ] 12.8 (#141) **CI:** cantainer's tests on a macOS arm64 runner; the cans CI builds darwin variants and
-  tests them there (through `canx` too).
+  tests them there (through `canx` too). A can with a darwin build is refused by `cant` 0.0.44
+  and earlier (its platforms' `[pack]` differ): the cans CI and users need 0.0.45 first, so
+  darwin variants are published only after that release.
 - [ ] 12.9 (#142) **Compiled-profile cache** (maintainer, 2026-12-16): `sandbox_compile_string` +
   `sandbox_apply` with compiled profiles kept in the protected store, keyed by the macOS build and
   the profile's digest; a run whose profile isn't cached compiles as usual. Measured before and

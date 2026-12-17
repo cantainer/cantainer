@@ -60,7 +60,7 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 |---|---|
 | `cant pack CANT [-o DIR]` | Makes a can from a cant (a built-in name, or a manifest path). The output is an OCI image layout directory (`NAME.can/`). |
 | `cant run ./NAME.can ARGS...` | Installs the can into the store, if it isn't there yet, and runs it. |
-| `cant merge A.can B.can … -o DIR` | Combines builds of one can for different architectures (each made by `cant pack` on that architecture) into one can. Refused unless every build has the same name, version and manifest, so the can declares the same rights everywhere. |
+| `cant merge A.can B.can … -o DIR` | Combines builds of one can for different platforms (each made by `cant pack` or `cant build` for that platform: Linux on amd64 and arm64, macOS on Apple silicon) into one can. Refused unless every build has the same name, version and manifest (apart from `[pack]`, which says how each platform's files were gathered), so the can declares the same rights everywhere. `cant` 0.0.44 and earlier refuse a can whose platforms' `[pack]` differ. |
 | `cant push DIR HOST/NAME:TAG [--tag TAG]...` | Uploads a can to a registry. Only blobs the registry doesn't have are sent. Each `--tag` points another tag of the same repository at the same can, one request each (`ghcr.io/you/grep:3.11 --tag 3 --tag latest`). It refuses a can whose SBOM marks a package copyleft (GPL, LGPL, MPL…) without saying where its source is; `cant build` points to every such source. |
 | `cant run HOST/NAME:TAG ARGS...` | Runs a can from a registry: pulls it the first time (below), checks that your trust policy still accepts its signature and that you [approved](#approval) it, then runs it. `HOST/NAME@sha256:…` pins a digest. |
 | `canx REF ARGS...` | The same, by its reference or a short name (below). |
@@ -267,7 +267,7 @@ hash (an npm package on the official Node build, or a release archive) and the l
 |---|---|
 | `cant build --explain CANFILE` | Shows the can, its sources, the lock's state and the full label, with what the preset adds and why. Builds nothing; works on any OS. |
 | `cant build --lock CANFILE` | Downloads the sources for every architecture, checks them against upstream's checksums, resolves npm dependencies (npm runs inside a cant with network, without `~`), and rewrites the lock at the end of the Canfile. |
-| `cant build CANFILE [-o DIR]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. |
+| `cant build CANFILE [-o DIR] [--platform darwin/arm64]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. With `--platform darwin/arm64` it builds the macOS can of a Canfile with `[build.darwin]` instead, on any Linux machine, from upstream's darwin files as they are ([Canfile reference §3.2.2](../reference/canfile.md#322-macos-builds-builddarwin)). |
 
 - Builds of a Canfile committed in git are reproducible: the can's time is the Canfile's last
   commit, and the system libraries a dynamic program needs (`libc`, `libstdc++`, …) and the
@@ -277,7 +277,8 @@ hash (an npm package on the official Node build, or a release archive) and the l
 - A stale lock (the top part changed after `--lock`) is refused, with what changed.
 - `cant inspect` on a built can shows the preset that built it and what it added to the label;
   its SBOM names every npm package with its license, and the upstream digest of stripped files.
-- Build each architecture on its own machine and `cant merge` the results.
+- Build each Linux architecture on its own machine, the darwin build on either, and
+  `cant merge` the results.
 - Recipes are in [cantainer/cans](https://github.com/cantainer/cans).
 
 ## Where things live

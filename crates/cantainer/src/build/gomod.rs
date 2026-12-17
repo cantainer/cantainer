@@ -224,7 +224,7 @@ fn source(env: &Env, path: &str, version: &str) -> Result<SourceFile, String> {
 }
 
 /// What `--lock` learns about a module, once for every architecture.
-type Known = BTreeMap<(String, String), (Option<String>, Option<SourceFile>)>;
+pub(crate) type Known = BTreeMap<(String, String), (Option<String>, Option<SourceFile>)>;
 
 /// The lock's record of a Go program's modules: licenses, and for copyleft ones and those whose
 /// license deps.dev doesn't know, where their source is (design/CANS.md §8). `known` holds what was looked up for other architectures,

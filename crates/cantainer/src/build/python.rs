@@ -19,19 +19,18 @@ use cant_registry::fetch::Expect;
 use serde_json::Value;
 
 use super::archive::{self, Compression, Kind};
-use super::canfile::{
-    ARCHITECTURES, Bundled, Lock, Pinned, Recipe, SourceFile, Wheel, python_minor,
-};
+use super::canfile::{Bundled, Lock, Pinned, Recipe, SourceFile, Wheel, is_darwin, python_minor};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
 const RESOLVER: &str =
     r#""/etc/nsswitch.conf", "/etc/hosts", "/etc/resolv.conf", "/etc/host.conf", "/etc/gai.conf""#;
 
-/// python-build-standalone's name for an architecture.
+/// python-build-standalone's name for a lock key's platform.
 fn triple(arch: &str) -> Result<&'static str, String> {
     match arch {
         "amd64" => Ok("x86_64-unknown-linux-gnu"),
         "arm64" => Ok("aarch64-unknown-linux-gnu"),
+        super::canfile::DARWIN => Ok("aarch64-apple-darwin"),
         other => Err(format!("python-build-standalone has no build for {other}")),
     }
 }
@@ -53,17 +52,30 @@ pub fn tarball_url(version: &str, build: &str, arch: &str) -> Result<String, Str
     ))
 }
 
-/// pip's options to pick wheels for `arch` (glibc up to the base's 2.41), CPython `version`.
+/// The oldest macOS a darwin can's wheels may need: the oldest `cant` runs on.
+const MACOS_MAJOR: u32 = 14;
+
+/// pip's options to pick wheels for lock key `arch` (Linux: glibc up to the base's 2.41;
+/// darwin: macOS 11 to [`MACOS_MAJOR`], arm64 or universal2), CPython `version`.
 fn platform_args(arch: &str, version: &str) -> Result<Vec<String>, String> {
-    let m = machine(arch)?;
     let mut out = Vec::new();
-    for tag in ["manylinux1", "manylinux2010", "manylinux2014"] {
-        out.push("--platform".into());
-        out.push(format!("{tag}_{m}"));
-    }
-    for minor in 5..=41 {
-        out.push("--platform".into());
-        out.push(format!("manylinux_2_{minor}_{m}"));
+    if is_darwin(arch) {
+        for major in 11..=MACOS_MAJOR {
+            for m in ["arm64", "universal2"] {
+                out.push("--platform".into());
+                out.push(format!("macosx_{major}_0_{m}"));
+            }
+        }
+    } else {
+        let m = machine(arch)?;
+        for tag in ["manylinux1", "manylinux2010", "manylinux2014"] {
+            out.push("--platform".into());
+            out.push(format!("{tag}_{m}"));
+        }
+        for minor in 5..=41 {
+            out.push("--platform".into());
+            out.push(format!("manylinux_2_{minor}_{m}"));
+        }
     }
     let short = python_minor(version).replace('.', "");
     out.extend([
@@ -97,27 +109,30 @@ pub fn lock(
     let sums = env.fetch(&sums_url, &Expect::Anything)?;
     let sums = std::fs::read_to_string(&sums.path).map_err(|e| format!("{sums_url}: {e}"))?;
     let mut runtime = BTreeMap::new();
-    for a in ARCHITECTURES {
+    let targets = r.targets();
+    for a in &targets {
         let url = tarball_url(py, build, a)?;
         let got = env.fetch(&url, &Expect::Anything)?;
         check_listed(&sums, &url, &got.sha256).map_err(|e| format!("{sums_url}: {e}"))?;
         runtime.insert(
-            (*a).to_string(),
+            a.clone(),
             Pinned {
                 url,
                 sha256: got.sha256,
             },
         );
     }
-    let bundled = lock_bundled(env, &r.canfile.name, py, build, &sums)?;
+    let bundled = lock_bundled(env, &r.canfile.name, py, build, &sums, &targets)?;
     let here = cant_pack::layout::this_platform().architecture;
     let tools = tools(env, py, &runtime[&here])?;
     let staged = Staged::new(env, &r.canfile.name)?;
     let home = staged.root.join("home");
     std::fs::create_dir_all(&home).map_err(|e| format!("{}: {e}", home.display()))?;
     let mut pypi = BTreeMap::new();
-    for a in ARCHITECTURES {
-        let report = staged.root.join(format!("report-{a}.json"));
+    for a in &targets {
+        let report = staged
+            .root
+            .join(format!("report-{}.json", a.replace('/', "-")));
         let mut args: Vec<String> = vec![
             "install".into(),
             "--dry-run".into(),
@@ -140,7 +155,7 @@ pub fn lock(
         let text =
             std::fs::read_to_string(&report).map_err(|e| format!("pip wrote no report: {e}"))?;
         let json: Value = serde_json::from_str(&text).map_err(|e| format!("pip report: {e}"))?;
-        pypi.insert((*a).to_string(), wheels(&json)?);
+        pypi.insert(a.clone(), wheels(&json)?);
     }
     let fetch = |url: &str| {
         env.fetch(url, &Expect::Anything)
@@ -179,6 +194,7 @@ fn lock_bundled(
     py: &str,
     build: &str,
     sums: &str,
+    targets: &[String],
 ) -> Result<BTreeMap<String, BTreeMap<String, Bundled>>, String> {
     let downloads_url = format!(
         "https://raw.githubusercontent.com/astral-sh/python-build-standalone/{build}/pythonbuild/downloads.json"
@@ -189,11 +205,11 @@ fn lock_bundled(
         serde_json::from_str(&text).map_err(|e| format!("{downloads_url}: {e}"))?;
     let scratch = Staged::new(env, name)?;
     let mut out = BTreeMap::new();
-    for a in ARCHITECTURES {
+    for a in targets {
         let url = full_url(py, build, a)?;
         let got = env.fetch(&url, &Expect::Anything)?;
         check_listed(sums, &url, &got.sha256).map_err(|e| format!("{url}: {e}"))?;
-        let dest = scratch.root.join(format!("full-{a}"));
+        let dest = scratch.root.join(format!("full-{}", a.replace('/', "-")));
         archive::unpack(&got.path, Kind::Tar(Compression::Zstd), None, &dest, |p| {
             p == "python/PYTHON.json"
         })?;
@@ -202,7 +218,7 @@ fn lock_bundled(
             std::fs::read_to_string(&path).map_err(|e| format!("{url}: PYTHON.json: {e}"))?;
         let info: Value =
             serde_json::from_str(&text).map_err(|e| format!("{url}: PYTHON.json: {e}"))?;
-        out.insert((*a).to_string(), bundled(&info, &downloads, py)?);
+        out.insert(a.clone(), bundled(&info, &downloads, py)?);
     }
     Ok(out)
 }
@@ -563,7 +579,7 @@ fn install_wheels(
         .pypi
         .get(arch)
         .ok_or_else(|| format!("the lock has no wheels for {arch}; remake it with --lock"))?;
-    let dir = scratch.join(format!("wheels-{arch}"));
+    let dir = scratch.join(format!("wheels-{}", arch.replace('/', "-")));
     let home = scratch.join("home");
     for d in [&dir, &home, &target.to_path_buf()] {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
@@ -668,7 +684,14 @@ pub fn stage(
         &python,
         |p| runtime_wanted(p, &minor),
     )?;
-    let tools = tools(env, py, pinned)?;
+    // pip and compileall run on this machine's CPython of the same build: bytecode is the
+    // same on every platform of one CPython version, so a darwin can gets it too.
+    let here = cant_pack::layout::this_platform().architecture;
+    let host = lock
+        .runtime
+        .get(&here)
+        .ok_or_else(|| format!("the lock has no CPython for {here}; remake it with --lock"))?;
+    let tools = tools(env, py, host)?;
     let site = python.join(format!("lib/python{minor}/site-packages"));
     install_wheels(lock, py, arch, env, &tools, staged, &site)?;
 
@@ -976,6 +999,27 @@ mod tests {
              cpython-3.12.16+20261124-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
         );
         assert!(tarball_url("3.12.16", "20261124", "riscv64").is_err());
+        let darwin = super::super::canfile::DARWIN;
+        assert!(
+            tarball_url("3.12.16", "20261124", darwin)
+                .expect("darwin")
+                .ends_with(
+                    "cpython-3.12.16+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz"
+                )
+        );
+        let args = platform_args(darwin, "3.12.16").expect("darwin").join(" ");
+        for want in [
+            "--platform macosx_11_0_arm64",
+            "--platform macosx_14_0_universal2",
+            "--python-version 3.12",
+            "--abi cp312",
+        ] {
+            assert!(args.contains(want), "{want}: {args}");
+        }
+        assert!(
+            !args.contains("manylinux") && !args.contains("macosx_15"),
+            "{args}"
+        );
         let args = platform_args("amd64", "3.12.16").expect("amd64").join(" ");
         for want in [
             "--platform manylinux2014_x86_64",

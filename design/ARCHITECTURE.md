@@ -1006,6 +1006,40 @@ the macOS test registry):
   without a grant. macOS's `getcwd` opens the directory, which would let every cant list it;
   Linux cants can't.
 
+darwin cans from `cant build` (12.7, decisions by the maintainer 2026-12-17: opt in with
+`[build.darwin]`; the same rights on every platform, `[pack]` may differ):
+- Built on Linux, `cant build --platform darwin/arm64`, from upstream's darwin files: nodejs.org,
+  python-build-standalone's `aarch64-apple-darwin`, or `[build.darwin]`'s archive for `binary`.
+  No Debian packages, no loader, **nothing stripped or re-signed**: a Mach-O changed after
+  signing is killed at start, and keeping upstream's signatures avoids carrying a signer
+  (apple-codesign) in `cant`. Lock keys stay `amd64`/`arm64` for Linux (existing locks are
+  unchanged); darwin's is `"darwin/arm64"`.
+- **Checked when built, not when run:** every Mach-O the system loads must be arm64 (or
+  universal with an arm64 slice) and carry `LC_CODE_SIGNATURE`, and no ELF file may be in a
+  darwin tree (`cant_pack::macho`, a small reader, no crate). This catches a Linux wheel or
+  archive that slipped in.
+- npm runs on the build machine's Node with `--os=darwin --cpu=arm64`, so optional native
+  packages are the Mac's (esbuild's `@esbuild/darwin-arm64`, checked 2026-12-17). pip and
+  `compileall` run on the build machine's CPython of the same release: wheels are picked with
+  `--platform macosx_{11..14}_0_{arm64,universal2}` (macOS 14 is `cant`'s minimum), and
+  bytecode is the same on every platform of one CPython version.
+- `binary`: `[build.darwin] run` is where the program is in the darwin archive; it is placed at
+  `build.run`, so the entrypoint, and with it the label, is every platform's.
+- **Same rights, `[pack]` may differ** (spec §2.1): a darwin build has no Debian copyright files
+  (`/usr/share/doc` in `include`), and a binary's darwin `include` names `.dylib`s. Configs
+  with equal digests are equal; otherwise the runtime (pull, install, merge) reads each config
+  and compares them without `[pack]`, naming the first field that differs. Consequence:
+  `cant` 0.0.44 and earlier compare digests and refuse such a can ("every platform must declare
+  the same rights"), failing closed; a can only gets a darwin build once its users have 0.0.45.
+  Rejected: writing the Linux `[pack]` into the darwin config (an empty `/usr/share/doc` in the
+  darwin tree) to keep digests equal, which can't express a binary whose darwin files have
+  other names.
+- The SBOM names the platform (`cantainer:platform`) on every can, and for darwin the oldest
+  macOS (`cantainer:requires`); macOS's frameworks are the platform, not components, and the
+  build machine's package database is never asked about a darwin can's files.
+- Checked 2026-12-17: server-memory (node), github-mcp-server (Go binary) and mcp-server-fetch
+  (python), built on arm64 Linux, answer MCP `initialize` on a Mac.
+
 *Rejected (maintainer, 2026-12-16: "No vms. Not an option"):* running the Linux cans in a per-run
 micro-VM (Virtualization.framework, libkrun, Apple's Containerization). It was the earlier
 recommendation, for keeping one artifact and one security model.

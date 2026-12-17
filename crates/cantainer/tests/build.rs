@@ -2248,3 +2248,302 @@ fn an_archive_with_libraries_beside_the_program_and_plugins() {
         out(&o)
     );
 }
+
+/// A darwin release archive at `<root>/dist/tool_Darwin_arm64.tar.gz` holding `members`.
+fn darwin_archive(f: &Fixture, members: &[(&str, &Path)]) -> PathBuf {
+    let dist = f.root.join("dist");
+    std::fs::create_dir_all(&dist).expect("mkdir");
+    let path = dist.join("tool_Darwin_arm64.tar.gz");
+    let file = std::fs::File::create(&path).expect("create");
+    let gz = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+    let mut b = tar::Builder::new(gz);
+    for (name, from) in members {
+        b.append_path_with_name(from, name).expect("append");
+    }
+    b.into_inner().expect("tar").finish().expect("gz");
+    path
+}
+
+/// The Canfile's `[build]` line for a darwin archive whose program is `run`.
+fn darwin_table(f: &Fixture, run: &str) -> String {
+    format!(
+        "darwin = {{ url = \"file://{}/dist/tool_Darwin_{{arch}}.tar.gz\", arch = {{ arm64 = \"arm64\" }}, run = \"{run}\" }}",
+        f.root.display()
+    )
+}
+
+/// The config (manifest) digests of a can's platforms.
+fn configs(can: &Path) -> Vec<String> {
+    let read = |digest: &str| -> serde_json::Value {
+        let hex = digest.trim_start_matches("sha256:");
+        serde_json::from_slice(&std::fs::read(can.join("blobs/sha256").join(hex)).expect("blob"))
+            .expect("json")
+    };
+    let top: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(can.join("index.json")).expect("index"))
+            .expect("json");
+    let index = read(top["manifests"][0]["digest"].as_str().expect("digest"));
+    index["manifests"]
+        .as_array()
+        .expect("manifests")
+        .iter()
+        .map(|m| read(m["digest"].as_str().expect("d"))["config"]["digest"].to_string())
+        .collect()
+}
+
+/// The platforms a can's index lists.
+fn platforms(can: &Path) -> Vec<String> {
+    let read = |digest: &str| -> serde_json::Value {
+        let hex = digest.trim_start_matches("sha256:");
+        serde_json::from_slice(&std::fs::read(can.join("blobs/sha256").join(hex)).expect("blob"))
+            .expect("json")
+    };
+    let top: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(can.join("index.json")).expect("index"))
+            .expect("json");
+    let index = read(top["manifests"][0]["digest"].as_str().expect("digest"));
+    index["manifests"]
+        .as_array()
+        .expect("manifests")
+        .iter()
+        .map(|m| {
+            format!(
+                "{}/{}",
+                m["platform"]["os"].as_str().expect("os"),
+                m["platform"]["architecture"].as_str().expect("arch")
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_darwin_can_is_built_on_linux_from_upstreams_own_files() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"MIT\n");
+    let macho = cant_pack::macho::fixture::arm64_program();
+    let program = f.file("darwin-tool", &macho);
+    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    // Upstream's darwin archive keeps the program elsewhere: it goes to `build.run` in the can.
+    darwin_archive(&f, &[("macos/tool", &program), ("LICENSE", &license)]);
+    let canfile = f.canfile(&darwin_table(&f, "macos/tool"));
+    let canfile = canfile.to_str().expect("utf8");
+
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("source for darwin/arm64"), "{}", out(&o));
+    let text = std::fs::read_to_string(canfile).expect("read");
+    assert!(text.contains("[lock.source.\"darwin/arm64\"]"), "{text}");
+    // No system libraries or strip for darwin: macOS has its own, and nothing is stripped.
+    assert!(!text.contains("[lock.libs.\"darwin/arm64\""), "{text}");
+    assert!(!text.contains("[lock.tools.\"darwin/arm64\""), "{text}");
+    let explain = f.cant(&["build", "--explain", canfile]);
+    assert!(out(&explain).contains("darwin:"), "{}", out(&explain));
+
+    let o = f.cant(&[
+        "build",
+        canfile,
+        "--platform",
+        "darwin/arm64",
+        "-o",
+        "tool-darwin.can",
+    ]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains("for darwin/arm64") && out(&o).contains("(0 stripped)"),
+        "{}",
+        out(&o)
+    );
+    assert!(out(&o).contains("run it on a Mac"), "{}", out(&o));
+    let darwin = f.root.join("tool-darwin.can");
+    assert_eq!(platforms(&darwin), ["darwin/arm64"]);
+    let (tree, sbom) = tree_and_sbom(&darwin);
+    // Upstream's bytes, at the label's path; no loader, no Debian files.
+    let digest = cant_store::Digest::of_bytes(&macho).to_string();
+    assert!(tree.contains("\"opt/can/tool/tool\""), "{tree}");
+    assert!(tree.contains(&digest), "{tree}");
+    for absent in ["usr/share/doc", "ld-linux", "\"loader\""] {
+        assert!(!tree.contains(absent), "{absent}: {tree}");
+    }
+    assert!(
+        sbom.contains("\"cantainer:platform\"") && sbom.contains("\"darwin/arm64\""),
+        "{sbom}"
+    );
+    assert!(
+        sbom.contains("macOS 14") && !sbom.contains("pkg:deb"),
+        "{sbom}"
+    );
+
+    // The Linux build of the same Canfile, then both in one can.
+    let o = f.cant(&["build", canfile, "-o", "tool-linux.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains(&format!("for linux/{}", oci_arch())),
+        "{}",
+        out(&o)
+    );
+    let o = f.cant(&[
+        "merge",
+        "tool-linux.can",
+        "tool-darwin.can",
+        "-o",
+        "tool.can",
+    ]);
+    assert!(o.status.success(), "{}", out(&o));
+    let merged = f.root.join("tool.can");
+    assert_eq!(
+        platforms(&merged),
+        ["darwin/arm64".to_string(), format!("linux/{}", oci_arch())]
+    );
+    // Here, the merged can runs its Linux build.
+    let o = f.cant(&["run", merged.to_str().expect("utf8"), "--version"]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(
+        String::from_utf8_lossy(&o.stdout).starts_with("cant "),
+        "{}",
+        out(&o)
+    );
+
+    // Its platforms' manifests differ in `[pack]` only (the Linux build ships Debian's
+    // copyright files): a pull fetches both and installs.
+    let c = configs(&merged);
+    assert!(c.len() == 2 && c[0] != c[1], "{c:?}");
+    let Ok(registry) = std::env::var("CANT_TEST_REGISTRY") else {
+        eprintln!("SKIP: CANT_TEST_REGISTRY not set");
+        return;
+    };
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos();
+    let reference = format!("{registry}/darwin-{unique}/tool:1");
+    let o = f.cant(&["push", "-q", "tool.can", &reference]);
+    assert!(o.status.success(), "push: {}", out(&o));
+    let cfg = f.home.join(".config/cantainer");
+    std::fs::create_dir_all(&cfg).expect("mkdir");
+    std::fs::write(
+        cfg.join("policy.toml"),
+        format!("[[trust]]\nmatch = \"{registry}/*\"\nsignature = \"none\"\n"),
+    )
+    .expect("write policy");
+    let o = f.cant(&["pull", "-q", &reference]);
+    assert!(o.status.success(), "pull: {}", out(&o));
+    let o = f.cant(&["inspect", &reference]);
+    assert!(o.status.success(), "inspect: {}", out(&o));
+}
+
+#[test]
+fn darwin_builds_refuse_what_a_mac_wouldnt_run() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"MIT\n");
+    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+
+    // A Canfile without [build.darwin] doesn't build for it; unknown platforms and the other
+    // Linux architecture are refused too.
+    let canfile = f.canfile("");
+    let c = canfile.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let other = if oci_arch() == "arm64" {
+        "amd64"
+    } else {
+        "arm64"
+    };
+    for (platform, why) in [
+        ("darwin/arm64", "add [build.darwin]"),
+        (
+            "windows/arm64",
+            "cant builds linux/amd64, linux/arm64 and darwin/arm64",
+        ),
+        (
+            &format!("linux/{other}") as &str,
+            "a Linux can is built on its own architecture",
+        ),
+    ] {
+        let o = f.cant(&["build", c, "--platform", platform, "-o", "x.can"]);
+        assert!(!o.status.success(), "{platform}");
+        assert!(out(&o).contains(why), "{platform}: {}", out(&o));
+        assert!(!f.root.join("x.can").exists());
+    }
+
+    let with = f.canfile(&darwin_table(&f, "tool"));
+    let c = with.to_str().expect("utf8");
+    // An unsigned program would be killed at start on Apple silicon.
+    let unsigned = f.file(
+        "unsigned",
+        &cant_pack::macho::fixture::thin(0x0100_000c, 0x2, false),
+    );
+    darwin_archive(&f, &[("tool", &unsigned), ("LICENSE", &license)]);
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(!o.status.success());
+    assert!(out(&o).contains("unsigned Mach-O"), "{}", out(&o));
+    // A Linux program in the darwin archive.
+    darwin_archive(&f, &[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(!o.status.success());
+    assert!(out(&o).contains("is not a macOS program"), "{}", out(&o));
+    // A signed program whose archive also holds a Linux library: locks, but isn't packed.
+    let program = f.file("darwin-tool", &cant_pack::macho::fixture::arm64_program());
+    let lib = std::path::Path::new(CANT);
+    darwin_archive(
+        &f,
+        &[
+            ("tool", &program),
+            ("lib/libx.so", lib),
+            ("LICENSE", &license),
+        ],
+    );
+    let with = f.canfile(&format!(
+        "darwin = {{ url = \"file://{}/dist/tool_Darwin_{{arch}}.tar.gz\", arch = {{ arm64 = \"arm64\" }}, include = [\"lib\"] }}",
+        f.root.display()
+    ));
+    let c = with.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", c, "--platform", "darwin/arm64", "-o", "x.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("is a Linux (ELF) file in a can for macOS"),
+        "{}",
+        out(&o)
+    );
+    assert!(!f.root.join("x.can").exists());
+    // A program the darwin archive doesn't have.
+    let with = f.canfile(&darwin_table(&f, "bin/missing"));
+    let o = f.cant(&["build", "--lock", with.to_str().expect("utf8")]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("the source has no `bin/missing` (build.darwin.run)"),
+        "{}",
+        out(&o)
+    );
+    // A darwin archive with its program elsewhere and, shipped too, another file at
+    // `build.run`.
+    darwin_archive(
+        &f,
+        &[
+            ("macos/tool", &program),
+            ("tool", &program),
+            ("LICENSE", &license),
+        ],
+    );
+    let with = f.canfile(&format!(
+        "darwin = {{ url = \"file://{}/dist/tool_Darwin_{{arch}}.tar.gz\", run = \"macos/tool\", include = [\"tool\"] }}",
+        f.root.display()
+    ));
+    let c = with.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", c, "--platform", "darwin/arm64", "-o", "x.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("`tool` (build.run) is in the darwin archive too"),
+        "{}",
+        out(&o)
+    );
+}

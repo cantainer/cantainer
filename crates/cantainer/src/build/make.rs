@@ -170,6 +170,26 @@ pub fn check_elf(path: &Path, arch: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that `path` is a program for lock key `key`: a 64-bit ELF executable for a Linux
+/// architecture, or for [`canfile::DARWIN`] a Mach-O that runs on Apple silicon (arm64 code,
+/// signed: `cant build` never re-signs).
+pub fn check_program(path: &Path, key: &str) -> Result<(), String> {
+    if !canfile::is_darwin(key) {
+        return check_elf(path, key);
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match cant_pack::macho::check_file(path) {
+        Ok(cant_pack::macho::Verdict::Runs) => Ok(()),
+        Ok(_) => Err(format!(
+            "`{name}` is not a macOS program (an arm64 Mach-O executable)"
+        )),
+        Err(why) => Err(why),
+    }
+}
+
 /// Runs a tool through `cant` itself, under a manifest written for it (`body` is everything
 /// after the name and version), from `cwd`. The tool gets what the manifest grants, nothing
 /// more: this is how `cant build` runs `strip` and npm.
@@ -457,12 +477,7 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     let r = read(path)?;
     let env = Env::new(home);
     let mut lock = match (&r.runtime, &r.source) {
-        (
-            Runtime::Binary,
-            Source::Url {
-                arch, checksums, ..
-            },
-        ) => binary::lock(&r, arch, checksums.as_deref(), &env)?,
+        (Runtime::Binary, Source::Url { .. }) => binary::lock(&r, &env)?,
         (Runtime::Node { version }, Source::Npm { package, .. }) => {
             let arch = cant_pack::layout::this_platform().architecture;
             node::lock(&r, package, version, &arch, &env)?
@@ -586,7 +601,19 @@ fn lock_system(
     };
     let mut go_licenses = BTreeMap::new();
     for a in &archs {
-        let dest = scratch.root.join(format!("program-{a}"));
+        let dest = scratch
+            .root
+            .join(format!("program-{}", a.replace('/', "-")));
+        if canfile::is_darwin(a) {
+            // No system libraries to pin (macOS's own) and nothing to strip: the program is
+            // checked, and a Go program's modules recorded.
+            if !matches!(r.runtime, Runtime::Python { .. }) {
+                let program = program_for_lock(r, lock, a, env, &dest)?;
+                check_program(&program, a)?;
+                go_modules(r, lock, a, &program, env, &mut go_licenses)?;
+            }
+            continue;
+        }
         let elfs = match &r.runtime {
             // The interpreter and every native extension (CPython's and the wheels').
             Runtime::Python { version, .. } => python::lock_elfs(r, lock, version, a, env, &dest)?,
@@ -594,16 +621,7 @@ fn lock_system(
                 let elf = program_for_lock(r, lock, a, env, &dest)?;
                 // Its libraries are resolved for `a`, so it must be a program for `a`.
                 check_elf(&elf, a)?;
-                if matches!(r.runtime, Runtime::Binary) {
-                    let bytes =
-                        std::fs::read(&elf).map_err(|e| format!("{}: {e}", elf.display()))?;
-                    if let Some(info) = gomod::read(&bytes) {
-                        let modules = gomod::lock(env, &info, &mut go_licenses)?;
-                        if !modules.is_empty() {
-                            lock.gomod.insert(a.clone(), modules);
-                        }
-                    }
-                }
+                go_modules(r, lock, a, &elf, env, &mut go_licenses)?;
                 let mut elfs = vec![elf];
                 elfs.extend(included_elfs(r, &dest, a)?);
                 elfs
@@ -645,13 +663,36 @@ fn lock_system(
     Ok(())
 }
 
+/// A `binary` program's Go modules (from its build information), with their licenses, into
+/// `lock.gomod` for lock key `key`. Nothing for a program that isn't Go.
+fn go_modules(
+    r: &Recipe,
+    lock: &mut canfile::Lock,
+    key: &str,
+    program: &Path,
+    env: &Env,
+    licenses: &mut gomod::Known,
+) -> Result<(), String> {
+    if !matches!(r.runtime, Runtime::Binary) {
+        return Ok(());
+    }
+    let bytes = std::fs::read(program).map_err(|e| format!("{}: {e}", program.display()))?;
+    if let Some(info) = gomod::read(&bytes) {
+        let modules = gomod::lock(env, &info, licenses)?;
+        if !modules.is_empty() {
+            lock.gomod.insert(key.to_string(), modules);
+        }
+    }
+    Ok(())
+}
+
 /// The ELF files under `build.include`, unpacked under `dest` with the program: programs and
 /// libraries (loaded with `dlopen` too) whose libraries the can needs. Each must be built for
 /// `arch`.
 fn included_elfs(r: &Recipe, dest: &Path, arch: &str) -> Result<Vec<PathBuf>, String> {
     use std::io::Read as _;
     let mut out = Vec::new();
-    for i in &r.canfile.build.include {
+    for i in r.include_for(arch) {
         let at = dest.join(i);
         let files = if at.is_dir() {
             archive::walk(&at)?
@@ -703,7 +744,7 @@ fn program_for_lock(
         _ => {
             let pinned = &lock.source[arch];
             let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
-            let run = &r.canfile.build.run;
+            let run = r.run_in_source(arch);
             match archive::kind(&pinned.url) {
                 archive::Kind::Plain => Ok(got.path),
                 archive::Kind::Compressed(c) => {
@@ -712,10 +753,12 @@ fn program_for_lock(
                     Ok(program)
                 }
                 kind => {
-                    archive::unpack(&got.path, kind, None, dest, |p| binary::from_source(r, p))?;
+                    archive::unpack(&got.path, kind, None, dest, |p| {
+                        binary::from_source(r, arch, p)
+                    })?;
                     let program = dest.join(run);
                     if !program.is_file() {
-                        return Err(format!("the source has no `{run}` (build.run)"));
+                        return Err(binary::no_program(r, arch));
                     }
                     Ok(program)
                 }
@@ -727,12 +770,48 @@ fn program_for_lock(
 /// What [`build`] made.
 pub struct Built {
     pub packed: cant_pack::pack::Packed,
-    pub arch: String,
+    /// The platform it was built for, `linux/amd64` or `darwin/arm64`.
+    pub platform: String,
     pub stripped: usize,
 }
 
-/// `cant build`: builds the can for this machine's architecture into `out`.
-pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
+/// The lock key `cant build --platform` names: this machine's Linux architecture by default,
+/// or darwin/arm64 for a Canfile with `[build.darwin]`. Linux cans are built on their own
+/// architecture (their tools run there).
+fn target(r: &Recipe, platform: Option<&str>) -> Result<String, String> {
+    let host = cant_pack::layout::this_platform().architecture;
+    let Some(p) = platform else {
+        return Ok(host);
+    };
+    let key = canfile::key_of(p).ok_or_else(|| {
+        format!(
+            "--platform {p}: cant builds linux/amd64, linux/arm64 and {}",
+            canfile::DARWIN
+        )
+    })?;
+    if canfile::is_darwin(key) {
+        if r.canfile.build.darwin.is_none() {
+            return Err(format!(
+                "{} doesn't build for {p}: add [build.darwin] to its Canfile",
+                r.canfile.name
+            ));
+        }
+    } else if key != host {
+        return Err(format!(
+            "--platform {p}: a Linux can is built on its own architecture (this machine is \
+             linux/{host})"
+        ));
+    }
+    Ok(key.to_string())
+}
+
+/// `cant build`: builds the can for `platform` (default: this machine's) into `out`.
+pub fn build(
+    path: &Path,
+    home: &Path,
+    out: &Path,
+    platform: Option<&str>,
+) -> Result<Built, String> {
     let r = read(path)?;
     let lock = match (&r.lock_state, &r.lock) {
         (LockState::UpToDate, Some(l)) => l.clone(),
@@ -752,7 +831,8 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
             ));
         }
     };
-    let arch = cant_pack::layout::this_platform().architecture;
+    let arch = target(&r, platform)?;
+    let darwin = canfile::is_darwin(&arch);
     let env = Env::new(home);
     let staged = Staged::new(&env, &r.canfile.name)?;
     let exclude = r.canfile.build.exclude.clone();
@@ -835,125 +915,132 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     packages.extend(resource_packages(&r, &lock, &app_in_can));
     add_license(&r, &lock, &env, &staged, &own)?;
 
-    // System libraries and the strip tool: only the pinned Debian packages, never the host's.
-    let base = canfile::Base::parse(&lock.inputs.base)?;
-    let no_libs = std::collections::BTreeMap::new();
-    let sys = debian::sysroot(
-        &env,
-        lock.libs.get(&arch).unwrap_or(&no_libs),
-        &staged.root.join(".sysroot"),
-    )?;
-    let tool_pins = lock.tools.get(&arch).ok_or_else(|| {
-        format!(
-            "the lock has no pinned strip for {arch}; remake it: cant build --lock {}",
-            path.display()
-        )
-    })?;
-    let tools = debian::sysroot(&env, tool_pins, &staged.root.join(".tools"))?;
     let mut include = vec![staged.app.to_string_lossy().into_owned()];
-    let doc_dir = staged.root.join("usr/share/doc");
-    for (name, file) in &sys.copyright {
-        let to = doc_dir.join(name).join("copyright");
-        std::fs::create_dir_all(to.parent().expect("parent"))
-            .map_err(|e| format!("{}: {e}", to.display()))?;
-        std::fs::copy(file, &to).map_err(|e| format!("{}: {e}", to.display()))?;
-    }
-    if !sys.copyright.is_empty() {
-        include.push(doc_dir.to_string_lossy().into_owned());
-    }
-    let libs = lock.libs.get(&arch).unwrap_or(&no_libs);
-    let deb = |name: &str, prefix: String| {
-        let pin = &libs[name];
-        cant_pack::sbom::SourcePackage {
-            purl: format!(
-                "pkg:deb/debian/{name}@{}?arch={arch}&distro=debian-{}",
-                pin.version, base.suite
-            ),
-            name: name.to_string(),
-            version: pin.version.clone(),
-            // Debian's copyright files list licenses file by file, often as free text: the
-            // file itself is the license statement (CANS.md §8), shipped in the can.
-            license: None,
-            // Its own copyright file, or the one its documentation directory links to.
-            license_file: sys
-                .copyright
-                .contains_key(name)
-                .then_some(name)
-                .or_else(|| sys.license_in.get(name).map(String::as_str))
-                .map(|holder| format!("usr/share/doc/{holder}/copyright")),
-            embedded: Vec::new(),
-            // Its Debian source package, on the snapshot.
-            sources: pin
-                .source
-                .as_ref()
-                .and_then(|k| lock.sources.get(k))
-                .map(|s| {
-                    s.files
-                        .iter()
-                        .map(|f| cant_pack::sbom::SourceRef {
-                            url: f.url.clone(),
-                            sha256: f.sha256.clone(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            // `<name>_<version>`: Debian package names have no `_`, versions may (none do).
-            source_package: pin
-                .source
-                .as_ref()
-                .and_then(|k| k.split_once('_'))
-                .map(|(n, v)| (n.to_string(), v.to_string())),
-            prefix,
-        }
-    };
-    for (path, name) in &sys.owner {
-        packages.push(deb(name, path.clone()));
-        // A program names its loader by its unmerged path (`/lib/ld-linux-aarch64.so.1`), and
-        // the can keeps that path: claim it there too.
-        if let Some(rest) = path.strip_prefix("usr/")
-            && ["lib/", "lib64/", "bin/", "sbin/"]
-                .iter()
-                .any(|t| rest.starts_with(t))
-        {
-            packages.push(deb(name, rest.to_string()));
-        }
-    }
-    for name in sys.copyright.keys() {
-        packages.push(deb(name, format!("usr/share/doc/{name}")));
-    }
-    let mut pedigree = strip(&staged, &tools.root, &arch, &resources)?;
-    let stripped = pedigree.len();
-
-    // `[build] beside_loader`: after stripping, so each copy is its original's bytes (one
-    // blob); in the can, by the SBOM, the program's package claims the copy too.
-    let program_in_can = r
-        .manifest
-        .entrypoint
-        .path
-        .strip_prefix("$CAN")
-        .expect("a Canfile's entrypoint is in the can")
-        .trim_start_matches('/')
-        .to_string();
-    // Packed, but not in the manifest's `[pack] include`: their names differ per architecture
-    // (`lib/` or `lib64/`, the variants), and a merged can has one manifest.
+    let mut pedigree = BTreeMap::new();
     let mut beside = Vec::new();
-    for (copy, original) in
-        place_beside_loader(&r, &staged, &staged.root.join(&program_in_can), &arch)?
-    {
-        beside.push(staged.root.join(&copy));
-        // A stripped original's upstream digest, for the copy too.
-        let upstream = pedigree.get(&original).cloned();
-        pedigree.extend(upstream.map(|u| (copy.clone(), u)));
-        let owner = packages
-            .iter()
-            .filter(|p| !p.prefix.is_empty() && Path::new(&original).starts_with(&p.prefix))
-            .max_by_key(|p| p.prefix.len())
-            .cloned();
-        packages.extend(owner.map(|mut o| {
-            o.prefix = copy;
-            o
-        }));
+    let mut sysroot = None;
+    // A darwin can is upstream's files as they are: macOS has its own system libraries, and a
+    // Mach-O file changed after signing is killed at start, so nothing is stripped.
+    if !darwin {
+        // System libraries and the strip tool: only the pinned Debian packages, never the host's.
+        let base = canfile::Base::parse(&lock.inputs.base)?;
+        let no_libs = std::collections::BTreeMap::new();
+        let sys = debian::sysroot(
+            &env,
+            lock.libs.get(&arch).unwrap_or(&no_libs),
+            &staged.root.join(".sysroot"),
+        )?;
+        let tool_pins = lock.tools.get(&arch).ok_or_else(|| {
+            format!(
+                "the lock has no pinned strip for {arch}; remake it: cant build --lock {}",
+                path.display()
+            )
+        })?;
+        let tools = debian::sysroot(&env, tool_pins, &staged.root.join(".tools"))?;
+        sysroot = Some(sys.root.clone());
+        let doc_dir = staged.root.join("usr/share/doc");
+        for (name, file) in &sys.copyright {
+            let to = doc_dir.join(name).join("copyright");
+            std::fs::create_dir_all(to.parent().expect("parent"))
+                .map_err(|e| format!("{}: {e}", to.display()))?;
+            std::fs::copy(file, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+        }
+        if !sys.copyright.is_empty() {
+            include.push(doc_dir.to_string_lossy().into_owned());
+        }
+        let libs = lock.libs.get(&arch).unwrap_or(&no_libs);
+        let deb = |name: &str, prefix: String| {
+            let pin = &libs[name];
+            cant_pack::sbom::SourcePackage {
+                purl: format!(
+                    "pkg:deb/debian/{name}@{}?arch={arch}&distro=debian-{}",
+                    pin.version, base.suite
+                ),
+                name: name.to_string(),
+                version: pin.version.clone(),
+                // Debian's copyright files list licenses file by file, often as free text: the
+                // file itself is the license statement (CANS.md §8), shipped in the can.
+                license: None,
+                // Its own copyright file, or the one its documentation directory links to.
+                license_file: sys
+                    .copyright
+                    .contains_key(name)
+                    .then_some(name)
+                    .or_else(|| sys.license_in.get(name).map(String::as_str))
+                    .map(|holder| format!("usr/share/doc/{holder}/copyright")),
+                embedded: Vec::new(),
+                // Its Debian source package, on the snapshot.
+                sources: pin
+                    .source
+                    .as_ref()
+                    .and_then(|k| lock.sources.get(k))
+                    .map(|s| {
+                        s.files
+                            .iter()
+                            .map(|f| cant_pack::sbom::SourceRef {
+                                url: f.url.clone(),
+                                sha256: f.sha256.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                // `<name>_<version>`: Debian package names have no `_`, versions may (none do).
+                source_package: pin
+                    .source
+                    .as_ref()
+                    .and_then(|k| k.split_once('_'))
+                    .map(|(n, v)| (n.to_string(), v.to_string())),
+                prefix,
+            }
+        };
+        for (path, name) in &sys.owner {
+            packages.push(deb(name, path.clone()));
+            // A program names its loader by its unmerged path (`/lib/ld-linux-aarch64.so.1`), and
+            // the can keeps that path: claim it there too.
+            if let Some(rest) = path.strip_prefix("usr/")
+                && ["lib/", "lib64/", "bin/", "sbin/"]
+                    .iter()
+                    .any(|t| rest.starts_with(t))
+            {
+                packages.push(deb(name, rest.to_string()));
+            }
+        }
+        for name in sys.copyright.keys() {
+            packages.push(deb(name, format!("usr/share/doc/{name}")));
+        }
+        pedigree = strip(&staged, &tools.root, &arch, &resources)?;
+
+        // `[build] beside_loader`: after stripping, so each copy is its original's bytes (one
+        // blob); in the can, by the SBOM, the program's package claims the copy too.
+        let program_in_can = r
+            .manifest
+            .entrypoint
+            .path
+            .strip_prefix("$CAN")
+            .expect("a Canfile's entrypoint is in the can")
+            .trim_start_matches('/')
+            .to_string();
+        // Packed, but not in the manifest's `[pack] include`: their names differ per architecture
+        // (`lib/` or `lib64/`, the variants), and a merged can has one manifest.
+        for (copy, original) in
+            place_beside_loader(&r, &staged, &staged.root.join(&program_in_can), &arch)?
+        {
+            beside.push(staged.root.join(&copy));
+            // A stripped original's upstream digest, for the copy too.
+            let upstream = pedigree.get(&original).cloned();
+            pedigree.extend(upstream.map(|u| (copy.clone(), u)));
+            let owner = packages
+                .iter()
+                .filter(|p| !p.prefix.is_empty() && Path::new(&original).starts_with(&p.prefix))
+                .max_by_key(|p| p.prefix.len())
+                .cloned();
+            packages.extend(owner.map(|mut o| {
+                o.prefix = copy;
+                o
+            }));
+        }
     }
+    let stripped = pedigree.len();
 
     // The pack manifest: the can's label, with the program at its staged path.
     let mut m = r.manifest.clone();
@@ -967,6 +1054,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     // Native extensions need their libraries in the can too, not only the interpreter's; so
     // do a binary's included programs and libraries (`dlopen`ed plugins among them).
     let elf_roots = match r.runtime {
+        _ if darwin => Vec::new(),
         Runtime::Python { .. } => vec![staged.app.to_string_lossy().into_owned()],
         Runtime::Binary => r
             .canfile
@@ -1013,8 +1101,9 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
         annotations,
         packages,
         pedigree,
-        sysroot: Some(sys.root.clone()),
+        sysroot,
         extra: beside,
+        platform: Some(canfile::platform_of(&arch)),
     };
     let mut packed = cant_pack::pack::pack_with(&m, home, out, &opts).map_err(|e| {
         let _ = std::fs::remove_dir_all(out);
@@ -1023,7 +1112,7 @@ pub fn build(path: &Path, home: &Path, out: &Path) -> Result<Built, String> {
     packed.notes.extend(staged.notes.borrow().iter().cloned());
     Ok(Built {
         packed,
-        arch,
+        platform: canfile::platform_name(&arch),
         stripped,
     })
 }

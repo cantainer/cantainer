@@ -38,6 +38,21 @@ Security-relevant changes are listed under **Security**.
   terminal, `cant run REF`, `canx`, `cant inspect`, `cant scan`, `cant rm` and `cant gc` work
   on a Mac. The store clones files on APFS.
 - `cant pull` of a can without a build for this machine names the builds it has.
+- **darwin cans from `cant build`** (experimental): a Canfile with `[build.darwin]` also builds
+  a `darwin/arm64` can, on any Linux machine: `cant build --platform darwin/arm64`. Node from
+  nodejs.org's darwin build (npm picks the Mac's native packages), CPython from
+  python-build-standalone with macOS wheels, or upstream's darwin archive for `binary`. Nothing is
+  stripped or re-signed: upstream's bytes and signatures are kept, and a Mach-O file that isn't
+  signed arm64 code, or a Linux (ELF) file, is refused at build time. The SBOM names the
+  platform (`cantainer:platform`, on every can) and, for darwin, the oldest macOS it needs.
+- `cant merge` joins a darwin build with the Linux ones (any number of platforms).
+
+### Changed
+
+- Every platform of a can must declare the same rights, as before, but their manifests may now
+  differ in `[pack]`, which says how each platform's files were gathered (spec §2.1): a darwin
+  build has no Debian copyright files. `cant` 0.0.44 and earlier refuse such a can ("every
+  platform must declare the same rights"); cans built only for Linux are unchanged.
 
 ### Fixed
 

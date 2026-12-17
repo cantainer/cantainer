@@ -30,13 +30,19 @@ image manifest per platform.
 
 - `artifactType` MUST be `application/vnd.cantainer.can.v1`.
 - Each entry in `manifests` MUST have `platform.os` and `platform.architecture`
-  (`linux/amd64` and `linux/arm64` at the time of writing; GOARCH names as in the OCI spec).
-  A runtime MUST select the entry matching its own platform and MUST refuse a can that has none.
-- **Every platform carries the same manifest.** The `config` of every entry's image manifest
-  MUST have the same digest, so what a can may do doesn't depend on the machine it runs on. A
-  runtime MUST check this before running any platform's build (fetching every entry's image
-  manifest is enough; their blobs are not needed) and MUST refuse a can that breaks it. Builds
-  for different platforms are otherwise independent: their trees, files and SBOMs differ.
+  (`linux/amd64`, `linux/arm64` and `darwin/arm64` at the time of writing; GOOS and GOARCH
+  names as in the OCI spec, so macOS is `darwin`). A runtime MUST select the entry matching its
+  own platform and MUST refuse a can that has none.
+- **Every platform carries the same manifest, apart from `[pack]`.** The configs of every
+  entry's image manifest MUST be equal once their `[pack]` tables (§3.1) are removed, so what a
+  can may do doesn't depend on the machine it runs on. `[pack]` records how each platform's
+  tree was assembled, which differs between platforms (a Linux build ships Debian's copyright
+  files, a darwin build has none). Configs with the same digest are equal; otherwise a runtime
+  fetches each config and compares them. A runtime MUST check this before running any
+  platform's build (every entry's image manifest and, where digests differ, its config; no
+  other blobs) and MUST refuse a can that breaks it. Builds for different platforms are
+  otherwise independent: their trees, files and SBOMs differ. (Cantainer before 0.0.45
+  requires the same config digest, and refuses a can whose platforms' `[pack]` tables differ.)
 - A can for a single platform MAY be published as a bare image manifest.
 
 ### 2.2 Image manifest (per platform)
@@ -135,7 +141,8 @@ offer = "https://example.com/acme/git-can/sources"
 ```
 
 `include` paths are absolute paths on the packing machine; each appears at the same path inside
-the can's root.
+the can's root. `[pack]` describes one platform's build: its paths and `elf_roots` may differ
+between the platforms of a can (§2.1).
 
 ## 4. The tree
 
@@ -178,7 +185,8 @@ A runtime MUST reject the whole can if any of these is violated:
 - `digest` is the SHA-256 of the file contents, and `size` its length. A runtime MUST verify
   both when it stores the file.
 - Paths that differ only in case or Unicode normalization are allowed, and a runtime on a
-  filesystem that cannot hold both MUST refuse the can.
+  filesystem that cannot hold both MUST refuse the can (macOS's default APFS volumes fold
+  case: a darwin build SHOULD avoid such paths).
 
 ### 4.2 `entrypoint`
 
@@ -186,7 +194,8 @@ A runtime MUST reject the whole can if any of these is violated:
 - For a dynamically linked program, `loader` names the ELF interpreter's `file` entry (the
   bundled `ld-linux`), and `library_path` lists directories (`dir` entries) searched for
   shared libraries, in order. The runtime runs the program through the bundled loader and
-  never through the host's. For a static program both are omitted.
+  never through the host's. For a static program both are omitted. A darwin build (§4.5) has
+  neither.
 - All paths in `entrypoint` are relative to the root, like tree paths.
 
 ### 4.3 Bundles
@@ -202,8 +211,8 @@ file's `digest` after extraction.
 package as listed in the SBOM), containing that package's small files in byte-wise ascending
 order of their path *relative to the package root*, so that the same package version produces
 the same bundle, with the same digest, in every can. Files that belong to no package MAY be
-grouped by directory in the same way. ELF files and anything over 64 KiB SHOULD stay individual
-blobs so that they deduplicate across cans. A packer SHOULD use bundles only for trees with many
+grouped by directory in the same way. ELF and Mach-O files and anything over 64 KiB SHOULD stay
+individual blobs so that they deduplicate across cans. A packer SHOULD use bundles only for trees with many
 small files (`node_modules`, `site-packages`).
 
 The order is by path *relative to the package root* so that a package installed at different
@@ -221,6 +230,22 @@ uses hard links into a content-addressed store) at a location it chooses, and `$
 manifest stands for that location. Programs find their own files with `$ORIGIN`-relative
 library paths and relative layouts, because the root mirrors the packing machine's directory
 structure for every packed path.
+
+### 4.5 Darwin platforms
+
+A `darwin` build runs on macOS with the system's own libraries (libSystem and the frameworks in
+the dyld shared cache), as a Linux build runs on the host's kernel:
+
+- Its programs and libraries are Mach-O files with arm64 code (thin, or universal with an
+  arm64 slice). Each file of a type the system loads (executables, dylibs, bundles) MUST carry
+  a code signature: Apple silicon kills unsigned code at start. A packer SHOULD keep upstream's
+  bytes and signatures; changing a signed file (stripping it) breaks its signature.
+- It holds no ELF files, no ELF interpreter and no `library_path` (§4.2): the entrypoint is run
+  directly.
+- The tree holds no files from the macOS system volume (`/System`, `/bin`, `/sbin`, `/usr` but
+  `/usr/local`): macOS runs its own programs only from where they're installed.
+- The macOS version a build needs is the oldest its files support; the reference builder
+  picks wheels and runtimes for macOS 14 and records it in the SBOM (§6).
 
 ## 5. Reading a can safely
 
@@ -260,6 +285,11 @@ LGPL, AGPL, MPL, EPL, EUPL, CDDL, OSL, CPL, MS-RL, CC-BY-SA, Sleepycat) carries 
 package it was built from in `cantainer:source-package` and `cantainer:source-version`
 (`libc6` comes from `glibc`): vulnerability databases such as OSV list Debian advisories by
 source package.
+
+The document's `metadata.properties` name the platform the build is for in `cantainer:platform`
+(`linux/amd64`, `darwin/arm64`). A darwin build's SBOM has no component for macOS itself, which
+is the platform rather than part of the can; `cantainer:requires` names the oldest macOS it
+needs (`macOS 14`).
 
 ## 7. Signatures
 

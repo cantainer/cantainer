@@ -16,7 +16,7 @@ use crate::layout::{
     ImageIndex, ImageManifest, MANIFEST_MEDIA_TYPE, REF_ANNOTATION, SBOM_MEDIA_TYPE,
 };
 use crate::tree::{self, Entry, Entrypoint, Kind, Limits, Tree};
-use crate::{Error, glob, sbom, timestamp};
+use crate::{Error, glob, macho, sbom, timestamp};
 
 /// Most files walked in one `include` tree, so a typo like `include = ["/"]` stops early.
 const MAX_INCLUDED: usize = 50_000;
@@ -62,6 +62,9 @@ pub struct PackOptions {
     /// names may differ per architecture (`cant build`'s `beside_loader` copies), and every
     /// platform of a can must have the same manifest (`cant merge`).
     pub extra: Vec<PathBuf>,
+    /// The platform the can is for; default: this machine's. `cant build` makes darwin cans on
+    /// Linux: a darwin can's files are upstream's own, with no closure to resolve.
+    pub platform: Option<layout::Platform>,
 }
 
 /// One file of the can and where it comes from.
@@ -103,6 +106,8 @@ struct Files {
     stage_root: Option<PathBuf>,
     /// Canonical, if set (see [`PackOptions::sysroot`]).
     sysroot: Option<PathBuf>,
+    /// The can is for macOS (Mach-O programs, no closure).
+    darwin: bool,
 }
 
 impl Files {
@@ -190,35 +195,27 @@ impl Files {
         Ok(resolved)
     }
 
-    /// macOS: a Mach-O program is its own closure. Its libraries are macOS's own (the dyld
-    /// shared cache), as the kernel is on Linux: nothing to bundle, no loader. Anything else
-    /// isn't a program a darwin can can start.
-    #[cfg(target_os = "macos")]
+    /// The program's or a library's closure, for the can's platform.
     fn closure(&mut self, program: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
-        if part_of_macos(program) {
-            return Err(Error::Invalid(vec![format!(
-                "{} is part of macOS, which runs its own programs only from where they're \
-                 installed (launch constraints): a can of it would be killed at start. Pack a \
-                 program you built or installed yourself",
-                program.display()
-            )]));
-        }
-        match executable_kind(program) {
-            Some(Executable::MachO) => Ok(None),
-            Some(Executable::Elf) => Err(Error::Invalid(vec![format!(
-                "{} is a Linux program: pack Linux cans on Linux",
-                program.display()
-            )])),
-            None => Err(Error::Invalid(vec![format!(
-                "{}: not a Mach-O executable (a can's program must be one on macOS)",
-                program.display()
-            )])),
+        if self.darwin {
+            darwin_closure(program).map(|()| None)
+        } else {
+            self.linux_closure(program)
         }
     }
 
-    /// The program's or a library's closure.
+    /// A darwin can's program on a machine that isn't Linux: no ELF resolver here.
+    #[cfg(not(target_os = "linux"))]
+    fn linux_closure(&mut self, program: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
+        Err(Error::Invalid(vec![format!(
+            "{}: Linux cans are packed on Linux",
+            program.display()
+        )]))
+    }
+
+    /// The program's or a library's ELF closure.
     #[cfg(target_os = "linux")]
-    fn closure(&mut self, elf: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
+    fn linux_closure(&mut self, elf: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
         let r = match &self.sysroot {
             Some(root) => cant_launch::resolve_libraries_in(elf, root, self.stage_root.as_deref()),
             None => cant_launch::resolve_libraries(elf),
@@ -295,7 +292,7 @@ impl Files {
         *budget -= 1;
         let executable = meta.permissions().mode() & 0o111 != 0;
         self.add(path, path, if executable { "0755" } else { "0644" })?;
-        if elf_roots.iter().any(|r| path.starts_with(r)) && is_elf(path) {
+        if !self.darwin && elf_roots.iter().any(|r| path.starts_with(r)) && is_elf(path) {
             // Best effort: helpers with missing libraries are noted, not fatal.
             if let Err(e) = self.closure(path) {
                 self.notes.push(e.to_string());
@@ -398,15 +395,48 @@ fn bundle_files(
 
 /// Whether `path` (canonical) is on macOS's sealed system volume, where every program is
 /// Apple's own: `/System`, `/bin`, `/sbin` and `/usr` but `/usr/local`.
-#[cfg_attr(
-    not(any(target_os = "macos", test)),
-    expect(dead_code, reason = "macOS only")
-)]
 fn part_of_macos(path: &Path) -> bool {
     ["/System", "/bin", "/sbin", "/usr"]
         .iter()
         .any(|d| path.starts_with(d))
         && !path.starts_with("/usr/local")
+}
+
+/// A darwin can's program is its own closure: its libraries are macOS's own (the dyld shared
+/// cache), as the kernel is on Linux, so there is nothing to bundle and no loader. It must be a
+/// Mach-O file that runs on Apple silicon ([`macho::check_file`]).
+fn darwin_closure(program: &Path) -> Result<(), Error> {
+    if cfg!(target_os = "macos") && part_of_macos(program) {
+        return Err(Error::Invalid(vec![format!(
+            "{} is part of macOS, which runs its own programs only from where they're \
+             installed (launch constraints): a can of it would be killed at start. Pack a \
+             program you built or installed yourself",
+            program.display()
+        )]));
+    }
+    match executable_kind(program) {
+        Some(Executable::MachO) => darwin_file(program).map(|_| ()),
+        Some(Executable::Elf) => Err(Error::Invalid(vec![format!(
+            "{} is a Linux program, not one for macOS",
+            program.display()
+        )])),
+        None => Err(Error::Invalid(vec![format!(
+            "{}: not a Mach-O executable (a darwin can's program must be one)",
+            program.display()
+        )])),
+    }
+}
+
+/// One file of a darwin can: an ELF file has no business there, and Mach-O code must run on
+/// Apple silicon (arm64, signed).
+fn darwin_file(path: &Path) -> Result<macho::Verdict, Error> {
+    if is_elf(path) {
+        return Err(Error::Invalid(vec![format!(
+            "{} is a Linux (ELF) file in a can for macOS",
+            path.display()
+        )]));
+    }
+    macho::check_file(path).map_err(|why| Error::Invalid(vec![why]))
 }
 
 /// The kind of executable a file is, from its first bytes.
@@ -460,6 +490,8 @@ pub fn pack_with(
     let (program, canonical) = cant_policy::resolve_entrypoint(manifest, home, None)
         .map_err(|e| Error::Invalid(vec![e.to_string()]))?;
     let pack = manifest.pack.clone().unwrap_or_default();
+    let platform = opts.platform.clone().unwrap_or_else(layout::this_platform);
+    let darwin = platform.os == "darwin";
     let mut files = Files {
         map: BTreeMap::new(),
         exclude: pack.exclude.clone(),
@@ -469,6 +501,7 @@ pub fn pack_with(
             Some(s) => Some(std::fs::canonicalize(s).map_err(crate::io(s))?),
             None => None,
         },
+        darwin,
     };
     files.add(&program, &canonical, "0755")?;
     let program_rel = files.rel(&program)?;
@@ -486,6 +519,13 @@ pub fn pack_with(
     for root in &elf_roots {
         if !pack.include.iter().any(|i| root.starts_with(i)) {
             files.include(root, &elf_roots, &mut budget)?;
+        }
+    }
+
+    // A darwin can holds no Linux files, and all its code runs on Apple silicon.
+    if darwin {
+        for src in files.map.values() {
+            darwin_file(&src.host)?;
         }
     }
 
@@ -612,7 +652,8 @@ pub fn pack_with(
             digest: d,
         })
         .collect();
-    let sbom = sbom::build_with(
+    let sbom = sbom::build_for(
+        &platform,
         &manifest.name,
         &manifest.version,
         &shipped_refs,
@@ -654,7 +695,7 @@ pub fn pack_with(
         annotations,
     };
     let mut manifest_desc = writer.put_json(MANIFEST_MEDIA_TYPE, &image)?;
-    manifest_desc.platform = Some(layout::this_platform());
+    manifest_desc.platform = Some(platform);
     manifest_desc.artifact_type = Some(ARTIFACT_TYPE.into());
     let manifest_digest = manifest_desc.digest.clone();
     let index = ImageIndex {
@@ -728,6 +769,7 @@ mod tests {
             notes: Vec::new(),
             stage_root,
             sysroot,
+            darwin: false,
         }
     }
 

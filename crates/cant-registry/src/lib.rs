@@ -682,7 +682,32 @@ fn pull_into(
             }
             platform_manifests.push((m.digest.clone(), bytes));
         }
-        cant_pack::layout::same_config(&configs).map_err(|e| msg(format!("{reference}: {e}")))?;
+        // Equal configs settle it; configs that differ (a darwin build's `[pack]`) are fetched,
+        // kept for the install to compare again, and must declare the same rights.
+        let mut config_blobs = Vec::new();
+        if configs.iter().any(|c| *c != configs[0]) {
+            for digest in &configs {
+                let d: Digest = digest
+                    .parse()
+                    .map_err(|_| msg(format!("bad digest {digest}")))?;
+                let bytes = retry("a platform's manifest", report, || async {
+                    let mut bytes = Vec::new();
+                    client
+                        .pull_blob(reference, digest.as_str(), &mut bytes)
+                        .await?;
+                    Ok(bytes)
+                })
+                .await?;
+                if Digest::of_bytes(&bytes) != d {
+                    return Err(msg(format!(
+                        "{reference}: a manifest doesn't match its digest"
+                    )));
+                }
+                config_blobs.push((d, bytes));
+            }
+            let bytes: Vec<Vec<u8>> = config_blobs.iter().map(|(_, b)| b.clone()).collect();
+            cant_pack::layout::same_rights(&bytes).map_err(|e| msg(format!("{reference}: {e}")))?;
+        }
         let manifest_bytes = manifest_bytes.expect("this platform's manifest is in the index");
         let manifest: ImageManifest = json(&manifest_bytes, "manifest")?;
         let hex = |d: &str| d.trim_start_matches("sha256:").to_string();
@@ -698,6 +723,9 @@ fn pull_into(
         write(&blobs.join(hex(&top_digest)), &top_bytes)?;
         for (digest, bytes) in &platform_manifests {
             write(&blobs.join(hex(digest)), bytes)?;
+        }
+        for (digest, bytes) in &config_blobs {
+            write(&blobs.join(digest.hex()), bytes)?;
         }
 
         // The tree first: it says which files each bundle holds, so a bundle whose files are all

@@ -40,12 +40,13 @@ What works so far:
 - cans: `cant pack` of a program you built or installed yourself (a Mach-O; macOS's own
   programs can't be packed, see below), `cant push` and `cant pull` with signatures checked
   against your trust policy, approval on the terminal, `cant run REF`, `canx`, `cant inspect`,
-  `cant scan`, `cant rm` and `cant gc`. A can holds a build for each system: public cans have
-  Linux builds only for now, so on a Mac they say "has no build for darwin/arm64";
+  `cant scan`, `cant rm` and `cant gc`. A can holds a build for each system: darwin builds are
+  made by `cant build --platform darwin/arm64` on Linux, and public cans that have none yet say
+  "has no build for darwin/arm64" on a Mac;
 - `cant check`.
 
 Not yet on macOS, each refused with a clear message: cants that may write the project directory
-(git, cargo, agent-sh), `cant lint` and `cant build`.
+(git, cargo, agent-sh), `cant lint` and `cant build` (which builds darwin cans on Linux).
 
 Differences from Linux:
 

@@ -325,9 +325,37 @@ pub fn build_with(
     known: &[SourcePackage],
     pedigree: &BTreeMap<String, String>,
 ) -> Value {
+    build_for(
+        &crate::layout::this_platform(),
+        name,
+        version,
+        files,
+        timestamp,
+        known,
+        pedigree,
+    )
+}
+
+/// [`build_with`] for a can of `platform`. Its metadata names the platform; a darwin can's
+/// files are never looked up in this machine's package database (they aren't this machine's),
+/// and macOS itself is the platform the can needs, not a package in it.
+pub fn build_for(
+    platform: &crate::layout::Platform,
+    name: &str,
+    version: &str,
+    files: &[Shipped<'_>],
+    timestamp: &str,
+    known: &[SourcePackage],
+    pedigree: &BTreeMap<String, String>,
+) -> Value {
+    let darwin = platform.os == "darwin";
     let distro = os_release();
     let hosts: Vec<&std::path::Path> = files.iter().map(|f| f.host).collect();
-    let owners = owners(&hosts);
+    let owners = if darwin {
+        BTreeMap::new()
+    } else {
+        owners(&hosts)
+    };
     let mut packages: BTreeMap<String, Value> = BTreeMap::new();
     let mut components: Vec<Value> = Vec::new();
     for f in files {
@@ -377,6 +405,13 @@ pub fn build_with(
     }
     let mut all: Vec<Value> = packages.into_values().collect();
     all.extend(components);
+    let mut properties = vec![json!({
+        "name": "cantainer:platform",
+        "value": format!("{}/{}", platform.os, platform.architecture),
+    })];
+    if darwin {
+        properties.push(json!({ "name": "cantainer:requires", "value": "macOS 14" }));
+    }
     json!({
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
@@ -385,6 +420,7 @@ pub fn build_with(
             "timestamp": timestamp,
             "tools": { "components": [{ "type": "application", "name": "cant", "version": env!("CARGO_PKG_VERSION") }] },
             "component": { "type": "application", "bom-ref": "can", "name": name, "version": version },
+            "properties": properties,
         },
         "components": all,
     })

@@ -117,11 +117,15 @@ enum Command {
         /// Where to write the can (default: ./NAME.can)
         #[arg(short = 'o', long = "output", conflicts_with_all = ["lock", "explain"])]
         output: Option<PathBuf>,
+        /// The platform to build for: this machine's Linux architecture (the default), or
+        /// darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin]
+        #[arg(long, value_name = "OS/ARCH", conflicts_with_all = ["lock", "explain"])]
+        platform: Option<String>,
     },
-    /// Merge builds of one can for different platforms (from `cant pack` on each) into one
-    /// multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build
-    /// must have the same name, version and manifest, so the can declares the same rights on
-    /// every platform
+    /// Merge builds of one can for different platforms (from `cant pack` or `cant build` for
+    /// each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o
+    /// grep.can`. Every build must have the same name, version and manifest (apart from
+    /// `[pack]`), so the can declares the same rights on every platform
     Merge {
         /// The cans to merge (layout directories), at least two
         #[arg(required = true, num_args = 2..)]
@@ -604,7 +608,15 @@ fn main() -> ExitCode {
             lock,
             explain,
             output,
-        } => build_can(&canfile, lock, explain, output, &mut out),
+            platform,
+        } => build_can(
+            &canfile,
+            lock,
+            explain,
+            output,
+            platform.as_deref(),
+            &mut out,
+        ),
         Command::Merge { cans, output } => merge(&cans, &output, &mut out),
         Command::Push {
             can,
@@ -2942,6 +2954,7 @@ fn build_can(
     lock: bool,
     explain: bool,
     output: Option<PathBuf>,
+    platform: Option<&str>,
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
     let recipe = build::read(canfile).map_err(Failure::new)?;
@@ -2949,7 +2962,7 @@ fn build_can(
         out.push_str(&build::explain(canfile, &recipe));
         return Ok(ExitCode::SUCCESS);
     }
-    build_or_lock(canfile, &recipe, lock, output, out)
+    build_or_lock(canfile, &recipe, lock, output, platform, out)
 }
 
 #[cfg(target_os = "linux")]
@@ -2958,6 +2971,7 @@ fn build_or_lock(
     recipe: &build::canfile::Recipe,
     lock: bool,
     output: Option<PathBuf>,
+    platform: Option<&str>,
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
     let home = canonical_home()?;
@@ -2974,14 +2988,14 @@ fn build_or_lock(
             output.display()
         )));
     }
-    let built = build::build(canfile, &home, &output)
+    let built = build::build(canfile, &home, &output, platform)
         .map_err(|e| Failure::new(format!("can't build {}: {e}", recipe.canfile.name)))?;
     outln!(
         out,
-        "built {} {} for linux/{} into {}: {} files ({} stripped), {:.1} MB ({:.1} MB compressed), manifest {}",
+        "built {} {} for {} into {}: {} files ({} stripped), {:.1} MB ({:.1} MB compressed), manifest {}",
         recipe.canfile.name,
         recipe.canfile.version,
-        built.arch,
+        built.platform,
         output.display(),
         built.packed.files,
         built.stripped,
@@ -2992,7 +3006,15 @@ fn build_or_lock(
     for note in &built.packed.notes {
         outln!(out, "note: {note}");
     }
-    outln!(out, "run it with: cant run {} ARGS...", output.display());
+    if built.platform.starts_with("darwin/") {
+        outln!(
+            out,
+            "run it on a Mac with: cant run {} ARGS..., or join it with the Linux builds: cant merge",
+            output.display()
+        );
+    } else {
+        outln!(out, "run it with: cant run {} ARGS...", output.display());
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -3002,6 +3024,7 @@ fn build_or_lock(
     _recipe: &build::canfile::Recipe,
     _lock: bool,
     _output: Option<PathBuf>,
+    _platform: Option<&str>,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
     Err(Failure::new(

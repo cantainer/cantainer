@@ -442,7 +442,11 @@ impl Reader {
                     let doc: ImageManifest = Self::parse(&self.read_doc(m)?, "manifest")?;
                     configs.push(doc.config.digest);
                 }
-                same_config(&configs)?;
+                same_config(&configs, |i| {
+                    let doc: ImageManifest =
+                        Self::parse(&self.read_doc(&index.manifests[i])?, "manifest")?;
+                    self.read_doc(&doc.config)
+                })?;
                 index
                     .manifests
                     .into_iter()
@@ -550,16 +554,54 @@ impl Reader {
 }
 
 /// Refuses a can whose platforms carry different manifests (configs), so what a can may do
-/// can't depend on the machine it runs on (spec §2.1).
-pub fn same_config(config_digests: &[String]) -> Result<(), Error> {
+/// can't depend on the machine it runs on (spec §2.1). Equal digests settle it; otherwise `read`
+/// gives each config's bytes (by position) and they're compared by [`same_rights`].
+pub fn same_config(
+    config_digests: &[String],
+    read: impl FnMut(usize) -> Result<Vec<u8>, Error>,
+) -> Result<(), Error> {
     match config_digests.split_first() {
-        Some((first, rest)) if rest.iter().any(|d| d != first) => Err(Error::Invalid(vec![
-            "the can's platforms carry different manifests; every platform must declare the \
-             same rights"
-                .into(),
-        ])),
+        Some((first, rest)) if rest.iter().any(|d| d != first) => {
+            let configs = (0..config_digests.len())
+                .map(read)
+                .collect::<Result<Vec<_>, _>>()?;
+            same_rights(&configs)
+        }
         _ => Ok(()),
     }
+}
+
+/// Compares the platforms' manifests apart from `[pack]`, which says how each platform's tree
+/// was assembled (a darwin build has no Debian copyright files, its libraries have other names)
+/// rather than what the can may do (spec §2.1). Names the first top-level field that differs.
+pub fn same_rights(configs: &[Vec<u8>]) -> Result<(), Error> {
+    let rights = |bytes: &[u8]| -> Result<toml::Table, Error> {
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| Error::Invalid(vec!["a platform's manifest is not UTF-8".into()]))?;
+        let mut table: toml::Table = text
+            .parse()
+            .map_err(|e| Error::Invalid(vec![format!("a platform's manifest: {e}")]))?;
+        table.remove("pack");
+        Ok(table)
+    };
+    let Some((first, rest)) = configs.split_first() else {
+        return Ok(());
+    };
+    let first = rights(first)?;
+    for other in rest {
+        let other = rights(other)?;
+        let differs = first
+            .keys()
+            .chain(other.keys())
+            .find(|k| first.get(*k) != other.get(*k));
+        if let Some(field) = differs {
+            return Err(Error::Invalid(vec![format!(
+                "the can's platforms carry different manifests ({field} differs); every \
+                 platform must declare the same rights"
+            )]));
+        }
+    }
+    Ok(())
 }
 
 // ---- merging ---------------------------------------------------------------------------------
@@ -609,8 +651,8 @@ impl Reader {
 }
 
 /// Merges cans (`cant pack` layouts, or earlier merges) into one can at `out` whose index lists
-/// every platform. Every input must be the same can: one name and version, and a byte-identical
-/// manifest, so the label is the same on every platform. No platform may appear twice. The
+/// every platform. Every input must be the same can: one name and version, and the same manifest
+/// apart from `[pack]` ([`same_rights`]), so the label is the same on every platform. No platform may appear twice. The
 /// output is deterministic: platforms sorted by OS and architecture, blobs stored once.
 pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<Merged, Error> {
     if inputs.is_empty() {
@@ -673,12 +715,21 @@ pub fn merge(inputs: &[PathBuf], out: &Path) -> Result<Merged, Error> {
         .iter()
         .map(|p| p.manifest.config.digest.clone())
         .collect();
-    same_config(&configs).map_err(|_| {
-        Error::Invalid(vec![
-            "the inputs' manifests differ; every platform of a can must declare the same \
-             rights (compare them with cant inspect)"
-                .into(),
-        ])
+    same_config(&configs, |i| {
+        parts[i].reader.read_doc(&parts[i].manifest.config)
+    })
+    .map_err(|e| match e {
+        Error::Invalid(v) => Error::Invalid(
+            v.into_iter()
+                .map(|m| {
+                    m.replace(
+                        "the can's platforms carry different manifests",
+                        "the inputs' manifests differ",
+                    ) + " (compare them with cant inspect)"
+                })
+                .collect(),
+        ),
+        other => other,
     })?;
     let platform_of = |p: &Part<'_>| p.desc.platform.clone().expect("checked above");
     parts.sort_by(|a, b| {

@@ -16,6 +16,7 @@ pub mod gc;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod glob;
 pub mod layout;
+pub mod macho;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod sbom;
 pub mod tree;
@@ -95,6 +96,23 @@ mod tests {
         assert_eq!(super::rfc3339(0), "1970-01-01T00:00:00Z");
         assert_eq!(super::rfc3339(1_763_294_400), "2025-11-16T12:00:00Z");
         assert_eq!(super::rfc3339(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn same_rights_compares_all_but_pack() {
+        use crate::layout::same_rights;
+        let base = b"name = \"t\"\n[pack]\ninclude = [\"/a\"]\n".to_vec();
+        let other_pack = b"name = \"t\"\n[pack]\ninclude = [\"/b\"]\n".to_vec();
+        let no_pack = b"name = \"t\"\n".to_vec();
+        same_rights(&[base.clone(), other_pack, no_pack]).expect("same rights");
+        same_rights(&[]).expect("nothing to compare");
+        let extra = b"name = \"t\"\n[capabilities]\nnetwork = true\n".to_vec();
+        let e = same_rights(&[base.clone(), extra]).expect_err("differs");
+        assert!(e.to_string().contains("capabilities differs"), "{e}");
+        let e = same_rights(&[base.clone(), vec![0xff]]).expect_err("not utf-8");
+        assert!(e.to_string().contains("UTF-8"), "{e}");
+        let e = same_rights(&[base, b"name = ".to_vec()]).expect_err("not toml");
+        assert!(e.to_string().contains("manifest"), "{e}");
     }
 }
 
@@ -311,6 +329,19 @@ mod roundtrip {
     /// extra manifest annotation (so its manifest differs, as another build's would), and
     /// optionally another config or another name.
     fn variant(src: &Path, dst: &Path, arch: &str, config: Option<&[u8]>, name: Option<&str>) {
+        let os = crate::layout::this_platform().os;
+        variant_on(src, dst, &os, arch, config, name);
+    }
+
+    /// As [`variant`], for platform `os`/`arch`.
+    fn variant_on(
+        src: &Path,
+        dst: &Path,
+        os: &str,
+        arch: &str,
+        config: Option<&[u8]>,
+        name: Option<&str>,
+    ) {
         let status = std::process::Command::new("cp")
             .arg("-a")
             .arg(src)
@@ -336,6 +367,7 @@ mod roundtrip {
         index["manifests"][0]["digest"] = d.into();
         index["manifests"][0]["size"] = n.into();
         index["manifests"][0]["platform"]["architecture"] = arch.into();
+        index["manifests"][0]["platform"]["os"] = os.into();
         let (d, n) = blob(dst, &serde_json::to_vec(&index).expect("json"));
         top["manifests"][0]["digest"] = d.into();
         top["manifests"][0]["size"] = n.into();
@@ -431,18 +463,69 @@ mod roundtrip {
         assert!(msg.contains("appears twice"), "{msg}");
 
         // Another manifest (label) on the other platform.
-        let mut changed = reader_config(&a.dir);
-        changed.extend_from_slice(b"# a different label\n");
+        let changed = edited(&reader_config(&a.dir), |t| {
+            t.insert("description".into(), "another label".into());
+        });
         let c = tmp.join("other-label.can");
         variant(&a.dir, &c, other_arch(), Some(&changed), None);
         let msg = err(&[a.dir.clone(), c], "label.can");
-        assert!(msg.contains("manifests differ"), "{msg}");
+        assert!(
+            msg.contains("manifests differ (description differs)"),
+            "{msg}"
+        );
 
         // Another can.
         let d = tmp.join("other-name.can");
         variant(&a.dir, &d, other_arch(), None, Some("sed:1.0"));
         let msg = err(&[a.dir.clone(), d], "name.can");
         assert!(msg.contains("only builds of the same can merge"), "{msg}");
+    }
+
+    /// `config` (a manifest) changed by `edit`.
+    fn edited(config: &[u8], edit: impl FnOnce(&mut toml::Table)) -> Vec<u8> {
+        let mut table: toml::Table = std::str::from_utf8(config)
+            .expect("utf-8")
+            .parse()
+            .expect("toml");
+        edit(&mut table);
+        toml::to_string(&table).expect("toml").into_bytes()
+    }
+
+    #[test]
+    fn platforms_whose_manifests_differ_only_in_pack_merge() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let a = pack_grep(&tmp);
+        let b = tmp.join("other.can");
+        variant(&a.dir, &b, other_arch(), None, None);
+        // A darwin build: its tree was assembled from other paths.
+        let darwin = edited(&reader_config(&a.dir), |t| {
+            let mut pack = toml::Table::new();
+            pack.insert("include".into(), vec!["/opt/tool/lib/libtool.dylib"].into());
+            t.insert("pack".into(), pack.into());
+        });
+        let c = tmp.join("darwin.can");
+        variant_on(&a.dir, &c, "darwin", "arm64", Some(&darwin), None);
+
+        let out = tmp.join("merged.can");
+        let merged =
+            crate::layout::merge(&[c.clone(), a.dir.clone(), b.clone()], &out).expect("merge");
+        let platforms: Vec<String> = merged
+            .platforms
+            .iter()
+            .map(|p| format!("{}/{}", p.os, p.architecture))
+            .collect();
+        assert_eq!(platforms.len(), 3);
+        assert_eq!(
+            platforms[0], "darwin/arm64",
+            "sorted by OS first: {platforms:?}"
+        );
+        // Read back, every platform's manifest is compared, and this one's runs.
+        let can = crate::layout::Reader::open(&out)
+            .expect("open")
+            .can()
+            .expect("can");
+        assert_eq!(can.manifest_digest.to_string(), a.manifest_digest);
     }
 
     /// The config bytes of a can for this platform.
@@ -459,8 +542,9 @@ mod roundtrip {
         let dir = tempfile::tempdir().expect("tempdir");
         let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
         let a = pack_grep(&tmp);
-        let mut changed = reader_config(&a.dir);
-        changed.extend_from_slice(b"# a different label\n");
+        let changed = edited(&reader_config(&a.dir), |t| {
+            t.insert("description".into(), "another label".into());
+        });
         let c = tmp.join("other-label.can");
         variant(&a.dir, &c, other_arch(), Some(&changed), None);
 

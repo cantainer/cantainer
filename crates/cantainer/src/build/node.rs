@@ -13,20 +13,23 @@ use cant_registry::fetch::Expect;
 use serde_json::{Value, json};
 
 use super::archive::{self, Compression, Kind};
-use super::canfile::{ARCHITECTURES, Lock, NpmPackage, PeerMeta, Pinned, Recipe, SourceFile};
+use super::canfile::{Lock, NpmPackage, PeerMeta, Pinned, Recipe, SourceFile, is_darwin};
 use super::make::{Env, Staged, check_listed, run_in_cant};
 
 /// Files a program needs to resolve host names (as the network cants grant them).
 const RESOLVER: &str =
     r#""/etc/nsswitch.conf", "/etc/hosts", "/etc/resolv.conf", "/etc/host.conf", "/etc/gai.conf""#;
 
-/// Node's name for an architecture.
+/// Node's name for a lock key's architecture.
 fn node_arch(arch: &str) -> &'static str {
     if arch == "amd64" { "x64" } else { "arm64" }
 }
 
-pub(crate) fn top_dir(version: &str, arch: &str) -> String {
-    format!("node-v{version}-linux-{}", node_arch(arch))
+/// The top directory of Node's archive for lock key `key`: `node-v24.22.3-linux-x64`,
+/// `node-v24.22.3-darwin-arm64`.
+pub(crate) fn top_dir(version: &str, key: &str) -> String {
+    let os = if is_darwin(key) { "darwin" } else { "linux" };
+    format!("node-v{version}-{os}-{}", node_arch(key))
 }
 
 pub fn tarball_url(version: &str, arch: &str) -> String {
@@ -48,12 +51,12 @@ pub fn lock(
     let sums = env.fetch(&sums_url, &Expect::Anything)?;
     let sums = std::fs::read_to_string(&sums.path).map_err(|e| format!("{sums_url}: {e}"))?;
     let mut runtime = BTreeMap::new();
-    for a in ARCHITECTURES {
-        let url = tarball_url(node_version, a);
+    for a in r.targets() {
+        let url = tarball_url(node_version, &a);
         let got = env.fetch(&url, &Expect::Anything)?;
         check_listed(&sums, &url, &got.sha256).map_err(|e| format!("{sums_url}: {e}"))?;
         runtime.insert(
-            (*a).to_string(),
+            a,
             Pinned {
                 url,
                 sha256: got.sha256,
@@ -128,7 +131,9 @@ fn npm_sources(
     Ok(())
 }
 
-/// Stages Node and the package's tree for `arch` under `staged.app`.
+/// Stages Node and the package's tree for lock key `arch` under `staged.app`. npm always runs
+/// on this machine's Node; for darwin it is told the platform (`--os`, `--cpu`), so optional
+/// packages with native code are the Mac's, and the can gets darwin's own `node`.
 pub fn stage(
     r: &Recipe,
     lock: &Lock,
@@ -142,11 +147,30 @@ pub fn stage(
         .runtime
         .get(arch)
         .ok_or_else(|| format!("the lock has no Node for {arch}; remake it with --lock"))?;
-    let tools = tools(env, node_version, arch, pinned)?;
+    let here = cant_pack::layout::this_platform().architecture;
+    let host = lock
+        .runtime
+        .get(&here)
+        .ok_or_else(|| format!("the lock has no Node for {here}; remake it with --lock"))?;
+    let tools = tools(env, node_version, &here, host)?;
     let bin = staged.app.join("bin");
     std::fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
-    std::fs::copy(tools.join("bin/node"), bin.join("node"))
-        .map_err(|e| format!("{}: {e}", bin.display()))?;
+    if is_darwin(arch) {
+        let got = env.fetch(&pinned.url, &Expect::Sha256(pinned.sha256.clone()))?;
+        archive::unpack(
+            &got.path,
+            Kind::Tar(Compression::Xz),
+            Some(&top_dir(node_version, arch)),
+            &staged.app,
+            |p| p == "bin/node",
+        )?;
+        if !bin.join("node").is_file() {
+            return Err(format!("{} has no bin/node", pinned.url));
+        }
+    } else {
+        std::fs::copy(tools.join("bin/node"), bin.join("node"))
+            .map_err(|e| format!("{}: {e}", bin.display()))?;
+    }
 
     // Every package, downloaded and checked here; npm then installs from these files only.
     // npm reads a `file:` path as a directory unless it ends in `.tgz`, so each verified file
@@ -181,19 +205,17 @@ pub fn stage(
         toml_path(&tools),
         toml_path(&tarballs)
     ));
-    let out = run_in_cant(
-        staged,
-        "npm-ci",
-        &manifest,
-        &[
-            "ci",
-            "--offline",
-            "--ignore-scripts",
-            "--no-audit",
-            "--no-fund",
-        ],
-        &app,
-    )?;
+    let mut args = vec![
+        "ci",
+        "--offline",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+    ];
+    if is_darwin(arch) {
+        args.extend(["--os=darwin", "--cpu=arm64"]);
+    }
+    let out = run_in_cant(staged, "npm-ci", &manifest, &args, &app)?;
     if !out.status.success() {
         return Err(format!(
             "npm ci failed: {}",
@@ -706,6 +728,10 @@ mod tests {
             "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz"
         );
         assert_eq!(top_dir("24.22.3", "arm64"), "node-v24.22.3-linux-arm64");
+        assert_eq!(
+            tarball_url("24.22.3", super::super::canfile::DARWIN),
+            "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.xz"
+        );
         let m = npm_manifest(Path::new("/t"), &[Path::new("/w")], Path::new("/h"), true);
         assert!(
             m.contains("network = true") && m.contains("/etc/resolv.conf"),
