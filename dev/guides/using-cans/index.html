@@ -2405,7 +2405,7 @@ grants, protected paths such as <code>~/.ssh</code> are refused, and nested cant
 </tr>
 <tr>
 <td><code>cant merge A.can B.can … -o DIR</code></td>
-<td>Combines builds of one can for different architectures (each made by <code>cant pack</code> on that architecture) into one can. Refused unless every build has the same name, version and manifest, so the can declares the same rights everywhere.</td>
+<td>Combines builds of one can for different platforms (each made by <code>cant pack</code> or <code>cant build</code> for that platform: Linux on amd64 and arm64, macOS on Apple silicon) into one can. Refused unless every build has the same name, version and manifest (apart from <code>[pack]</code>, which says how each platform's files were gathered), so the can declares the same rights everywhere. <code>cant</code> 0.0.44 and earlier refuse a can whose platforms' <code>[pack]</code> differ.</td>
 </tr>
 <tr>
 <td><code>cant push DIR HOST/NAME:TAG [--tag TAG]...</code></td>
@@ -2624,8 +2624,8 @@ hash (an npm package on the official Node build, or a release archive) and the l
 <td>Downloads the sources for every architecture, checks them against upstream's checksums, resolves npm dependencies (npm runs inside a cant with network, without <code>~</code>), and rewrites the lock at the end of the Canfile.</td>
 </tr>
 <tr>
-<td><code>cant build CANFILE [-o DIR]</code></td>
-<td>Builds for this machine from the pinned files only (cached under <code>~/.cache/cantainer/build</code>, hashed again on use), runs npm inside a cant with <strong>no network</strong>, strips the binaries and packs.</td>
+<td><code>cant build CANFILE [-o DIR] [--platform darwin/arm64]</code></td>
+<td>Builds for this machine from the pinned files only (cached under <code>~/.cache/cantainer/build</code>, hashed again on use), runs npm inside a cant with <strong>no network</strong>, strips the binaries and packs. With <code>--platform darwin/arm64</code> it builds the macOS can of a Canfile with <code>[build.darwin]</code> instead, on any Linux machine, from upstream's darwin files as they are (<a href="../../reference/canfile/#322-macos-builds-builddarwin">Canfile reference §3.2.2</a>).</td>
 </tr>
 </tbody>
 </table>
@@ -2638,7 +2638,8 @@ hash (an npm package on the official Node build, or a release archive) and the l
 <li>A stale lock (the top part changed after <code>--lock</code>) is refused, with what changed.</li>
 <li><code>cant inspect</code> on a built can shows the preset that built it and what it added to the label;
   its SBOM names every npm package with its license, and the upstream digest of stripped files.</li>
-<li>Build each architecture on its own machine and <code>cant merge</code> the results.</li>
+<li>Build each Linux architecture on its own machine, the darwin build on either, and
+  <code>cant merge</code> the results.</li>
 <li>Recipes are in <a href="https://github.com/cantainer/cans">cantainer/cans</a>.</li>
 </ul>
 <h2 id="where-things-live">Where things live<a class="headerlink" href="#where-things-live" title="Permanent link">&para;</a></h2>

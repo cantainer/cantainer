@@ -28,7 +28,7 @@
      ],
      [
       "merge",
-      "Merge builds of one can for different platforms (from `cant pack` on each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest, so the can declares the same rights on every platform"
+      "Merge builds of one can for different platforms (from `cant pack` or `cant build` for each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest (apart from `[pack]`), so the can declares the same rights on every platform"
      ],
      [
       "push",
@@ -333,6 +333,10 @@
         "Where to write the can (default: ./NAME.can)"
        ],
        [
+        "--platform <OS/ARCH>",
+        "The platform to build for: this machine's Linux architecture (the default), or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin]"
+       ],
+       [
         "-h, --help",
         "Print help"
        ]
@@ -343,7 +347,7 @@
      "children": []
     },
     {
-     "about": "Merge builds of one can for different platforms (from `cant pack` on each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest, so the can declares the same rights on every platform",
+     "about": "Merge builds of one can for different platforms (from `cant pack` or `cant build` for each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest (apart from `[pack]`), so the can declares the same rights on every platform",
      "usage": "cant merge --output <OUTPUT> <CANS> <CANS>...",
      "sections": {
       "Arguments": [
