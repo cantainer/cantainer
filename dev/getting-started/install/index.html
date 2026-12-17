@@ -2407,6 +2407,12 @@ man</code>).</p>
 on your <code>PATH</code> with <code>./cant install</code> (<code>~/.local/bin</code>, with <code>canx</code> next to it; <code>--dir DIR</code> for
 another directory; <code>sudo ./cant install --system</code> for <code>/usr/local/bin</code> and the AppArmor profile).
 It has no dependencies.</p>
+<p><strong>macOS on Apple silicon (14 or later), experimental</strong> (<code>cant</code> 0.0.45 and later):
+<code>cant-vX.Y.Z-aarch64-apple-darwin.tar.gz</code>, checked the same way and installed with
+<code>./cant install</code>. It links only macOS's own libraries and is signed ad hoc, not notarized: a
+copy downloaded with a browser is quarantined and macOS refuses to start it, so download it with
+<code>curl</code> (or run <code>xattr -d com.apple.quarantine cant</code> once). What works on a Mac, and what
+doesn't yet: <a href="../requirements/">Requirements</a>.</p>
 <h2 id="container-image">Container image<a class="headerlink" href="#container-image" title="Permanent link">&para;</a></h2>
 <p><code>ghcr.io/cantainer/cant:VERSION</code> (and <code>:latest</code>) holds only the static binary, for amd64 and
 arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless image:</p>
@@ -2437,7 +2443,9 @@ job's <code>PATH</code>:</p>
 so host allow lists are enforced on GitHub's Ubuntu runners, then runs <code>cant check</code>. By default it fails where host allow lists
 can't be enforced, as in a container job: set <code>require-hosts-enforced: false</code> there. Inputs
 <code>version</code> (<code>0.0.37</code>, <code>latest</code>) and <code>method</code> (<code>auto</code>, <code>deb</code>, <code>tarball</code>); outputs <code>version</code>,
-<code>path</code>, <code>method</code> and <code>hosts-enforced</code>. Linux runners only, x86_64 and arm64.</p>
+<code>path</code>, <code>method</code> and <code>hosts-enforced</code>. Linux runners, x86_64 and arm64, and (from release
+0.0.45) macOS runners on Apple silicon (<code>macos-15</code> and later), where it installs the tarball
+and host allow lists are always enforced.</p>
 <p>A can from a registry needs approval before its first run, and a job has no terminal to ask
 on: run <code>cant approve REF</code> first (it prints what it approved), or use
 <code>canx --approve-if-within NAME</code> (<a href="../../guides/using-cans/#approval">approval</a>).</p>

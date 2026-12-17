@@ -322,6 +322,13 @@ on your `PATH` with `./cant install` (`~/.local/bin`, with `canx` next to it; `-
 another directory; `sudo ./cant install --system` for `/usr/local/bin` and the AppArmor profile).
 It has no dependencies.
 
+**macOS on Apple silicon (14 or later), experimental** (`cant` 0.0.45 and later):
+`cant-vX.Y.Z-aarch64-apple-darwin.tar.gz`, checked the same way and installed with
+`./cant install`. It links only macOS's own libraries and is signed ad hoc, not notarized: a
+copy downloaded with a browser is quarantined and macOS refuses to start it, so download it with
+`curl` (or run `xattr -d com.apple.quarantine cant` once). What works on a Mac, and what
+doesn't yet: [Requirements](requirements.md).
+
 ## Container image
 
 `ghcr.io/cantainer/cant:VERSION` (and `:latest`) holds only the static binary, for amd64 and
@@ -363,7 +370,9 @@ It checks `SHA256SUMS` against the package key and the download against it, inst
 so host allow lists are enforced on GitHub's Ubuntu runners, then runs `cant check`. By default it fails where host allow lists
 can't be enforced, as in a container job: set `require-hosts-enforced: false` there. Inputs
 `version` (`0.0.37`, `latest`) and `method` (`auto`, `deb`, `tarball`); outputs `version`,
-`path`, `method` and `hosts-enforced`. Linux runners only, x86_64 and arm64.
+`path`, `method` and `hosts-enforced`. Linux runners, x86_64 and arm64, and (from release
+0.0.45) macOS runners on Apple silicon (`macos-15` and later), where it installs the tarball
+and host allow lists are always enforced.
 
 A can from a registry needs approval before its first run, and a job has no terminal to ask
 on: run `cant approve REF` first (it prints what it approved), or use
