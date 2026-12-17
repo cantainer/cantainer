@@ -2453,6 +2453,42 @@ fn a_darwin_can_is_built_on_linux_from_upstreams_own_files() {
 }
 
 #[test]
+fn a_darwin_program_published_as_one_gzipped_file_is_built() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let license = f.file("LICENSE", b"MIT\n");
+    f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
+    // Upstream's darwin download is the program alone, gzipped (`tool-darwin-arm64.gz`).
+    let macho = cant_pack::macho::fixture::arm64_program();
+    let dist = f.root.join("dist");
+    std::fs::create_dir_all(&dist).expect("mkdir");
+    let mut gz = flate2::write::GzEncoder::new(
+        std::fs::File::create(dist.join("tool-darwin-arm64.gz")).expect("create"),
+        flate2::Compression::fast(),
+    );
+    std::io::Write::write_all(&mut gz, &macho).expect("write");
+    gz.finish().expect("gz");
+    // No license file beside it: the Canfile names one by URL, as such recipes do.
+    let canfile = f.canfile(&format!(
+        "license = \"file://{root}/LICENSE\"\n\
+         darwin = {{ url = \"file://{root}/dist/tool-darwin-{{arch}}.gz\", arch = {{ arm64 = \"arm64\" }} }}",
+        root = f.root.display()
+    ));
+    let c = canfile.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", c]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", c, "--platform", "darwin/arm64", "-o", "x.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let (tree, _) = tree_and_sbom(&f.root.join("x.can"));
+    // The decompressed program, byte for byte, at the label's path.
+    assert!(tree.contains("\"opt/can/tool/tool\""), "{tree}");
+    let digest = cant_store::Digest::of_bytes(&macho).to_string();
+    assert!(tree.contains(&digest), "{tree}");
+}
+
+#[test]
 fn darwin_builds_refuse_what_a_mac_wouldnt_run() {
     if !supported() {
         return;
