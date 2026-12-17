@@ -577,11 +577,13 @@ mod tests {
                  "properties":[{"name":"cantainer:copyleft","value":"true"}]},
                 {"type":"library","name":"b","version":"3","licenses":[{"expression":"MIT OR Apache-2.0"}]},
                 {"type":"library","name":"c","version":"4"},
+                {"type":"library","name":"d","version":"5","licenses":[{"license":{"url":"https://x"}}]},
                 {"type":"file","name":"bin/x"}]}"#,
         )
         .expect("sbom");
         let s = super::Summary::read(dir.path()).expect("summary");
-        assert_eq!((s.packages, s.licensed), (5, 4));
+        // d declares a license by URL only: licensed, but no name to count.
+        assert_eq!((s.packages, s.licensed), (6, 5));
         assert_eq!(s.copyleft, ["libc6 2.41"]);
         assert_eq!(s.built.as_deref(), Some("2026-12-16T09:12:00Z"));
         let licenses: Vec<_> = s.licenses.iter().map(|(k, v)| (k.as_str(), *v)).collect();
