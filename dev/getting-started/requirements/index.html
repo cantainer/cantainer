@@ -2145,11 +2145,13 @@ later; packages follow.</p>
 <li><code>cant run</code> of installed programs (<code>cat</code>, <code>grep</code>, <code>head</code>, <code>curl</code>, your own manifests), with
   files, <code>exec</code> targets, <code>fs.ensure_dirs</code> and <code>network = true</code> or <code>false</code> enforced, and
   <code>--explain</code> showing the profile;</li>
+<li>network allow lists (<code>network = { allow = [...] }</code>, <code>--allow-host</code>, <code>--allow-loopback</code>, your
+  own proxy through <code>HTTPS_PROXY</code> or <code>ALL_PROXY</code>), enforced on every Mac: no namespace or
+  AppArmor setup is needed;</li>
 <li><code>cant check</code>.</li>
 </ul>
 <p>Not yet on macOS, each refused with a clear message: cans and <code>canx</code> (pulling, approval,
-signatures), network allow lists (<code>network = { allow = [...] }</code>, <code>--allow-host</code>), cants that
-may write the project directory (git, cargo, agent-sh), and <code>cant lint</code>.</p>
+signatures), cants that may write the project directory (git, cargo, agent-sh), and <code>cant lint</code>.</p>
 <p>Differences from Linux:</p>
 <ul>
 <li><strong>A cant run by a cant keeps the enclosing cant's sandbox.</strong> macOS doesn't let a sandboxed
@@ -2157,6 +2159,16 @@ may write the project directory (git, cargo, agent-sh), and <code>cant lint</cod
   more, and <code>cant</code> says so when it starts.</li>
 <li><strong><code>cant</code> refuses to run inside a sandbox it didn't make</strong> (another tool's), rather than run a
   cant without one.</li>
+<li><strong>An allow list's proxy listens on this machine's loopback</strong> while the cant runs, on a port
+  of its own. Other cants can't reach it, but any program you run outside a cant could use it,
+  and only to reach the hosts on the list. (On Linux the proxy is inside the cant's own
+  network.)</li>
+<li><strong>Without <code>--allow-loopback</code>, a direct connection to a loopback host you added fails
+  silently</strong> (the program sees "connection refused"); through the proxy, the refusal says how
+  to allow it.</li>
+<li><strong>An allowlisted cant may still look up users and groups</strong> (<code>id</code>, <code>getpwuid</code>, which git and
+  ssh call) through macOS's directory service, which can also resolve names. Its own name
+  lookups fail, and its connections go only to the proxy.</li>
 <li><strong>A program without access to its working directory can't call <code>getcwd</code></strong> (it needs to open
   the directory on macOS); shells print a warning and carry on.</li>
 <li><strong><code>/bin/sh</code> is a stub</strong> that reads <code>/private/var/select/sh</code> and runs bash: name <code>/bin/bash</code> or

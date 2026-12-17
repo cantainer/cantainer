@@ -2192,7 +2192,7 @@ that matters. Report vulnerabilities privately (below).</p>
 </tr>
 <tr>
 <td><strong>macOS: Seatbelt</strong> (experimental)</td>
-<td>the same file, exec and network rights, from a profile <code>cant</code> generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution, are reachable</td>
+<td>the same file, exec and network rights, from a profile <code>cant</code> generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution (with an allow list, certificate trust and user lookups; its only connection is to <code>cant</code>'s proxy), are reachable</td>
 <td>Inherited by every process the cant starts. Applied through libsystem_sandbox, which Apple deprecated without a replacement (Chromium, Firefox and Nix use it the same way). See <a href="#macos-experimental">macOS</a>.</td>
 </tr>
 <tr>
@@ -2376,8 +2376,13 @@ macOS services included. Its limits, beyond those listed below:</p>
 <li><strong>The sandbox's interface is unsupported.</strong> Apple deprecated libsystem_sandbox without a
   replacement and documents neither it nor the profile language; a macOS release could change
   them. The macOS CI runs on the oldest supported macOS and the latest.</li>
-<li><strong>Not yet on macOS:</strong> host allow lists, cans and their signatures, and cants that write the
-  project directory. Each is refused, never run without enforcement.</li>
+<li><strong>Host allow lists through a loopback proxy.</strong> The profile allows only the port of <code>cant</code>'s
+  proxy, so hosts are enforced on every Mac (no namespaces needed). The proxy listens on this
+  machine's loopback while the cant runs: other cants can't reach it, but an unsandboxed program
+  of yours could use it, and only to reach the list's hosts. An allowlisted cant keeps
+  user and group lookups (macOS's directory service, which can resolve names too).</li>
+<li><strong>Not yet on macOS:</strong> cans and their signatures, and cants that write the project directory.
+  Each is refused, never run without enforcement.</li>
 </ul>
 <h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
 <p>(Functional limitations, such as <code>git config</code> in the <code>git</code> cant and programs that check

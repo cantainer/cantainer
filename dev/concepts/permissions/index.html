@@ -2306,6 +2306,11 @@ seccomp profile), <code>cant run</code> limits the cant to the list's <strong>po
 so on every run; <code>canx</code> refuses instead. <a href="../../guides/using-cans/#the-network">Using cans</a> has the
 details, and <a href="../../getting-started/install/#network-allow-lists-apparmor-and-docker">Install</a> how
 to enable it.</p>
+<p>On macOS there is no namespace to make, and hosts are enforced on every Mac: the proxy listens on
+this machine's loopback, and the cant's sandbox profile allows connections to its port and
+nothing else, not even name lookups. A program that ignores <code>HTTPS_PROXY</code> gets no network at all,
+never a direct one. <a href="../../getting-started/requirements/#macos-experimental">Requirements</a> lists
+how this differs from Linux.</p>
 <h2 id="unix-sockets">Unix sockets<a class="headerlink" href="#unix-sockets" title="Permanent link">&para;</a></h2>
 <p><code>unix_sockets = false</code> (the default) refuses to create Unix domain sockets, which shuts out the
 Docker socket, SSH agents, D-Bus and other local services. <code>unix_sockets = true</code> allows them;

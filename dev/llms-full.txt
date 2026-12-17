@@ -108,11 +108,13 @@ What works so far:
 - `cant run` of installed programs (`cat`, `grep`, `head`, `curl`, your own manifests), with
   files, `exec` targets, `fs.ensure_dirs` and `network = true` or `false` enforced, and
   `--explain` showing the profile;
+- network allow lists (`network = { allow = [...] }`, `--allow-host`, `--allow-loopback`, your
+  own proxy through `HTTPS_PROXY` or `ALL_PROXY`), enforced on every Mac: no namespace or
+  AppArmor setup is needed;
 - `cant check`.
 
 Not yet on macOS, each refused with a clear message: cans and `canx` (pulling, approval,
-signatures), network allow lists (`network = { allow = [...] }`, `--allow-host`), cants that
-may write the project directory (git, cargo, agent-sh), and `cant lint`.
+signatures), cants that may write the project directory (git, cargo, agent-sh), and `cant lint`.
 
 Differences from Linux:
 
@@ -121,6 +123,16 @@ Differences from Linux:
   more, and `cant` says so when it starts.
 - **`cant` refuses to run inside a sandbox it didn't make** (another tool's), rather than run a
   cant without one.
+- **An allow list's proxy listens on this machine's loopback** while the cant runs, on a port
+  of its own. Other cants can't reach it, but any program you run outside a cant could use it,
+  and only to reach the hosts on the list. (On Linux the proxy is inside the cant's own
+  network.)
+- **Without `--allow-loopback`, a direct connection to a loopback host you added fails
+  silently** (the program sees "connection refused"); through the proxy, the refusal says how
+  to allow it.
+- **An allowlisted cant may still look up users and groups** (`id`, `getpwuid`, which git and
+  ssh call) through macOS's directory service, which can also resolve names. Its own name
+  lookups fail, and its connections go only to the proxy.
 - **A program without access to its working directory can't call `getcwd`** (it needs to open
   the directory on macOS); shells print a warning and carry on.
 - **`/bin/sh` is a stub** that reads `/private/var/select/sh` and runs bash: name `/bin/bash` or
@@ -957,6 +969,12 @@ seccomp profile), `cant run` limits the cant to the list's **ports** only, to an
 so on every run; `canx` refuses instead. [Using cans](../guides/using-cans.md#the-network) has the
 details, and [Install](../getting-started/install.md#network-allow-lists-apparmor-and-docker) how
 to enable it.
+
+On macOS there is no namespace to make, and hosts are enforced on every Mac: the proxy listens on
+this machine's loopback, and the cant's sandbox profile allows connections to its port and
+nothing else, not even name lookups. A program that ignores `HTTPS_PROXY` gets no network at all,
+never a direct one. [Requirements](../getting-started/requirements.md#macos-experimental) lists
+how this differs from Linux.
 
 ## Unix sockets
 
@@ -3827,7 +3845,7 @@ URL: https://cantainer.github.io/cantainer/dev/security/
 | **The Linux kernel: Landlock** | which paths a cant may read, write or execute; TCP ports (ABI 4+); signals and abstract sockets to other processes (ABI 6+); Unix socket paths (ABI 9+) | Inherited by every process the cant starts; nothing inside can lift it. |
 | **The Linux kernel: seccomp** | no IP sockets without network rights, no Unix sockets without socket rights, no `ptrace`, `io_uring`, `bpf`, namespace creation, `TIOCSTI` and other rarely needed interfaces | A deny list: system calls not listed are allowed. x86_64, aarch64 and riscv64. |
 | **The Linux kernel: namespaces** | host allow lists (a private network whose only way out is `cant`'s proxy); read-only `node_modules` and `.venv` for cants that write the project; a dynamic can's program starting itself, with the can's loader bound over its interpreter path (`cant` 0.0.35) | Only where unprivileged user namespaces work. |
-| **macOS: Seatbelt** (experimental) | the same file, exec and network rights, from a profile `cant` generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution, are reachable | Inherited by every process the cant starts. Applied through libsystem_sandbox, which Apple deprecated without a replacement (Chromium, Firefox and Nix use it the same way). See [macOS](#macos-experimental). |
+| **macOS: Seatbelt** (experimental) | the same file, exec and network rights, from a profile `cant` generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution (with an allow list, certificate trust and user lookups; its only connection is to `cant`'s proxy), are reachable | Inherited by every process the cant starts. Applied through libsystem_sandbox, which Apple deprecated without a replacement (Chromium, Firefox and Nix use it the same way). See [macOS](#macos-experimental). |
 | **`cant` itself** | building the policy (the program's libraries, the powerbox, protected paths, attenuation); the host check in its proxy; signature verification and the trust policy; approval; the store's digests | Runs before the sandbox starts, as you. |
 | **Your configuration** | what manifests, trust policy entries and approvals allow | A manifest that grants `network = true` is honoured. |
 | **Nothing** | see [Known limitations](#known-limitations) | |
@@ -3970,8 +3988,13 @@ macOS services included. Its limits, beyond those listed below:
 - **The sandbox's interface is unsupported.** Apple deprecated libsystem_sandbox without a
   replacement and documents neither it nor the profile language; a macOS release could change
   them. The macOS CI runs on the oldest supported macOS and the latest.
-- **Not yet on macOS:** host allow lists, cans and their signatures, and cants that write the
-  project directory. Each is refused, never run without enforcement.
+- **Host allow lists through a loopback proxy.** The profile allows only the port of `cant`'s
+  proxy, so hosts are enforced on every Mac (no namespaces needed). The proxy listens on this
+  machine's loopback while the cant runs: other cants can't reach it, but an unsandboxed program
+  of yours could use it, and only to reach the list's hosts. An allowlisted cant keeps
+  user and group lookups (macOS's directory service, which can resolve names too).
+- **Not yet on macOS:** cans and their signatures, and cants that write the project directory.
+  Each is refused, never run without enforcement.
 
 ## Known limitations
 
@@ -5823,7 +5846,7 @@ URL: https://cantainer.github.io/cantainer/dev/faq/
 
 **Does it work on macOS or Windows?**
 :   macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
-    `cant run` works, cans come next ([Requirements](getting-started/requirements.md#macos-experimental)).
+    `cant run` works, with host allow lists, and cans come next ([Requirements](getting-started/requirements.md#macos-experimental)).
     Windows: use WSL 2.
 
 **Can it run existing programs?**
