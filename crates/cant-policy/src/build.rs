@@ -62,9 +62,12 @@ impl Context {
         }
     }
 
-    /// The same context for running a can whose files are in `root`.
+    /// The same context for running a can whose files are in `root`, by its real path: `$CAN`
+    /// in the label and the grant on the can's files name it as the kernel resolves it
+    /// (macOS's Seatbelt matches real paths only, and a store under `/var/folders` or `/tmp` is
+    /// under `/private`; Node resolves its script there).
     pub fn with_can(mut self, root: PathBuf) -> Self {
-        self.can = Some(root);
+        self.can = Some(std::fs::canonicalize(&root).unwrap_or(root));
         self
     }
 
@@ -787,6 +790,21 @@ pub fn resolve_entrypoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_can_root_is_used_by_its_real_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real = std::fs::canonicalize(dir.path()).expect("canonical");
+        std::fs::create_dir(real.join("root")).expect("root");
+        std::os::unix::fs::symlink(&real, real.join("link")).expect("link");
+        let ctx = |root: PathBuf| Context::new(real.clone(), real.clone()).with_can(root);
+        assert_eq!(ctx(real.join("link/root")).can, Some(real.join("root")));
+        // A root that doesn't exist (yet) stays as given.
+        assert_eq!(
+            ctx(real.join("link/none")).can,
+            Some(real.join("link/none"))
+        );
+    }
 
     #[test]
     fn links_on_lists_each_link_a_path_goes_through_at_its_real_location() {

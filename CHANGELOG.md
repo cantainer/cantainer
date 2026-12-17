@@ -68,6 +68,9 @@ Security-relevant changes are listed under **Security**.
   itself, so `getcwd` works (Node calls it at start). It can list the names there, not read the
   files or anything below, and not when the working directory is protected (`~/.ssh`). On Linux
   `getcwd` needs nothing.
+- On macOS, a can installed in a store reached through a symlink (`/var/folders`, `/tmp`,
+  which are under `/private`) runs: `$CAN` and the grant on the can's files now name its real
+  path. Node failed to find its script there.
 - On macOS, a manifest path that goes through symlinks works (Homebrew's
   `/opt/homebrew/opt/NAME/lib/...`): Seatbelt checks each link on the way, so the cant may read
   the links themselves too, nothing beside or below them. Linux is unchanged (Landlock doesn't
