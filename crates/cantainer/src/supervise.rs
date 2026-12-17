@@ -34,8 +34,8 @@ pub struct Outcome {
 
 #[derive(Debug, Clone, Copy)]
 #[cfg_attr(
-    not(target_os = "linux"),
-    expect(dead_code, reason = "only Linux runs cants")
+    not(any(target_os = "linux", target_os = "macos")),
+    expect(dead_code, reason = "cants run on Linux and macOS")
 )]
 pub enum Status {
     Exited(i32),
@@ -44,11 +44,13 @@ pub enum Status {
 
 #[cfg(target_os = "linux")]
 pub use linux::run;
+#[cfg(target_os = "macos")]
+pub use macos::run;
 
 /// Started once the program's `cant` is running, with its process ID (the network setup).
 pub type AfterSpawn = Box<dyn FnOnce(i32) + Send>;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn run(
     _session: Option<&str>,
     _env: Vec<(&'static str, std::ffi::OsString)>,
@@ -56,8 +58,7 @@ pub fn run(
 ) -> std::io::Result<Outcome> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
-        "a cant that may write the project directory runs under a supervisor, which only Linux \
-         has so far (macOS support is coming)",
+        "cants run on Linux and macOS only",
     ))
 }
 
@@ -74,25 +75,21 @@ pub fn exit_like(status: Status) -> std::process::ExitCode {
     }
 }
 
-#[cfg(target_os = "linux")]
-mod linux {
+/// What both supervisors share: forwarding signals to the child, and starting `cant` again.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod child {
     use std::io::{self, IsTerminal as _};
-    use std::process::Command;
+    use std::process::{Child, Command};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI32, Ordering};
-    use std::time::Instant;
 
-    use rustix::io::Errno;
-    use rustix::process::{
-        Pid, Signal, WaitOptions, getpid, kill_process, set_child_subreaper, wait,
-    };
+    use rustix::process::{Pid, Signal, kill_process};
     use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2};
     use signal_hook::iterator::Signals;
 
-    use super::{AfterSpawn, GRACE, Outcome, Status};
     use crate::session::SUPERVISED_ENV;
 
-    fn to_signal(raw: i32) -> Option<Signal> {
+    pub(super) fn to_signal(raw: i32) -> Option<Signal> {
         Some(match raw {
             SIGHUP => Signal::HUP,
             SIGINT => Signal::INT,
@@ -103,6 +100,117 @@ mod linux {
             _ => return None,
         })
     }
+
+    /// Forwards signals sent to this process to the child whose PID `child_pid` holds (0:
+    /// none yet, or gone). Handlers, not SIG_IGN, so that the child gets default dispositions
+    /// after exec. `^C` and `^\` from a terminal already reach the child's process group, so
+    /// they're forwarded only when stdin isn't a terminal.
+    pub(super) fn forward_signals(child_pid: Arc<AtomicI32>) -> io::Result<()> {
+        let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2])?;
+        let forward_tty_signals = !io::stdin().is_terminal();
+        std::thread::spawn(move || {
+            for raw in signals.forever() {
+                let from_terminal = matches!(raw, SIGINT | SIGQUIT);
+                if from_terminal && !forward_tty_signals {
+                    continue; // the terminal sent it to the child's process group already
+                }
+                let (Some(pid), Some(sig)) = (
+                    Pid::from_raw(child_pid.load(Ordering::SeqCst)),
+                    to_signal(raw),
+                ) else {
+                    continue;
+                };
+                let _ = kill_process(pid, sig);
+            }
+        });
+        Ok(())
+    }
+
+    /// Starts `cant` again with the same argv[0] and arguments, plus `env` (and the session).
+    pub(super) fn spawn(
+        session: Option<&str>,
+        env: Vec<(&'static str, std::ffi::OsString)>,
+    ) -> io::Result<(Child, i32)> {
+        let exe = std::env::current_exe()?;
+        let mut cmd = Command::new(exe);
+        // The same argv[0] as this process: under `canx` the arguments are canx's, and the
+        // child must read them the same way.
+        use std::os::unix::process::CommandExt as _;
+        let argv0 = std::env::args_os().next().unwrap_or_else(|| "cant".into());
+        cmd.arg0(argv0).args(std::env::args_os().skip(1)).envs(env);
+        if let Some(session) = session {
+            cmd.env(SUPERVISED_ENV, session);
+        }
+        let child = cmd.spawn()?;
+        let pid =
+            i32::try_from(child.id()).map_err(|_| io::Error::other("child PID out of range"))?;
+        Ok((child, pid))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn forwarded_signals_and_the_rest() {
+            for raw in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2] {
+                assert_eq!(to_signal(raw).map(Signal::as_raw), Some(raw));
+            }
+            assert_eq!(to_signal(signal_hook::consts::SIGWINCH), None);
+        }
+    }
+}
+
+/// macOS: the supervisor waits for its child, which `exec`s the program. Watched cants
+/// (sessions, leftovers) are Linux-only so far (12.12), so nothing is reaped or killed.
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::io;
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    use super::{AfterSpawn, Outcome, Status, child};
+
+    /// As Linux's [`super::linux::run`], without the subreaper and leftovers.
+    pub fn run(
+        session: Option<&str>,
+        env: Vec<(&'static str, std::ffi::OsString)>,
+        after: Option<AfterSpawn>,
+    ) -> io::Result<Outcome> {
+        let child_pid = Arc::new(AtomicI32::new(0));
+        child::forward_signals(Arc::clone(&child_pid))?;
+        let (mut c, pid) = child::spawn(session, env)?;
+        child_pid.store(pid, Ordering::SeqCst);
+        if let Some(after) = after {
+            std::thread::spawn(move || after(pid));
+        }
+        let st = c.wait()?;
+        child_pid.store(0, Ordering::SeqCst);
+        let status = match st.signal() {
+            Some(sig) => Status::Signaled(sig),
+            None => Status::Exited(st.code().unwrap_or(1)),
+        };
+        Ok(Outcome {
+            status,
+            killed: Vec::new(),
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::io;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::time::Instant;
+
+    use rustix::io::Errno;
+    use rustix::process::{
+        Pid, Signal, WaitOptions, getpid, kill_process, set_child_subreaper, wait,
+    };
+
+    use super::{AfterSpawn, GRACE, Outcome, Status, child};
 
     /// Direct children of this process (re-parented orphans included), from /proc.
     fn children() -> Vec<(i32, String)> {
@@ -153,42 +261,10 @@ mod linux {
     ) -> io::Result<Outcome> {
         set_child_subreaper(Some(getpid()))?;
 
-        // Handlers (not SIG_IGN) so that the child, after exec, gets default dispositions.
         let child_pid = Arc::new(AtomicI32::new(0));
-        let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2])?;
-        let forward_tty_signals = !io::stdin().is_terminal();
-        {
-            let child_pid = Arc::clone(&child_pid);
-            std::thread::spawn(move || {
-                for raw in signals.forever() {
-                    let from_terminal = matches!(raw, SIGINT | SIGQUIT);
-                    if from_terminal && !forward_tty_signals {
-                        continue; // the terminal sent it to the child's process group already
-                    }
-                    let (Some(pid), Some(sig)) = (
-                        Pid::from_raw(child_pid.load(Ordering::SeqCst)),
-                        to_signal(raw),
-                    ) else {
-                        continue;
-                    };
-                    let _ = kill_process(pid, sig);
-                }
-            });
-        }
-
-        let exe = std::env::current_exe()?;
-        let mut cmd = Command::new(exe);
-        // The same argv[0] as this process: under `canx` the arguments are canx's, and the
-        // child must read them the same way.
-        use std::os::unix::process::CommandExt as _;
-        let argv0 = std::env::args_os().next().unwrap_or_else(|| "cant".into());
-        cmd.arg0(argv0).args(std::env::args_os().skip(1)).envs(env);
-        if let Some(session) = session {
-            cmd.env(SUPERVISED_ENV, session);
-        }
-        let child = cmd.spawn()?;
-        let main =
-            i32::try_from(child.id()).map_err(|_| io::Error::other("child PID out of range"))?;
+        child::forward_signals(Arc::clone(&child_pid))?;
+        // Waited for below with `wait`, which also reaps re-parented orphans.
+        let (_child, main) = child::spawn(session, env)?;
         child_pid.store(main, Ordering::SeqCst);
         if let Some(after) = after {
             std::thread::spawn(move || after(main));
@@ -232,18 +308,5 @@ mod linux {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         Ok(Outcome { status, killed })
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn forwarded_signals_and_the_rest() {
-            for raw in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2] {
-                assert_eq!(to_signal(raw).map(Signal::as_raw), Some(raw));
-            }
-            assert_eq!(to_signal(signal_hook::consts::SIGWINCH), None);
-        }
     }
 }

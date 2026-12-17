@@ -17,7 +17,7 @@ description: >-
 | **The Linux kernel: Landlock** | which paths a cant may read, write or execute; TCP ports (ABI 4+); signals and abstract sockets to other processes (ABI 6+); Unix socket paths (ABI 9+) | Inherited by every process the cant starts; nothing inside can lift it. |
 | **The Linux kernel: seccomp** | no IP sockets without network rights, no Unix sockets without socket rights, no `ptrace`, `io_uring`, `bpf`, namespace creation, `TIOCSTI` and other rarely needed interfaces | A deny list: system calls not listed are allowed. x86_64, aarch64 and riscv64. |
 | **The Linux kernel: namespaces** | host allow lists (a private network whose only way out is `cant`'s proxy); read-only `node_modules` and `.venv` for cants that write the project; a dynamic can's program starting itself, with the can's loader bound over its interpreter path (`cant` 0.0.35) | Only where unprivileged user namespaces work. |
-| **macOS: Seatbelt** (experimental) | the same file, exec and network rights, from a profile `cant` generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution, are reachable | Inherited by every process the cant starts. Applied through libsystem_sandbox, which Apple deprecated without a replacement (Chromium, Firefox and Nix use it the same way). See [macOS](#macos-experimental). |
+| **macOS: Seatbelt** (experimental) | the same file, exec and network rights, from a profile `cant` generates and applies to itself before starting the program; deny by default, including macOS services (LaunchServices, AppleEvents, the pasteboard); only logging, and for network cants certificate trust and name resolution (with an allow list, certificate trust and user lookups; its only connection is to `cant`'s proxy), are reachable | Inherited by every process the cant starts. Applied through libsystem_sandbox, which Apple deprecated without a replacement (Chromium, Firefox and Nix use it the same way). See [macOS](#macos-experimental). |
 | **`cant` itself** | building the policy (the program's libraries, the powerbox, protected paths, attenuation); the host check in its proxy; signature verification and the trust policy; approval; the store's digests | Runs before the sandbox starts, as you. |
 | **Your configuration** | what manifests, trust policy entries and approvals allow | A manifest that grants `network = true` is honoured. |
 | **Nothing** | see [Known limitations](#known-limitations) | |
@@ -160,8 +160,13 @@ macOS services included. Its limits, beyond those listed below:
 - **The sandbox's interface is unsupported.** Apple deprecated libsystem_sandbox without a
   replacement and documents neither it nor the profile language; a macOS release could change
   them. The macOS CI runs on the oldest supported macOS and the latest.
-- **Not yet on macOS:** host allow lists, cans and their signatures, and cants that write the
-  project directory. Each is refused, never run without enforcement.
+- **Host allow lists through a loopback proxy.** The profile allows only the port of `cant`'s
+  proxy, so hosts are enforced on every Mac (no namespaces needed). The proxy listens on this
+  machine's loopback while the cant runs: other cants can't reach it, but an unsandboxed program
+  of yours could use it, and only to reach the list's hosts. An allowlisted cant keeps
+  user and group lookups (macOS's directory service, which can resolve names too).
+- **Not yet on macOS:** cans and their signatures, and cants that write the project directory.
+  Each is refused, never run without enforcement.
 
 ## Known limitations
 

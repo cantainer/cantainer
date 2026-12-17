@@ -181,16 +181,34 @@ pub fn denied(ip: IpAddr, own: &[IpAddr]) -> Option<Denial> {
     }
 }
 
-/// This machine's IPv4 and IPv6 addresses, from `/proc` (Linux); empty elsewhere or when it
-/// can't be read. Read once when the proxy starts.
+/// This machine's IPv4 and IPv6 addresses: from `/proc` on Linux, from the interfaces'
+/// addresses (`getifaddrs`) on macOS; empty elsewhere or when they can't be read. Read once
+/// when the proxy starts.
 pub fn own_addresses() -> Vec<IpAddr> {
     let v4 = std::fs::read_to_string("/proc/net/fib_trie").unwrap_or_default();
     let v6 = std::fs::read_to_string("/proc/net/if_inet6").unwrap_or_default();
     let mut out = parse_fib_trie(&v4);
     out.extend(parse_if_inet6(&v6));
+    #[cfg(target_os = "macos")]
+    out.extend(interface_addresses());
     out.sort();
     out.dedup();
     out
+}
+
+/// The addresses of this machine's interfaces (macOS).
+#[cfg(target_os = "macos")]
+fn interface_addresses() -> Vec<IpAddr> {
+    let Ok(all) = nix::ifaddrs::getifaddrs() else {
+        return Vec::new();
+    };
+    all.filter_map(|i| {
+        let a = i.address?;
+        a.as_sockaddr_in()
+            .map(|v4| IpAddr::V4(v4.ip()))
+            .or_else(|| a.as_sockaddr_in6().map(|v6| IpAddr::V6(v6.ip())))
+    })
+    .collect()
 }
 
 /// The `/32 host LOCAL` entries of `/proc/net/fib_trie`: the machine's own IPv4 addresses.
@@ -369,5 +387,13 @@ mod tests {
         );
         // On this machine it reads without failing.
         let _ = own_addresses();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_own_addresses_come_from_its_interfaces() {
+        let own = own_addresses();
+        assert!(own.contains(&"127.0.0.1".parse().expect("ip")), "{own:?}");
+        assert!(own.contains(&"::1".parse().expect("ip")), "{own:?}");
     }
 }

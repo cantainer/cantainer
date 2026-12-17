@@ -15,11 +15,14 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
-#[cfg(target_os = "linux")]
 use cant_manifest::net::HostPort;
 
 /// Names the supervisor's socket, or is [`UNAVAILABLE`].
 pub const NETNS_ENV: &str = "CANT_NETNS";
+
+/// macOS: the port of the proxy the supervisor runs on this machine's loopback, the only one
+/// the cant's Seatbelt profile allows (no namespace, no socket to join).
+pub const PROXY_PORT_ENV: &str = "CANT_PROXY_PORT";
 
 /// [`NETNS_ENV`] when the namespace can't be made here.
 pub const UNAVAILABLE: &str = "unavailable";
@@ -31,8 +34,8 @@ const READY: u8 = b'R';
 /// What a refused connection looks like on stderr, in cant's voice. Other decisions are
 /// silent.
 #[cfg_attr(
-    all(not(target_os = "linux"), not(test)),
-    expect(dead_code, reason = "only Linux supervises")
+    not(any(target_os = "linux", target_os = "macos", test)),
+    expect(dead_code, reason = "Linux and macOS supervise")
 )]
 pub fn refusal_line(cant: &str, d: &cant_proxy::Decision) -> Option<String> {
     match d {
@@ -215,6 +218,52 @@ fn gone_is_none<T>(r: std::io::Result<Option<T>>) -> std::io::Result<Option<T>> 
     }
 }
 
+/// The rules the proxy enforces: the allow list, the hosts the user added, whether loopback
+/// may be reached, and the user's own proxy to chain through (a note if it can't be used).
+fn proxy_rules(
+    allow: Vec<HostPort>,
+    user: Vec<cant_manifest::net::UserHost>,
+    loopback: bool,
+) -> cant_proxy::Rules {
+    let (upstream, no_upstream, note) = upstream_from(|n| std::env::var_os(n));
+    if let Some(note) = note {
+        eprintln!("cant: {note}");
+    }
+    cant_proxy::Rules {
+        allow,
+        user,
+        loopback,
+        upstream,
+        no_upstream,
+        ..cant_proxy::Rules::default()
+    }
+}
+
+/// macOS: starts the proxy for `cant` on this machine's loopback (a port of its own) and
+/// returns that port. It runs on threads for as long as this process does; refusals are
+/// printed in cant's voice.
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    expect(dead_code, reason = "Linux runs the proxy inside the namespace")
+)]
+pub fn start_proxy(
+    cant: &str,
+    allow: Vec<HostPort>,
+    user: Vec<cant_manifest::net::UserHost>,
+    loopback: bool,
+) -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let port = listener.local_addr()?.port();
+    let cant = cant.to_string();
+    let log: cant_proxy::Log = std::sync::Arc::new(move |d: &cant_proxy::Decision| {
+        if let Some(line) = refusal_line(&cant, d) {
+            eprintln!("cant: {line}");
+        }
+    });
+    cant_proxy::Proxy::new(proxy_rules(allow, user, loopback), log).serve(listener);
+    Ok(port)
+}
+
 /// The supervisor's side: a socket in a fresh private directory, and the rules the proxy will
 /// enforce. Linux only (`SO_PEERCRED`), like supervision itself.
 #[cfg(target_os = "linux")]
@@ -264,22 +313,11 @@ impl Supervisor {
         };
         let path = dir.join("s");
         let listener = std::os::unix::net::UnixListener::bind(&path)?;
-        let (upstream, no_upstream, note) = upstream_from(|n| std::env::var_os(n));
-        if let Some(note) = note {
-            eprintln!("cant: {note}");
-        }
         Ok(Supervisor {
             dir,
             path,
             listener,
-            rules: cant_proxy::Rules {
-                allow,
-                user,
-                loopback,
-                upstream,
-                no_upstream,
-                ..cant_proxy::Rules::default()
-            },
+            rules: proxy_rules(allow, user, loopback),
             cant: cant.to_string(),
             lint_log: None,
         })
@@ -585,5 +623,20 @@ mod tests {
         );
         let e = served.join().expect("thread").expect_err("no listener");
         assert!(e.to_string().contains("sent no listener"), "{e}");
+    }
+
+    #[test]
+    fn a_proxy_on_this_machines_loopback_allows_only_its_list() {
+        use std::io::{Read as _, Write as _};
+        let allow = vec![HostPort::parse("example.com").expect("entry")];
+        let port = start_proxy("web", allow, Vec::new(), false).expect("started");
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .expect("timeout");
+        s.write_all(b"CONNECT other.invalid:443 HTTP/1.1\r\nHost: other.invalid:443\r\n\r\n")
+            .expect("write");
+        let mut head = [0u8; 12];
+        s.read_exact(&mut head).expect("answer");
+        assert_eq!(&head, b"HTTP/1.1 403");
     }
 }

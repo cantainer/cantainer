@@ -58,6 +58,10 @@ pub fn readonly_line(probe: Option<&Result<(), Failure>>) -> String {
 
 /// The warning when an allowlisted cant runs where the namespace can't be made (maintainer's
 /// choice, 2026-12-03: run with the list's ports only, and say so once).
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(dead_code, reason = "hosts are enforced on every Mac")
+)]
 pub fn not_enforced(
     cant: &str,
     policy: &Policy,
@@ -86,6 +90,10 @@ pub fn not_enforced(
 
 /// `canx`'s refusal where [`not_enforced`] would only warn: it doesn't quietly trade the
 /// host limits for port limits.
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(dead_code, reason = "hosts are enforced on every Mac")
+)]
 pub fn refused_ports_only(why: &str) -> String {
     format!(
         "{why}; canx won't run it like that (to run it limited to those ports anyway: canx \

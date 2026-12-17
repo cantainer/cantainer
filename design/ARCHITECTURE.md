@@ -955,9 +955,30 @@ As built (12.4, `crates/cant-launch/src/darwin/`):
 - `sys.rs` is the shim: `sandbox_check`, `sandbox_init_with_parameters`, `sandbox_free_error`.
 - Nesting: already sandboxed with `CANT_POLICY` set means a cant inside a cant: nothing is
   applied, a notice is printed. Already sandboxed without it: refused (`ForeignSandbox`).
-- Allow lists, cans, supervised (project-writing) cants and `lint` are refused on macOS until
-  their steps (12.5-12.10). Refused at launch, not when planning, so `inspect` and `--explain`
-  work.
+- Cans, supervised (project-writing) cants and `lint` are refused on macOS until their steps
+  (12.6-12.12). Refused at launch, not when planning, so `inspect` and `--explain` work.
+
+Allow lists (12.5, decisions by the maintainer 2026-12-17):
+- The `cant` the user started supervises, as on Linux: it binds `cant-proxy` on
+  `127.0.0.1:0`, then starts `cant` again with `CANT_PROXY_PORT`. That child plans, calls
+  `Plan::use_proxy` (the proxy variables) and applies a profile whose only network rule is
+  `(remote ip (string-append "localhost:" (param "PROXY_PORT")))`, plus `localhost:N` for the
+  user's loopback hosts with `--allow-loopback`. The port is a parameter, so the text is the
+  same every run (the 12.9 cache). No handshake: the listener exists before the child starts.
+  Without a port an allowlisted cant is refused (`LaunchError::NoProxy`), never run open.
+- Hosts are enforced on every Mac; there is no ports-only fallback.
+- Mach services for an allow list: trust and configuration (TLS through the tunnel) and libinfo
+  (user and group lookups), not mDNSResponder or the DNS configuration. In tests a program's
+  own name lookups fail.
+- The proxy refuses this machine's own addresses, read with `getifaddrs` (`nix`, safe).
+- The supervisor (`supervise.rs`) is shared: signal forwarding and the re-exec are portable;
+  the subreaper, orphan reaping and the leftovers kill stay Linux-only (sessions are 12.12).
+- Accepted: an unsandboxed local process could use the proxy while it runs (only to the list's
+  hosts); macOS can't tell who is on the other end of a TCP connection.
+- Nested: an allowlisted cant inside a cant starts no proxy; it keeps the enclosing sandbox,
+  and the enclosing proxy's variables if any.
+- Rejected: `fork` (or `pre_exec`) to apply the profile in the child without starting `cant`
+  again. Both need `unsafe`.
 - Considered and rejected: granting `file-read-data` on the working directory so `getcwd` works
   without a grant. macOS's `getcwd` opens the directory, which would let every cant list it;
   Linux cants can't.

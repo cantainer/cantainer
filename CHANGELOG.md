@@ -26,8 +26,18 @@ Security-relevant changes are listed under **Security**.
   preset, SBOM summary (now with license counts) and newest report per scanner, as one JSON
   object with `"schema": 1` (docs/reference/inspect-json.md).
 
+- **macOS: host allow lists** (`network = { allow = [...] }`, `--allow-host`,
+  `--allow-loopback`, your own proxy through `HTTPS_PROXY`/`ALL_PROXY`), enforced on every Mac:
+  `cant` runs its filtering proxy on this machine's loopback, and the cant's Seatbelt profile
+  allows connections to that port only. `--explain` shows the rule and `cant check` reports
+  allow lists as enforced.
+
 ### Fixed
 
+- On macOS, TLS in a cant with network: `/etc/ssl` (LibreSSL's `openssl.cnf` beside the trust
+  store) is readable; macOS's `curl` failed on HTTPS without it.
+- The proxy refuses this machine's own addresses on macOS too (read from its interfaces); on
+  Linux it read them from `/proc` only.
 - On riscv64, a program's libraries are also looked for in the default multiarch directories
   (`/lib/riscv64-linux-gnu`, `/usr/lib/riscv64-linux-gnu`) when `/etc/ld.so.conf` doesn't name
   them; `cant` looked in `/lib/unknown` instead.

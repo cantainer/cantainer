@@ -34,11 +34,13 @@ What works so far:
 - `cant run` of installed programs (`cat`, `grep`, `head`, `curl`, your own manifests), with
   files, `exec` targets, `fs.ensure_dirs` and `network = true` or `false` enforced, and
   `--explain` showing the profile;
+- network allow lists (`network = { allow = [...] }`, `--allow-host`, `--allow-loopback`, your
+  own proxy through `HTTPS_PROXY` or `ALL_PROXY`), enforced on every Mac: no namespace or
+  AppArmor setup is needed;
 - `cant check`.
 
 Not yet on macOS, each refused with a clear message: cans and `canx` (pulling, approval,
-signatures), network allow lists (`network = { allow = [...] }`, `--allow-host`), cants that
-may write the project directory (git, cargo, agent-sh), and `cant lint`.
+signatures), cants that may write the project directory (git, cargo, agent-sh), and `cant lint`.
 
 Differences from Linux:
 
@@ -47,6 +49,16 @@ Differences from Linux:
   more, and `cant` says so when it starts.
 - **`cant` refuses to run inside a sandbox it didn't make** (another tool's), rather than run a
   cant without one.
+- **An allow list's proxy listens on this machine's loopback** while the cant runs, on a port
+  of its own. Other cants can't reach it, but any program you run outside a cant could use it,
+  and only to reach the hosts on the list. (On Linux the proxy is inside the cant's own
+  network.)
+- **Without `--allow-loopback`, a direct connection to a loopback host you added fails
+  silently** (the program sees "connection refused"); through the proxy, the refusal says how
+  to allow it.
+- **An allowlisted cant may still look up users and groups** (`id`, `getpwuid`, which git and
+  ssh call) through macOS's directory service, which can also resolve names. Its own name
+  lookups fail, and its connections go only to the proxy.
 - **A program without access to its working directory can't call `getcwd`** (it needs to open
   the directory on macOS); shells print a warning and carry on.
 - **`/bin/sh` is a stub** that reads `/private/var/select/sh` and runs bash: name `/bin/bash` or

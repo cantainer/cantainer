@@ -383,6 +383,16 @@ must say not to add `apparmor=unconfined` (nor `seccomp=unconfined`, `SYS_ADMIN`
 - 6.5: the profile approach works as designed, nested exec included.
 - 6.6 recipes: supabase's allow list needs `supabase.com`; mcp-remote needs no flag.
 
+## 11. macOS (Phase 12.5, 2026-12-17)
+
+macOS has no network namespaces, and needs none: Seatbelt can allow outbound connections to
+one loopback port only (`(remote ip "localhost:PORT")`), so the proxy listens on this machine's
+loopback and the cant's profile allows only that port (design/research/MACOS.md §3 for the
+spike, ARCHITECTURE.md "macOS: native" for the build). Hosts are enforced on every Mac; there is
+no ports-only fallback. Differences from Linux: the listener is reachable by unsandboxed local
+programs while the cant runs (accepted by the maintainer); a direct connection to a loopback
+host without `--allow-loopback` fails without a hint; libinfo stays reachable for user lookups.
+
 ## 9. Sources
 
 Primary sources read during the research (others are cited inline above by name):

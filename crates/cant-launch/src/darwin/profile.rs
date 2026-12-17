@@ -37,6 +37,22 @@ pub const NETWORK_SERVICES: &[&str] = &[
     "com.apple.dnssd.service",
 ];
 
+/// Mach services a cant with an allow list may look up: [`NETWORK_SERVICES`] without the DNS
+/// ones (mDNSResponder and the DNS configuration), since names resolve at the proxy. libinfo
+/// stays for user and group lookups (`getpwuid`), which programs such as git and ssh make;
+/// it can resolve names too, a side channel the documentation names (maintainer, 2026-12-17).
+pub const ALLOW_LIST_SERVICES: &[&str] = &[
+    "com.apple.system.opendirectoryd.libinfo",
+    "com.apple.system.notification_center",
+    "com.apple.trustd",
+    "com.apple.trustd.agent",
+    "com.apple.TrustEvaluationAgent",
+    "com.apple.SystemConfiguration.configd",
+];
+
+/// The parameter naming the proxy's port, in an allow list's profile.
+pub const PROXY_PORT_PARAM: &str = "PROXY_PORT";
+
 /// A file the program inherits as standard input, output or error, which Seatbelt checks by
 /// path even though it's already open (`fstat` on stdout to a file is refused otherwise).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +70,10 @@ pub struct Inherited {
 pub struct Extras {
     /// The standard descriptors that are files or terminals (pipes and sockets need nothing).
     pub inherited: Vec<Inherited>,
+    /// The loopback port of the filtering proxy, for a cant with an allow list: its only way
+    /// out. `None` shows the rule with `PORT` in its place (`--explain`); the launcher never
+    /// applies an allow list's profile without a port.
+    pub proxy_port: Option<u16>,
 }
 
 /// A profile ready for `sandbox_init_with_parameters`: the text, and the value of each
@@ -127,10 +147,10 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
     );
     let services: Vec<String> = BASE_SERVICES
         .iter()
-        .chain(if policy.network {
-            NETWORK_SERVICES
-        } else {
-            &[]
+        .chain(match (policy.network, policy.net_allow.is_some()) {
+            (true, false) => NETWORK_SERVICES,
+            (true, true) => ALLOW_LIST_SERVICES,
+            (false, _) => &[],
         })
         .map(|s| format!("(global-name \"{s}\")"))
         .collect();
@@ -188,8 +208,30 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
     out.push_str("; The directories above them: stat only, never list or read.\n");
     rule(&mut out, "file-read-metadata", &above);
 
-    if policy.network {
-        // Any host (an allow list is refused before this, until it's enforced on macOS).
+    let mut params = p.names;
+    if policy.network && policy.net_allow.is_some() {
+        // Only the proxy, which allows the list's hosts; and with `--allow-loopback`, the
+        // loopback ports of the hosts the user added (programs such as Go's never send
+        // loopback to a proxy). The port is a parameter, so the text is the same every run.
+        out.push_str(&format!(
+            "; network: an allow list, through the filtering proxy only\n\
+             (allow network-outbound (remote ip (string-append \"localhost:\" (param \"{PROXY_PORT_PARAM}\"))))\n"
+        ));
+        if policy.net_loopback {
+            for port in policy.loopback_ports() {
+                out.push_str(&format!(
+                    "(allow network-outbound (remote ip \"localhost:{port}\"))\n"
+                ));
+            }
+        }
+        out.push_str("(allow system-socket)\n");
+        params.push((
+            PROXY_PORT_PARAM.to_string(),
+            extras
+                .proxy_port
+                .map_or_else(|| "PORT".to_string(), |p| p.to_string()),
+        ));
+    } else if policy.network {
         out.push_str("; network = true\n(allow network*)\n(allow system-socket)\n");
     } else if policy.unix_sockets {
         out.push_str(
@@ -199,10 +241,7 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
              (allow system-socket)\n",
         );
     }
-    Profile {
-        text: out,
-        params: p.names,
-    }
+    Profile { text: out, params }
 }
 
 #[cfg(test)]
@@ -298,6 +337,62 @@ mod tests {
     }
 
     #[test]
+    fn an_allow_list_reaches_only_its_proxy() {
+        use cant_manifest::net::{HostPort, UserHost};
+        use cant_policy::UserHostGrant;
+        let mut pol = policy(vec![grant("/usr/bin/curl", Access::RX)]);
+        pol.network = true;
+        pol.net_allow = Some(vec![HostPort::parse("api.example.com").expect("entry")]);
+        let extras = Extras {
+            proxy_port: Some(41001),
+            ..Extras::default()
+        };
+        let prof = profile(&pol, &extras);
+        // The port is a parameter: the text is the same for every run.
+        assert_eq!(profile(&pol, &Extras::default()).text, prof.text);
+        assert!(!prof.text.contains("41001"), "{}", prof.text);
+        assert!(
+            prof.params
+                .contains(&(PROXY_PORT_PARAM.to_string(), "41001".to_string()))
+        );
+        let x = prof.expanded();
+        assert!(
+            x.contains(
+                "(allow network-outbound (remote ip (string-append \"localhost:\" \"41001\")))\n(allow system-socket)\n"
+            ),
+            "{x}"
+        );
+        assert!(!x.contains("(allow network*)"), "{x}");
+        // Certificate trust and user lookups, no DNS services: names resolve at the proxy.
+        assert!(x.contains("(global-name \"com.apple.trustd\")"), "{x}");
+        assert!(
+            x.contains("(global-name \"com.apple.system.opendirectoryd.libinfo\")"),
+            "{x}"
+        );
+        assert!(
+            !x.contains("dnssd") && !x.contains("DNSConfiguration"),
+            "{x}"
+        );
+        // Without a port (`--explain` before it runs): the rule, with PORT in its place.
+        let shown = profile(&pol, &Extras::default()).expanded();
+        assert!(shown.contains("\"localhost:\" \"PORT\""), "{shown}");
+
+        // Loopback ports the user added are direct only with `--allow-loopback`.
+        pol.net_user = vec![UserHostGrant {
+            host: UserHost::parse("localhost:8080").expect("host"),
+            from: "--allow-host".into(),
+        }];
+        let without = profile(&pol, &extras).text;
+        assert!(!without.contains("localhost:8080"), "{without}");
+        pol.net_loopback = true;
+        let with = profile(&pol, &extras).text;
+        assert!(
+            with.contains("(allow network-outbound (remote ip \"localhost:8080\"))\n"),
+            "{with}"
+        );
+    }
+
+    #[test]
     fn inherited_files_and_terminals() {
         let pol = policy(vec![
             grant("/bin/cat", Access::RX),
@@ -321,6 +416,7 @@ mod tests {
                     tty: true,
                 },
             ],
+            proxy_port: None,
         };
         let x = profile(&pol, &extras).expanded();
         assert!(x.contains("(subpath \"/private/tmp/out.txt\")"), "{x}");

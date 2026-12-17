@@ -16,6 +16,10 @@ workspace = true
 [dependencies]
 cant-manifest.workspace = true
 
+# The machine's own addresses (getifaddrs, a safe wrapper), which the proxy refuses.
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["net"] }
+
 [dev-dependencies]
 proptest.workspace = true
 rustix = { workspace = true, features = ["net"] }

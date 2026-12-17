@@ -87,6 +87,12 @@ so on every run; `canx` refuses instead. [Using cans](../guides/using-cans.md#th
 details, and [Install](../getting-started/install.md#network-allow-lists-apparmor-and-docker) how
 to enable it.
 
+On macOS there is no namespace to make, and hosts are enforced on every Mac: the proxy listens on
+this machine's loopback, and the cant's sandbox profile allows connections to its port and
+nothing else, not even name lookups. A program that ignores `HTTPS_PROXY` gets no network at all,
+never a direct one. [Requirements](../getting-started/requirements.md#macos-experimental) lists
+how this differs from Linux.
+
 ## Unix sockets
 
 `unix_sockets = false` (the default) refuses to create Unix domain sockets, which shuts out the

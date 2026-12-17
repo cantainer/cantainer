@@ -1067,6 +1067,18 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         ),
         _ => None,
     };
+    // macOS: the supervisor's proxy already listens on this machine's loopback.
+    #[cfg(target_os = "macos")]
+    let (netns, proxy_port) = match std::env::var_os(netjoin::PROXY_PORT_ENV) {
+        Some(v) => {
+            let port = v
+                .to_str()
+                .and_then(|p| p.parse::<u16>().ok())
+                .ok_or_else(|| Failure::new(format!("{} isn't a port", netjoin::PROXY_PORT_ENV)))?;
+            (Some(v), Some(port))
+        }
+        None => (netns, proxy_port),
+    };
     // Only the outermost `cant` downloads: the one a supervisor starts finds what its
     // supervisor pulled, and one inside a cant couldn't write the store.
     let nested = std::env::var_os(POLICY_ENV).is_some()
@@ -1110,16 +1122,6 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         }
         return Ok(ExitCode::SUCCESS);
     }
-    // macOS: no namespace and proxy yet (Phase 12.5), so an allow list can't be enforced, and
-    // a cant is never run without what its label says.
-    #[cfg(target_os = "macos")]
-    if plan.policy.network && plan.policy.net_allow.is_some() {
-        return Err(Failure::new(format!(
-            "can't run {}: {}",
-            plan.cant,
-            cant_launch::LaunchError::NotYetOnMacos("a network allow list")
-        )));
-    }
     // The `cant` a supervisor started just runs the program; everything else happens in the
     // supervisor. Nested cants (inside another cant) don't supervise or remind either: the
     // outermost one covers them, and they couldn't write the session directory anyway.
@@ -1146,6 +1148,17 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
             eprintln!("cant: {line}");
         }
         let watched = watched(&plan.policy, &ctx.cwd);
+        // macOS: no sessions yet (12.12), and a watched cant never runs unwatched.
+        #[cfg(target_os = "macos")]
+        if watched {
+            return Err(Failure::new(format!(
+                "can't run {}: {}",
+                plan.cant,
+                cant_launch::LaunchError::NotYetOnMacos(
+                    "a cant that may write the project directory (it runs watched)"
+                )
+            )));
+        }
         let allow = plan
             .effective
             .network
@@ -1238,6 +1251,7 @@ type NetSetup = (
 /// For an allowlisted cant: where namespaces work, a socket for the `cant` started again to
 /// join and a proxy to start once it runs; elsewhere the warning, and that `cant` runs with the
 /// list's ports only, or (`strict`, for `canx`) a refusal.
+#[cfg(not(target_os = "macos"))]
 fn network_setup(
     plan: &Plan,
     allow: Vec<cant_manifest::net::HostPort>,
@@ -1279,8 +1293,36 @@ fn network_setup(
     )
 }
 
+/// macOS: no namespace to make, so nothing to probe. The proxy listens on this machine's
+/// loopback, and the cant's Seatbelt profile allows only its port: hosts are enforced on
+/// every Mac. `canx`'s `strict` has nothing to refuse; `cant lint` on macOS is 12.10.
+#[cfg(target_os = "macos")]
+fn network_setup(
+    plan: &Plan,
+    allow: Vec<cant_manifest::net::HostPort>,
+    _strict: bool,
+    _lint_log: Option<&Path>,
+) -> Result<NetSetup, Failure> {
+    let user = plan
+        .effective
+        .net_user
+        .iter()
+        .map(|g| g.host.clone())
+        .collect();
+    let port = netjoin::start_proxy(&plan.cant, allow, user, plan.effective.net_loopback)
+        .map_err(|e| Failure::new(format!("can't start {}'s proxy: {e}", plan.cant)))?;
+    Ok((
+        vec![(netjoin::PROXY_PORT_ENV, port.to_string().into())],
+        None,
+    ))
+}
+
 /// Where namespaces don't work: the cant runs with its allow list's ports only, after `warn`
 /// says why its hosts can't be enforced; or (`strict`, for `canx`) it's refused.
+#[cfg_attr(
+    all(target_os = "macos", not(test)),
+    expect(dead_code, reason = "hosts are enforced on every Mac")
+)]
 fn ports_only(
     cant: &str,
     effective: &cant_policy::Policy,
@@ -1369,21 +1411,36 @@ fn yes_no(allowed: bool) -> &'static str {
 
 fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
     if policy.network && policy.net_allow.is_some() {
-        // Only for allow lists: these probes cost a little and say nothing otherwise.
-        let abi = cant_launch::probe_kernel().landlock_abi;
-        let probe = netinfo::probe();
         // A nested cant stays in its enclosing cant's network (and its list).
-        let hosts = matches!(probe, Some(Ok(()))) && std::env::var_os(POLICY_ENV).is_none();
+        let nested = std::env::var_os(POLICY_ENV).is_some();
+        // macOS: the profile allows only the proxy's port, on every Mac.
+        #[cfg(target_os = "macos")]
+        let (abi, hosts, limits) = (
+            None,
+            !nested,
+            if nested {
+                "the enclosing cant's sandbox applies (macOS can't add this cant's own)".to_string()
+            } else {
+                "enforced here (the Seatbelt profile allows only the filtering proxy's port)"
+                    .to_string()
+            },
+        );
+        // Only for allow lists: these probes cost a little and say nothing otherwise.
+        #[cfg(not(target_os = "macos"))]
+        let (abi, hosts, limits) = {
+            let probe = netinfo::probe();
+            (
+                cant_launch::probe_kernel().landlock_abi,
+                matches!(probe, Some(Ok(()))) && !nested,
+                netinfo::host_limits(probe.as_ref(), &cant_launch::netns::facts()),
+            )
+        };
         outln!(
             out,
             "network:      {}",
             netinfo::describe(policy, abi, hosts)
         );
-        outln!(
-            out,
-            "host limits:  {}",
-            netinfo::host_limits(probe.as_ref(), &cant_launch::netns::facts())
-        );
+        outln!(out, "host limits:  {limits}");
         if hosts {
             let (up, no, note) = netjoin::upstream_from(|n| std::env::var_os(n));
             if let Some(line) = netinfo::upstream_line(up.as_ref(), &no, note.as_deref()) {
@@ -3370,7 +3427,8 @@ fn check(out: &mut String) -> ExitCode {
                 );
                 outln!(
                     out,
-                    "network:  on or off; host allow lists aren't enforced on macOS yet"
+                    "network:  on or off, or host allow lists (enforced: a filtering proxy is \
+                     the only way out)"
                 );
                 outln!(out, "ok: cants can run here");
                 ExitCode::SUCCESS

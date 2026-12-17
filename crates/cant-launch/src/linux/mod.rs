@@ -172,7 +172,7 @@ pub fn plan(
         readonly,
         missing_libs,
         start,
-        netns_proxy: None,
+        proxy_port: None,
         readonly_lock: false,
     })
 }
@@ -284,7 +284,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
     }
     if !plan.readonly.is_empty() {
         if plan.readonly_lock {
-            readonly::lock(&plan.readonly, plan.netns_proxy.is_some())
+            readonly::lock(&plan.readonly, plan.proxy_port.is_some())
                 .map_err(|f| LaunchError::ReadOnly(f.to_string()))?;
         } else {
             warn(&crate::readonly::not_locked(&plan.readonly));
@@ -300,7 +300,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
     } = &plan.start
     {
         let mounted = !plan.readonly.is_empty() && plan.readonly_lock;
-        match enter_direct(loader, interp, mounted, plan.netns_proxy.is_some()) {
+        match enter_direct(loader, interp, mounted, plan.proxy_port.is_some()) {
             Ok(Ok(target)) => {
                 // Landlock follows the path the kernel opens: the bind mount's.
                 policy.to_mut().add(Grant {
@@ -327,7 +327,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
             }
         }
     }
-    let enforced = landlock::restrict(&policy, plan.netns_proxy)?;
+    let enforced = landlock::restrict(&policy, plan.proxy_port)?;
     if let Some(note) = abi_note(&plan.policy, enforced.abi) {
         warn(&note);
     }

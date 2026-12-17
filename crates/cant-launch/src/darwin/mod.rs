@@ -54,12 +54,13 @@ mod imp {
     /// Devices every program may read and write.
     pub const RUNTIME_READ_WRITE: &[&str] = &["/dev/null", "/dev/tty", "/dev/dtracehelper"];
 
-    /// What a cant with `network = true` reads: name resolution and the public trust store.
+    /// What a cant with `network = true` (or an allow list) reads: name resolution, and the
+    /// public trust store with TLS's configuration.
     pub const NETWORK_READ: &[&str] = &[
         "/etc/hosts",
         "/etc/resolv.conf",
-        "/etc/ssl/cert.pem",
-        "/etc/ssl/certs",
+        // The trust store and LibreSSL's configuration (macOS's curl reads openssl.cnf).
+        "/etc/ssl",
         "/Library/Keychains/System.keychain",
         "/private/var/db/mds/system",
         "/Library/Preferences/com.apple.networkd.plist",
@@ -163,7 +164,12 @@ mod imp {
         }
         let effective =
             crate::attenuate(manifest, parent, &built.program_canonical, &policy, home)?;
-        let env = crate::environment(&policy, &built.env_set, &effective);
+        let mut env = crate::environment(&policy, &built.env_set, &effective);
+        if parent.is_some() && policy.network && policy.net_allow.is_some() {
+            // Inside a cant, whose sandbox this one keeps: its proxy, if it has one, is the
+            // way out (an allow list of its own can't be added on macOS).
+            keep_enclosing_proxy(&mut env, std::env::vars_os());
+        }
         let argv0 = crate::argv0(&built.program);
         let mut args: Vec<OsString> = built.entry_args;
         args.extend(user_args.iter().cloned());
@@ -178,11 +184,22 @@ mod imp {
             effective,
             nested: parent.is_some(),
             missing_libs: Vec::new(),
-            netns_proxy: None,
+            proxy_port: None,
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,
         })
+    }
+
+    /// Adds the enclosing cant's proxy variables from `outer` to `env`, replacing what's there.
+    fn keep_enclosing_proxy(
+        env: &mut Vec<(OsString, OsString)>,
+        outer: impl Iterator<Item = (OsString, OsString)>,
+    ) {
+        for (k, v) in outer.filter(|(k, _)| crate::PROXY_VARS.iter().any(|p| k == *p)) {
+            env.retain(|(e, _)| *e != k);
+            env.push((k, v));
+        }
     }
 
     /// The standard descriptors that are files or terminals, as they were opened.
@@ -224,9 +241,17 @@ mod imp {
     }
 
     pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
-        // Refused at launch, not when planning, so `inspect` and `--explain` still show it.
-        if plan.policy.network && plan.policy.net_allow.is_some() {
-            return LaunchError::NotYetOnMacos("a network allow list");
+        let sandboxed = sys::already_sandboxed();
+        // An allow list is enforced by the profile allowing only the proxy's port: without
+        // one, refuse (inside a cant's sandbox, that sandbox applies instead).
+        if !sandboxed
+            && plan.policy.network
+            && plan.policy.net_allow.is_some()
+            && plan.proxy_port.is_none()
+        {
+            return LaunchError::NoProxy {
+                cant: plan.cant.clone(),
+            };
         }
         for g in plan.policy.grants.iter().filter(|g| g.create) {
             let made = if g.dir {
@@ -238,7 +263,7 @@ mod imp {
                 return e;
             }
         }
-        if sys::already_sandboxed() {
+        if sandboxed {
             if !plan.nested {
                 return LaunchError::ForeignSandbox {
                     cant: plan.cant.clone(),
@@ -267,6 +292,7 @@ mod imp {
             }
             let extras = Extras {
                 inherited: inherited(),
+                proxy_port: plan.proxy_port,
             };
             if let Err(why) = sys::apply(&profile(&policy, &extras)) {
                 return LaunchError::Sandbox {
@@ -315,6 +341,30 @@ mod imp {
                     .expect_err("unknown")
                     .contains("version")
             );
+        }
+
+        #[test]
+        fn a_nested_cant_keeps_the_enclosing_proxy() {
+            let mut env: Vec<(OsString, OsString)> = vec![
+                ("HTTPS_PROXY".into(), "http://mine".into()),
+                ("TERM".into(), "xterm".into()),
+            ];
+            let outer = vec![
+                ("HTTPS_PROXY".into(), "http://127.0.0.1:41001".into()),
+                ("NO_PROXY".into(), "localhost".into()),
+                ("SECRET".into(), "x".into()),
+            ];
+            keep_enclosing_proxy(&mut env, outer.into_iter());
+            let get = |k: &str| {
+                env.iter()
+                    .filter(|(e, _)| e == k)
+                    .map(|(_, v)| v.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(get("HTTPS_PROXY"), ["http://127.0.0.1:41001"]);
+            assert_eq!(get("NO_PROXY"), ["localhost"]);
+            assert_eq!(get("TERM"), ["xterm"]);
+            assert!(get("SECRET").is_empty(), "only proxy variables");
         }
 
         #[test]

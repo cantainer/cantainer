@@ -209,9 +209,10 @@ pub struct Plan {
     pub nested: bool,
     /// Shared libraries that could not be found (the loader will report them if needed).
     pub missing_libs: Vec<String>,
-    /// The loopback port of the proxy, when the cant runs in its own network namespace with an
-    /// allow list (see [`Plan::use_proxy`]).
-    pub netns_proxy: Option<u16>,
+    /// The loopback port of the filtering proxy, for a cant with an allow list (see
+    /// [`Plan::use_proxy`]): inside its own network namespace on Linux, on this machine's
+    /// loopback on macOS, where the Seatbelt profile allows only that port.
+    pub proxy_port: Option<u16>,
     /// Package-manager trees to mount read-only ([`readonly::shared_trees`]); empty for a
     /// nested cant, which stays in its enclosing cant's mounts.
     pub readonly: Vec<PathBuf>,
@@ -231,6 +232,17 @@ pub struct Plan {
 /// `localhost` or a loopback address): then those must reach the proxy, which allows this
 /// machine's loopback with `--allow-loopback` and otherwise refuses with a hint, so `NO_PROXY`
 /// is empty.
+/// The variables [`proxy_environment`] sets.
+pub const PROXY_VARS: &[&str] = &[
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "NODE_USE_ENV_PROXY",
+];
+
 pub fn proxy_environment(port: u16, loopback: bool) -> Vec<(OsString, OsString)> {
     let url = format!("http://127.0.0.1:{port}");
     let local = if loopback {
@@ -262,7 +274,7 @@ impl Plan {
         self.env
             .retain(|(k, _)| !vars.iter().any(|(name, _)| name == k));
         self.env.extend(vars);
-        self.netns_proxy = Some(port);
+        self.proxy_port = Some(port);
     }
 }
 
@@ -289,6 +301,12 @@ pub enum LaunchError {
          make, and macOS can't add {cant}'s on top of it"
     )]
     ForeignSandbox { cant: String },
+    /// A cant with an allow list started without the proxy that enforces it (only `cant run`'s
+    /// supervisor starts one), on macOS: it never runs unenforced.
+    #[error(
+        "{cant} has a network allow list, and no proxy was started for it; run it with cant run"
+    )]
+    NoProxy { cant: String },
     /// Applying the Seatbelt profile failed.
     #[error("can't sandbox {cant}: {why}")]
     Sandbox { cant: String, why: String },
@@ -502,7 +520,11 @@ pub fn probe_kernel() -> KernelSupport {
 /// (`--explain`; the standard descriptors are added when it runs).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub fn seatbelt_profile(plan: &Plan) -> String {
-    darwin::profile::profile(&plan.policy, &darwin::profile::Extras::default()).expanded()
+    let extras = darwin::profile::Extras {
+        proxy_port: plan.proxy_port,
+        ..darwin::profile::Extras::default()
+    };
+    darwin::profile::profile(&plan.policy, &extras).expanded()
 }
 
 /// Refuses, with a clear message, when an enclosing cant may not run `program`.
@@ -669,13 +691,13 @@ mod tests {
             effective: Policy::default(),
             nested: false,
             missing_libs: Vec::new(),
-            netns_proxy: None,
+            proxy_port: None,
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,
         };
         plan.use_proxy(41000);
-        assert_eq!(plan.netns_proxy, Some(41000));
+        assert_eq!(plan.proxy_port, Some(41000));
         fn values(plan: &Plan, k: &str) -> Vec<String> {
             plan.env
                 .iter()
