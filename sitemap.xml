@@ -115,6 +115,9 @@
         <loc>https://cantainer.github.io/cantainer/latest/reference/canfile/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/catalog-format/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/</loc>
       </url>
       <url>
@@ -206,6 +209,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/environment/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/inspect-json/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/manifest/</loc>
