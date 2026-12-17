@@ -2,6 +2,8 @@
 # Tests for packaging/npm.sh and packaging/npm-verify.sh, with fake release tarballs (no build
 # needed; npm and node required):  packaging/npm/test/npm-sh.test.sh
 set -euo pipefail
+# Every platform, whatever the job running these tests limits its own builds to.
+unset NPM_PLATFORMS
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 work="$(mktemp -d)"

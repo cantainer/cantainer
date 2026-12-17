@@ -58,6 +58,11 @@ def rewrite(path, change):
 
 class Wheels(unittest.TestCase):
     def setUp(self):
+        # Every platform, whatever the job running these tests limits its own builds to.
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("PYPI_PLATFORMS", None)
         self.tmp = tempfile.TemporaryDirectory()
         self.dist = os.path.join(self.tmp.name, "dist")
         self.out = os.path.join(self.tmp.name, "out")
