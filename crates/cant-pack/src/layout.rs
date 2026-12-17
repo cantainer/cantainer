@@ -164,11 +164,19 @@ fn oci_arch(arch: &str) -> &str {
     }
 }
 
+/// The OCI name of a Rust operating-system name (Go's `GOOS`): macOS is `darwin`.
+fn oci_os(os: &str) -> &str {
+    match os {
+        "macos" => "darwin",
+        other => other,
+    }
+}
+
 /// The OCI platform names of this machine.
 pub fn this_platform() -> Platform {
     Platform {
         architecture: oci_arch(std::env::consts::ARCH).into(),
-        os: std::env::consts::OS.into(),
+        os: oci_os(std::env::consts::OS).into(),
     }
 }
 
@@ -866,6 +874,14 @@ mod tests {
         assert_eq!(oci_arch("x86_64"), "amd64");
         assert_eq!(oci_arch("aarch64"), "arm64");
         assert_eq!(oci_arch("riscv64"), "riscv64");
+    }
+
+    #[test]
+    fn operating_systems_have_their_oci_names() {
+        assert_eq!(oci_os("macos"), "darwin");
+        assert_eq!(oci_os("linux"), "linux");
+        let here = this_platform();
+        assert_ne!(here.os, "macos", "OCI names macOS darwin");
     }
 
     #[test]

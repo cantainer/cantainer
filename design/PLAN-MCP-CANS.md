@@ -1254,9 +1254,9 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   granted by path; `cant run` of manifests (system programs as cants), `--explain`, denial messages.
 - [x] 12.5 (#138, done 2026-12-17) **Network on macOS:** `cant-proxy` beside the cant, the profile allowing only its port;
   allow lists, `--allow-host`, `--allow-loopback`, upstream proxies; `network = false` and `true`.
-- [ ] 12.6 (#139) **Cans on macOS:** store, pull, signature and trust policy, approval prompt, `canx`,
+- [x] 12.6 (#139, done 2026-12-17) **Cans on macOS:** store, pull, signature and trust policy, approval prompt, `canx`,
   `inspect`, `gc`, `rm`, `scan` (the Linux-only code paths, made portable).
-- [ ] 12.7 (#140) **Darwin cans:** `darwin/arm64` in the can format (spec), `cant build` for darwin on
+- [ ] 12.7 (#140) **Darwin cans:** (`cant pack` of a Mach-O on a Mac and the `darwin/arm64` platform landed in 12.6) `darwin/arm64` in the can format (spec), `cant build` for darwin on
   Linux (binary archives, nodejs.org and python-build-standalone runtimes, no system libraries,
   binaries never stripped or re-signed with apple-codesign), SBOM, `cant merge` with three
   platforms.

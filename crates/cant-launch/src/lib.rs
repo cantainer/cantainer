@@ -301,6 +301,9 @@ pub enum LaunchError {
          make, and macOS can't add {cant}'s on top of it"
     )]
     ForeignSandbox { cant: String },
+    /// A Linux can (it starts through its own ELF loader) on macOS.
+    #[error("{cant} is a Linux can (it starts through its own loader), which can't run on macOS")]
+    LinuxCan { cant: String },
     /// A cant with an allow list started without the proxy that enforces it (only `cant run`'s
     /// supervisor starts one), on macOS: it never runs unenforced.
     #[error(

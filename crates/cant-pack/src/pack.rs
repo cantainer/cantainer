@@ -151,6 +151,7 @@ impl Files {
     /// kernel resolves it (symlinks included, so `bin/../lib` with `bin` a link is not `lib`),
     /// and must stay in the staging root or sysroot it was found in. Paths without `..` stay
     /// as found, so cans packed before pack to the same digest.
+    #[cfg(target_os = "linux")]
     fn library_at(&self, found: &Path) -> Result<PathBuf, Error> {
         if !found
             .components()
@@ -189,7 +190,34 @@ impl Files {
         Ok(resolved)
     }
 
+    /// macOS: a Mach-O program is its own closure. Its libraries are macOS's own (the dyld
+    /// shared cache), as the kernel is on Linux: nothing to bundle, no loader. Anything else
+    /// isn't a program a darwin can can start.
+    #[cfg(target_os = "macos")]
+    fn closure(&mut self, program: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
+        if part_of_macos(program) {
+            return Err(Error::Invalid(vec![format!(
+                "{} is part of macOS, which runs its own programs only from where they're \
+                 installed (launch constraints): a can of it would be killed at start. Pack a \
+                 program you built or installed yourself",
+                program.display()
+            )]));
+        }
+        match executable_kind(program) {
+            Some(Executable::MachO) => Ok(None),
+            Some(Executable::Elf) => Err(Error::Invalid(vec![format!(
+                "{} is a Linux program: pack Linux cans on Linux",
+                program.display()
+            )])),
+            None => Err(Error::Invalid(vec![format!(
+                "{}: not a Mach-O executable (a can's program must be one on macOS)",
+                program.display()
+            )])),
+        }
+    }
+
     /// The program's or a library's closure.
+    #[cfg(target_os = "linux")]
     fn closure(&mut self, elf: &Path) -> Result<Option<(String, Vec<String>)>, Error> {
         let r = match &self.sysroot {
             Some(root) => cant_launch::resolve_libraries_in(elf, root, self.stage_root.as_deref()),
@@ -368,13 +396,47 @@ fn bundle_files(
     Ok(out)
 }
 
-fn is_elf(path: &Path) -> bool {
+/// Whether `path` (canonical) is on macOS's sealed system volume, where every program is
+/// Apple's own: `/System`, `/bin`, `/sbin` and `/usr` but `/usr/local`.
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    expect(dead_code, reason = "macOS only")
+)]
+fn part_of_macos(path: &Path) -> bool {
+    ["/System", "/bin", "/sbin", "/usr"]
+        .iter()
+        .any(|d| path.starts_with(d))
+        && !path.starts_with("/usr/local")
+}
+
+/// The kind of executable a file is, from its first bytes.
+#[derive(Debug, PartialEq, Eq)]
+enum Executable {
+    Elf,
+    /// 64-bit Mach-O, or a universal (fat) binary.
+    MachO,
+}
+
+fn executable_kind(path: &Path) -> Option<Executable> {
     use std::io::Read;
     let mut magic = [0u8; 4];
     std::fs::File::open(path)
         .and_then(|mut f| f.read_exact(&mut magic))
-        .is_ok()
-        && magic == *b"\x7fELF"
+        .ok()?;
+    magic_kind(magic)
+}
+
+fn magic_kind(magic: [u8; 4]) -> Option<Executable> {
+    match magic {
+        [0x7f, b'E', b'L', b'F'] => Some(Executable::Elf),
+        // MH_MAGIC_64 as stored (little-endian), and FAT_MAGIC (big-endian).
+        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] => Some(Executable::MachO),
+        _ => None,
+    }
+}
+
+fn is_elf(path: &Path) -> bool {
+    executable_kind(path) == Some(Executable::Elf)
 }
 
 /// Packs `manifest` (version 1 or 2, with a host entrypoint) into a new layout directory.
@@ -624,6 +686,41 @@ pub fn pack_with(
 mod tests {
     use super::*;
 
+    #[test]
+    fn programs_are_known_by_their_first_bytes() {
+        assert_eq!(magic_kind(*b"\x7fELF"), Some(Executable::Elf));
+        assert_eq!(
+            magic_kind([0xcf, 0xfa, 0xed, 0xfe]),
+            Some(Executable::MachO)
+        );
+        assert_eq!(
+            magic_kind([0xca, 0xfe, 0xba, 0xbe]),
+            Some(Executable::MachO)
+        );
+        assert_eq!(magic_kind(*b"#!/b"), None);
+        assert_eq!(executable_kind(Path::new("/nonexistent")), None);
+    }
+
+    #[test]
+    fn programs_on_the_macos_system_volume_are_apples() {
+        for p in [
+            "/usr/bin/grep",
+            "/bin/cat",
+            "/sbin/ping",
+            "/System/Library/x",
+        ] {
+            assert!(part_of_macos(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/usr/local/bin/x",
+            "/opt/homebrew/bin/rg",
+            "/Users/me/bin/tool",
+        ] {
+            assert!(!part_of_macos(Path::new(p)), "{p}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn files(stage_root: Option<PathBuf>, sysroot: Option<PathBuf>) -> Files {
         Files {
             map: BTreeMap::new(),
@@ -634,10 +731,12 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn mkdir(p: &Path) {
         std::fs::create_dir_all(p).expect("mkdir");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn libraries_found_through_dot_dot_land_where_the_kernel_finds_them() {
         let dir = tempfile::tempdir().expect("tempdir");

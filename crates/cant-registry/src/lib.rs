@@ -25,7 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fetch;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod signed;
 pub mod sigstore;
 pub mod trust;
@@ -36,13 +36,13 @@ use std::time::Duration;
 
 use futures_util::{StreamExt as _, TryStreamExt as _};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use cant_pack::layout::this_platform;
 use cant_pack::layout::{
     ARTIFACT_TYPE, Descriptor, INDEX_MEDIA_TYPE, ImageIndex, ImageManifest, MANIFEST_MEDIA_TYPE,
 };
 use cant_store::Digest;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use cant_store::FsStore;
 use oci_client::client::{ClientConfig, ClientProtocol};
 use oci_client::secrets::RegistryAuth;
@@ -83,7 +83,7 @@ pub enum Event {
 pub type Report<'a> = &'a dyn Fn(Event);
 
 /// Largest manifest or index accepted from a registry.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MAX_MANIFEST: usize = 4 << 20;
 
 /// Errors talking to a registry or handling what it sent.
@@ -478,7 +478,7 @@ pub fn push(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// What [`pull`] did.
 #[derive(Debug)]
 pub struct Pulled {
@@ -495,7 +495,7 @@ pub struct Pulled {
     pub skipped_reports: Vec<String>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn manifest_at(
     client: &Client,
     reference: &Reference,
@@ -520,7 +520,7 @@ async fn manifest_at(
     Ok((bytes.to_vec(), digest))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Pulls `reference` and installs it under the data directory `data` (`store/`, `cans/`).
 ///
 /// First, before any blob, the can's signature is checked as the trust `policy`'s entry for
@@ -559,7 +559,7 @@ pub fn pull(
     Ok(pulled)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Writes a file whole: readers (another `cant` running the can) see the old content or the
 /// new, never part of it.
 pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
@@ -573,7 +573,7 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Waits for, then holds, the lock on pulling one can (`data/locks/<index hex>`): two `cant`s
 /// pulling the same can at once (two first runs) take turns instead of writing the same
 /// staging files. Released when the returned file is dropped.
@@ -592,7 +592,7 @@ fn lock(data: &Path, index_hex: &str) -> Result<std::fs::File, Error> {
     Ok(file)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Downloads into a layout directory `data/.pull-<index digest>`: the documents, and only the
 /// file blobs the store doesn't have. Returns the directory, the index digest, the counts and
 /// the signature check.
@@ -641,9 +641,21 @@ fn pull_into(
             .iter()
             .find(|m| m.platform.as_ref() == Some(&platform))
             .ok_or_else(|| {
+                let has: Vec<String> = top
+                    .manifests
+                    .iter()
+                    .filter_map(|m| m.platform.as_ref())
+                    .map(|p| format!("{}/{}", p.os, p.architecture))
+                    .collect();
                 msg(format!(
-                    "{reference} has no build for {}/{}",
-                    platform.os, platform.architecture
+                    "{reference} has no build for {}/{} (it has {})",
+                    platform.os,
+                    platform.architecture,
+                    if has.is_empty() {
+                        "none".to_string()
+                    } else {
+                        has.join(", ")
+                    }
                 ))
             })?;
         // Every platform must carry the same manifest (spec §2.1), so fetch each platform's
@@ -857,7 +869,7 @@ fn pull_into(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Where the installed can for `reference` is recorded:
 /// `refs/<registry>/<repository>/<tag or digest>`.
 fn ref_path(data: &Path, reference: &Reference) -> std::path::PathBuf {
@@ -872,7 +884,7 @@ fn ref_path(data: &Path, reference: &Reference) -> std::path::PathBuf {
         .join(name)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn record_ref(data: &Path, reference: &Reference, pulled: &Pulled) -> Result<(), Error> {
     let path = ref_path(data, reference);
     std::fs::create_dir_all(path.parent().expect("has parent"))
@@ -884,13 +896,13 @@ fn record_ref(data: &Path, reference: &Reference, pulled: &Pulled) -> Result<(),
     )
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// How the can a reference was pulled as was signed, if it was pulled (and recorded).
 pub fn signature(data: &Path, reference: &Reference) -> Result<Option<signed::Record>, Error> {
     signed::Record::read(&ref_path(data, reference))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// The installed can a reference was pulled as, if it was pulled, and if the trust `policy`
 /// as it is now accepts how its signature was checked then. A can pulled by a `cant` that
 /// didn't check signatures (0.0.23 and earlier) has no record, and is refused until pulled
@@ -931,7 +943,7 @@ pub fn installed(
     Ok(Some(cant_pack::install::open_installed(&dir)?))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// A pin: a reference that was pulled, and the can it stands for until `--refresh`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pin {
@@ -945,7 +957,7 @@ pub struct Pin {
     pub since: Option<std::time::SystemTime>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Every pin under `data/refs`. A ref file that can't be read or parsed is skipped: it pins
 /// nothing `cant run` could use either.
 pub fn pins(data: &Path) -> Vec<Pin> {
@@ -996,7 +1008,7 @@ pub fn pins(data: &Path) -> Vec<Pin> {
     out
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// The pin for `reference`, if it was pulled.
 pub fn pin(data: &Path, reference: &Reference) -> Option<Pin> {
     let path = ref_path(data, reference);
@@ -1012,7 +1024,7 @@ pub fn pin(data: &Path, reference: &Reference) -> Option<Pin> {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Removes the pin for `reference` and its signature record, so `cant gc` may remove the can.
 /// Returns whether there was one.
 pub fn forget(data: &Path, reference: &Reference) -> Result<bool, Error> {
@@ -1033,7 +1045,7 @@ pub fn forget(data: &Path, reference: &Reference) -> Result<bool, Error> {
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn pins_are_listed_found_and_forgotten() {
         let data = tempfile::tempdir().expect("tempdir");
@@ -1088,7 +1100,7 @@ mod tests {
         assert!(forget(data.path(), &parse("localhost:9/z:1").expect("ref")).is_err());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn installed_cans_are_found_by_reference() {
         let data = tempfile::tempdir().expect("tempdir");
@@ -1361,7 +1373,7 @@ mod tests {
         assert_eq!(tries.get(), 1);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn refs_stay_inside_the_data_directory() {
         let data = Path::new("/data");

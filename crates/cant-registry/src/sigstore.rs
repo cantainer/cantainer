@@ -490,8 +490,8 @@ pub(crate) mod tests {
 
     /// A new P-256 public key (cosign's default kind), PEM.
     #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "used by Linux-only tests")
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "used by the pull tests")
     )]
     pub(crate) fn new_key_pem() -> String {
         let rng = ring::rand::SystemRandom::new();

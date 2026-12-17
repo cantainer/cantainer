@@ -66,6 +66,10 @@ mod imp {
         "/Library/Preferences/com.apple.networkd.plist",
     ];
 
+    /// macOS's `sh`, and the link naming the shell it runs (`/bin/bash` by default).
+    const SH: &str = "/bin/sh";
+    const SH_CHOICE: &str = "/private/var/select/sh";
+
     /// The oldest macOS cants run on (MACOS.md, 12.2).
     const MIN_MACOS: u32 = 14;
 
@@ -139,8 +143,12 @@ mod imp {
         home: &Path,
         can: Option<&CanStart>,
     ) -> Result<Plan, LaunchError> {
-        if can.is_some() {
-            return Err(LaunchError::NotYetOnMacos("cans"));
+        // A darwin can's program starts itself (macOS's libraries are the system's); a can
+        // with a loader is a Linux can, which no Mac runs.
+        if can.is_some_and(|c| c.loader.is_some()) {
+            return Err(LaunchError::LinuxCan {
+                cant: manifest.name.clone(),
+            });
         }
         if let Some(m) = macos_version().as_deref().and_then(major)
             && m < MIN_MACOS
@@ -156,6 +164,15 @@ mod imp {
         }
         for path in RUNTIME_READ_WRITE {
             add_existing(&mut policy, Path::new(path), Access::RW);
+        }
+        // macOS's /bin/sh is a shim that reads which shell the system chose (a link under
+        // /private/var/select) and runs it: a cant that may run sh may run that one too.
+        if policy
+            .grants
+            .iter()
+            .any(|g| g.access.exec && g.path == Path::new(SH))
+        {
+            add_existing(&mut policy, Path::new(SH_CHOICE), Access::RX);
         }
         if policy.network {
             for path in NETWORK_READ {

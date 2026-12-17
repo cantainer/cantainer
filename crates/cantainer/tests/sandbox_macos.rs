@@ -724,12 +724,18 @@ fn what_doesnt_run_on_macos_yet_says_so() {
         "{}",
         stderr(&o)
     );
-    let o = f.cant(&["x", "server-memory"]);
-    assert!(
-        stderr(&o).contains("macOS support is coming"),
-        "{}",
-        stderr(&o)
-    );
+}
+
+#[test]
+fn macos_sh_runs_the_shell_the_system_chose() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let m = f.manifest("sh", "[entrypoint]\npath = \"/bin/sh\"\n");
+    let o = f.cant(&["run", m.to_str().expect("utf-8"), "-c", "echo from sh"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "from sh\n");
 }
 
 #[test]
@@ -753,4 +759,364 @@ fn ensure_dirs_are_created_and_writable() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(stdout(&o), "again\n");
     assert!(data.is_dir());
+}
+
+// ---- Cans (12.6) ----
+
+/// A program built here (`cc`), as macOS runs only its own programs from where they're
+/// installed: a small `cat`. `None` (the test skips) without a C compiler.
+fn own_program(f: &Fixture, name: &str) -> Option<PathBuf> {
+    let src = f.root.join(format!("{name}.c"));
+    std::fs::write(
+        &src,
+        "#include <stdio.h>\nint main(int c, char **v) { int rc = 0; for (int i = 1; i < c; i++) \
+         { FILE *f = fopen(v[i], \"r\"); if (!f) { perror(v[i]); rc = 1; continue; } int ch; \
+         while ((ch = fgetc(f)) != EOF) putchar(ch); fclose(f); } return rc; }\n",
+    )
+    .expect("write source");
+    let bin = f.root.join(name);
+    match Command::new("cc").arg("-o").arg(&bin).arg(&src).status() {
+        Ok(s) if s.success() => Some(bin),
+        _ => {
+            eprintln!("SKIP: no C compiler (cc)");
+            None
+        }
+    }
+}
+
+/// Packs `program` as the darwin can NAME (reading the working directory); returns its path.
+fn pack_own(f: &Fixture, name: &str, program: &Path) -> String {
+    let m = f.manifest(
+        name,
+        &format!(
+            "[entrypoint]\npath = \"{}\"\n[capabilities]\nfs.ro = [\"$CWD\"]\n",
+            program.display()
+        ),
+    );
+    let out = f.root.join(format!("{name}.can"));
+    let o = f.cant(&[
+        "pack",
+        m.to_str().expect("utf8"),
+        "-o",
+        out.to_str().expect("utf8"),
+    ]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    out.display().to_string()
+}
+
+fn installed_cans(f: &Fixture) -> Vec<PathBuf> {
+    std::fs::read_dir(f.home.join(".local/share/cantainer/cans"))
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_darwin_can_runs_from_the_store_under_its_label() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let Some(prog) = own_program(&f, "mycat") else {
+        return;
+    };
+    let can = pack_own(&f, "mycat", &prog);
+    let index = std::fs::read_to_string(Path::new(&can).join("index.json")).expect("index");
+    let top: serde_json::Value = serde_json::from_str(&index).expect("json");
+    let digest = top["manifests"][0]["digest"].as_str().expect("digest");
+    let can_index = std::fs::read_to_string(
+        Path::new(&can)
+            .join("blobs/sha256")
+            .join(&digest["sha256:".len()..]),
+    )
+    .expect("can index");
+    assert!(
+        can_index.contains(r#""os":"darwin""#) && can_index.contains(r#""architecture":"arm64""#),
+        "{can_index}"
+    );
+
+    let o = f.cant(&["run", &can, "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\nworld\n");
+    let private = f.home.join("private.txt");
+    let o = f.cant(&["run", &can, private.to_str().expect("utf8")]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("Operation not permitted"),
+        "{}",
+        stderr(&o)
+    );
+    let o = f.cant(&["inspect", &can]);
+    assert!(stdout(&o).contains("contents: 1 files"), "{}", stdout(&o));
+
+    // A second can with the same program shares its file in the store.
+    let again = pack_own(&f, "mycat2", &prog);
+    let o = f.cant(&["run", &again, "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let roots = installed_cans(&f);
+    assert_eq!(roots.len(), 2);
+    use std::os::unix::fs::MetadataExt as _;
+    let program = roots[0]
+        .join("root")
+        .join(prog.strip_prefix("/").expect("absolute"));
+    assert!(
+        std::fs::metadata(&program)
+            .expect("installed program")
+            .nlink()
+            >= 3,
+        "the store's object and both cans' roots"
+    );
+
+    // A changed installed program is refused.
+    use std::os::unix::fs::PermissionsExt as _;
+    for root in &roots {
+        let p = root
+            .join("root")
+            .join(prog.strip_prefix("/").expect("absolute"));
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let mut bytes = std::fs::read(&program).expect("read");
+    bytes[300] ^= 0xff;
+    std::fs::write(&program, &bytes).expect("write");
+    let o = f.cant(&["run", &can, "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("changed since it was installed"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn only_a_program_of_ones_own_packs_for_macos() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let out = f.root.join("x.can");
+    let o = f.cant(&["pack", "grep", "-o", out.to_str().expect("utf8")]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("/usr/bin/grep is part of macOS"),
+        "{}",
+        stderr(&o)
+    );
+    let script = f.home.join("tool.sh");
+    std::fs::write(&script, "#!/bin/sh\necho hi\n").expect("write");
+    let m = f.manifest(
+        "tool",
+        &format!("[entrypoint]\npath = \"{}\"\n", script.display()),
+    );
+    let o = f.cant(&[
+        "pack",
+        m.to_str().expect("utf8"),
+        "-o",
+        out.to_str().expect("utf8"),
+    ]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("not a Mach-O executable"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+/// The local registry the tests push to (`dev/registry.sh start`), or `None` (the test skips).
+fn test_registry() -> Option<String> {
+    let Ok(addr) = std::env::var("CANT_TEST_REGISTRY") else {
+        eprintln!("SKIP: CANT_TEST_REGISTRY not set (start one with dev/registry.sh)");
+        return None;
+    };
+    std::net::TcpStream::connect(&addr)
+        .unwrap_or_else(|e| panic!("CANT_TEST_REGISTRY={addr} is set but unreachable: {e}"));
+    Some(addr)
+}
+
+/// `cant ARGS` on a terminal (macOS's `script` gives it one) whose keyboard types `typed`.
+/// macOS's `script` turns the end of its input into a ^D on the terminal, which could reach
+/// the prompt before the answer: so the answer is typed after a moment, and the input stays
+/// open a moment longer.
+fn on_terminal(f: &Fixture, args: &[&str], typed: &str) -> (Option<i32>, String) {
+    let mut argv: Vec<std::ffi::OsString> = vec!["-q".into(), "/dev/null".into(), cant_exe()];
+    argv.extend(args.iter().map(std::ffi::OsString::from));
+    let c = f.command(&[]);
+    let envs: Vec<(std::ffi::OsString, std::ffi::OsString)> = c
+        .get_envs()
+        .filter_map(|(k, v)| v.map(|v| (k.to_owned(), v.to_owned())))
+        .collect();
+    let mut child = Command::new("/usr/bin/script")
+        .args(&argv)
+        .current_dir(&f.work)
+        .env_clear()
+        .envs(envs)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("script");
+    let mut input = child.stdin.take().expect("stdin");
+    let typed = typed.to_string();
+    let typist = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let _ = input.write_all(typed.as_bytes());
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    });
+    let o = child.wait_with_output().expect("wait");
+    let _ = typist.join();
+    (o.status.code(), format!("{}{}", stdout(&o), stderr(&o)))
+}
+
+/// Rewrites the darwin can at `src` into `dst` as a build for `os/arch` only.
+fn as_platform(src: &Path, dst: &Path, os: &str, arch: &str) {
+    let ok = Command::new("cp")
+        .arg("-R")
+        .arg(src)
+        .arg(dst)
+        .status()
+        .expect("cp");
+    assert!(ok.success());
+    let blobs = dst.join("blobs/sha256");
+    let top_path = dst.join("index.json");
+    let mut top: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&top_path).expect("index")).expect("json");
+    let hex = top["manifests"][0]["digest"].as_str().expect("digest")[7..].to_string();
+    let mut index: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(blobs.join(&hex)).expect("read")).expect("json");
+    for m in index["manifests"].as_array_mut().expect("manifests") {
+        m["platform"] = serde_json::json!({"os": os, "architecture": arch});
+    }
+    let bytes = serde_json::to_vec(&index).expect("json");
+    let o = Command::new("shasum")
+        .args(["-a", "256"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .and_then(|mut c| {
+            c.stdin.take().expect("stdin").write_all(&bytes)?;
+            c.wait_with_output()
+        })
+        .expect("shasum");
+    let new = String::from_utf8(o.stdout).expect("utf8")[..64].to_string();
+    std::fs::write(blobs.join(&new), &bytes).expect("write blob");
+    top["manifests"][0]["digest"] = format!("sha256:{new}").into();
+    top["manifests"][0]["size"] = bytes.len().into();
+    std::fs::write(&top_path, serde_json::to_vec(&top).expect("json")).expect("write");
+}
+
+#[test]
+fn a_darwin_can_goes_through_a_registry_and_is_approved_on_the_terminal() {
+    if !supported() {
+        return;
+    }
+    let Some(registry) = test_registry() else {
+        return;
+    };
+    let f = Fixture::new();
+    let Some(prog) = own_program(&f, "mycat") else {
+        return;
+    };
+    let can = pack_own(&f, "mycat", &prog);
+    let unique = std::process::id();
+    let reference = format!("{registry}/test-{unique}/mycat:1");
+    let o = f.cant(&["push", "-q", &can, &reference]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    // Unsigned: refused until the trust policy accepts it.
+    let o = f.cant(&["pull", "-q", &reference]);
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    std::fs::create_dir_all(f.home.join(".config/cantainer")).expect("mkdir");
+    std::fs::write(
+        f.home.join(".config/cantainer/policy.toml"),
+        format!("[[trust]]\nmatch = \"{registry}/*\"\nsignature = \"none\"\n"),
+    )
+    .expect("policy");
+    let o = f.cant(&["pull", "-q", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    // No terminal to ask on: refused; on a terminal, `n` refuses and `y` runs it.
+    let o = f.cant(&["run", &reference, "notes.txt"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(stderr(&o).contains("needs your approval"), "{}", stderr(&o));
+    let (code, shown) = on_terminal(&f, &["run", &reference, "notes.txt"], "n\n");
+    assert_ne!(code, Some(0), "{shown}");
+    let (code, shown) = on_terminal(&f, &["run", &reference, "notes.txt"], "y\n");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.contains("hello"), "{shown}");
+    // Approved: canx and inspect.
+    let o = f.cant(&["x", &reference, "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\nworld\n");
+    let o = f.cant(&["inspect", &reference]);
+    assert!(
+        stdout(&o).contains("this version is approved"),
+        "{}",
+        stdout(&o)
+    );
+    // Forgotten, then collected.
+    let o = f.cant(&["rm", &reference]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let o = f.cant(&["gc", "--now"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(installed_cans(&f).is_empty(), "{:?}", installed_cans(&f));
+
+    // A can with only Linux builds has nothing for this Mac.
+    let linux = f.root.join("linux.can");
+    as_platform(Path::new(&can), &linux, "linux", "arm64");
+    let lref = format!("{registry}/test-{unique}/mycat:linux");
+    let o = f.cant(&["push", "-q", linux.to_str().expect("utf8"), &lref]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let o = f.cant(&["pull", "-q", &lref]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        stderr(&o).contains("has no build for darwin/arm64 (it has linux/arm64)")
+            && !stderr(&o).contains("resumes"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn a_darwin_can_is_scanned_by_a_scanner_that_runs_here() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let Some(prog) = own_program(&f, "mycat") else {
+        return;
+    };
+    let can = pack_own(&f, "mycat", &prog);
+    let script = f.home.join("fakescan.sh");
+    std::fs::write(
+        &script,
+        "n=0; for e in \"$1\"/* \"$1\"/*/*; do [ -e \"$e\" ] && n=$((n+1)); done\n\
+         printf '%s\\n' '{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"fakescan\",\"version\":\"1.0\"}},\"results\":[{\"level\":\"note\",\"message\":{\"text\":\"seen\"}}]}]}'\n",
+    )
+    .expect("write script");
+    let scanner = f.manifest(
+        "fakescan",
+        &format!(
+            "[entrypoint]\npath = \"/bin/sh\"\nargs = [\"{s}\"]\n[args]\noperands = \"none\"\n\
+             [capabilities]\nfs.ro = [\"{s}\"]\n",
+            s = script.display()
+        ),
+    );
+    let o = f.cant(&[
+        "scan",
+        &can,
+        "--",
+        scanner.to_str().expect("utf8"),
+        "{root}",
+    ]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(
+        stdout(&o).contains("scanned with fakescan 0.0.0: 1 result: 1 note"),
+        "{}",
+        stdout(&o)
+    );
+    let o = f.cant(&["scan", "--list", &can]);
+    assert!(stdout(&o).contains("fakescan"), "{}", stdout(&o));
+    let o = f.cant(&["inspect", &can]);
+    assert!(stdout(&o).contains("fakescan"), "{}", stdout(&o));
 }

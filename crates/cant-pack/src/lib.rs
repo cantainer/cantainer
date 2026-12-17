@@ -11,18 +11,18 @@
 
 use std::path::PathBuf;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod gc;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod glob;
 pub mod layout;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod sbom;
 pub mod tree;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod install;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod pack;
 
 /// Errors packing, reading or installing a can.
@@ -43,7 +43,7 @@ pub enum Error {
 }
 
 /// Now as RFC 3339 UTC (`2026-11-16T12:00:00Z`), or `SOURCE_DATE_EPOCH` if set.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn timestamp() -> String {
     let secs = std::env::var("SOURCE_DATE_EPOCH")
         .ok()
@@ -58,7 +58,7 @@ pub(crate) fn timestamp() -> String {
 
 /// Seconds since 1970 as RFC 3339 UTC (`2026-11-29T00:00:00Z`).
 /// An I/O error at `path`, for `map_err`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn io(path: &std::path::Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
     move |e| Error::Io {
         path: path.to_path_buf(),
@@ -66,7 +66,7 @@ pub(crate) fn io(path: &std::path::Path) -> impl FnOnce(std::io::Error) -> Error
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn rfc3339(secs: u64) -> String {
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
@@ -88,7 +88,7 @@ pub fn rfc3339(secs: u64) -> String {
     )
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn rfc3339_known_values() {
@@ -663,7 +663,7 @@ mod roundtrip {
         (m, opts)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn every_builds_sbom_is_read_for_the_source_check() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -696,7 +696,7 @@ mod roundtrip {
         assert!(crate::sbom::copyleft_without_source(&sbom).is_empty());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn sboms_of_unusual_layouts() {
         let dir = tempfile::tempdir().expect("tempdir");

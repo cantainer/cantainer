@@ -47,8 +47,8 @@ pub enum Source {
     Builtin(&'static str),
     /// A can: its layout directory and the digest of its manifest.
     #[cfg_attr(
-        not(target_os = "linux"),
-        expect(dead_code, reason = "cans run on Linux only")
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "cans run on Linux and macOS")
     )]
     Can(PathBuf, String),
 }

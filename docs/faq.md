@@ -21,7 +21,7 @@ description: >-
 
 **Does it work on macOS or Windows?**
 :   macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
-    `cant run` works, with host allow lists, and cans come next ([Requirements](getting-started/requirements.md#macos-experimental)).
+    `cant run` works, with host allow lists and cans ([Requirements](getting-started/requirements.md#macos-experimental)).
     Windows: use WSL 2.
 
 **Can it run existing programs?**

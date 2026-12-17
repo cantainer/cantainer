@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod apparmor;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod approve;
 mod build;
 mod canx;
@@ -16,10 +16,10 @@ mod install;
 mod lint;
 mod netinfo;
 mod netjoin;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod progress;
 mod scaffold;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod scan;
 mod session;
 mod supervise;
@@ -737,7 +737,7 @@ fn can_layout(name: &str) -> Option<PathBuf> {
 
 /// Installs (or finds) the can in a layout directory, or the pulled can for a registry
 /// reference, and returns its manifest, root and how to start it.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn open_can(
     name: &str,
     home: &Path,
@@ -783,7 +783,7 @@ fn open_can(
 /// to the digest pulled first, no network involved), or pulled now when `fetch` allows it
 /// (verified like `cant pull`, its report on stderr). A can whose recorded signature the trust
 /// policy no longer accepts is pulled again, which checks it under the policy as it is.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn installed_or_pulled(
     name: &str,
     home: &Path,
@@ -824,13 +824,13 @@ fn installed_or_pulled(
 }
 
 /// Pulls a can (verifying its signature) and says what happened, one line each.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn fetch_can(reference: &str, home: &Path, quiet: bool) -> Result<Vec<String>, Failure> {
     pull_can(reference, home, quiet).map(|(lines, _)| lines)
 }
 
 /// Pulls a can: what to print, and the installed can.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn pull_can(
     reference: &str,
     home: &Path,
@@ -850,9 +850,13 @@ fn pull_can(
     });
     let (state, took) = meter.finish();
     let pulled = result.map_err(|e| {
-        Failure::new(format!(
-            "can't pull {reference}: {e} (running it again resumes)"
-        ))
+        // Resuming helps only once something was downloaded.
+        let resumes = if state.moved_bytes > 0 {
+            " (running it again resumes)"
+        } else {
+            ""
+        };
+        Failure::new(format!("can't pull {reference}: {e}{resumes}"))
     })?;
     let m = &pulled.can.manifest;
     let mut lines = vec![
@@ -906,7 +910,7 @@ fn pull_can(
     Ok((lines, pulled.can))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn open_can(
     _name: &str,
     _home: &Path,
@@ -926,7 +930,7 @@ fn parse_allow_host(s: &str) -> Result<cant_manifest::net::UserHost, String> {
 const SYSTEM_APPROVE_DIR: &str = "/etc/cantainer/approve";
 
 /// Where administrators put scanner definitions for all users.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const SYSTEM_SCANNERS_DIR: &str = "/etc/cantainer/scanners";
 
 /// `--approve-if-within NAME`: a policy name, never a path. A policy must be in a place no
@@ -1697,7 +1701,7 @@ fn source_json(source: &catalog::Source) -> serde_json::Value {
 
 /// The facts only an installed can has: platform, pin and signature (a pulled can), preset,
 /// SBOM summary, and the newest report of each scanner. Absent facts are `null`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn can_json(v: &mut serde_json::Value, name: &str, digest: &str, home: &Path) {
     let p = cant_pack::layout::this_platform();
     v["platform"] = serde_json::json!(format!("{}/{}", p.os, p.architecture));
@@ -1741,12 +1745,12 @@ fn can_json(v: &mut serde_json::Value, name: &str, digest: &str, home: &Path) {
         .collect();
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn can_json(_v: &mut serde_json::Value, _name: &str, _digest: &str, _home: &Path) {}
 
 /// How a pulled can (a registry reference) was signed, as recorded when it was pulled, and
 /// whether this version may run: what `cant run` would decide, without asking or recording.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn print_signature(out: &mut String, name: &str, home: &Path, manifest: &cant_manifest::Manifest) {
     use approve::Decision;
     let Ok(r) = cant_registry::parse(name) else {
@@ -1808,11 +1812,11 @@ fn print_signature(out: &mut String, name: &str, home: &Path, manifest: &cant_ma
     outln!(out, "approval: {state}; {verdict}");
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn print_signature(_out: &mut String, _name: &str, _home: &Path, _m: &cant_manifest::Manifest) {}
 
 /// The pin of a pulled can: the digest its tag stands for here, and since when.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn print_pin(out: &mut String, name: &str, home: &Path) {
     let Some(pin) = cant_registry::parse(name)
         .ok()
@@ -1833,12 +1837,12 @@ fn print_pin(out: &mut String, name: &str, home: &Path) {
     );
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn print_pin(_out: &mut String, _name: &str, _home: &Path) {}
 
 /// What an installed can may do, in plain words (as the approval prompt says it), and what it
 /// holds (from its tree and SBOM).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn print_contents(out: &mut String, found: &Found, home: &Path) {
     let catalog::Source::Can(name, digest) = &found.source else {
         return;
@@ -1880,7 +1884,7 @@ fn print_contents(out: &mut String, found: &Found, home: &Path) {
 
 /// `cant inspect`'s reports section: the newest report of each scanner, then how many older
 /// ones and unusable records there are (`cant scan --list` shows them all).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn print_reports(out: &mut String, dir: &Path, digest: &str, name: &str) {
     let (reports, bad) = scan::stored(dir, digest);
     if reports.is_empty() && bad.is_empty() {
@@ -1921,12 +1925,12 @@ fn print_reports(out: &mut String, dir: &Path, digest: &str, name: &str) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn print_contents(_out: &mut String, _found: &Found, _home: &Path) {}
 
 /// `cant inspect`'s line for a can's copyleft parts (from its SBOM), if it has any: their
 /// licenses ask for the source to be available (CANS.md §8).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn copyleft_line(parts: &[String]) -> Option<String> {
     (!parts.is_empty()).then(|| {
         format!(
@@ -1937,7 +1941,7 @@ fn copyleft_line(parts: &[String]) -> Option<String> {
 }
 
 /// Whole days from a `YYYY-MM-DD…` time to now, if it parses.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn days_since(time: &str) -> Option<i64> {
     let date = time.get(..10)?;
     let mut it = date.split('-').map(|p| p.parse::<i64>().ok());
@@ -1961,14 +1965,14 @@ fn days_since(time: &str) -> Option<i64> {
 }
 
 /// A time as `2026-12-06 11:50 UTC`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn utc(seconds: i64) -> String {
     cant_registry::signed::utc(seconds)
 }
 
 /// The signature record of an installed registry can. Opening the can checked it already, so
 /// a missing one means the store changed under us.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn signature_record(
     name: &str,
     reference: &cant_registry::Reference,
@@ -1986,7 +1990,7 @@ fn signature_record(
 /// A registry can runs only once approved (CANS.md §5). `may_ask`: ask on the terminal if
 /// needed; otherwise (inside a cant, or the `cant` a supervisor started) only a stored approval
 /// counts.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn require_approval(
     name: &str,
     manifest: &cant_manifest::Manifest,
@@ -2073,7 +2077,7 @@ fn require_approval(
 /// The can's stored reports (in `dir`, for its manifest digest), newest first, as an approval
 /// policy judges them. A report with a signer was pulled with the can: only reports signed by
 /// the can's own signer are kept (`scan::store_pulled`).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn report_facts((dir, digest): (&Path, &str)) -> Vec<approve::ReportFacts> {
     scan::stored(dir, digest)
         .0
@@ -2090,7 +2094,7 @@ fn report_facts((dir, digest): (&Path, &str)) -> Vec<approve::ReportFacts> {
 
 /// Whether a can with these rights would have its allow list enforced (hosts, not just ports):
 /// the network namespaces work here. Only asked when it has an allow list.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn hosts_enforced(rights: &cant_policy::Rights) -> bool {
     if !matches!(rights.network, cant_policy::Net::Hosts { .. }) {
         return true;
@@ -2102,7 +2106,7 @@ fn hosts_enforced(rights: &cant_policy::Rights) -> bool {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn require_approval(
     _name: &str,
     _manifest: &cant_manifest::Manifest,
@@ -2117,7 +2121,7 @@ fn require_approval(
 }
 
 /// `cant approve REF`: approve a pulled can's rights for its repository and signer.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn approve_command(
     name: &str,
     allow_downgrade: bool,
@@ -2178,7 +2182,7 @@ fn approve_command(
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn approve_command(
     _name: &str,
     _allow_downgrade: bool,
@@ -2190,7 +2194,7 @@ fn approve_command(
 }
 
 /// `cant revoke REF`: forget the approval for a repository.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     let name = canx::resolve(name).map_err(Failure::new)?;
     let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
@@ -2210,7 +2214,7 @@ fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn revoke_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
         "cans can be approved on Linux only so far (macOS support is coming)",
@@ -2218,7 +2222,7 @@ fn revoke_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
 }
 
 /// `cant gc`: see cant_pack::gc.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Failure> {
     use cant_pack::gc;
     let home = canonical_home()?;
@@ -2282,7 +2286,7 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn gc_command(_dry_run: bool, _now: bool, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
         "cans are stored on Linux only so far (macOS support is coming)",
@@ -2290,7 +2294,7 @@ fn gc_command(_dry_run: bool, _now: bool, _out: &mut String) -> Result<ExitCode,
 }
 
 /// `cant rm REF`: forgets the pin, so `cant gc` may remove the can.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn rm_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     let name = canx::resolve(name).map_err(Failure::new)?;
     let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
@@ -2310,7 +2314,7 @@ fn rm_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn rm_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
         "cans are stored on Linux only so far (macOS support is coming)",
@@ -2320,8 +2324,8 @@ fn rm_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
 /// `cant scan`'s options, besides the can.
 #[derive(Debug)]
 #[cfg_attr(
-    not(target_os = "linux"),
-    expect(dead_code, reason = "cans run on Linux only")
+    not(any(target_os = "linux", target_os = "macos")),
+    expect(dead_code, reason = "cans run on Linux and macOS")
 )]
 struct ScanArgs {
     approve_if_within: Option<String>,
@@ -2332,11 +2336,11 @@ struct ScanArgs {
 }
 
 /// The exit status of a scan that didn't produce a report.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const EXIT_SCAN_FAILED: u8 = 1;
 
 /// A scan that failed: nothing is stored, and it never reads as clean.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn scan_failed(why: impl std::fmt::Display) -> Failure {
     Failure {
         message: format!("the scan failed: {why}; nothing stored"),
@@ -2347,7 +2351,7 @@ fn scan_failed(why: impl std::fmt::Display) -> Failure {
 /// The can `cant scan` scans: a can directory, a registry reference or a short name, opened as
 /// `cant run` opens it (digest and signature checked, pulled if missing and allowed). A cant
 /// that runs the system's files is refused: it has no fixed contents a report could be about.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn scanned_can(
     name: &str,
     home: &Path,
@@ -2378,7 +2382,7 @@ fn scanned_can(
 
 /// What the record says about a program a scan ran: as given, its manifest's name and
 /// version, its digest (a can's, or its program's), and how far its network reaches.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn tool_facts(run: &str, fetch: Fetch) -> Result<serde_json::Value, Failure> {
     let (found, _ctx, plan, _) = prepare(run, &[], &[], (&[], false), fetch)?;
     let digest = match &found.source {
@@ -2396,7 +2400,7 @@ fn tool_facts(run: &str, fetch: Fetch) -> Result<serde_json::Value, Failure> {
     }))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn scan_command(can: &str, how: ScanArgs, out: &mut String) -> Result<ExitCode, Failure> {
     use scan::{Definition, Places};
 
@@ -2658,7 +2662,7 @@ fn lint_command(_c: RunCommand, _out: &mut String) -> Result<ExitCode, Failure> 
 }
 
 /// What a finished scan produced.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug)]
 struct ScanRun {
     sarif: Vec<u8>,
@@ -2671,7 +2675,7 @@ struct ScanRun {
 
 /// Runs the scanner (and its converter) as child `cant run`s and returns the SARIF they made,
 /// not yet checked.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run_scan(
     definition: &scan::Definition,
     places: &scan::Places,
@@ -2741,7 +2745,7 @@ fn run_scan(
 }
 
 /// A child's exit code, if it means the program finished its work.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn finished(run: &str, code: Option<i32>, ok: &[i32]) -> Result<i32, Failure> {
     match code {
         Some(c) if ok.contains(&c) => Ok(c),
@@ -2761,7 +2765,7 @@ fn finished(run: &str, code: Option<i32>, ok: &[i32]) -> Result<i32, Failure> {
 
 /// `cant scan --list [--json] CAN`: every report stored for the can, newest first. Never
 /// downloads: a registry can must have been pulled.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn scan_list(can: &str, json: bool, out: &mut String) -> Result<ExitCode, Failure> {
     let home = home_dir()?;
     let home = std::fs::canonicalize(&home).unwrap_or(home);
@@ -2824,7 +2828,7 @@ fn scan_list(can: &str, json: bool, out: &mut String) -> Result<ExitCode, Failur
 }
 
 /// `cant scan --predicate CAN`: the reports scanned here, as attestation predicates.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn scan_predicates(can: &str, out: &mut String) -> Result<ExitCode, Failure> {
     let home = home_dir()?;
     let (_, installed) = scanned_can(can, &home, Fetch::Pulled)?;
@@ -2836,21 +2840,21 @@ fn scan_predicates(can: &str, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn scan_predicates(_can: &str, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
         "cans run on Linux only so far (macOS support is coming)",
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn scan_list(_can: &str, _json: bool, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
         "cans run on Linux only so far (macOS support is coming)",
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn scan_command(_can: &str, _how: ScanArgs, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
         "cans run on Linux only so far (macOS support is coming)",
@@ -2896,7 +2900,7 @@ fn print_preset(out: &mut String, preset: &str) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn pack(name: &str, output: Option<PathBuf>, out: &mut String) -> Result<ExitCode, Failure> {
     let found = locate(name)?;
     let home = canonical_home()?;
@@ -3030,7 +3034,7 @@ fn merge(cans: &[PathBuf], output: &Path, out: &mut String) -> Result<ExitCode, 
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn push(
     can: &Path,
     reference: &str,
@@ -3080,7 +3084,7 @@ fn push(
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn pull(
     reference: &str,
     quiet: bool,
@@ -3123,7 +3127,7 @@ fn pull(
 /// Refuses to publish a can whose SBOM marks a package copyleft without saying where its
 /// source is, in any of its builds (design/CANS.md §8). `cant build` points to every such
 /// source; a can that fails this was made some other way, or by an older `cant`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn check_sources(can: &Path) -> Result<(), Failure> {
     let reader = cant_pack::layout::Reader::open(can)
         .map_err(|e| Failure::new(format!("{}: {e}", can.display())))?;
@@ -3142,7 +3146,7 @@ fn check_sources(can: &Path) -> Result<(), Failure> {
 }
 
 /// Why `cant push` won't publish a can: copyleft packages whose source it doesn't point to.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn sources_refusal(can: &Path, platform: &str, missing: &[String]) -> String {
     format!(
         "won't push {}: in its {platform} build, {} {} under a copyleft license, and its SBOM \
@@ -3155,7 +3159,7 @@ fn sources_refusal(can: &Path, platform: &str, missing: &[String]) -> String {
 }
 
 /// The user's cache: `$XDG_CACHE_HOME/cantainer` (when absolute), else `~/.cache/cantainer`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn cache_dir(home: &Path) -> PathBuf {
     std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -3166,7 +3170,7 @@ fn cache_dir(home: &Path) -> PathBuf {
 
 /// Downloads every source an SBOM points to into `dest`, each checked against its SHA-256 (and
 /// kept in `cache`), under its URL's last path segment. Returns how many files, and their size.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn download_sources(
     sbom: &serde_json::Value,
     dest: &Path,
@@ -3204,7 +3208,7 @@ fn download_sources(
     Ok((refs.len(), bytes))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn push(
     _can: &Path,
     _reference: &str,
@@ -3215,7 +3219,7 @@ fn push(
     Err(Failure::new("cans can be pushed on Linux only so far"))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn pull(
     _reference: &str,
     _quiet: bool,
@@ -3227,7 +3231,7 @@ fn pull(
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn pack(_name: &str, _output: Option<PathBuf>, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new("cans can be packed on Linux only so far"))
 }
@@ -3515,7 +3519,7 @@ fn verdict_line(out: &mut String, ok: bool) -> ExitCode {
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn sources_are_downloaded_checked_and_named_by_their_url() {
         assert_eq!(
@@ -3588,7 +3592,7 @@ mod tests {
         assert!(e.contains("only https://"), "{e}");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn copyleft_parts_are_listed_on_one_line() {
         assert_eq!(super::copyleft_line(&[]), None);
@@ -3603,7 +3607,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn days_since_counts_whole_days() {
         assert_eq!(
             days_since("1970-01-01T00:00:00Z").map(|d| d > 20_000),

@@ -37,10 +37,15 @@ What works so far:
 - network allow lists (`network = { allow = [...] }`, `--allow-host`, `--allow-loopback`, your
   own proxy through `HTTPS_PROXY` or `ALL_PROXY`), enforced on every Mac: no namespace or
   AppArmor setup is needed;
+- cans: `cant pack` of a program you built or installed yourself (a Mach-O; macOS's own
+  programs can't be packed, see below), `cant push` and `cant pull` with signatures checked
+  against your trust policy, approval on the terminal, `cant run REF`, `canx`, `cant inspect`,
+  `cant scan`, `cant rm` and `cant gc`. A can holds a build for each system: public cans have
+  Linux builds only for now, so on a Mac they say "has no build for darwin/arm64";
 - `cant check`.
 
-Not yet on macOS, each refused with a clear message: cans and `canx` (pulling, approval,
-signatures), cants that may write the project directory (git, cargo, agent-sh), and `cant lint`.
+Not yet on macOS, each refused with a clear message: cants that may write the project directory
+(git, cargo, agent-sh), `cant lint` and `cant build`.
 
 Differences from Linux:
 
@@ -61,8 +66,13 @@ Differences from Linux:
   lookups fail, and its connections go only to the proxy.
 - **A program without access to its working directory can't call `getcwd`** (it needs to open
   the directory on macOS); shells print a warning and carry on.
-- **`/bin/sh` is a stub** that reads `/private/var/select/sh` and runs bash: name `/bin/bash` or
-  `/bin/zsh` in a manifest.
+- **`/bin/sh` is a stub** that runs the shell the system chose (`/private/var/select/sh`, bash
+  by default): a cant that may run `sh` may run that shell too.
+- **macOS's own programs can't go into a can.** macOS starts its programs (`/usr/bin`, `/bin`,
+  `/System`) only from where they're installed, so `cant pack` refuses them; pack a program you
+  built or installed (Homebrew's, your own).
+- **On a case-insensitive volume** (macOS's default), a can with two paths that differ only in
+  case or Unicode normalization can't be installed, and `cant` says so.
 - Also protected on macOS: `~/Library/Keychains`, `~/Library/Cookies`, Mail, Messages, Safari,
   browsers' profiles and the privacy database (secret), and `~/Library/LaunchAgents` (read-only).
 

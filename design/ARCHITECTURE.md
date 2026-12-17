@@ -979,6 +979,29 @@ Allow lists (12.5, decisions by the maintainer 2026-12-17):
   and the enclosing proxy's variables if any.
 - Rejected: `fork` (or `pre_exec`) to apply the profile in the child without starting `cant`
   again. Both need `unsafe`.
+
+Cans (12.6, decisions by the maintainer 2026-12-17: test cans from `cant pack` on a Mac, zot as
+the macOS test registry):
+- Almost all of the can stack was Linux-only by `cfg` convenience; it is now built for Linux and
+  macOS. Linux-only by nature: FICLONE, `cant pack`'s ELF closure, the loader launch, `lint`
+  (ptrace) and `build` (Debian sysroots).
+- The OCI platform is `darwin/arm64` (`oci_os`: Rust's `macos` is OCI's `darwin`).
+- `cant pack` on macOS: a Mach-O program is its own closure (macOS's libraries are the
+  system's), no loader, upstream bytes and signatures kept. ELF programs and scripts are
+  refused, and so are programs on the sealed system volume (`/System`, `/bin`, `/sbin`, `/usr`
+  but `/usr/local`): macOS starts Apple's platform binaries only from where they're installed
+  (launch constraints), so a copy is killed at start (found building 12.6: a `cp` of
+  `/usr/bin/grep` exits 137, a program built with `cc` runs from anywhere).
+- A darwin can runs like a manifest cant, from its installed root (hard links into the store,
+  which keep code signatures). A can with a loader on macOS is a Linux can: `LinuxCan`.
+- The store clones on APFS through `std::fs::copy` (`fclonefileat`; 195 MB stored used no
+  space), no new unsafe code.
+- Case and normalization: the root is built in an empty directory from distinct tree paths, so
+  "already exists" while building it means the file system folded two names into one; the can
+  is refused (spec §4.1). This detects exactly what the volume folds, with no probe file and no
+  Unicode tables. The hard-link fallback no longer copies over an existing path.
+- macOS's `/bin/sh` runs the shell `/private/var/select/sh` names: a cant that may exec `sh`
+  gets that link and its target too.
 - Considered and rejected: granting `file-read-data` on the working directory so `getcwd` works
   without a grant. macOS's `getcwd` opens the directory, which would let every cant list it;
   Linux cants can't.

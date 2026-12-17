@@ -151,14 +151,35 @@ impl FsStore {
         result
     }
 
+    /// macOS: `std::fs::copy` clones on APFS (`fclonefileat`, falling back to a copy), so the
+    /// object shares its blocks with `src`. Read back and hashed before it gets its name.
+    #[cfg(target_os = "macos")]
+    fn put_clone(&self, src: &Path, expected: Option<&Digest>) -> Result<Digest, StoreError> {
+        let tmp = self.temp_path();
+        let result = (|| {
+            std::fs::copy(src, &tmp)?;
+            let file = std::fs::OpenOptions::new().read(true).open(&tmp)?;
+            let digest = Digest::of_reader(&file)?;
+            file.sync_all()?;
+            self.place(&tmp, &file, digest, expected)
+        })();
+        let _ = std::fs::remove_file(&tmp);
+        result
+    }
+
     /// Adds the contents of a file: a clone where the filesystem can make one, else a copy.
     pub fn put_file(&self, path: &Path, expected: Option<&Digest>) -> Result<Digest, StoreError> {
-        let file = std::fs::File::open(path)?;
-        #[cfg(target_os = "linux")]
-        if let Some(digest) = self.put_clone(&file, expected)? {
-            return Ok(digest);
+        #[cfg(target_os = "macos")]
+        return self.put_clone(path, expected);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let file = std::fs::File::open(path)?;
+            #[cfg(target_os = "linux")]
+            if let Some(digest) = self.put_clone(&file, expected)? {
+                return Ok(digest);
+            }
+            self.put_reader(file, expected)
         }
-        self.put_reader(file, expected)
     }
 
     /// Re-reads an object and checks its digest.

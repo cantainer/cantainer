@@ -377,9 +377,12 @@ every host and where it came from, and a refusal says how to allow the host.
   and `docker-default` refuses mounts.
 - **Host programs.** A can's program can't run programs from the host (they'd need the host's
   libraries, which aren't the can's).
-- **Linux only**, x86_64 and aarch64. A can's libraries come from the machine it was packed on,
-  so pack on each architecture and `cant merge` the builds; one tag then serves both, and
-  `cant pull` and `cant run` pick this machine's.
+- **Linux (x86_64, aarch64) and macOS on Apple silicon** (experimental). A can's libraries come
+  from the machine it was packed on, so pack on each architecture and `cant merge` the builds;
+  one tag then serves both, and `cant pull` and `cant run` pick this machine's. On a Mac,
+  `cant pack` makes a `darwin/arm64` can of a program you built or installed (macOS's own
+  programs can't be packed); public cans have Linux builds only for now
+  ([Requirements](../getting-started/requirements.md#macos-experimental)).
   `cant audit` (known vulnerabilities, closure age) isn't there yet.
 - **Licenses:** packing GPL or LGPL programs (which includes glibc) and publishing the cans makes
   you a distributor. Publish the sources too. `cant` will help with this (design: [CANS.md](https://github.com/cantainer/cantainer/blob/main/design/CANS.md) §8);

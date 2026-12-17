@@ -123,6 +123,50 @@ fn unpack_bundle(
     Ok(out)
 }
 
+/// Makes the can's files under `root` (empty): directories, symlinks, and files hard-linked
+/// from the store (copied where it's on another file system).
+fn build_root(root: &Path, entries: &[crate::tree::Entry], store: &FsStore) -> Result<(), Error> {
+    for e in entries {
+        let at = root.join(&e.path);
+        let made = match e.kind {
+            Kind::Dir => std::fs::create_dir(&at),
+            Kind::Symlink => {
+                std::os::unix::fs::symlink(e.target.as_deref().expect("validated"), &at)
+            }
+            Kind::File => {
+                let obj = store.path_of(&e.file_digest().expect("validated"));
+                match std::fs::hard_link(&obj, &at) {
+                    // Another filesystem: copy, with the object's mode.
+                    Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                        std::fs::copy(&obj, &at).map(|_| ())
+                    }
+                    other => other,
+                }
+            }
+        };
+        made.map_err(|err| folded(&e.path, &at, err))?;
+    }
+    Ok(())
+}
+
+/// An error making `path` in a new can root. Every path of a tree is distinct and the root
+/// starts empty, so "already exists" means this file system folded two of them into one name
+/// (it ignores case or Unicode normalization, as macOS's APFS does by default): the can can't
+/// be installed here (spec §4.1).
+fn folded(path: &str, at: &Path, err: std::io::Error) -> Error {
+    if err.kind() == std::io::ErrorKind::AlreadyExists {
+        Error::Invalid(vec![format!(
+            "the can has another path that this file system treats as the same name as \
+             `{path}` (it ignores case or Unicode normalization), so it can't be installed here"
+        )])
+    } else {
+        Error::Io {
+            path: at.to_path_buf(),
+            source: err,
+        }
+    }
+}
+
 pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
     let reader = Reader::open(layout)?;
     let can = reader.can()?;
@@ -251,23 +295,7 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
     let root = tmp.join("root");
     std::fs::create_dir_all(&root).map_err(io(&root))?;
     let built = (|| {
-        for e in &tree.entries {
-            let at = root.join(&e.path);
-            match e.kind {
-                Kind::Dir => std::fs::create_dir(&at).map_err(io(&at))?,
-                Kind::Symlink => {
-                    std::os::unix::fs::symlink(e.target.as_deref().expect("validated"), &at)
-                        .map_err(io(&at))?;
-                }
-                Kind::File => {
-                    let obj = store.path_of(&e.file_digest().expect("validated"));
-                    if std::fs::hard_link(&obj, &at).is_err() {
-                        // Another filesystem: copy, with the object's mode.
-                        std::fs::copy(&obj, &at).map_err(io(&at))?;
-                    }
-                }
-            }
-        }
+        build_root(&root, &tree.entries, &store)?;
         for (name, bytes) in [
             (
                 "manifest.json",
@@ -401,5 +429,55 @@ fn write_stamps(dir: &Path, stamps: &Stamps) {
     let tmp = dir.join(format!(".{STAMPS}.{}", std::process::id()));
     if std::fs::write(&tmp, bytes).is_err() || std::fs::rename(&tmp, dir.join(STAMPS)).is_err() {
         let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree::Entry;
+    use cant_store::Store as _;
+
+    fn file(path: &str, digest: &Digest) -> Entry {
+        Entry {
+            path: path.into(),
+            kind: Kind::File,
+            mode: Some("0644".into()),
+            size: Some(2),
+            digest: Some(digest.to_string()),
+            target: None,
+            bundle: None,
+        }
+    }
+
+    #[test]
+    fn names_this_file_system_folds_together_refuse_the_can() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = FsStore::open(&dir.path().join("store")).expect("store");
+        let d = store.put(b"hi").expect("put");
+        let root = dir.path().join("root");
+        std::fs::create_dir(&root).expect("mkdir");
+        build_root(&root, &[file("README", &d)], &store).expect("one name");
+        // Two names a case-insensitive volume (macOS's default) holds as one.
+        let probe = dir.path().join("Probe");
+        std::fs::write(&probe, "").expect("write");
+        let folds_case = dir.path().join("probe").exists();
+        let root2 = dir.path().join("root2");
+        std::fs::create_dir(&root2).expect("mkdir");
+        let r = build_root(&root2, &[file("README", &d), file("readme", &d)], &store);
+        if folds_case {
+            let e = r.expect_err("folded");
+            assert!(e.to_string().contains("`readme`"), "{e}");
+            assert!(e.to_string().contains("can't be installed here"), "{e}");
+        } else {
+            r.expect("a case-sensitive file system holds both");
+        }
+        // Any other failure keeps its full path.
+        let gone = dir.path().join("gone");
+        let e = build_root(&gone, &[file("x", &d)], &store).expect_err("no root");
+        assert!(
+            matches!(&e, Error::Io { path, .. } if path == &gone.join("x")),
+            "{e:?}"
+        );
     }
 }

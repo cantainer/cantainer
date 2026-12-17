@@ -32,8 +32,19 @@ Security-relevant changes are listed under **Security**.
   allows connections to that port only. `--explain` shows the rule and `cant check` reports
   allow lists as enforced.
 
+- **macOS: cans** (experimental). `cant pack` makes a `darwin/arm64` can of a program you built
+  or installed (macOS's own programs can't be packed: macOS starts them only from where they're
+  installed); `cant push`, `cant pull` with signatures and the trust policy, approval on the
+  terminal, `cant run REF`, `canx`, `cant inspect`, `cant scan`, `cant rm` and `cant gc` work
+  on a Mac. The store clones files on APFS.
+- `cant pull` of a can without a build for this machine names the builds it has.
+
 ### Fixed
 
+- A can with two paths that the file system treats as one name (macOS's case-insensitive
+  volumes) is refused instead of installing one file over the other.
+- On macOS, a cant that runs `/bin/sh` works: it may also run the shell `/bin/sh` starts.
+- `cant pull` suggests running it again only when something was downloaded.
 - On macOS, TLS in a cant with network: `/etc/ssl` (LibreSSL's `openssl.cnf` beside the trust
   store) is readable; macOS's `curl` failed on HTTPS without it.
 - The proxy refuses this machine's own addresses on macOS too (read from its interfaces); on

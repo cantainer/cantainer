@@ -10,9 +10,9 @@ name: macos
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -37,8 +37,14 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show && sw_vers && uname -m
+      # A local OCI registry for the can tests (zot on macOS: dev/registry.sh).
+      - run: dev/registry.sh install && dev/registry.sh start
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+        env:
+          CANT_TEST_REGISTRY: 127.0.0.1:5000
       # The end-to-end tests against Seatbelt, by name, so a skip ("cants can't run here")
       # is visible in the log.
       - run: cargo test -p cantainer --test sandbox_macos --locked -- --nocapture
+        env:
+          CANT_TEST_REGISTRY: 127.0.0.1:5000
