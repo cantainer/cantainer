@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Build the PyPI wheels from the release tarballs, then check them:
 
-    packaging/wheels.py VERSION DIST OUT                # from DIST/cant-vVERSION-*-linux-musl.tar.gz
+    packaging/wheels.py VERSION DIST OUT                # from DIST/cant-vVERSION-TARGET.tar.gz
     packaging/wheels.py VERSION DIST OUT --verify-only  # check wheels already in OUT
 
 Writes into OUT:
 - canx-V-py3-none-manylinux_2_17_ARCH.manylinux2014_ARCH.musllinux_1_1_ARCH.whl (x86_64,
-  aarch64): the release's static binary as the `canx` command (`.data/scripts`, byte for byte),
-  and `cant`, a console script that execs it (packaging/pypi/canx/__init__.py);
-- canx-V-py3-none-any.whl: the fallback pip and uv pick where no Linux wheel fits; both
+  aarch64) and canx-V-py3-none-macosx_14_0_arm64.whl (macOS 14 or later on Apple silicon): the
+  release's binary as the `canx` command (`.data/scripts`, byte for byte), and `cant`, a
+  console script that execs it (packaging/pypi/canx/__init__.py);
+- canx-V-py3-none-any.whl: the fallback pip and uv pick where no other wheel fits; both
   commands say why there is no binary and exit 125.
+
+PYPI_PLATFORMS (tests only; default all) limits the binary wheels to those named, as
+"x86_64 darwin-arm64": macos.yml has only the darwin tarball.
 
 V is VERSION in PEP 440 form (1.2.3-rc.1 -> 1.2.3rc1). Fixed timestamps and sorted entries make
 the wheels reproducible. Python standard library only. See design/ARCHITECTURE.md, "PyPI wheels".
@@ -28,7 +32,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHIM = os.path.join(ROOT, "packaging", "pypi", "canx", "__init__.py")
 README = os.path.join(ROOT, "packaging", "pypi", "README.md")
 LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
-ARCHES = ("x86_64", "aarch64")
+# The binary wheels: key -> (the release tarball's target, the wheel's platform tags).
+PLATFORMS = {
+    "x86_64": (
+        "x86_64-unknown-linux-musl",
+        ["manylinux_2_17_x86_64", "manylinux2014_x86_64", "musllinux_1_1_x86_64"],
+    ),
+    "aarch64": (
+        "aarch64-unknown-linux-musl",
+        ["manylinux_2_17_aarch64", "manylinux2014_aarch64", "musllinux_1_1_aarch64"],
+    ),
+    "darwin-arm64": ("aarch64-apple-darwin", ["macosx_14_0_arm64"]),
+}
 EPOCH = (1980, 1, 1, 0, 0, 0)
 REPO = "https://github.com/cantainer/cantainer"
 
@@ -51,11 +66,13 @@ def pep440(version):
 
 
 def platform_tags(arch):
-    return [
-        "manylinux_2_17_" + arch,
-        "manylinux2014_" + arch,
-        "musllinux_1_1_" + arch,
-    ]
+    return PLATFORMS[arch][1]
+
+
+def arches():
+    """The binary wheels to build: every platform, or those PYPI_PLATFORMS names."""
+    named = os.environ.get("PYPI_PLATFORMS", "").split()
+    return [a for a in PLATFORMS if not named or a in named]
 
 
 def wheel_name(dist, version, arch=None):
@@ -69,7 +86,7 @@ def read(path):
 
 
 def tarball_binary(dist_dir, version, arch):
-    name = "cant-v%s-%s-unknown-linux-musl" % (version, arch)
+    name = "cant-v%s-%s" % (version, PLATFORMS[arch][0])
     path = os.path.join(dist_dir, name + ".tar.gz")
     try:
         with tarfile.open(path) as t:
@@ -93,6 +110,7 @@ def metadata(dist, version, summary):
         "Project-URL: Documentation, https://cantainer.github.io/cantainer/latest/",
         "Project-URL: Issues, %s/issues" % REPO,
         "Classifier: Development Status :: 3 - Alpha",
+        "Classifier: Operating System :: MacOS",
         "Classifier: Operating System :: POSIX :: Linux",
         "Classifier: Topic :: Security",
         "Requires-Python: >=3.8",
@@ -124,7 +142,9 @@ def contents(dist, version, arch, dist_dir):
     for name in LICENSES:
         files["%s/licenses/%s" % (info, name)] = (read(os.path.join(ROOT, name)), 0o644)
     files["canx/__init__.py"] = (read(SHIM), 0o644)
-    summary = "Run signed, sandboxed programs (cans) on Linux: canx REF, by default you can't"
+    summary = (
+        "Run signed, sandboxed programs (cans) on Linux and macOS: canx REF, by default you can't"
+    )
     files[info + "/METADATA"] = (metadata(dist, version, summary), 0o644)
     if arch:
         scripts = "%s-%s.data/scripts/canx" % (dist, pep440(version))
@@ -163,7 +183,7 @@ def write_wheel(path, files, info):
 
 def expected():
     """(dist, arch) of every wheel, arch None for the fallback."""
-    return [("canx", a) for a in ARCHES] + [("canx", None)]
+    return [("canx", a) for a in arches()] + [("canx", None)]
 
 
 def build(version, dist_dir, out):
@@ -237,7 +257,7 @@ def main(argv):
     except Refused as e:
         sys.stderr.write("wheels: %s\n" % e)
         return e.status
-    print("wheels: the three wheels of %s are as expected" % version)
+    print("wheels: the %d wheels of %s are as expected" % (len(names), version))
     for n in names:
         print(os.path.join(out, n))
     return 0

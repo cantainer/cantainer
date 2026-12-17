@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install the wheels packaging/wheels.py wrote and use them as a user would, on this Linux
-# machine (a container needs seccomp unconfined, as in CI):
+# Install the wheels packaging/wheels.py wrote and use them as a user would, on this machine:
+# Linux (a container needs seccomp unconfined, as in CI) or a Mac with Apple silicon:
 #
 #   packaging/wheels-test.sh VERSION OUT
 #
@@ -13,12 +13,14 @@ set -euo pipefail
 version="${1:?usage: packaging/wheels-test.sh VERSION OUT}"
 out="$(cd "${2:?missing OUT}" && pwd)"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-case "$(uname -m)" in
-x86_64 | aarch64) arch="$(uname -m)" ;;
-*) echo "wheels-test: no wheel for $(uname -m)" >&2; exit 1 ;;
+case "$(uname -s)/$(uname -m)" in
+Linux/x86_64 | Linux/aarch64) tags="manylinux_*$(uname -m)" magic="$(printf '\177ELF')" ;;
+Darwin/arm64) tags="macosx_*_arm64" magic="$(printf '\317\372\355\376')" ;;
+*) echo "wheels-test: no wheel for $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 pyversion="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import wheels; print(wheels.pep440(sys.argv[2]))' "$root/packaging" "$version")"
-wheel="$(ls "$out"/canx-"$pyversion"-py3-none-manylinux_*"$arch"*.whl)"
+# shellcheck disable=SC2086 # $tags is a glob
+wheel="$(ls "$out"/canx-"$pyversion"-py3-none-$tags*.whl)"
 fallback="$out/canx-$pyversion-py3-none-any.whl"
 
 work="$(mktemp -d)"
@@ -50,7 +52,7 @@ uses() {
 step "pip install $(basename "$wheel")"
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install -q "$wheel"
-head -c 4 "$work/venv/bin/canx" | grep -q ELF || fail "the venv's canx isn't the binary"
+[ "$(head -c 4 "$work/venv/bin/canx")" = "$magic" ] || fail "the venv's canx isn't the binary"
 python3 -c 'import sys, zipfile
 sys.exit(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]) != open(sys.argv[3], "rb").read())' \
   "$wheel" "canx-$pyversion.data/scripts/canx" "$work/venv/bin/canx" ||
@@ -63,7 +65,8 @@ python3 -m venv "$work/fallback"
 status=0
 "$work/fallback/bin/canx" --version 2> "$work/err" || status=$?
 [ "$status" = 125 ] || fail "fallback canx exited $status"
-grep -q "didn't pick the Linux wheel" "$work/err" || fail "fallback said: $(cat "$work/err")"
+grep -q "didn't pick the $([ "$(uname -s)" = Darwin ] && echo macOS || echo Linux) wheel" "$work/err" ||
+  fail "fallback said: $(cat "$work/err")"
 
 for tool in ${WHEELS_TEST_REQUIRE:-}; do
   command -v "$tool" > /dev/null || fail "$tool is required (WHEELS_TEST_REQUIRE) but not installed"

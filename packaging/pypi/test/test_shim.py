@@ -63,6 +63,10 @@ class Shim(unittest.TestCase):
         with mock.patch.object(sysconfig, "get_scheme_names", lambda: ("posix_prefix",)):
             self.assertEqual(canx.find_binary(""), binary)
 
+    def test_a_macos_program_is_the_binary_too(self):
+        binary = write(os.path.join(self.dir, "canx"), b"\xcf\xfa\xed\xfe arm64")
+        self.assertEqual(canx.find_binary(self.script), binary)
+
     def test_only_an_elf_file_is_the_binary(self):
         write(os.path.join(self.dir, "canx"), b"#!/bin/sh\n")  # a script, not the binary
         os.mkdir(os.path.join(self.other, "canx"))  # a directory
@@ -77,10 +81,16 @@ class Shim(unittest.TestCase):
 
     def test_unsupported_platforms_say_why(self):
         with mock.patch.object(canx.platform, "system", lambda: "Darwin"), \
+                mock.patch.object(canx.platform, "machine", lambda: "x86_64"):
+            self.assertEqual(canx.unsupported(), 125)
+        self.assertIn("cant: it runs on Linux (x86_64, arm64) and on macOS on Apple silicon "
+                      "only; this is darwin x86_64", sys.stderr.getvalue())
+
+    def test_a_mac_that_should_have_a_wheel_is_told_why_it_got_none(self):
+        with mock.patch.object(canx.platform, "system", lambda: "Darwin"), \
                 mock.patch.object(canx.platform, "machine", lambda: "arm64"):
             self.assertEqual(canx.unsupported(), 125)
-        self.assertIn("cant: it runs on Linux (x86_64, arm64) only; this is darwin arm64",
-                      sys.stderr.getvalue())
+        self.assertIn("cant: this installer didn't pick the macOS wheel", sys.stderr.getvalue())
 
     def test_a_linux_that_should_have_a_wheel_is_told_to_upgrade_pip(self):
         with mock.patch.object(canx.platform, "system", lambda: "Linux"), \

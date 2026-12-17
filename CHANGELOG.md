@@ -48,6 +48,11 @@ Security-relevant changes are listed under **Security**.
 - `cant merge` joins a darwin build with the Linux ones (any number of platforms).
 - Releases include `cant` for macOS on Apple silicon: `cant-vX.Y.Z-aarch64-apple-darwin.tar.gz`
   (experimental), in the signed `SHA256SUMS`; `cargo binstall cantainer` finds it on a Mac.
+- npm and PyPI for macOS on Apple silicon (experimental): `@cantainer/canx-darwin-arm64`, which
+  `@cantainer/canx` picks on such a Mac, and a `canx` wheel for macOS 14 or later
+  (`macosx_14_0_arm64`), each holding the release's darwin binary byte for byte. `npx -y -p
+  @cantainer/canx cant install` and `uvx --from canx cant install` work on a Mac. The fallback
+  wheel says why it got no binary (an Intel Mac, or a Python under Rosetta).
 
 ### Changed
 

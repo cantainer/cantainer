@@ -1,5 +1,5 @@
 "use strict";
-// Starts the static `cant` binary of this machine's platform package as `canx` or `cant`
+// Starts the `cant` binary of this machine's platform package as `canx` or `cant`
 // (it dispatches on argv[0]). Node built-ins only; no shell, no downloads. Everything else,
 // sandbox included, is the binary's: see design/ARCHITECTURE.md, "npm packages".
 
@@ -8,7 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 const tty = require("node:tty");
 
-const ARCHES = ["x64", "arm64"];
+// The platform packages there are: @cantainer/canx-PLATFORM-ARCH.
+const PLATFORMS = { linux: ["x64", "arm64"], darwin: ["arm64"] };
 // Forwarded to the binary. On a terminal, SIGINT and SIGQUIT already reach it through the
 // foreground process group, so the launcher ignores them instead (one Ctrl-C, not two).
 const ALWAYS = ["SIGTERM", "SIGHUP"];
@@ -30,13 +31,13 @@ function run(name, sys = {}) {
     proc.exitCode = 125;
   };
 
-  if (platform !== "linux" || !ARCHES.includes(arch)) {
+  if (!(PLATFORMS[platform] || []).includes(arch)) {
     return fail(
-      `runs on Linux (x86_64, arm64) only; this is ${platform} ${arch}. On macOS, run it in ` +
-        "a Linux VM: https://cantainer.github.io/cantainer/latest/getting-started/install/",
+      `runs on Linux (x86_64, arm64) and on macOS on Apple silicon only; this is ${platform} ` +
+        `${arch}: https://cantainer.github.io/cantainer/latest/getting-started/install/`,
     );
   }
-  const pkg = `@cantainer/canx-linux-${arch}`;
+  const pkg = `@cantainer/canx-${platform}-${arch}`;
   let binDir;
   try {
     binDir = path.join(path.dirname(resolve(`${pkg}/package.json`)), "bin");

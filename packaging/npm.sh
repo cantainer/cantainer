@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Build the npm packages from the release tarballs: @cantainer/canx (the launcher, with the
-# `canx` and `cant` commands) and @cantainer/canx-linux-{x64,arm64} (the static binary).
+# `canx` and `cant` commands), @cantainer/canx-linux-{x64,arm64} (the static binary) and
+# @cantainer/canx-darwin-arm64 (the macOS binary, Apple silicon).
 #
-#   packaging/npm.sh VERSION DIST OUT              # from DIST/cant-vVERSION-*-linux-musl.tar.gz
+#   packaging/npm.sh VERSION DIST OUT              # from DIST/cant-vVERSION-TARGET.tar.gz
 #   packaging/npm.sh 0.0.0 - OUT --placeholder     # the one-time placeholders (design/RELEASING.md)
 #
-# Writes OUT/cantainer-canx-VERSION.tgz, OUT/cantainer-canx-linux-x64-VERSION.tgz and
-# OUT/cantainer-canx-linux-arm64-VERSION.tgz (`npm pack`: fixed timestamps, so reproducible),
-# then checks them with packaging/npm-verify.sh. No lifecycle scripts, no downloads: the binary
-# in each platform package is the one in the release tarball, byte for byte.
+# Writes OUT/cantainer-canx-VERSION.tgz and OUT/cantainer-canx-OS-CPU-VERSION.tgz for each
+# platform (`npm pack`: fixed timestamps, so reproducible), then checks them with
+# packaging/npm-verify.sh. No lifecycle scripts, no downloads: the binary in each platform
+# package is the one in the release tarball, byte for byte.
+#
+# NPM_PLATFORMS (tests only; default every platform) limits the platform packages to those named,
+# as "linux-x64 darwin-arm64": macos.yml has only the darwin tarball. The main package names
+# every platform either way.
 set -euo pipefail
 umask 022
 
@@ -57,33 +62,44 @@ pack() { # pack DIR
   (cd "$1" && npm pack --pack-destination "$out" --silent > /dev/null)
 }
 
-platforms=("x64 x86_64" "arm64 aarch64")
+# OS-CPU, the release tarball's target, what the binary is, and the first release with it.
+all_platforms=(
+  "linux-x64 x86_64-unknown-linux-musl Linux_x86_64 0.0.26"
+  "linux-arm64 aarch64-unknown-linux-musl Linux_aarch64 0.0.26"
+  "darwin-arm64 aarch64-apple-darwin macOS_on_Apple_silicon_(14_or_later) 0.0.45"
+)
+platforms=()
+for p in "${all_platforms[@]}"; do
+  case " ${NPM_PLATFORMS:-${p%% *}} " in *" ${p%% *} "*) platforms+=("$p") ;; esac
+done
 
 # The can picture at the top of packaging/npm/README.md, for the platform packages too.
 icon=$(grep -m1 '^<img ' "$root/packaging/npm/README.md")
 for p in "${platforms[@]}"; do
-  read -r cpu triple <<< "$p"
-  pkg="$work/canx-linux-$cpu"
+  read -r osarch target what first <<< "$p"
+  os=${osarch%-*} cpu=${osarch#*-} what=${what//_/ } static=""
+  [ "$os" = linux ] && static="static "
+  pkg="$work/canx-$osarch"
   mkdir -p "$pkg"
   if $placeholder; then
-    description="Placeholder for the static cant binary for Linux $triple; the first release is 0.0.26"
+    description="Placeholder for the ${static}cant binary for $what; the first release is $first"
     files='[]'
   else
-    description="The static cant binary for Linux $triple, started by @cantainer/canx"
+    description="The ${static}cant binary for $what, started by @cantainer/canx"
     files='["bin/cant", "LICENSE-MIT", "LICENSE-APACHE"]'
-    name="cant-v$version-$triple-unknown-linux-musl"
+    name="cant-v$version-$target"
     tar -xzf "$dist/$name.tar.gz" -C "$work" "$name/cant" "$name/LICENSE-MIT" "$name/LICENSE-APACHE"
     mkdir -p "$pkg/bin"
     install -m 755 "$work/$name/cant" "$pkg/bin/cant"
     install -m 644 "$work/$name/LICENSE-MIT" "$work/$name/LICENSE-APACHE" "$pkg/"
   fi
   {
-    printf '{\n  "name": "@cantainer/canx-linux-%s",\n  "version": "%s",\n' "$cpu" "$version"
+    printf '{\n  "name": "@cantainer/canx-%s",\n  "version": "%s",\n' "$osarch" "$version"
     common "$description"
-    printf '  "os": ["linux"],\n  "cpu": ["%s"],\n  "files": %s\n}\n' "$cpu" "$files"
+    printf '  "os": ["%s"],\n  "cpu": ["%s"],\n  "files": %s\n}\n' "$os" "$cpu" "$files"
   } > "$pkg/package.json"
-  printf '# @cantainer/canx-linux-%s\n\n%s\n\n%s.\nInstall [@cantainer/canx](https://www.npmjs.com/package/@cantainer/canx) instead.\n' \
-    "$cpu" "$icon" "$description" > "$pkg/README.md"
+  printf '# @cantainer/canx-%s\n\n%s\n\n%s.\nInstall [@cantainer/canx](https://www.npmjs.com/package/@cantainer/canx) instead.\n' \
+    "$osarch" "$icon" "$description" > "$pkg/README.md"
   pack "$pkg"
 done
 
@@ -103,7 +119,7 @@ else
   install -m 644 "$root/packaging/npm/README.md" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" "$main/"
   {
     printf '{\n  "name": "@cantainer/canx",\n  "version": "%s",\n' "$version"
-    common "Run signed, sandboxed programs (cans) on Linux: canx REF, by default you can't"
+    common "Run signed, sandboxed programs (cans) on Linux and macOS: canx REF, by default you can't"
     cat <<EOF
   "keywords": ["sandbox", "landlock", "seccomp", "mcp", "security"],
   "bin": {
@@ -116,7 +132,8 @@ else
   },
   "optionalDependencies": {
     "@cantainer/canx-linux-x64": "$version",
-    "@cantainer/canx-linux-arm64": "$version"
+    "@cantainer/canx-linux-arm64": "$version",
+    "@cantainer/canx-darwin-arm64": "$version"
   }
 }
 EOF

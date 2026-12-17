@@ -110,9 +110,12 @@ New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4),
 
 ## npm
 
-Three packages, published together at the release's version: `@cantainer/canx` (the launcher,
-commands `canx` and `cant`) and `@cantainer/canx-linux-x64`, `@cantainer/canx-linux-arm64`
-(the static binary). The `npm` CI job builds, installs and dry-runs them on every push.
+Four packages, published together at the release's version: `@cantainer/canx` (the launcher,
+commands `canx` and `cant`), `@cantainer/canx-linux-x64`, `@cantainer/canx-linux-arm64` (the
+static binary) and, since 0.0.45, `@cantainer/canx-darwin-arm64` (the macOS binary). The `npm`
+CI job builds, installs and dry-runs the Linux ones on every push, `macos.yml` the macOS one
+(`NPM_PLATFORMS` limits each to the tarballs it has). A re-publish of a release before 0.0.45
+(channels.yml) builds the Linux packages only: those releases have no macOS tarball.
 
 npm's trusted publishing can be configured only for a package that exists, and a new
 configuration expires unless it publishes within two days. So, once (decided 2026-12-07):
@@ -132,7 +135,9 @@ configuration expires unless it publishes within two days. So, once (decided 202
    second entry with workflow `channels.yml`. **Each of the three packages needs its own
    entries**: 0.0.26's first publish was refused (`403 … OIDC permission denied for this
    action`) for each package whose entry was missing or named another environment, until it
-   matched. (Done 2026-12-07; if a configuration expired unused, add it again.)
+   matched. (Done 2026-12-07; if a configuration expired unused, add it again.) `@cantainer/canx-darwin-arm64`
+   went through steps 2 and 3 for 0.0.45: `packaging/npm.sh 0.0.0 - OUT --placeholder` writes
+   its placeholder with the others; publish only that one.
 4. Optionally, under each package's Settings, require two-factor authentication and disallow
    tokens, so only the workflows can publish.
 
@@ -145,10 +150,12 @@ is planned (decided 2026-12-06), and `canx` would then be a thin alias.
 
 ## PyPI
 
-Three `canx` wheels per version, from the release tarballs (design/ARCHITECTURE.md, "PyPI
+Four `canx` wheels per version, from the release tarballs (design/ARCHITECTURE.md, "PyPI
 wheels"): x86_64 and aarch64 (manylinux and musllinux tags in one file: the binary is static),
-and one for any other platform (it says why there is no binary and exits 125). The `pypi` CI
-job builds, installs and uses them on every push. Versions use PEP 440 (`0.1.0-rc.1` is `0.1.0rc1`).
+macOS 14 or later on Apple silicon (`macosx_14_0_arm64`, since 0.0.45), and one for any other
+platform (it says why there is no binary and exits 125). The `pypi` CI job builds, installs and
+uses the Linux ones on every push, `macos.yml` the macOS one (`PYPI_PLATFORMS`); a re-publish of
+a release before 0.0.45 builds the Linux ones only. The macOS wheel needs no new publisher. Versions use PEP 440 (`0.1.0-rc.1` is `0.1.0rc1`).
 
 PyPI's trusted publishing can create a project on its first upload (a *pending publisher*), but
 a pending publisher doesn't reserve the name, and one workflow + environment can be pending

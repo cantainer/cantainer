@@ -20,6 +20,11 @@ if [ "$(printf '%s\n11.5.1\n' "$npm_version" | sort -V | head -n1)" != 11.5.1 ];
   exit 1
 fi
 
+# Releases before 0.0.45 have no macOS tarball (channels.yml re-publishes old ones too).
+if [ "$(printf '%s\n0.0.45\n' "$version" | sort -V | head -n1)" != 0.0.45 ]; then
+  export NPM_PLATFORMS="linux-x64 linux-arm64"
+fi
+
 rm -rf "$out"
 "$root/packaging/npm.sh" "$version" "$dist" "$out"
 "$root/packaging/npm-test.sh" "$version" "$out"

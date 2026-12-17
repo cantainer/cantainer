@@ -3,6 +3,8 @@
 #
 #   packaging/npm-verify.sh VERSION DIST OUT
 #
+# NPM_PLATFORMS limits the platform packages checked, as in packaging/npm.sh.
+#
 # - each package holds exactly the expected files;
 # - each platform package's bin/cant is the release tarball's binary, byte for byte, mode 0755;
 # - the main package's launcher is this checkout's;
@@ -39,7 +41,7 @@ check() { # check PACKAGE-NAME EXPECTED-FILES...
 $listed
 expected:
 $expected"
-  rm -rf "$work/$name" && mkdir -p "$work/$name"
+  rm -rf "${work:?}/$name" && mkdir -p "$work/$name"
   tar -xzf "$file" -C "$work/$name"
   NAME="@cantainer/$name" VERSION="$version" node -e '
     const p = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -52,7 +54,7 @@ $expected"
     if (p.repository?.url !== "git+https://github.com/cantainer/cantainer.git") bad("repository.url");
     const optional = p.optionalDependencies || {};
     if (p.name === "@cantainer/canx") {
-      const want = ["@cantainer/canx-linux-arm64", "@cantainer/canx-linux-x64"];
+      const want = ["@cantainer/canx-darwin-arm64", "@cantainer/canx-linux-arm64", "@cantainer/canx-linux-x64"];
       if (JSON.stringify(Object.keys(optional).sort()) !== JSON.stringify(want)) bad("optionalDependencies");
       for (const v of Object.values(optional)) if (v !== process.env.VERSION) bad(`optional dependency at ${v}`);
     } else if (Object.keys(optional).length) {
@@ -62,19 +64,23 @@ $expected"
 }
 
 common=(package.json README.md LICENSE-MIT LICENSE-APACHE)
-for p in "x64 x86_64" "arm64 aarch64"; do
-  read -r cpu triple <<< "$p"
-  check "canx-linux-$cpu" "${common[@]}" bin/cant
-  mode="$(tar -tvzf "$out/cantainer-canx-linux-$cpu-$version.tgz" package/bin/cant | cut -c1-10)"
-  [ "$mode" = "-rwxr-xr-x" ] || fail "canx-linux-$cpu: bin/cant has mode $mode"
-  release="cant-v$version-$triple-unknown-linux-musl"
+n=0
+for p in "linux-x64 x86_64-unknown-linux-musl" "linux-arm64 aarch64-unknown-linux-musl" \
+  "darwin-arm64 aarch64-apple-darwin"; do
+  read -r osarch target <<< "$p"
+  case " ${NPM_PLATFORMS:-$osarch} " in *" $osarch "*) ;; *) continue ;; esac
+  n=$((n + 1))
+  check "canx-$osarch" "${common[@]}" bin/cant
+  mode="$(tar -tvzf "$out/cantainer-canx-$osarch-$version.tgz" package/bin/cant | cut -c1-10)"
+  [ "$mode" = "-rwxr-xr-x" ] || fail "canx-$osarch: bin/cant has mode $mode"
+  release="cant-v$version-$target"
   tar -xzf "$dist/$release.tar.gz" -C "$work" "$release/cant"
-  [ "$(sha "$work/canx-linux-$cpu/package/bin/cant")" = "$(sha "$work/$release/cant")" ] ||
-    fail "canx-linux-$cpu: bin/cant differs from $release.tar.gz"
+  [ "$(sha "$work/canx-$osarch/package/bin/cant")" = "$(sha "$work/$release/cant")" ] ||
+    fail "canx-$osarch: bin/cant differs from $release.tar.gz"
 done
 check canx "${common[@]}" bin/canx.js bin/cant.js lib/launcher.js
 for f in bin/canx.js bin/cant.js lib/launcher.js; do
   cmp -s "$work/canx/package/$f" "$root/packaging/npm/$f" || fail "canx: $f differs from the checkout"
 done
-echo "npm-verify: the three packages of $version are as expected"
+echo "npm-verify: the $((n + 1)) packages of $version are as expected"
 ls -1 "$out"/cantainer-canx*-"$version".tgz

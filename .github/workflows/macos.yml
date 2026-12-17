@@ -10,9 +10,9 @@ name: macos
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -67,3 +67,25 @@ jobs:
           tar -tvzf "$RUNNER_TEMP/dist/cant-v$version-aarch64-apple-darwin.tar.gz" | grep -q "/canx -> cant$"
           d=$(mktemp -d) && tar -xzf "$RUNNER_TEMP/dist/cant-v$version-aarch64-apple-darwin.tar.gz" -C "$d"
           "$d/cant-v$version-aarch64-apple-darwin/canx" --version | grep -qx "canx $version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # The macOS npm package and wheel (12.3), built from that tarball as a release builds them,
+      # then installed and used as a user would: npm and npx, pip, pipx and uv. ci.yml does the
+      # same for the Linux ones; a release publishes all of them.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: npm and PyPI packages for macOS
+        env:
+          NPM_PLATFORMS: darwin-arm64
+          PYPI_PLATFORMS: darwin-arm64
+          WHEELS_TEST_REQUIRE: pipx uv
+        run: |
+          node --test packaging/npm/test/launcher.test.js
+          packaging/npm/test/npm-sh.test.sh
+          packaging/npm.sh "$VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/npm"
+          packaging/npm-test.sh "$VERSION" "$RUNNER_TEMP/npm"
+          NPM_DRY_RUN=1 packaging/npm-publish.sh "$VERSION" "$RUNNER_TEMP/npm"
+          python3 -m unittest discover -s packaging/pypi/test
+          python3 packaging/wheels.py "$VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/wheels"
+          packaging/wheels-test.sh "$VERSION" "$RUNNER_TEMP/wheels"

@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# Install the npm packages packaging/npm.sh wrote and use them as a user would, on this Linux
-# machine (a container needs seccomp unconfined, as in CI):
+# Install the npm packages packaging/npm.sh wrote and use them as a user would, on this machine:
+# Linux (a container needs seccomp unconfined, as in CI) or a Mac with Apple silicon:
 #
 #   packaging/npm-test.sh VERSION OUT
 #
 # Checks: `canx` and `cant` start (argv0 reaches the binary), the sandbox works and refuses a
 # protected path, exit statuses pass through, a nested `cant` inside a cant finds the binary
-# rather than the launcher, `npm exec` (what `npx` runs) works from the packed files, and
-# `cant install` from there puts a working `cant` and `canx` in a directory.
+# rather than the launcher (Linux only: a cant that runs `cant` is watched, which macOS refuses
+# until step 12.12), `npm exec` (what `npx` runs) works from the packed files, and `cant install`
+# from there puts a working `cant` and `canx` in a directory.
 set -euo pipefail
 
 version="${1:?usage: packaging/npm-test.sh VERSION OUT}"
 out="$(cd "${2:?missing OUT}" && pwd)"
-case "$(uname -m)" in
-x86_64) cpu=x64 ;;
-aarch64) cpu=arm64 ;;
-*) echo "npm-test: no package for $(uname -m)" >&2; exit 1 ;;
+case "$(uname -s)/$(uname -m)" in
+Linux/x86_64) osarch=linux-x64 ;;
+Linux/aarch64) osarch=linux-arm64 ;;
+Darwin/arm64) osarch=darwin-arm64 ;;
+*) echo "npm-test: no package for $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
 main="$out/cantainer-canx-$version.tgz"
-platform="$out/cantainer-canx-linux-$cpu-$version.tgz"
+platform="$out/cantainer-canx-$osarch-$version.tgz"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -52,11 +54,15 @@ status=0
 "$bin/cant" run cat missing.txt 2> /dev/null || status=$?
 [ "$status" = 1 ] || fail "cat of a missing file: exit $status, expected 1"
 
-step "a nested cant finds the binary, not the launcher"
-nested="$("$bin/cant" run agent-sh -c 'command -v cant; cant run cat notes.txt')"
-printf '%s\n' "$nested" | grep -q "/node_modules/@cantainer/canx-linux-$cpu/bin/cant$" ||
-  fail "nested: $nested"
-printf '%s\n' "$nested" | grep -qx hello || fail "nested: $nested"
+if [ "$(uname -s)" = Linux ]; then
+  step "a nested cant finds the binary, not the launcher"
+  nested="$("$bin/cant" run agent-sh -c 'command -v cant; cant run cat notes.txt')"
+  printf '%s\n' "$nested" | grep -q "/node_modules/@cantainer/canx-$osarch/bin/cant$" ||
+    fail "nested: $nested"
+  printf '%s\n' "$nested" | grep -qx hello || fail "nested: $nested"
+else
+  step "a nested cant: skipped on macOS (watched cants wait for step 12.12)"
+fi
 
 step "npm exec (npx) from the packed files"
 got="$(npm exec --yes --package="$main" --package="$platform" -- canx --version)"

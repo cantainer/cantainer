@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import wheels  # noqa: E402
@@ -28,8 +29,8 @@ def sha(path):
 def tarballs(dist, version=VERSION):
     """Release tarballs as packaging/tarball.sh lays them out, a different binary each."""
     os.makedirs(dist, exist_ok=True)
-    for arch in wheels.ARCHES:
-        name = "cant-v%s-%s-unknown-linux-musl" % (version, arch)
+    for arch, (target, _) in wheels.PLATFORMS.items():
+        name = "cant-v%s-%s" % (version, target)
         with tarfile.open(os.path.join(dist, name + ".tar.gz"), "w:gz") as t:
             data = b"\x7fELF fake " + arch.encode()
             info = tarfile.TarInfo(name + "/cant")
@@ -70,13 +71,13 @@ class Wheels(unittest.TestCase):
         self.assertEqual(status, 0, err)
         return said
 
-    def test_builds_three_verified_reproducible_wheels(self):
+    def test_builds_four_verified_reproducible_wheels(self):
         said = self.build()
-        self.assertIn("the three wheels of 9.8.7 are as expected", said)
+        self.assertIn("the 4 wheels of 9.8.7 are as expected", said)
         again = os.path.join(self.tmp.name, "again")
         self.build(again)
         names = sorted(os.listdir(self.out))
-        self.assertEqual(len(names), 3)
+        self.assertEqual(len(names), 4)
         self.assertEqual(names, sorted(os.listdir(again)))
         for n in names:
             self.assertEqual(sha(os.path.join(self.out, n)), sha(os.path.join(again, n)), n)
@@ -104,6 +105,26 @@ class Wheels(unittest.TestCase):
             self.assertIn("License-Expression: MIT OR Apache-2.0\n", meta)
             self.assertIn("Requires-Python: >=3.8\n", meta)
             self.assertTrue(z.namelist()[-1].endswith("/RECORD"))
+
+    def test_the_macos_wheel_holds_the_darwin_binary(self):
+        self.build()
+        name = wheels.wheel_name("canx", VERSION, "darwin-arm64")
+        self.assertEqual(name, "canx-9.8.7-py3-none-macosx_14_0_arm64.whl")
+        with zipfile.ZipFile(os.path.join(self.out, name)) as z:
+            self.assertEqual(z.read("canx-9.8.7.data/scripts/canx"), b"\x7fELF fake darwin-arm64")
+            wheel = z.read("canx-9.8.7.dist-info/WHEEL").decode()
+            self.assertIn("Tag: py3-none-macosx_14_0_arm64\n", wheel)
+            meta = z.read("canx-9.8.7.dist-info/METADATA").decode()
+            self.assertIn("Classifier: Operating System :: MacOS\n", meta)
+
+    def test_pypi_platforms_limits_the_binary_wheels(self):
+        with mock.patch.dict(os.environ, {"PYPI_PLATFORMS": "darwin-arm64"}):
+            said = self.build()
+        self.assertIn("the 2 wheels of 9.8.7 are as expected", said)
+        self.assertEqual(
+            sorted(os.listdir(self.out)),
+            ["canx-9.8.7-py3-none-any.whl", "canx-9.8.7-py3-none-macosx_14_0_arm64.whl"],
+        )
 
     def test_the_fallback_wheel(self):
         self.build()

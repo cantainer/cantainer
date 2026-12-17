@@ -48,15 +48,30 @@ const linux = (extra) => ({ platform: "linux", arch: "x64", ...extra });
 
 test("other platforms are refused with 125", () => {
   for (const [platform, arch] of [
-    ["darwin", "arm64"],
+    ["darwin", "x64"],
     ["linux", "ia32"],
     ["win32", "x64"],
   ]) {
     const proc = fakeProcess();
     assert.equal(run("canx", { process: proc, platform, arch }), undefined);
     assert.equal(proc.exitCode, 125);
-    assert.match(proc.written, new RegExp(`^canx: runs on Linux \\(x86_64, arm64\\) only; this is ${platform} ${arch}\\.`));
+    assert.match(
+      proc.written,
+      new RegExp(`^canx: runs on Linux \\(x86_64, arm64\\) and on macOS on Apple silicon only; this is ${platform} ${arch}:`),
+    );
   }
+});
+
+test("on a Mac with Apple silicon, the darwin package is the one", () => {
+  const proc = fakeProcess();
+  const asked = [];
+  const resolve = (name) => {
+    asked.push(name);
+    throw new Error("Cannot find module");
+  };
+  run("canx", { process: proc, platform: "darwin", arch: "arm64", resolve });
+  assert.deepEqual(asked, ["@cantainer/canx-darwin-arm64/package.json"]);
+  assert.match(proc.written, /^canx: @cantainer\/canx-darwin-arm64 isn't installed/);
 });
 
 test("a missing platform package is named", () => {

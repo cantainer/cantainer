@@ -1,9 +1,9 @@
 """canx on PyPI: the `cant` command, and the refusal on platforms without a binary.
 
-In the Linux wheels, the `canx` command is the static binary itself (installed from the wheel's
-`.data/scripts`); `cant` is this module's `cant()`, which replaces itself with that binary under
-the name `cant` (`os.execv`: no Python process stays). In the fallback wheel, which pip and uv
-pick only where no Linux wheel fits, both commands are `unsupported()`.
+In the Linux and macOS wheels, the `canx` command is the binary itself (installed from the
+wheel's `.data/scripts`); `cant` is this module's `cant()`, which replaces itself with that binary
+under the name `cant` (`os.execv`: no Python process stays). In the fallback wheel, which pip and
+uv pick only where no other wheel fits, both commands are `unsupported()`.
 
 Python standard library only. See design/ARCHITECTURE.md, "PyPI wheels".
 """
@@ -27,11 +27,15 @@ def _candidates(script):
     return [os.path.join(d, "canx") for d in dirs if d]
 
 
+# The first bytes of a Linux (ELF) and a 64-bit macOS (Mach-O) program.
+_MAGIC = (b"\x7fELF", b"\xcf\xfa\xed\xfe")
+
+
 def _is_binary(path):
-    """A regular file that is an ELF executable (not a script, not this shim)."""
+    """A regular file that is an ELF or Mach-O program (not a script, not this shim)."""
     try:
         with open(path, "rb") as f:
-            return os.path.isfile(path) and f.read(4) == b"\x7fELF"
+            return os.path.isfile(path) and f.read(4) in _MAGIC
     except OSError:
         return False
 
@@ -63,10 +67,16 @@ def unsupported():
             "this installer didn't pick the Linux wheel, so there is no binary: upgrade pip "
             "(21.3 or newer) or use uv, then install canx again"
         )
+    elif system == "darwin" and machine == "arm64":
+        why = (
+            "this installer didn't pick the macOS wheel, so there is no binary: it needs macOS "
+            "14 or later and an arm64 Python (not one under Rosetta); upgrade pip or use uv, "
+            "then install canx again"
+        )
     else:
         why = (
-            "it runs on Linux (x86_64, arm64) only; this is %s %s: run it in a Linux VM (%s)"
-            % (system, machine, _DOCS)
+            "it runs on Linux (x86_64, arm64) and on macOS on Apple silicon only; this is "
+            "%s %s (%s)" % (system, machine, _DOCS)
         )
     sys.stderr.write("%s: %s\n" % (name, why))
     return EXIT_CANT

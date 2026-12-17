@@ -361,7 +361,9 @@ environment).
 main package `@cantainer/canx` holds a launcher of about 60 lines (Node built-ins only); its
 exact-version `optionalDependencies` are `@cantainer/canx-linux-x64` and `-arm64` (with
 `os`/`cpu`, so npm installs only this machine's), each holding the release's static binary, byte
-for byte. This is how esbuild, Biome and Turbo ship native tools. No package has lifecycle
+for byte. Since 0.0.45 (step 12.3) `@cantainer/canx-darwin-arm64` (`os: darwin`, `cpu: arm64`)
+holds the darwin binary the same way; no `darwin-x64`, as `cant` supports Apple silicon only.
+This is how esbuild, Biome and Turbo ship native tools. No package has lifecycle
 scripts or dependencies; `packaging/npm-verify.sh` checks that, the file lists, and each binary
 against its release tarball before anything is published.
 
@@ -806,6 +808,11 @@ A `py3-none-any` wheel, which installers pick only where no Linux wheel fits, ma
 commands say why (another OS, or a pip too old for these tags) and exit 125, as the npm launcher
 does. Wheels are reproducible (fixed timestamps, sorted entries, explicit modes) and checked against
 the tarballs before upload; `pypa/gh-action-pypi-publish` uploads them with attestations.
+
+Since 0.0.45 (step 12.3) a fourth wheel, `macosx_14_0_arm64`, holds the darwin binary the same
+way (the shim accepts a Mach-O file as the binary). The tag is the minimum macOS `cant`
+supports, so pip on macOS 13 and Pythons running under Rosetta (x86_64) get the fallback, which
+names both reasons. Apple silicon only, as the darwin tarball.
 
 Rejected: maturin (it would build the binary again instead of shipping the release's); the
 binary twice (as `canx` and `cant`: wheels can't hold symlinks); a Python launcher for `canx`

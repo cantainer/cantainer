@@ -5,7 +5,8 @@ description: >-
 
 # Installing Cantainer
 
-Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The
+Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64, and,
+experimentally, on **macOS 14 or later on Apple silicon** (npm, PyPI, the binary). The
 package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
 binary under another name for running published cans ([canx](../canx.md)).
 
@@ -69,18 +70,19 @@ brew upgrade cantainer                  # update
 brew uninstall cantainer                # remove
 ```
 
-**macOS:** cants need a Linux kernel, so the formula is Linux-only and `brew install` refuses on
-a Mac. Use Cantainer inside a Linux VM ([CONTRIBUTING.md](https://github.com/cantainer/cantainer/blob/main/CONTRIBUTING.md#setup) has a Lima
-setup).
+**macOS:** the formula is Linux-only for now, and `brew install` refuses on a Mac. On a Mac
+with Apple silicon, install with [npm](#npm), [PyPI](#pypi) or the [binary](#static-binary)
+(experimental, `cant` 0.0.45 and later).
 
 ## npm
 
-For MCP clients and anyone who has Node.js (18 or newer) on Linux. npm fetches the binary;
-`cant install` then copies it onto your `PATH`, so later runs don't go through Node:
+For MCP clients and anyone who has Node.js (18 or newer) on Linux, or on macOS 14 or later on
+Apple silicon (experimental, `cant` 0.0.45 and later). npm fetches the binary; `cant install`
+then copies it onto your `PATH`, so later runs don't go through Node:
 
 ```sh
 npx -y -p @cantainer/canx cant install     # cant and canx in ~/.local/bin
-sudo ~/.local/bin/cant install --system    # optional: /usr/local/bin, with the AppArmor profile
+sudo ~/.local/bin/cant install --system    # optional, Linux: /usr/local/bin, with the AppArmor profile
 ```
 
 An MCP client's configuration then names the command: `{"command": "canx", "args":
@@ -94,8 +96,8 @@ launcher (an MCP client can do the same, with the version pinned: `{"command": "
 keeps a Node process between the client and the server.
 
 `@cantainer/canx` is a small launcher (Node built-ins only, no install scripts, no downloads)
-that starts the static binary from `@cantainer/canx-linux-x64` or `@cantainer/canx-linux-arm64`,
-which npm picks for your machine. That binary is the release's, byte for byte (checked when the
+that starts the binary from `@cantainer/canx-linux-x64`, `@cantainer/canx-linux-arm64` or
+`@cantainer/canx-darwin-arm64`, which npm picks for your machine. That binary is the release's, byte for byte (checked when the
 packages are built), published with npm provenance by the release workflow; `cant install`
 copies that file, it downloads nothing. What an npm install gives up:
 
@@ -103,21 +105,24 @@ copies that file, it downloads nothing. What an npm install gives up:
   directory only root can write may have one. `sudo ~/.local/bin/cant install --system` makes
   that copy (in `/usr/local/bin`) and loads its profile. Without it, `canx` refuses a can with
   an allow list unless you pass `--allow-ports-only`.
-- **Linux only.** On macOS and Windows `canx` says so and exits; run it in a Linux VM (or WSL 2).
+- **Linux and macOS on Apple silicon only.** On an Intel Mac and on Windows `canx` says so and
+  exits; run it in a Linux VM (or WSL 2).
 - **No shell completions or man pages.** `cant completions` and `cant man` write them.
 - `--omit=optional` leaves out the binary; `canx` then names the missing package.
 
-A cant that runs other cants (such as `agent-sh`) works either way: through the launcher, the
-binary's directory comes first on the program's `PATH`, so a nested `cant` is the binary.
+A cant that runs other cants (such as `agent-sh`) works either way on Linux: through the
+launcher, the binary's directory comes first on the program's `PATH`, so a nested `cant` is the
+binary. (macOS doesn't run such cants yet.)
 
 ## PyPI
 
-For MCP clients and anyone who has Python (3.8 or newer) on Linux. The `canx` wheel holds the
-static binary as the `canx` command itself; `cant install` copies it onto your `PATH`:
+For MCP clients and anyone who has Python (3.8 or newer) on Linux, or on macOS 14 or later on
+Apple silicon (experimental, `cant` 0.0.45 and later, an arm64 Python). The `canx` wheel holds
+the binary as the `canx` command itself; `cant install` copies it onto your `PATH`:
 
 ```sh
 uvx --from canx cant install               # cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)
-sudo ~/.local/bin/cant install --system    # optional: /usr/local/bin, with the AppArmor profile
+sudo ~/.local/bin/cant install --system    # optional, Linux: /usr/local/bin, with the AppArmor profile
 ```
 
 An MCP client's configuration then names the command: `{"command": "canx", "args":
@@ -132,8 +137,9 @@ for those. Don't mix the two in one directory: `cant install` refuses to replace
 
 The wheels are built from the release tarballs, byte for byte, and published with PyPI
 attestations by the release workflow. The limits are npm's above: host allow lists on Ubuntu
-24.04 and later need `cant install --system`; Linux only (elsewhere pip and uv install a
-fallback that says so and exits); no shell completions or man pages (`cant completions`, `cant
+24.04 and later need `cant install --system`; Linux and macOS on Apple silicon only (elsewhere,
+and with a Python running under Rosetta, pip and uv install a fallback that says so and exits);
+no shell completions or man pages (`cant completions`, `cant
 man`).
 
 ## Static binary
