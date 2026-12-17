@@ -65,8 +65,10 @@ Differences from Linux:
 - **An allowlisted cant may still look up users and groups** (`id`, `getpwuid`, which git and
   ssh call) through macOS's directory service, which can also resolve names. Its own name
   lookups fail, and its connections go only to the proxy.
-- **A program without access to its working directory can't call `getcwd`** (it needs to open
-  the directory on macOS); shells print a warning and carry on.
+- **A cant may list the names in its working directory** (not read the files in it or anything
+  below): macOS's `getcwd` opens the directory, and programs such as Node call it at start. On
+  Linux that needs a grant. From a protected directory (`~/.ssh`) it can't, and `getcwd` fails
+  there.
 - **`/bin/sh` is a stub** that runs the shell the system chose (`/private/var/select/sh`, bash
   by default): a cant that may run `sh` may run that shell too.
 - **macOS's own programs can't go into a can.** macOS starts its programs (`/usr/bin`, `/bin`,

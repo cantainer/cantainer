@@ -64,6 +64,14 @@ Security-relevant changes are listed under **Security**.
 - `cant pull` suggests running it again only when something was downloaded.
 - On macOS, TLS in a cant with network: `/etc/ssl` (LibreSSL's `openssl.cnf` beside the trust
   store) is readable; macOS's `curl` failed on HTTPS without it.
+- On macOS, node cans work from any working directory: a cant may read its working directory
+  itself, so `getcwd` works (Node calls it at start). It can list the names there, not read the
+  files or anything below, and not when the working directory is protected (`~/.ssh`). On Linux
+  `getcwd` needs nothing.
+- On macOS, a manifest path that goes through symlinks works (Homebrew's
+  `/opt/homebrew/opt/NAME/lib/...`): Seatbelt checks each link on the way, so the cant may read
+  the links themselves too, nothing beside or below them. Linux is unchanged (Landlock doesn't
+  check the links).
 - The proxy refuses this machine's own addresses on macOS too (read from its interfaces); on
   Linux it read them from `/proc` only.
 - On riscv64, a program's libraries are also looked for in the default multiarch directories

@@ -29,7 +29,7 @@ mod imp {
     use cant_manifest::Manifest;
     use cant_policy::{Access, Built, Grant, Origin, Policy};
 
-    use super::profile::{Extras, Inherited, profile};
+    use super::profile::{Extras, Inherited, profile, readable_cwd};
     use super::sys;
     use crate::{CanStart, LaunchError, Plan, Start};
 
@@ -205,6 +205,10 @@ mod imp {
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,
+            cwd: readable_cwd(
+                std::env::current_dir().and_then(std::fs::canonicalize).ok(),
+                &cant_policy::Protected::new(&cant_policy::Xdg::from_env(home)),
+            ),
         })
     }
 
@@ -310,6 +314,7 @@ mod imp {
             let extras = Extras {
                 inherited: inherited(),
                 proxy_port: plan.proxy_port,
+                cwd: plan.cwd.clone(),
             };
             if let Err(why) = sys::apply(&profile(&policy, &extras)) {
                 return LaunchError::Sandbox {
@@ -389,6 +394,7 @@ mod imp {
                 readonly: Vec::new(),
                 readonly_lock: false,
                 start: crate::Start::Planned,
+                cwd: None,
             };
             // Refused before anything is applied (the test process stays unsandboxed).
             let e = exec(plan, &mut |_| {});

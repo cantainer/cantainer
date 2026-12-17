@@ -1002,9 +1002,20 @@ the macOS test registry):
   Unicode tables. The hard-link fallback no longer copies over an existing path.
 - macOS's `/bin/sh` runs the shell `/private/var/select/sh` names: a cant that may exec `sh`
   gets that link and its target too.
-- Considered and rejected: granting `file-read-data` on the working directory so `getcwd` works
-  without a grant. macOS's `getcwd` opens the directory, which would let every cant list it;
-  Linux cants can't.
+- The working directory itself is readable on macOS (maintainer, 2026-12-17, building 12.8; it
+  was rejected in 12.4): macOS's `getcwd` opens the directory, and Node calls it at start, so
+  without it every node can failed unless started from `/` or a granted directory, and MCP
+  clients start servers in a project directory. The rule is `file-read*` on the directory as a
+  `literal`: its names can be listed, no file in it or directory below can be read. Not when
+  the working directory is a protected path a cant may not read or inside one (`~/.ssh`): there
+  `getcwd` still fails. The home directory only contains protected paths, so its names are
+  listable. A difference from Linux, where `getcwd` needs nothing and listing needs a grant.
+  Rejected: stat only (`file-read-metadata`), which `getcwd` doesn't accept (`/bin/pwd` only
+  seemed to work through `$PWD`); an opt-in label field (a spec change for every node recipe).
+- A manifest path that goes through symlinks (Homebrew's `/opt/homebrew/opt/NAME`, a link to
+  `../Cellar/NAME/VERSION`) also grants reading each link, at its real location: Seatbelt
+  checks every link a lookup follows, Landlock none. A link's path is never a directory, so
+  the grant covers the link alone. Linux grants are unchanged.
 
 darwin cans from `cant build` (12.7, decisions by the maintainer 2026-12-17: opt in with
 `[build.darwin]`; the same rights on every platform, `[pack]` may differ):

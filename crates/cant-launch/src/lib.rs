@@ -222,6 +222,11 @@ pub struct Plan {
     pub readonly_lock: bool,
     /// How the program starts (a dynamic can's: [`Start::Direct`] where it can).
     pub start: Start,
+    /// macOS: the working directory (its real path), which the cant may read itself, so that
+    /// `getcwd` works (Node calls it at start): it may list the names there, never read a file
+    /// or anything below. `None` on Linux, where `getcwd` needs nothing, and when the working
+    /// directory is a protected path or inside one (`darwin::profile::readable_cwd`).
+    pub cwd: Option<PathBuf>,
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
@@ -525,6 +530,7 @@ pub fn probe_kernel() -> KernelSupport {
 pub fn seatbelt_profile(plan: &Plan) -> String {
     let extras = darwin::profile::Extras {
         proxy_port: plan.proxy_port,
+        cwd: plan.cwd.clone(),
         ..darwin::profile::Extras::default()
     };
     darwin::profile::profile(&plan.policy, &extras).expanded()
@@ -698,6 +704,7 @@ mod tests {
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,
+            cwd: None,
         };
         plan.use_proxy(41000);
         assert_eq!(plan.proxy_port, Some(41000));

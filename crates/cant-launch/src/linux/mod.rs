@@ -174,6 +174,7 @@ pub fn plan(
         start,
         proxy_port: None,
         readonly_lock: false,
+        cwd: None,
     })
 }
 

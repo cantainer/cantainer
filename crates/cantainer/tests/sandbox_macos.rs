@@ -180,6 +180,77 @@ fn grep_reads_the_working_directory() {
     assert_eq!(stdout(&o), "./notes.txt:world\n");
 }
 
+#[test]
+fn a_cant_may_read_its_working_directory_itself_unless_protected() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    // No grant on the working directory: getcwd works and its names can be listed (Node
+    // needs getcwd), its files and subdirectories stay closed.
+    std::fs::create_dir(f.work.join("sub")).expect("mkdir");
+    std::fs::write(f.work.join("sub/inner.txt"), "inner\n").expect("write");
+    let probe = f.manifest(
+        "cwd-test",
+        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nexec = [\"/bin/pwd\", \"/bin/ls\", \"/bin/cat\"]\n",
+    );
+    let script = "/bin/pwd; /bin/ls; /bin/cat notes.txt 2>/dev/null || echo 'read file: refused'; \
+                  /bin/ls sub 2>/dev/null || echo 'list below: refused'";
+    let o = f.cant(&["run", probe.to_str().expect("utf-8"), "-c", script]);
+    assert_eq!(
+        stdout(&o),
+        format!(
+            "{}\nnotes.txt\nsub\nread file: refused\nlist below: refused\n",
+            f.work.display()
+        ),
+        "{}",
+        stderr(&o)
+    );
+
+    // From a protected directory (~/.ssh): not even getcwd.
+    let o = f
+        .command(&[
+            "run",
+            probe.to_str().expect("utf-8"),
+            "-c",
+            "/bin/ls >/dev/null 2>&1 || echo 'list .ssh: refused'",
+        ])
+        .current_dir(f.home.join(".ssh"))
+        .stdin(Stdio::null())
+        .output()
+        .expect("run cant");
+    assert_eq!(stdout(&o), "list .ssh: refused\n", "{}", stderr(&o));
+}
+
+#[test]
+fn a_granted_path_through_symlinks_works() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    // Homebrew's layout: opt/pkg -> ../cellar/pkg/1.0, the file named through the link.
+    std::fs::create_dir_all(f.root.join("cellar/pkg/1.0/lib")).expect("mkdir");
+    std::fs::write(f.root.join("cellar/pkg/1.0/lib/data.txt"), "linked\n").expect("write");
+    std::fs::write(f.root.join("cellar/pkg/1.0/other.txt"), "beside\n").expect("write");
+    std::fs::create_dir(f.root.join("opt")).expect("mkdir");
+    std::os::unix::fs::symlink("../cellar/pkg/1.0", f.root.join("opt/pkg")).expect("link");
+    let named = f.root.join("opt/pkg/lib/data.txt");
+    let cat = f.manifest(
+        "link-test",
+        &format!(
+            "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nexec = [\"/bin/cat\"]\nfs.ro = [\"{}\"]\n",
+            named.display()
+        ),
+    );
+    let script = format!(
+        "/bin/cat {named}; /bin/cat {other} 2>/dev/null || echo 'beside: refused'",
+        named = named.display(),
+        other = f.root.join("opt/pkg/other.txt").display()
+    );
+    let o = f.cant(&["run", cat.to_str().expect("utf-8"), "-c", &script]);
+    assert_eq!(stdout(&o), "linked\nbeside: refused\n", "{}", stderr(&o));
+}
+
 /// A one-shot HTTP server on loopback.
 fn serve_once() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");

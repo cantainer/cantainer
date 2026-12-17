@@ -165,6 +165,10 @@ macOS services included. Its limits, beyond those listed below:
   machine's loopback while the cant runs: other cants can't reach it, but an unsandboxed program
   of yours could use it, and only to reach the list's hosts. An allowlisted cant keeps
   user and group lookups (macOS's directory service, which can resolve names too).
+- **The working directory's names are visible.** macOS's `getcwd` needs to read the directory
+  (Node calls it at start), so every cant may list the names in its working directory, never
+  the files in it or anything below. On Linux that needs a grant. Not from a protected
+  directory (`~/.ssh`); started in your home directory, a cant could list its names.
 - **Cans:** a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).

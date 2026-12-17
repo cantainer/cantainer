@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use cant_policy::{Access, Policy};
+use cant_policy::{Access, Policy, Protected};
 
 /// Mach services every program may look up: the unified log, so `os_log` doesn't fail. Every
 /// other service (LaunchServices, AppleEvents, the pasteboard, user lookups) is refused.
@@ -74,6 +74,9 @@ pub struct Extras {
     /// out. `None` shows the rule with `PORT` in its place (`--explain`); the launcher never
     /// applies an allow list's profile without a port.
     pub proxy_port: Option<u16>,
+    /// The working directory (its real path) the cant may read itself, for `getcwd` (Plan's
+    /// `cwd`): listing its names, never a file or a directory below.
+    pub cwd: Option<PathBuf>,
 }
 
 /// A profile ready for `sandbox_init_with_parameters`: the text, and the value of each
@@ -128,6 +131,18 @@ fn rule(out: &mut String, operation: &str, filters: &[String]) {
         let _ = writeln!(out, "  {f}");
     }
     out.push_str(")\n");
+}
+
+/// The working directory a cant may read itself on macOS (for `getcwd`): `cwd`, unless it is a
+/// protected path a cant may not read, or inside one (`~/.ssh`, the keychains). A directory
+/// that only contains one (the home directory) is readable: its names, not what's below.
+pub fn readable_cwd(cwd: Option<PathBuf>, protected: &Protected) -> Option<PathBuf> {
+    let cwd = cwd?;
+    let secret = protected
+        .paths
+        .iter()
+        .any(|p| !p.max.contains(Access::R) && cwd.starts_with(&p.path));
+    (!secret).then_some(cwd)
 }
 
 /// The profile enforcing `policy`.
@@ -194,6 +209,11 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
         }
     }
     above.extend(stat);
+    if let Some(cwd) = &extras.cwd {
+        // `literal`, not `subpath`: the directory itself, nothing in it.
+        read.push(format!("(literal {})", p.of(cwd)));
+        above.extend(cwd.ancestors().skip(1).map(Path::to_path_buf));
+    }
     above.remove(Path::new("/"));
     let above: Vec<String> = above
         .iter()
@@ -417,6 +437,7 @@ mod tests {
                 },
             ],
             proxy_port: None,
+            cwd: None,
         };
         let x = profile(&pol, &extras).expanded();
         assert!(x.contains("(subpath \"/private/tmp/out.txt\")"), "{x}");
@@ -437,5 +458,54 @@ mod tests {
         // The output file may be written, not read.
         let read = x.split("(allow file-write*").next().expect("read part");
         assert!(!read.contains("out.txt"), "{x}");
+    }
+
+    #[test]
+    fn the_working_directory_itself_is_readable() {
+        let pol = policy(vec![grant("/opt/node/bin/node", Access::RX)]);
+        let extras = Extras {
+            cwd: Some(PathBuf::from("/Users/me/project")),
+            ..Extras::default()
+        };
+        let x = profile(&pol, &extras).expanded();
+        // The directory itself, read (getcwd, its names): a literal, never a subpath.
+        let read = x
+            .split("(allow file-read*\n")
+            .nth(1)
+            .and_then(|r| r.split("\n)\n").next())
+            .expect("the read rule");
+        assert!(read.contains("(literal \"/Users/me/project\")"), "{x}");
+        assert!(!x.contains("(subpath \"/Users/me/project\")"), "{x}");
+        assert!(!x.contains("(subpath \"/Users"), "{x}");
+        // The directories above it: stat only.
+        let meta = x
+            .split("(allow file-read-metadata\n")
+            .nth(1)
+            .expect("the metadata rule");
+        for dir in ["/Users", "/Users/me"] {
+            assert!(meta.contains(&format!("(literal \"{dir}\")")), "{dir}: {x}");
+        }
+        // Without a working directory, none of it.
+        let none = profile(&pol, &Extras::default()).expanded();
+        assert!(!none.contains("/Users/me"), "{none}");
+    }
+
+    #[test]
+    fn a_protected_working_directory_stays_unreadable() {
+        let home = Path::new("/nonexistent-home");
+        let protected = Protected::defaults(home);
+        let at = |p: &str| readable_cwd(Some(home.join(p)), &protected);
+        // Home contains protected paths: its names are readable, not what's below.
+        assert_eq!(at(""), Some(home.to_path_buf()));
+        assert_eq!(at("project"), Some(home.join("project")));
+        // A secret, or inside one: no.
+        assert_eq!(at(".ssh"), None);
+        assert_eq!(at(".ssh/keys"), None);
+        // Read-only protected paths may be read: listed too.
+        assert_eq!(
+            at(".config/cantainer"),
+            Some(home.join(".config/cantainer"))
+        );
+        assert_eq!(readable_cwd(None, &protected), None);
     }
 }

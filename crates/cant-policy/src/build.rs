@@ -208,6 +208,34 @@ pub enum PolicyError {
 }
 
 /// Finds a bare program name in [`SYSTEM_BIN_DIRS`].
+/// The symlinks `path` goes through as written, each at its real location (its directory
+/// resolved), following chains of links one at a time. A link's own path is never a directory,
+/// so a grant on it covers the link alone.
+fn links_on(path: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut cur = PathBuf::new();
+    for component in path.components() {
+        cur.push(component);
+        // At most 40 links in a row, as the kernel allows (MAXSYMLINKS).
+        for _ in 0..40 {
+            let is_link = std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink());
+            let (Some(dir), Some(name)) = (cur.parent(), cur.file_name()) else {
+                break;
+            };
+            let (true, Ok(dir), Ok(target)) = (
+                is_link,
+                std::fs::canonicalize(dir),
+                std::fs::read_link(&cur),
+            ) else {
+                break;
+            };
+            out.push(dir.join(name));
+            cur = dir.join(target); // `target` replaces `dir` when it's absolute
+        }
+    }
+    out
+}
+
 pub fn find_program(name: &str) -> Option<PathBuf> {
     SYSTEM_BIN_DIRS.iter().find_map(|dir| {
         let candidate = Path::new(dir).join(name);
@@ -344,7 +372,22 @@ impl Builder<'_> {
                 })?,
         };
         match std::fs::canonicalize(&path) {
-            Ok(canonical) => self.grant(canonical, access, origin, false),
+            Ok(canonical) => {
+                // Seatbelt checks every symlink a path goes through (Homebrew's
+                // /opt/homebrew/opt/NAME), Landlock none: on macOS the links are readable too.
+                if cfg!(target_os = "macos") {
+                    for link in links_on(&path) {
+                        self.policy.add(Grant {
+                            path: link,
+                            access: Access::R,
+                            origin: origin.clone(),
+                            create: false,
+                            dir: false,
+                        });
+                    }
+                }
+                self.grant(canonical, access, origin, false)
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 self.skipped.push(Skipped { path, origin });
                 Ok(())
@@ -744,6 +787,43 @@ pub fn resolve_entrypoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_on_lists_each_link_a_path_goes_through_at_its_real_location() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        std::fs::create_dir_all(root.join("cellar/pkg/1.0/lib")).expect("dirs");
+        std::fs::write(root.join("cellar/pkg/1.0/lib/libx.dylib"), b"x").expect("file");
+        std::fs::create_dir(root.join("opt")).expect("opt");
+        // opt/pkg -> opt/pkg-current -> ../cellar/pkg/1.0 (a chain), and an absolute link.
+        std::os::unix::fs::symlink("pkg-current", root.join("opt/pkg")).expect("link");
+        std::os::unix::fs::symlink("../cellar/pkg/1.0", root.join("opt/pkg-current"))
+            .expect("link");
+        std::os::unix::fs::symlink(root.join("opt"), root.join("abs")).expect("link");
+
+        assert_eq!(
+            links_on(&root.join("opt/pkg/lib/libx.dylib")),
+            [root.join("opt/pkg"), root.join("opt/pkg-current")]
+        );
+        assert_eq!(
+            links_on(&root.join("abs/pkg/lib")),
+            [
+                root.join("abs"),
+                root.join("opt/pkg"),
+                root.join("opt/pkg-current")
+            ]
+        );
+        // No links, or a path that doesn't exist past a point: nothing (more).
+        assert!(links_on(&root.join("cellar/pkg/1.0/lib/libx.dylib")).is_empty());
+        assert_eq!(
+            links_on(&root.join("opt/pkg/missing")),
+            [root.join("opt/pkg"), root.join("opt/pkg-current")]
+        );
+        // A loop of links stops after 40 steps.
+        std::os::unix::fs::symlink("loop-b", root.join("loop-a")).expect("link");
+        std::os::unix::fs::symlink("loop-a", root.join("loop-b")).expect("link");
+        assert_eq!(links_on(&root.join("loop-a/x")).len(), 40);
+    }
 
     const CAT: &str = r#"
 manifest_version = 1
