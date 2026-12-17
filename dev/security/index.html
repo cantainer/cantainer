@@ -2381,8 +2381,11 @@ macOS services included. Its limits, beyond those listed below:</p>
   machine's loopback while the cant runs: other cants can't reach it, but an unsandboxed program
   of yours could use it, and only to reach the list's hosts. An allowlisted cant keeps
   user and group lookups (macOS's directory service, which can resolve names too).</li>
-<li><strong>Not yet on macOS:</strong> cans and their signatures, and cants that write the project directory.
-  Each is refused, never run without enforcement.</li>
+<li><strong>Cans:</strong> a darwin can's program runs from the store under the same profile; signatures,
+  the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
+  runs them only from where they're installed).</li>
+<li><strong>Not yet on macOS:</strong> cants that write the project directory, and <code>cant lint</code>. Each is
+  refused, never run without enforcement.</li>
 </ul>
 <h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
 <p>(Functional limitations, such as <code>git config</code> in the <code>git</code> cant and programs that check
