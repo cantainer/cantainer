@@ -1,7 +1,7 @@
 # Step 14.4: Can Hub, the catalog site
 
-Status: plan, awaiting the maintainer's OK (2026-12-16). Issue: cantainer/cans#36, under
-Phase 14 (#16). Phase plan: [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md), Phase 14.
+Status: approved by the maintainer 2026-12-16 and in progress (see "Steps"). Issue:
+cantainer/cans#36, under Phase 14 (#16). Phase plan: [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md), Phase 14.
 
 ## Context
 
@@ -202,18 +202,27 @@ lookalikes, and a Canfile whose rights differ from the can's.
 Each is proposed and reviewed before it's built. Each step comes with tests, CI green, docs,
 a commit per logical change and a push to main.
 
-| Step | Where | What | Done when |
+| Step | Where | What | State |
 |---|---|---|---|
-| 14.4a | cans | `hub/` skeleton, Zensical config, theme copy, `about.md`; `ci/hub.py` with fixture facts → pages; hostile-fixture tests | `zensical build --strict` passes locally and in PR CI on fixtures; tests pass |
-| 14.4b | cans | Search and filters (`hub.js`), the no-JS list, category pages, `llms.txt`, CSP hashes post-step, link and description checks | Checks pass in PR CI; the CSP blocks an injected inline script (a test) |
-| 14.4c | cantainer | (= 14.2a) `cant inspect --json`, documented in `docs/reference/`, tests, coverage before and after; released | `cant inspect --json` on a pulled can matches the schema |
-| 14.4d | cans | `hub.yml` collects the real facts from every published can, plus `index.json` and its cosign bundle (14.2b); deploy job; Pages turned on | `https://cantainer.github.io/cans/` lists all 19 cans; each page's digest equals `cant pull`'s |
-| 14.4e | cans + cantainer | IndexNow, links from the docs, README links, Search Console | The docs link to the hub; the hub's sitemap is submitted |
+| A1 | cantainer | `spec/catalog-format.md` v1, `docs/reference/catalog-format.md` | done, edf6d15 |
+| A2 | cantainer | Canfile `[about]` (category, keywords, homepage), checked by `cant build`, never in the can | done, 71906cf |
+| A3 | cantainer | `cant inspect --json` (= 14.2a), `docs/reference/inspect-json.md`; the SBOM summary counts licenses | done, 6270435 |
+| A4 | cantainer | release (0.0.45) | the maintainer's call |
+| B1 | cans | `ci/hub.py` (facts + recipes → `index.json` and pages), fixtures and golden page, `hub/` (Zensical, theme, About, `hub.js`) | done, cans#37 |
+| B2 | cans | `ci/hub_csp.py` (CSP with inline-script hashes), `ci/hub_check.py` (links, descriptions, canonical, CSP, no handlers or `javascript:`) | done, cans#37; browser check open |
+| B3 | cans | `hub.yml`: self-tests, build from fixtures, CSP, checks, artifact; `build.yml` ignores the hub's own `ci/` files | done, cans#37 |
+| B4 | cans | `collect` (both architectures: pull, `inspect --json`, `scan --list --json`), the signed `index.json`, the Pages deploy from `build.yml` on main | after A4; Pages to be turned on |
+| B5 | both | IndexNow, links from the docs and README, Search Console | after B4 |
 
-14.4a and 14.4b need neither 14.1 nor 14.2 to be finished: they run on fixtures that follow
-the draft format. 14.4d needs 14.4c released.
+Differences from the first sketch, decided while building: tests are `--self-test` in each
+script (the cans repository's convention) instead of `ci/hub_test.py`; untrusted text becomes
+character references in raw HTML too (md_in_html may read it as Markdown); front matter drops
+`<`, `>` and `&`; a Canfile `version` must be a plain token (it goes into code blocks).
 
-## Decisions for the maintainer
+## Decisions (made 2026-12-16)
+
+All five as recommended; `[about]` lives in the Canfile.
+
 
 1. **Generator: Zensical (recommended) or plain generated HTML.** With Zensical the site
    looks and searches like the docs, and it's the tool the docs already use; it brings 5
