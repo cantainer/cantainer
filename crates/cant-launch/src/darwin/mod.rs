@@ -344,6 +344,46 @@ mod imp {
         }
 
         #[test]
+        fn an_allow_list_without_its_proxy_never_runs() {
+            let mut policy = Policy {
+                network: true,
+                net_allow: Some(Vec::new()),
+                ..Policy::default()
+            };
+            policy.grants.push(Grant {
+                path: PathBuf::from("/usr/bin/true"),
+                access: Access::RX,
+                origin: Origin::Runtime,
+                create: false,
+                dir: false,
+            });
+            let plan = Plan {
+                cant: "web".into(),
+                program: PathBuf::from("/usr/bin/true"),
+                entrypoint: PathBuf::from("/usr/bin/true"),
+                argv0: "true".into(),
+                args: Vec::new(),
+                env: Vec::new(),
+                effective: policy.clone(),
+                policy,
+                nested: false,
+                missing_libs: Vec::new(),
+                proxy_port: None,
+                readonly: Vec::new(),
+                readonly_lock: false,
+                start: crate::Start::Planned,
+            };
+            // Refused before anything is applied (the test process stays unsandboxed).
+            let e = exec(plan, &mut |_| {});
+            assert!(
+                matches!(&e, LaunchError::NoProxy { cant } if cant == "web"),
+                "{e:?}"
+            );
+            assert!(e.to_string().contains("run it with cant run"), "{e}");
+            assert!(!sys::already_sandboxed());
+        }
+
+        #[test]
         fn a_nested_cant_keeps_the_enclosing_proxy() {
             let mut env: Vec<(OsString, OsString)> = vec![
                 ("HTTPS_PROXY".into(), "http://mine".into()),

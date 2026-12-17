@@ -479,6 +479,17 @@ fn a_cant_reaches_its_hosts_through_the_users_socks_proxy() {
         stderr(&o)
     );
     assert_eq!(seen.lock().expect("seen").len(), 1);
+    // A proxy it can't use is named (without its password) and not used.
+    let o = f
+        .command(&["run", &m, "-sS", "--max-time", "5", "http://other.invalid/"])
+        .env("ALL_PROXY", "socks4://me:secret@127.0.0.1:1")
+        .output()
+        .expect("run");
+    let err = stderr(&o);
+    assert!(
+        err.contains("cant: not chaining through ALL_PROXY=") && !err.contains("secret"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -494,8 +505,12 @@ fn an_allowlisted_cant_s_supervisor_passes_its_exit_and_signals_on() {
     let m = m.to_str().expect("utf8");
     let o = f.cant(&["run", m, "-c", "exit 42"]);
     assert_eq!(o.status.code(), Some(42), "{}", stderr(&o));
+    // A death by signal: the supervisor dies from the same one.
+    let o = f.cant(&["run", m, "-c", "kill -TERM $$"]);
+    use std::os::unix::process::ExitStatusExt as _;
+    assert_eq!(o.status.signal(), Some(15), "{}", stderr(&o));
     // SIGTERM to the supervisor reaches the program, and the supervisor dies the same way.
-    let mut child = f
+    let child = f
         .command(&[
             "run",
             m,

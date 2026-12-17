@@ -1252,7 +1252,7 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   `Rights` (resolved paths, protected paths, powerbox grants, `exec` targets, a reviewed
   `mach-lookup` list); the shim (refuse when `sandbox_check` says already sandboxed); stdio files
   granted by path; `cant run` of manifests (system programs as cants), `--explain`, denial messages.
-- [ ] 12.5 (#138) **Network on macOS:** `cant-proxy` beside the cant, the profile allowing only its port;
+- [x] 12.5 (#138, done 2026-12-17) **Network on macOS:** `cant-proxy` beside the cant, the profile allowing only its port;
   allow lists, `--allow-host`, `--allow-loopback`, upstream proxies; `network = false` and `true`.
 - [ ] 12.6 (#139) **Cans on macOS:** store, pull, signature and trust policy, approval prompt, `canx`,
   `inspect`, `gc`, `rm`, `scan` (the Linux-only code paths, made portable).

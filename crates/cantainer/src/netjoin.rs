@@ -22,6 +22,10 @@ pub const NETNS_ENV: &str = "CANT_NETNS";
 
 /// macOS: the port of the proxy the supervisor runs on this machine's loopback, the only one
 /// the cant's Seatbelt profile allows (no namespace, no socket to join).
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "Linux joins a namespace instead")
+)]
 pub const PROXY_PORT_ENV: &str = "CANT_PROXY_PORT";
 
 /// [`NETNS_ENV`] when the namespace can't be made here.
