@@ -1265,7 +1265,7 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   Linux for Canfiles with `[build.darwin]` (binary archives, nodejs.org and python-build-standalone runtimes, no system libraries,
   binaries never stripped or re-signed; signed arm64 Mach-O checked at build time), SBOM platform, `cant merge` with three
   platforms (manifests equal apart from `[pack]`; decisions 2026-12-17 in ARCHITECTURE.md).
-- [ ] 12.8 (#141) **CI:** cantainer's tests on a macOS arm64 runner; the cans CI builds darwin variants and
+- [x] 12.8 (#141) **CI:** cantainer's tests on a macOS arm64 runner; the cans CI builds darwin variants and
   tests them there (through `canx` too). A can with a darwin build is refused by `cant` 0.0.44
   and earlier (its platforms' `[pack]` differ): the cans CI and users need 0.0.45 first, so
   darwin variants are published only after that release. Plan approved 2026-12-17 (decisions:
@@ -1273,6 +1273,20 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   build passes; darwin reports too): Part 1 cantainer (darwin tarball in releases), Part 2
   setup-cant on macOS runners, Part 3 the cans CI (darwin build row on Linux, test and reports
   rows on macos-15, zot instead of Docker, osv on macOS).
+  **Done 2026-12-17:** 0.0.45 released (darwin tarball, setup-cant v0.0.45 on macOS); cans#38,
+  #39 (on 0.0.45), #40, #42 merged. All 19 recipes build for darwin/arm64 on Linux and are tested
+  on macOS in one job (`test-darwin`, recipes side by side, qwen3 alone; macOS runners are
+  scarce) and published as three-platform cans, signed, with darwin reports (`reports-darwin`:
+  gitleaks and osv). Verified on a Mac with `cant` 0.0.45 from npm, no token: server-memory,
+  github-mcp-server and mcp-server-fetch pull signed with their darwin reports and answer MCP
+  through `canx`. Decisions on the way (maintainer, 2026-12-17): qwen3's speed check once, on the
+  direct run (cans#40; noise on slow macOS runners failed a run); **GuardDog Linux-only** (cans#42:
+  on macOS it starts a sandbox of its own, which a program already in a cant's Seatbelt sandbox
+  may not, "Sandbox initialization failed: Operation not permitted"; a cantainer limit to look
+  into: a program that sandboxes itself can't run in a macOS cant); no macOS runner never
+  holds back publishing (cans#41: the Linux-only cans go out, `retry-macos.yml` re-runs the
+  macOS job after a growing wait and then publishes the full cans under the same tags; the
+  macOS test job stops at its first failure).
 - [ ] 12.9 (#142) **Compiled-profile cache** (maintainer, 2026-12-16): `sandbox_compile_string` +
   `sandbox_apply` with compiled profiles kept in the protected store, keyed by the macOS build and
   the profile's digest; a run whose profile isn't cached compiles as usual. Measured before and
