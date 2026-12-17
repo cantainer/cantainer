@@ -96,7 +96,7 @@ ok "npm.sh refuses a bad version, a non-0.0.0 placeholder and unknown options"
 # Placeholders: four 0.0.0 packages with only package.json and README.md.
 "$root/packaging/npm.sh" 0.0.0 - "$work/ph" --placeholder > /dev/null
 for f in canx canx-linux-x64 canx-linux-arm64 canx-darwin-arm64; do
-  [ "$(tar -tzf "$work/ph/cantainer-$f-0.0.0.tgz" | sort | tr '\n' ' ')" = "package/README.md package/package.json " ] ||
+  [ "$(tar -tzf "$work/ph/cantainer-$f-0.0.0.tgz" | LC_ALL=C sort | tr '\n' ' ')" = "package/README.md package/package.json " ] ||
     fail "placeholder $f: $(tar -tzf "$work/ph/cantainer-$f-0.0.0.tgz")"
 done
 grep -q '"bin"' <<< "$(tar -xzOf "$work/ph/cantainer-canx-0.0.0.tgz" package/package.json)" && fail "placeholder has bin"
