@@ -44,7 +44,8 @@ builds and publishes everything after a maintainer approves.
    `/usr/share/cantainer/{apparmor/cant,cant-seccomp.json}`, and the `.deb` loads the AppArmor
    profile in postinst), sign the `.rpm` files, write `SHA256SUMS` and its signature
    `SHA256SUMS.asc`. `cant-seccomp.json` (from the repository's `dist/`) is a release file too;
-   the step fails without it.
+   the step fails without it. So is `install.sh` (0.0.47 and later): `packaging/install.sh` with
+   this release as its default version, signed in `SHA256SUMS` with the rest.
 2. **crates.io**: publish the seven crates in dependency order via Trusted Publishing (no stored
    token). Versions already on crates.io are skipped. A crate never published before stops the
    job (see "A new crate").
@@ -63,6 +64,12 @@ builds and publishes everything after a maintainer approves.
 6. **APT and RPM repositories**: `packaging/update-repos.sh` adds the packages to
    [cantainer/packages](https://github.com/cantainer/packages), regenerates and signs the
    metadata, and pushes; GitHub Pages serves it at <https://cantainer.github.io/packages/>.
+   It also writes the release's `install.sh` there, so
+   `curl -fsSL https://cantainer.github.io/packages/install.sh | sh` installs this release; a
+   re-publish of an older release (no `install.sh`) leaves the current script. To roll the
+   script back, re-publish the previous release's channels (`channels.yml`). It's tested by
+   `packaging/install-test.sh` (a fake release signed by a throwaway key, under dash and busybox
+   in `ci.yml`, macOS `sh` in `macos.yml`) and against the latest real release in both.
 7. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
    [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap): the static Linux
    binaries and, from 0.0.46 (12.11), the darwin tarball for Apple silicon with macOS 14 or

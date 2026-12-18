@@ -10,6 +10,8 @@
 #
 # Layout:
 #   signing-key.asc                       public key (packaging/signing-key.asc)
+#   install.sh                            the install script of this release (DISTDIR/install.sh,
+#                                         when the release has one: 0.0.47 and later)
 #   apt/pool/main/*.deb
 #   apt/dists/stable/{Release,Release.gpg,InRelease}
 #   apt/dists/stable/main/binary-{amd64,arm64}/Packages{,.gz}
@@ -34,6 +36,11 @@ rpms=("$dist"/*.rpm)
 [ ${#rpms[@]} -gt 0 ] || { echo "update-repos: no .rpm files in $dist" >&2; exit 1; }
 
 install -m 644 "$root/packaging/signing-key.asc" "$repo/signing-key.asc"
+# The install script (`curl -fsSL https://cantainer.github.io/packages/install.sh | sh`), the
+# copy in the release's signed SHA256SUMS. A release from before it leaves the current one.
+if [ -f "$dist/install.sh" ]; then
+  install -m 644 "$dist/install.sh" "$repo/install.sh"
+fi
 touch "$repo/.nojekyll"   # serve files as they are; no Jekyll processing
 
 # --- APT -------------------------------------------------------------------------------------
@@ -92,6 +99,8 @@ cat > "$repo/index.html" <<EOF
 <p>Signed APT and RPM repositories for <a href="https://github.com/cantainer/cantainer">Cantainer</a>.
 Installation instructions are in the
 <a href="https://github.com/cantainer/cantainer#install">README</a>.</p>
+<p>Install script (Linux, and Macs with Apple silicon): <code>curl -fsSL
+https://cantainer.github.io/packages/install.sh | sh</code> (<a href="install.sh">read it</a>).</p>
 <p>Signing key: <a href="signing-key.asc">signing-key.asc</a>,
 fingerprint <code>93B1 11A2 5A48 73A3 2AFA EF6D DEC0 3DB8 3F0D 540B</code>.</p>
 EOF

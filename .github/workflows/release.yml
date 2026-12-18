@@ -189,6 +189,12 @@ jobs:
           # container with --security-opt seccomp=cant-seccomp.json. It lives in the repository's
           # dist/, the directory the build artifacts are downloaded into.
           test -f dist/cant-seccomp.json
+          # The install script (curl … | sh), with this release as its default version: signed
+          # in SHA256SUMS with the rest, attached to the release, and served from the packages
+          # site by publish-channels.sh.
+          sed "s/^PUBLISHED_VERSION=@VERSION@\$/PUBLISHED_VERSION=$VERSION/" packaging/install.sh > dist/install.sh
+          grep -qx "PUBLISHED_VERSION=$VERSION" dist/install.sh
+          sh -n dist/install.sh
           cd dist
           sha256sum -- * > SHA256SUMS
           gpg --batch --local-user "$SIGNING_KEY_FPR" --armor --detach-sign SHA256SUMS
