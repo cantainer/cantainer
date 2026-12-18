@@ -175,6 +175,7 @@ pub fn plan(
         proxy_port: None,
         readonly_lock: false,
         cwd: None,
+        profile_cache: None,
     })
 }
 

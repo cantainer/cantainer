@@ -227,6 +227,10 @@ pub struct Plan {
     /// or anything below. `None` on Linux, where `getcwd` needs nothing, and when the working
     /// directory is a protected path or inside one (`darwin::profile::readable_cwd`).
     pub cwd: Option<PathBuf>,
+    /// macOS: the compiled-profile cache's directory (`<data>/cantainer/profiles`), set by
+    /// the caller unless the cache is off (`CANT_PROFILE_CACHE=0`); `None` compiles every
+    /// time. Always `None` on Linux. darwin::cache.
+    pub profile_cache: Option<PathBuf>,
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
@@ -536,6 +540,13 @@ pub fn seatbelt_profile(plan: &Plan) -> String {
     darwin::profile::profile(&plan.policy, &extras).expanded()
 }
 
+/// macOS, `--explain`: whether a run of `plan` from here, with these standard descriptors,
+/// would find its compiled profile cached. `None` when the cache is off.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn compiled_profile_cached(plan: &Plan) -> Option<bool> {
+    darwin::cached(plan)
+}
+
 /// Refuses, with a clear message, when an enclosing cant may not run `program`.
 #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 pub(crate) fn parent_may_run(
@@ -705,6 +716,7 @@ mod tests {
             readonly_lock: false,
             start: Start::Planned,
             cwd: None,
+            profile_cache: None,
         };
         plan.use_proxy(41000);
         assert_eq!(plan.proxy_port, Some(41000));

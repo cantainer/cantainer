@@ -201,6 +201,7 @@ version = "0.0.45"
 dependencies = [
  "cant-manifest",
  "cant-policy",
+ "cant-store",
  "landlock",
  "libc",
  "rustix",

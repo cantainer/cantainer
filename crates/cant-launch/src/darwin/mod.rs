@@ -11,12 +11,14 @@
 //!   granted as they were opened.
 //! - No namespaces: host allow lists (12.5) and cans (12.6, 12.7) are refused for now.
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod cache;
 pub mod profile;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod sys;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub(crate) use imp::{exec, plan, probe};
+pub(crate) use imp::{cached, exec, plan, probe};
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod imp {
@@ -29,8 +31,8 @@ mod imp {
     use cant_manifest::Manifest;
     use cant_policy::{Access, Built, Grant, Origin, Policy};
 
-    use super::profile::{Extras, Inherited, profile, readable_cwd};
-    use super::sys;
+    use super::profile::{Extras, Inherited, Profile, profile, readable_cwd};
+    use super::{cache, sys};
     use crate::{CanStart, LaunchError, Plan, Start};
 
     /// What every program may read: macOS's libraries and frameworks (the dyld shared cache
@@ -209,6 +211,7 @@ mod imp {
                 std::env::current_dir().and_then(std::fs::canonicalize).ok(),
                 &cant_policy::Protected::new(&cant_policy::Xdg::from_env(home)),
             ),
+            profile_cache: None,
         })
     }
 
@@ -261,6 +264,74 @@ mod imp {
         out
     }
 
+    /// The profile a run of `plan` from this process applies: its policy (plus, in coverage
+    /// builds, the profile directory), the standard descriptors as they are now, the proxy
+    /// and the working directory.
+    fn enforced(plan: &Plan) -> Profile {
+        #[allow(unused_mut)]
+        let mut policy = plan.policy.clone();
+        #[cfg(coverage)]
+        if let Some(dir) = crate::coverage_dir()
+            && let Ok(dir) = std::fs::canonicalize(dir)
+        {
+            policy.add(Grant {
+                path: dir,
+                access: Access::RW,
+                origin: Origin::Runtime,
+                create: false,
+                dir: false,
+            });
+        }
+        let extras = Extras {
+            inherited: inherited(),
+            proxy_port: plan.proxy_port,
+            cwd: plan.cwd.clone(),
+        };
+        profile(&policy, &extras)
+    }
+
+    /// Applies `profile` to this process: from the cache in `cache` when it holds it,
+    /// otherwise compiled and kept there first (applying closes the protected directory to
+    /// this process). Whatever goes wrong with the cache, the profile is compiled and applied
+    /// as without one (`sys::apply`), so the cache can cost the speed-up, never the sandbox.
+    fn enforce(
+        profile: &Profile,
+        cache: Option<&Path>,
+        warn: &mut dyn FnMut(&str),
+    ) -> Result<(), String> {
+        let Some(dir) = cache else {
+            return sys::apply(profile);
+        };
+        let Some(key) = cache::Key::here(profile) else {
+            return sys::apply(profile);
+        };
+        if let Some(bytecode) = cache::read(dir, &key) {
+            cache::touch(dir, &key);
+            if sys::apply_compiled(&bytecode).is_ok() {
+                return Ok(());
+            }
+        }
+        let Ok(bytecode) = sys::compile(profile) else {
+            return sys::apply(profile);
+        };
+        if let Err(e) = cache::write(dir, &key, &bytecode) {
+            warn(&format!(
+                "can't keep the compiled profile in {} ({e}); set CANT_PROFILE_CACHE=0 to stop \
+                 trying",
+                dir.display()
+            ));
+        }
+        sys::apply_compiled(&bytecode).or_else(|_| sys::apply(profile))
+    }
+
+    /// `--explain`: whether a run of `plan` from here would find its profile cached (`None`:
+    /// the cache is off).
+    pub fn cached(plan: &Plan) -> Option<bool> {
+        let dir = plan.profile_cache.as_deref()?;
+        let profile = enforced(plan);
+        Some(cache::Key::here(&profile).is_some_and(|k| cache::has(dir, &k)))
+    }
+
     pub fn exec(plan: Plan, warn: &mut dyn FnMut(&str)) -> LaunchError {
         let sandboxed = sys::already_sandboxed();
         // An allow list is enforced by the profile allowing only the proxy's port: without
@@ -296,32 +367,11 @@ mod imp {
                  that cant may do, not narrowed to its own label",
                 plan.cant
             ));
-        } else {
-            #[allow(unused_mut)]
-            let mut policy = plan.policy.clone();
-            #[cfg(coverage)]
-            if let Some(dir) = crate::coverage_dir()
-                && let Ok(dir) = std::fs::canonicalize(dir)
-            {
-                policy.add(Grant {
-                    path: dir,
-                    access: Access::RW,
-                    origin: Origin::Runtime,
-                    create: false,
-                    dir: false,
-                });
-            }
-            let extras = Extras {
-                inherited: inherited(),
-                proxy_port: plan.proxy_port,
-                cwd: plan.cwd.clone(),
+        } else if let Err(why) = enforce(&enforced(&plan), plan.profile_cache.as_deref(), warn) {
+            return LaunchError::Sandbox {
+                cant: plan.cant.clone(),
+                why,
             };
-            if let Err(why) = sys::apply(&profile(&policy, &extras)) {
-                return LaunchError::Sandbox {
-                    cant: plan.cant.clone(),
-                    why,
-                };
-            }
         }
         crate::flush_coverage();
         let source = Command::new(&plan.program)
@@ -395,6 +445,7 @@ mod imp {
                 readonly_lock: false,
                 start: crate::Start::Planned,
                 cwd: None,
+                profile_cache: None,
             };
             // Refused before anything is applied (the test process stays unsandboxed).
             let e = exec(plan, &mut |_| {});

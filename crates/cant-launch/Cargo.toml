@@ -25,7 +25,8 @@ rustix = { workspace = true, features = ["net", "process", "thread", "mount"] }
 seccompiler.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rustix = { workspace = true, features = ["termios"] }
+cant-store.workspace = true
+rustix = { workspace = true, features = ["termios", "process"] }
 
 [dev-dependencies]
 tempfile.workspace = true

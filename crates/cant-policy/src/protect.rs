@@ -69,8 +69,9 @@ pub const READ_ONLY_HOME_PATHS: &[&str] = &[
     ".local/share/cantainer",
 ];
 
-/// Also secret on macOS: the login keychains, browsers' and Mail's data, Messages, and the
-/// privacy database that records which apps may use the camera, microphone or files.
+/// Also secret on macOS: the login keychains, browsers' and Mail's data, Messages, the
+/// privacy database that records which apps may use the camera, microphone or files, and
+/// `cant`'s compiled-profile cache.
 pub const MACOS_SECRET_HOME_PATHS: &[&str] = &[
     "Library/Keychains",
     "Library/Cookies",
@@ -80,6 +81,8 @@ pub const MACOS_SECRET_HOME_PATHS: &[&str] = &[
     "Library/Application Support/com.apple.TCC",
     "Library/Application Support/Google/Chrome",
     "Library/Application Support/Firefox",
+    // Compiled Seatbelt profiles (step 12.9): the paths other cants were run on.
+    ".local/share/cantainer/profiles",
 ];
 
 /// Also read-only on macOS: launch agents, which macOS runs at login (persistence outside any
@@ -215,6 +218,24 @@ mod tests {
         assert!(p.check(keychain, Access::R).is_some());
         assert!(p.check(agents, Access::R).is_none(), "readable");
         assert!(p.check(agents, Access::RW).is_some(), "not writable");
+        let store = Path::new("/nonexistent-home/.local/share/cantainer/store/x");
+        let profile = Path::new("/nonexistent-home/.local/share/cantainer/profiles/27C52/ab");
+        assert!(p.check(store, Access::R).is_none(), "the store is readable");
+        assert!(
+            p.check(profile, Access::R).is_some(),
+            "compiled profiles aren't"
+        );
+        let moved = Protected::new(&Xdg::with(
+            Path::new("/nonexistent-home"),
+            None,
+            Some("/elsewhere".into()),
+            None,
+        ));
+        let profile = Path::new("/elsewhere/cantainer/profiles/27C52/ab");
+        assert!(
+            moved.check(profile, Access::R).is_some(),
+            "where XDG_DATA_HOME puts them"
+        );
     }
 
     #[test]

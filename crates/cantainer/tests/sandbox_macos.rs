@@ -1191,3 +1191,161 @@ fn a_darwin_can_is_scanned_by_a_scanner_that_runs_here() {
     let o = f.cant(&["inspect", &can]);
     assert!(stdout(&o).contains("fakescan"), "{}", stdout(&o));
 }
+
+impl Fixture {
+    /// The compiled-profile cache's entries (`~/.local/share/cantainer/profiles/BUILD/KEY`).
+    fn cached_profiles(&self) -> Vec<PathBuf> {
+        let dir = self.home.join(".local/share/cantainer/profiles");
+        let mut out = Vec::new();
+        for build in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            for e in std::fs::read_dir(build.path()).expect("ls").flatten() {
+                out.push(e.path());
+            }
+        }
+        out
+    }
+
+    fn explain_cache(&self, args: &[&str], env: Option<(&str, &str)>) -> String {
+        let mut all = vec!["run", "--explain"];
+        all.extend_from_slice(args);
+        let mut c = self.command(&all);
+        if let Some((k, v)) = env {
+            c.env(k, v);
+        }
+        let o = c.stdin(Stdio::null()).output().expect("run cant");
+        stdout(&o)
+            .lines()
+            .find_map(|l| l.strip_prefix("compiled profile: "))
+            .unwrap_or_else(|| panic!("no cache line: {}", stdout(&o)))
+            .to_string()
+    }
+}
+
+/// Runs the bash cant: the named file read, the private file and an unlisted program refused.
+fn confined_run(f: &Fixture, bash: &str) {
+    let o = f.cant(&[
+        "run",
+        bash,
+        "-c",
+        "cat notes.txt; cat ../private.txt && echo LEAK; /bin/ls && echo LEAK; exit 0",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hello\nworld\n", "{}", stderr(&o));
+}
+
+#[test]
+fn a_profile_from_the_cache_refuses_what_a_fresh_one_refuses() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let bash = f.bash();
+    let args = [bash.as_str(), "-c", "true"];
+    assert_eq!(f.explain_cache(&args, None), "not cached yet");
+    confined_run(&f, &bash);
+    let entries = f.cached_profiles();
+    assert_eq!(entries.len(), 1, "the first run keeps its profile");
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(&entries[0]).expect("stat").permissions(),
+    );
+    assert_eq!(mode & 0o777, 0o600);
+    // The second run applies the cached bytecode (and marks it used).
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&entries[0])
+        .expect("open")
+        .set_modified(old)
+        .expect("mtime");
+    confined_run(&f, &bash);
+    let used = std::fs::metadata(&entries[0])
+        .expect("stat")
+        .modified()
+        .expect("mtime");
+    assert!(used > old, "a hit marks the entry used");
+    assert_eq!(f.cached_profiles(), entries);
+    // The same cant on other arguments has its own profile: the named file is in it.
+    let o = f.cant(&["run", "cat", "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(f.cached_profiles().len(), 2);
+    // No cant may read the cache.
+    let entry = entries[0].to_str().expect("utf-8");
+    let o = f.cant(&["run", "cat", entry]);
+    assert!(!o.status.success());
+    assert!(stderr(&o).contains("protected"), "{}", stderr(&o));
+}
+
+#[test]
+fn a_broken_cache_entry_is_compiled_again() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let bash = f.bash();
+    confined_run(&f, &bash);
+    let entry = f.cached_profiles().remove(0);
+    let good = std::fs::read(&entry).expect("read");
+    // Not matching its digest; then matching it, but bytecode the kernel refuses.
+    let junk = b"not seatbelt bytecode";
+    let digest = cant_store::Digest::of_bytes(junk).hex();
+    let mut forged = format!("sha256:{digest}\n").into_bytes();
+    forged.extend_from_slice(junk);
+    for broken in [b"garbage".to_vec(), forged] {
+        std::fs::write(&entry, &broken).expect("write");
+        confined_run(&f, &bash);
+        assert_eq!(std::fs::read(&entry).expect("read"), good, "written again");
+    }
+}
+
+#[test]
+fn the_cache_can_be_off_or_unwritable_and_gc_removes_it() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let bash = f.bash();
+    let args = [bash.as_str(), "-c", "true"];
+    assert_eq!(
+        f.explain_cache(&args, Some(("CANT_PROFILE_CACHE", "0"))),
+        "cache off (CANT_PROFILE_CACHE=0)"
+    );
+    let o = f
+        .command(&["run", &bash, "-c", "cat notes.txt"])
+        .env("CANT_PROFILE_CACHE", "0")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(f.cached_profiles().is_empty(), "nothing kept");
+    // A file where the cache goes: the run warns and runs.
+    let data = f.home.join(".local/share/cantainer");
+    std::fs::create_dir_all(&data).expect("mkdir");
+    std::fs::write(data.join("profiles"), "").expect("write");
+    let o = f.cant(&["run", "cat", "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("can't keep the compiled profile"),
+        "{}",
+        stderr(&o)
+    );
+    std::fs::remove_file(data.join("profiles")).expect("rm");
+    // gc keeps what's fresh, and --now removes it.
+    confined_run(&f, &bash);
+    assert_eq!(f.cached_profiles().len(), 1);
+    let o = f.cant(&["gc", "--dry-run"]);
+    assert!(stdout(&o).contains("nothing to remove"), "{}", stdout(&o));
+    let o = f.cant(&["gc", "--now", "--dry-run"]);
+    assert!(
+        stdout(&o).contains("would remove 1 compiled profile(s)"),
+        "{}",
+        stdout(&o)
+    );
+    assert_eq!(f.cached_profiles().len(), 1);
+    let o = f.cant(&["gc", "--now"]);
+    assert!(
+        stdout(&o).contains("removed 1 compiled profile(s)"),
+        "{}",
+        stdout(&o)
+    );
+    assert!(f.cached_profiles().is_empty());
+}

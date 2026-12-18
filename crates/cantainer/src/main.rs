@@ -180,13 +180,15 @@ enum Command {
     },
     /// Remove cans and files the store no longer needs: cans no pin keeps that weren't used in
     /// 14 days (older versions after --refresh, local .can files), and leftovers of interrupted
-    /// pulls. A pulled can stays until `cant rm`
+    /// pulls. A pulled can stays until `cant rm`. On macOS also compiled sandbox profiles of
+    /// other macOS versions or unused for 30 days
     Gc {
         /// List what would be removed, and remove nothing
         #[arg(long)]
         dry_run: bool,
         /// Don't wait 14 days: also remove unpinned cans used recently (a program still running
-        /// from one keeps its open files, but may fail to load more)
+        /// from one keeps its open files, but may fail to load more), and on macOS every
+        /// compiled profile
         #[arg(long)]
         now: bool,
     },
@@ -1042,7 +1044,8 @@ fn prepare(
     .map_err(Failure::new)?;
     let skipped = built.skipped.clone();
     let parent = parent_policy()?;
-    let plan = cant_launch::plan(
+    #[allow(unused_mut)]
+    let mut plan = cant_launch::plan(
         &found.manifest,
         built,
         args,
@@ -1050,8 +1053,28 @@ fn prepare(
         &ctx.home,
         can_start.as_ref(),
     )?;
+    #[cfg(target_os = "macos")]
+    if parent.is_none() {
+        plan.profile_cache = profile_cache_dir(&ctx.home, std::env::var_os(PROFILE_CACHE_ENV));
+    }
     Ok((found, ctx, plan, skipped))
 }
+
+/// macOS: `0` turns the compiled-profile cache off (no reads, no writes).
+#[cfg(target_os = "macos")]
+const PROFILE_CACHE_ENV: &str = "CANT_PROFILE_CACHE";
+
+/// macOS: where compiled Seatbelt profiles are kept (`<data>/cantainer/profiles`), unless
+/// `setting` (`CANT_PROFILE_CACHE`) is `0`.
+#[cfg(target_os = "macos")]
+fn profile_cache_dir(home: &Path, setting: Option<OsString>) -> Option<PathBuf> {
+    (setting.as_deref() != Some(std::ffi::OsStr::new("0")))
+        .then(|| data_dir(home).join(PROFILES_DIR))
+}
+
+/// The compiled-profile cache's directory in the data directory (macOS).
+#[cfg(target_os = "macos")]
+const PROFILES_DIR: &str = "profiles";
 
 /// Set by a supervisor for the `cant` it starts: `ok` when package trees can be mounted
 /// read-only here (its probe passed), `no` otherwise.
@@ -1630,6 +1653,16 @@ fn print_explain(
         for line in cant_launch::seatbelt_profile(plan).lines() {
             outln!(out, "  {line}");
         }
+        outln!(
+            out,
+            "compiled profile: {}",
+            match cant_launch::compiled_profile_cached(plan) {
+                Some(true) => "cached",
+                Some(false) => "not cached yet",
+                None if plan.nested => "the enclosing cant's sandbox applies",
+                None => "cache off (CANT_PROFILE_CACHE=0)",
+            }
+        );
     }
 }
 
@@ -2272,6 +2305,36 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
     let report = gc::collect(&data, &opts)
         .map_err(|e| Failure::new(format!("cant gc removed nothing: {e}")))?;
     let verb = if dry_run { "would remove" } else { "removed" };
+    // macOS: compiled profiles of other macOS builds, or unused for 30 days (`--now`: all).
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let profiles = {
+        use cant_launch::darwin::cache;
+        let max_age = if now {
+            std::time::Duration::ZERO
+        } else {
+            cache::MAX_UNUSED
+        };
+        cache::collect(
+            &data.join(PROFILES_DIR),
+            cache::Key::build_here().as_deref(),
+            std::time::SystemTime::now(),
+            max_age,
+            dry_run,
+        )
+        .map_err(|e| Failure::new(format!("cant gc: compiled profiles: {e}")))?
+    };
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    let profiles = (0usize, 0u64);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let profiles = (profiles.entries, profiles.bytes);
+    if profiles.0 > 0 {
+        outln!(
+            out,
+            "cant gc: {verb} {} compiled profile(s): {}",
+            profiles.0,
+            progress::size(profiles.1)
+        );
+    }
     for c in &report.cans {
         let short = &c.digest.hex()[..12];
         match &c.name {
@@ -2283,7 +2346,9 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
         outln!(out, "{verb} {}", display_path(l, &home));
     }
     if report.cans.is_empty() && report.leftovers.is_empty() && report.objects == 0 {
-        outln!(out, "cant gc: nothing to remove");
+        if profiles.0 == 0 {
+            outln!(out, "cant gc: nothing to remove");
+        }
     } else {
         outln!(
             out,
