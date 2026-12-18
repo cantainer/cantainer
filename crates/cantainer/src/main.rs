@@ -930,9 +930,7 @@ fn open_can(
     _home: &Path,
     _fetch: Fetch,
 ) -> Result<(Found, PathBuf, cant_launch::CanStart), Failure> {
-    Err(Failure::new(
-        "cans run on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans run on Linux and macOS only"))
 }
 
 /// `--allow-host`'s value.
@@ -2160,9 +2158,7 @@ fn require_approval(
     _within: Option<&Path>,
     _can: Option<(&Path, &str)>,
 ) -> Result<(), Failure> {
-    Err(Failure::new(
-        "cans run on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans run on Linux and macOS only"))
 }
 
 /// `cant approve REF`: approve a pulled can's rights for its repository and signer.
@@ -2233,9 +2229,7 @@ fn approve_command(
     _allow_downgrade: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans can be approved on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans can be approved on Linux and macOS only"))
 }
 
 /// `cant revoke REF`: forget the approval for a repository.
@@ -2261,9 +2255,7 @@ fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn revoke_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans can be approved on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans can be approved on Linux and macOS only"))
 }
 
 /// `cant gc`: see cant_pack::gc.
@@ -2365,9 +2357,7 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn gc_command(_dry_run: bool, _now: bool, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans are stored on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans are stored on Linux and macOS only"))
 }
 
 /// `cant rm REF`: forgets the pin, so `cant gc` may remove the can.
@@ -2393,9 +2383,7 @@ fn rm_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn rm_command(_name: &str, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans are stored on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans are stored on Linux and macOS only"))
 }
 
 /// `cant scan`'s options, besides the can.
@@ -2919,23 +2907,17 @@ fn scan_predicates(can: &str, out: &mut String) -> Result<ExitCode, Failure> {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn scan_predicates(_can: &str, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans run on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans run on Linux and macOS only"))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn scan_list(_can: &str, _json: bool, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans run on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans run on Linux and macOS only"))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn scan_command(_can: &str, _how: ScanArgs, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans run on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans run on Linux and macOS only"))
 }
 
 /// The preset that built an installed can (`org.cantainer.can.preset`), if `cant build` made it.
@@ -3304,7 +3286,7 @@ fn push(
     _quiet: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be pushed on Linux only so far"))
+    Err(Failure::new("cans can be pushed on Linux and macOS only"))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -3314,14 +3296,12 @@ fn pull(
     _sources: bool,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    Err(Failure::new(
-        "cans can be pulled on Linux only so far (macOS support is coming)",
-    ))
+    Err(Failure::new("cans can be pulled on Linux and macOS only"))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn pack(_name: &str, _output: Option<PathBuf>, _out: &mut String) -> Result<ExitCode, Failure> {
-    Err(Failure::new("cans can be packed on Linux only so far"))
+    Err(Failure::new("cans can be packed on Linux and macOS only"))
 }
 
 fn show(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
