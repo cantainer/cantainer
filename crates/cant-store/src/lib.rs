@@ -83,17 +83,23 @@ impl FromStr for Digest {
             return Err(err());
         }
         let mut out = [0u8; 32];
-        for (i, byte) in out.iter_mut().enumerate() {
-            let pair = &hex[2 * i..2 * i + 2];
-            if !pair
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            {
+        let (pairs, _) = hex.as_bytes().as_chunks::<2>();
+        for (byte, &[h, l]) in out.iter_mut().zip(pairs) {
+            let (Some(high), Some(low)) = (nibble(h), nibble(l)) else {
                 return Err(err());
-            }
-            *byte = u8::from_str_radix(pair, 16).map_err(|_| err())?;
+            };
+            *byte = (high << 4) | low;
         }
         Ok(Digest(out))
+    }
+}
+
+/// The value of one lowercase hex digit.
+fn nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        _ => None,
     }
 }
 
@@ -163,6 +169,24 @@ mod tests {
             "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(d.to_string().parse::<Digest>(), Ok(d));
+    }
+
+    #[test]
+    fn only_sha256_and_64_lowercase_hex_digits_parse() {
+        let good = Digest::of_bytes(b"abc").to_string();
+        for bad in [
+            good.trim_start_matches("sha256:").to_string(),
+            good.replace("sha256:", "sha512:"),
+            good[..good.len() - 1].to_string(),
+            format!("{good}0"),
+            good.to_uppercase().replace("SHA256:", "sha256:"),
+            good.replacen('b', "g", 1),
+            good.replacen('b', "é", 1)[..good.len()].to_string(),
+        ] {
+            let e = bad.parse::<Digest>().expect_err(&bad);
+            assert!(e.to_string().contains("64 lowercase hex digits"), "{e}");
+        }
+        assert_eq!(good.parse::<Digest>().map(|d| d.to_string()), Ok(good));
     }
 
     #[test]

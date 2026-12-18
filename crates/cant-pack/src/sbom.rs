@@ -806,6 +806,20 @@ mod tests {
     }
 
     #[test]
+    fn build_is_build_with_nothing_known() {
+        let other = std::path::Path::new("/nonexistent/x");
+        let files = [super::Shipped {
+            path: "opt/app/run",
+            host: other,
+            digest: "sha256:aa",
+        }];
+        assert_eq!(
+            super::build("can", "1", &files, "t"),
+            super::build_with("can", "1", &files, "t", &[], &Default::default())
+        );
+    }
+
+    #[test]
     fn a_shared_license_file_belongs_to_the_package_it_sits_in() {
         let dir = tempfile::tempdir().expect("tempdir");
         let gpl = dir.path().join("gcc");
