@@ -543,6 +543,8 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-include='packaging/npm/lib/**' \
             --test-coverage-lines=100 packaging/npm/test/launcher.test.js
       - run: packaging/npm/test/npm-sh.test.sh
+      # The Homebrew formula's text (macos.yml installs it).
+      - run: packaging/homebrew-test.sh
       - name: Packages
         run: |
           version="$(ls dist | sed -n 's/^cant-v\(.*\)-x86_64-unknown-linux-musl\.tar\.gz$/\1/p')"

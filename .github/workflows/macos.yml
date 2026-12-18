@@ -10,9 +10,9 @@ name: macos
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -89,3 +89,9 @@ jobs:
           python3 -m unittest discover -s packaging/pypi/test
           python3 packaging/wheels.py "$VERSION" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/wheels"
           packaging/wheels-test.sh "$VERSION" "$RUNNER_TEMP/wheels"
+      # The Homebrew formula (12.11) for that tarball, installed from a local tap and used.
+      - name: Homebrew formula
+        run: |
+          mkdir "$RUNNER_TEMP/brew"
+          cp "$RUNNER_TEMP/dist/cant-v$VERSION-aarch64-apple-darwin.tar.gz" "$RUNNER_TEMP/brew/"
+          packaging/homebrew-test.sh --install "$VERSION" "$RUNNER_TEMP/brew"

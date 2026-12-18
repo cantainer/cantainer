@@ -64,7 +64,13 @@ builds and publishes everything after a maintainer approves.
    [cantainer/packages](https://github.com/cantainer/packages), regenerates and signs the
    metadata, and pushes; GitHub Pages serves it at <https://cantainer.github.io/packages/>.
 7. **Homebrew**: `packaging/homebrew.sh` writes `Formula/cantainer.rb` in
-   [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap).
+   [cantainer/homebrew-tap](https://github.com/cantainer/homebrew-tap): the static Linux
+   binaries and, from 0.0.46 (12.11), the darwin tarball for Apple silicon with macOS 14 or
+   later (a re-publish of an older release writes its Linux-only formula). CI checks the text
+   (`packaging/homebrew-test.sh` in `ci.yml`) and installs it on macOS from a local tap
+   (`--install` in `macos.yml`). Homebrew 7 trusts a third-party formula named in full on
+   `brew install`; `brew trust --formula cantainer/tap/cantainer` makes a plain `brew upgrade`
+   include it.
 8. **GitHub Action**: [cantainer/setup-cant](https://github.com/cantainer/setup-cant) gets
    `VERSION` (the release it installs by default), the tag `vX.Y.Z` and the moving major tag
    (`v0`), pushed with `SETUP_CANT_DEPLOY_KEY`. setup-cant's own `release.yml` tests the tag
