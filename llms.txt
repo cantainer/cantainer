@@ -2,7 +2,7 @@
 
 > Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 
-Documentation of Cantainer 0.0.45. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
+Documentation of Cantainer 0.0.46. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
 
 
 ## Home
@@ -12,7 +12,8 @@ Documentation of Cantainer 0.0.45. The full text of every page: https://cantaine
 ## Getting started
 
 - [Requirements](https://cantainer.github.io/cantainer/latest/getting-started/requirements/): What Cantainer needs: Linux 6.2 or later with Landlock, x86_64 or aarch64, no root and no daemon. How to check a machine with cant check.
-- [Install](https://cantainer.github.io/cantainer/latest/getting-started/install/): Install Cantainer on Linux with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary, plus AppArmor setup on Ubuntu.
+- [Install](https://cantainer.github.io/cantainer/latest/getting-started/install/): Install Cantainer with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and (experimentally) Apple silicon Macs.
+- [On a Mac](https://cantainer.github.io/cantainer/latest/getting-started/macos/): Cantainer on a Mac with Apple silicon: install with Homebrew, npm, PyPI or the binary, run a first cant and MCP servers as cans, and what differs from Linux.
 - [Your first cant](https://cantainer.github.io/cantainer/latest/getting-started/first-cant/): A tutorial: run a program as a cant, see what it is refused and why, grant files from the command line, and write a manifest for a program of your own.
 - [Your first can](https://cantainer.github.io/cantainer/latest/getting-started/first-can/): A tutorial: pack a program with its libraries and manifest into a can, run it, and read its label with cant inspect.
 - [Updating and uninstalling](https://cantainer.github.io/cantainer/latest/getting-started/update-uninstall/): How to update Cantainer on each install channel, and how to remove it and its data.
