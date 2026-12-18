@@ -2272,6 +2272,10 @@ denies it <code>ptrace</code>. Every other <code>cant run</code> is untraced.</p
 <td>Refused; there is no flag to skip the check.</td>
 </tr>
 <tr>
+<td>The install script's download doesn't match the release's signed <code>SHA256SUMS</code>, or <code>SHA256SUMS</code> isn't signed by Cantainer's key</td>
+<td>Refused, nothing installed. Without <code>gpg</code> the signature isn't checked, and the script says so (<code>--require-signature</code> refuses instead).</td>
+</tr>
+<tr>
 <td>A registry can that isn't approved, without a terminal</td>
 <td>Refused (exit 125), saying to run <code>cant approve</code>.</td>
 </tr>

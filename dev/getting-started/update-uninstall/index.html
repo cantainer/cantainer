@@ -2131,6 +2131,10 @@
 </thead>
 <tbody>
 <tr>
+<td>the install script</td>
+<td>run it again: <code>curl -fsSL https://cantainer.github.io/packages/install.sh \| sh</code></td>
+</tr>
+<tr>
 <td>APT</td>
 <td><code>sudo apt-get update &amp;&amp; sudo apt-get install --only-upgrade cantainer</code></td>
 </tr>
@@ -2176,7 +2180,8 @@ it records changes, and the changelog says so.</p>
 <h2 id="uninstalling">Uninstalling<a class="headerlink" href="#uninstalling" title="Permanent link">&para;</a></h2>
 <p>Remove the program the way you installed it (<code>sudo apt-get remove cantainer</code>,
 <code>sudo dnf remove cantainer</code>, <code>brew uninstall cantainer</code>, <code>cargo uninstall cantainer</code>), or delete
-<code>~/.local/bin/cant</code> and <code>~/.local/bin/canx</code> after <code>cant install</code>.</p>
+<code>~/.local/bin/cant</code> and <code>~/.local/bin/canx</code> after the install script or <code>cant install</code> (or the
+<code>--dir</code> you gave it; <code>sudo rm /usr/local/bin/cant /usr/local/bin/canx</code> after <code>--system</code>).</p>
 <p><code>cant</code> keeps its data in your home directory, and removing the program leaves it there:</p>
 <table>
 <thead>

@@ -2215,11 +2215,15 @@ the same files, programs and network as on Linux, and every macOS service it isn
 is closed to it as well. Intel Macs aren't supported.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
 <p>Pick one:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>brew<span class="w"> </span>install<span class="w"> </span>cantainer/tap/cantainer<span class="w">          </span><span class="c1"># Homebrew (cant 0.0.46 and later)</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">        </span><span class="c1"># npm: cant and canx in ~/.local/bin</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">                  </span><span class="c1"># PyPI (pip, pipx and uv work too)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://cantainer.github.io/packages/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh<span class="w">   </span><span class="c1"># nothing else needed (0.0.47+)</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>brew<span class="w"> </span>install<span class="w"> </span>cantainer/tap/cantainer<span class="w">          </span><span class="c1"># Homebrew (cant 0.0.46 and later)</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">        </span><span class="c1"># npm: cant and canx in ~/.local/bin</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">                  </span><span class="c1"># PyPI (pip, pipx and uv work too)</span>
 </code></pre></div>
-<p>Each puts <code>cant</code> and <code>canx</code> on your <code>PATH</code>; <a href="../install/">Install</a> has the details of each.</p>
+<p>Each puts <code>cant</code> and <code>canx</code> on your <code>PATH</code>; <a href="../install/">Install</a> has the details of each. The
+<a href="../install/#install-script">install script</a> needs no Homebrew, Node or Python; it checks the
+download against the release's <code>SHA256SUMS</code>, and the signature too when <code>gpg</code> is installed
+(<code>brew install gnupg</code>). A download with <code>curl</code> isn't quarantined, so the binary starts.</p>
 <ul>
 <li><strong>Homebrew 7</strong> trusts a formula from a tap you name in full. Run
   <code>brew trust --formula cantainer/tap/cantainer</code> once if you want a plain <code>brew upgrade</code> to

@@ -2214,11 +2214,16 @@ and <code>CANT_REGISTRY_TOKEN</code>, which <code>cant</code> never passes to a 
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx
 </code></pre></div>
+<p>Or install the release with the <a href="../../getting-started/install/#install-script">install script</a>
+(it needs <code>curl</code> or <code>wget</code>, and checks the signature too when <code>gpg</code> is in the image):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">RUN</span><span class="w"> </span>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://cantainer.github.io/packages/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh<span class="w"> </span>-s<span class="w"> </span>--<span class="w"> </span>--dir<span class="w"> </span>/usr/local/bin
+</code></pre></div>
+<p>In GitHub Actions, <a href="#github-actions"><code>cantainer/setup-cant</code></a> stays the simpler way.</p>
 <p>Landlock and seccomp work inside a container without extra privileges: <code>cant</code> restricts the
 process it starts, within whatever the container already allows. Host allow lists need a user
 and network namespace, which Docker's default seccomp profile refuses. Run the container with
 the profile from the release, Docker's default plus <code>unshare</code> for those two namespaces only:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--security-opt<span class="w"> </span><span class="nv">seccomp</span><span class="o">=</span>cant-seccomp.json<span class="w"> </span>my-image<span class="w"> </span>cant<span class="w"> </span>check
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--security-opt<span class="w"> </span><span class="nv">seccomp</span><span class="o">=</span>cant-seccomp.json<span class="w"> </span>my-image<span class="w"> </span>cant<span class="w"> </span>check
 </code></pre></div>
 <p>Don't use <code>--privileged</code>, <code>seccomp=unconfined</code>, <code>apparmor=unconfined</code> or <code>SYS_ADMIN</code> for this:
 they give the whole container far more than <code>cant</code> needs. In a container, <code>node_modules</code> and
