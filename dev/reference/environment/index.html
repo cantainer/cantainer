@@ -2224,6 +2224,10 @@ finish, or its report isn't SARIF), and 0 when the report was stored, whatever i
 <td><code>NO_PROXY</code></td>
 <td>Hosts <code>cant</code> reaches directly rather than through your proxy. It never allows a host.</td>
 </tr>
+<tr>
+<td><code>CANT_PROFILE_CACHE</code></td>
+<td>macOS: <code>0</code> turns off the cache of compiled sandbox profiles (below): every run compiles its profile, and nothing is kept.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="environment-variables-cant-sets">Environment variables <code>cant</code> sets<a class="headerlink" href="#environment-variables-cant-sets" title="Permanent link">&para;</a></h2>
@@ -2295,6 +2299,11 @@ everything else is removed, and <code>LD_*</code> never passes. A few other <cod
 <td><code>~/.local/share/cantainer/</code></td>
 <td>the store: installed cans and their files, pins, Sigstore's trust root, scan reports (<code>cans/DIGEST/reports/</code>)</td>
 <td>no (read-only)</td>
+</tr>
+<tr>
+<td><code>~/.local/share/cantainer/profiles/</code></td>
+<td>macOS: compiled sandbox profiles, one per macOS build and profile, so a cant run again the same way starts faster; <code>cant gc</code> removes those of other macOS versions or unused for 30 days</td>
+<td>no (nor read)</td>
 </tr>
 <tr>
 <td><code>~/.local/state/cantainer/sessions/</code></td>

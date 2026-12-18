@@ -1,5 +1,5 @@
 {
- "version": "0.0.44",
+ "version": "0.0.45",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -48,7 +48,7 @@
      ],
      [
       "gc",
-      "Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`"
+      "Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`. On macOS also compiled sandbox profiles of other macOS versions or unused for 30 days"
      ],
      [
       "rm",
@@ -480,7 +480,7 @@
      "children": []
     },
     {
-     "about": "Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`",
+     "about": "Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`. On macOS also compiled sandbox profiles of other macOS versions or unused for 30 days",
      "usage": "cant gc [OPTIONS]",
      "sections": {
       "Options": [
@@ -490,7 +490,7 @@
        ],
        [
         "--now",
-        "Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more)"
+        "Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more), and on macOS every compiled profile"
        ],
        [
         "-h, --help",

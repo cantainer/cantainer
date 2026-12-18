@@ -2385,6 +2385,12 @@ macOS services included. Its limits, beyond those listed below:</p>
   (Node calls it at start), so every cant may list the names in its working directory, never
   the files in it or anything below. On Linux that needs a grant. Not from a protected
   directory (<code>~/.ssh</code>); started in your home directory, a cant could list its names.</li>
+<li><strong>Compiled profiles are cached.</strong> Compiling a profile is most of a cant's start, so <code>cant</code> keeps the
+  compiled form in <code>~/.local/share/cantainer/profiles/</code>, keyed by the profile's whole text and
+  paths, <code>cant</code>'s version and the macOS build: a cant run again the same way skips the compile.
+  No cant can read or write that directory; an entry that isn't yours, is writable by others or
+  doesn't match its digest is ignored, and so is one macOS refuses: the profile is compiled
+  again. The cache can only cost speed, never the sandbox. <code>CANT_PROFILE_CACHE=0</code> turns it off.</li>
 <li><strong>Cans:</strong> a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).</li>

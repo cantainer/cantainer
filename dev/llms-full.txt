@@ -2650,7 +2650,7 @@ cant <COMMAND>
 | [`pull`](cant-pull.md) | Download a can from a registry, check its signature and install it (`cant run REFERENCE` and `canx` do this on first use; pull to fetch ahead, or to update a tag) |
 | [`approve`](cant-approve.md) | Approve a can from a registry: what it may do, as its manifest says, for this repository and signer. `cant run` and `canx` ask on the terminal the first time; this approves beforehand, e.g. for an MCP client that starts the can without a terminal |
 | [`revoke`](cant-revoke.md) | Forget the approval for a can's repository: its next run asks again |
-| [`gc`](cant-gc.md) | Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm` |
+| [`gc`](cant-gc.md) | Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`. On macOS also compiled sandbox profiles of other macOS versions or unused for 30 days |
 | [`rm`](cant-rm.md) | Forget a pulled can: remove its pin, so the next `cant gc` removes its files. Its approval stays (`cant revoke` removes that) |
 | [`inspect`](cant-inspect.md) | Show a cant's manifest, binary, digest and capabilities |
 | [`scan`](cant-scan.md) | Run a scanner on a can's files and keep its SARIF report with the can (docs/guides/scan-a-can.md). The scanner runs as a cant: it sees the can's files read-only, and otherwise only what its own manifest grants. Name it with a scanner definition (~/.config/cantainer/scanners/NAME.toml or /etc/cantainer/scanners/NAME.toml), or give it after `--` with `{root}` (the can's files), `{sbom}` (its SBOM) or `{out}` (a file to write the report to) in its arguments, the report on stdout otherwise |
@@ -2679,7 +2679,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.44.*
+*Generated from `cant --help`, cant 0.0.45.*
 
 
 ---
@@ -3891,6 +3891,7 @@ finish, or its report isn't SARIF), and 0 when the report was stored, whatever i
 | `CANT_REGISTRY_USER`, `CANT_REGISTRY_TOKEN` | A registry login for `cant push` and `cant pull`. Never passed to a cant. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` (and lower case) | Your proxy (HTTP, or SOCKS5 with `socks5h://`), through which `cant` reaches the hosts in a cant's allow list. A login in the URL stays with `cant`; the program sees only `cant`'s own proxy. |
 | `NO_PROXY` | Hosts `cant` reaches directly rather than through your proxy. It never allows a host. |
+| `CANT_PROFILE_CACHE` | macOS: `0` turns off the cache of compiled sandbox profiles (below): every run compiles its profile, and nothing is kept. |
 
 ## Environment variables `cant` sets
 
@@ -3914,6 +3915,7 @@ everything else is removed, and `LD_*` never passes. A few other `CANT_*` variab
 | `~/.config/cantainer/approve/NAME.toml`, `/etc/cantainer/approve/NAME.toml` | approval policies for `--approve-if-within NAME` | no |
 | `~/.config/cantainer/scanners/NAME.toml`, `/etc/cantainer/scanners/NAME.toml` | scanner definitions for `cant scan CAN NAME` | no |
 | `~/.local/share/cantainer/` | the store: installed cans and their files, pins, Sigstore's trust root, scan reports (`cans/DIGEST/reports/`) | no (read-only) |
+| `~/.local/share/cantainer/profiles/` | macOS: compiled sandbox profiles, one per macOS build and profile, so a cant run again the same way starts faster; `cant gc` removes those of other macOS versions or unused for 30 days | no (nor read) |
 | `~/.local/state/cantainer/sessions/` | changes watched cants made to the project (`cant log`, `cant diff`) | no (read-only) |
 | `~/.cache/cantainer/build/` | sources and tools downloaded by `cant build` | not protected |
 | `/etc/apparmor.d/cant` | the AppArmor profile (Ubuntu, from the `.deb` or `cant setup apparmor`) | no |
@@ -4105,6 +4107,12 @@ macOS services included. Its limits, beyond those listed below:
   (Node calls it at start), so every cant may list the names in its working directory, never
   the files in it or anything below. On Linux that needs a grant. Not from a protected
   directory (`~/.ssh`); started in your home directory, a cant could list its names.
+- **Compiled profiles are cached.** Compiling a profile is most of a cant's start, so `cant` keeps the
+  compiled form in `~/.local/share/cantainer/profiles/`, keyed by the profile's whole text and
+  paths, `cant`'s version and the macOS build: a cant run again the same way skips the compile.
+  No cant can read or write that directory; an entry that isn't yours, is writable by others or
+  doesn't match its digest is ignored, and so is one macOS refuses: the profile is compiled
+  again. The cache can only cost speed, never the sandbox. `CANT_PROFILE_CACHE=0` turns it off.
 - **Cans:** a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).
@@ -6173,7 +6181,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.44.*
+*Generated from `cant approve --help`, cant 0.0.45.*
 
 
 ---
@@ -6207,7 +6215,7 @@ cant build [OPTIONS] <CANFILE>
 | `--platform <OS/ARCH>` | The platform to build for: this machine's Linux architecture (the default), or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin] |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.44.*
+*Generated from `cant build --help`, cant 0.0.45.*
 
 
 ---
@@ -6231,7 +6239,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.44.*
+*Generated from `cant check --help`, cant 0.0.45.*
 
 
 ---
@@ -6261,7 +6269,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.44.*
+*Generated from `cant completions --help`, cant 0.0.45.*
 
 
 ---
@@ -6291,7 +6299,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.44.*
+*Generated from `cant diff --help`, cant 0.0.45.*
 
 
 ---
@@ -6303,7 +6311,7 @@ URL: https://cantainer.github.io/cantainer/dev/reference/cli/cant-gc/
 <!-- Generated by scripts/docs/cli.py from the binary's --help; edit the clap
      definitions in crates/cantainer/src, not this page. -->
 
-Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`
+Remove cans and files the store no longer needs: cans no pin keeps that weren't used in 14 days (older versions after --refresh, local .can files), and leftovers of interrupted pulls. A pulled can stays until `cant rm`. On macOS also compiled sandbox profiles of other macOS versions or unused for 30 days
 
 ```text
 cant gc [OPTIONS]
@@ -6314,10 +6322,10 @@ cant gc [OPTIONS]
 | | |
 |---|---|
 | `--dry-run` | List what would be removed, and remove nothing |
-| `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more) |
+| `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more), and on macOS every compiled profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.44.*
+*Generated from `cant gc --help`, cant 0.0.45.*
 
 
 ---
@@ -6348,7 +6356,7 @@ cant inspect [OPTIONS] <CANT>
 | `--json` | Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin, the signature, the SBOM summary and the newest report of each scanner |
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.44.*
+*Generated from `cant inspect --help`, cant 0.0.45.*
 
 
 ---
@@ -6375,7 +6383,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.44.*
+*Generated from `cant install --help`, cant 0.0.45.*
 
 
 ---
@@ -6405,7 +6413,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.44.*
+*Generated from `cant keep --help`, cant 0.0.45.*
 
 
 ---
@@ -6442,7 +6450,7 @@ cant lint [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant lint --help`, cant 0.0.44.*
+*Generated from `cant lint --help`, cant 0.0.45.*
 
 
 ---
@@ -6466,7 +6474,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.44.*
+*Generated from `cant list --help`, cant 0.0.45.*
 
 
 ---
@@ -6496,7 +6504,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.44.*
+*Generated from `cant log --help`, cant 0.0.45.*
 
 
 ---
@@ -6527,7 +6535,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.44.*
+*Generated from `cant merge --help`, cant 0.0.45.*
 
 
 ---
@@ -6558,7 +6566,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.44.*
+*Generated from `cant new --help`, cant 0.0.45.*
 
 
 ---
@@ -6589,7 +6597,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.44.*
+*Generated from `cant pack --help`, cant 0.0.45.*
 
 
 ---
@@ -6617,7 +6625,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.44.*
+*Generated from `cant proxy --help`, cant 0.0.45.*
 
 
 ---
@@ -6649,7 +6657,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.44.*
+*Generated from `cant pull --help`, cant 0.0.45.*
 
 
 ---
@@ -6682,7 +6690,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.44.*
+*Generated from `cant push --help`, cant 0.0.45.*
 
 
 ---
@@ -6713,7 +6721,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.44.*
+*Generated from `cant revert --help`, cant 0.0.45.*
 
 
 ---
@@ -6743,7 +6751,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.44.*
+*Generated from `cant revoke --help`, cant 0.0.45.*
 
 
 ---
@@ -6773,7 +6781,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.44.*
+*Generated from `cant rm --help`, cant 0.0.45.*
 
 
 ---
@@ -6810,7 +6818,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.44.*
+*Generated from `cant run --help`, cant 0.0.45.*
 
 
 ---
@@ -6850,7 +6858,7 @@ cant scan [OPTIONS] <CAN> <SCANNER>
 
 cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>
 
-*Generated from `cant scan --help`, cant 0.0.44.*
+*Generated from `cant scan --help`, cant 0.0.45.*
 
 
 ---
@@ -6876,7 +6884,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.44.*
+*Generated from `cant setup apparmor --help`, cant 0.0.45.*
 
 
 ---
@@ -6906,7 +6914,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.44.*
+*Generated from `cant setup --help`, cant 0.0.45.*
 
 
 ---
@@ -6936,7 +6944,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.44.*
+*Generated from `cant show --help`, cant 0.0.45.*
 
 
 ---
@@ -6966,7 +6974,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.44.*
+*Generated from `cant verify --help`, cant 0.0.45.*
 
 
 ---
@@ -7004,7 +7012,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.44.*
+*Generated from `cant x --help`, cant 0.0.45.*
 
 
 ---
@@ -7045,4 +7053,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.44.*
+*Generated from `canx --help`, cant 0.0.45.*
