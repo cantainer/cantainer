@@ -521,6 +521,34 @@ jobs:
         with: { name: cans-merged, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
+  # ---- The install script (curl … | sh): offline tests under dash and busybox, then the real
+  # latest release on Ubuntu (with gpg), Debian without gpg and Alpine (busybox wget). --------
+  install-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint and offline tests
+        run: |
+          sudo apt-get install -y -qq busybox shellcheck > /dev/null
+          shellcheck -s sh packaging/install.sh
+          SH=sh packaging/install-test.sh
+          SH="busybox sh" packaging/install-test.sh
+      - name: The latest release, with gpg
+        run: |
+          sh packaging/install.sh --dir "$RUNNER_TEMP/bin" 2>&1 | tee out.txt
+          grep -q "signed by Cantainer's key" out.txt
+          echo hello > notes.txt
+          test "$("$RUNNER_TEMP/bin/cant" run cat notes.txt)" = hello
+      - name: Debian without gpg, Alpine with busybox wget
+        run: |
+          docker run --rm -v "$PWD/packaging:/p:ro" debian:stable-slim sh -c '
+            apt-get update -qq > /dev/null && apt-get install -y -qq curl ca-certificates > /dev/null
+            sh /p/install.sh 2>&1 | tee /tmp/out
+            grep -q "signature wasn.t checked" /tmp/out && ~/.local/bin/cant --version'
+          docker run --rm -v "$PWD/packaging:/p:ro" alpine sh -c '
+            sh /p/install.sh --dir /opt/cant/bin 2>&1 | tee /tmp/out
+            grep -q "signature wasn.t checked" /tmp/out && /opt/cant/bin/canx --version'
+
   # ---- npm: @cantainer/canx and its platform packages ------------------------------------------
   # Built from release tarballs of this commit (design/RELEASING.md, "npm"), installed and used on
   # each architecture and in Fedora and Debian containers; publishing is a dry run.

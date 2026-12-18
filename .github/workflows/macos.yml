@@ -10,9 +10,9 @@ name: macos
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/install*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/install*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -95,3 +95,11 @@ jobs:
           mkdir "$RUNNER_TEMP/brew"
           cp "$RUNNER_TEMP/dist/cant-v$VERSION-aarch64-apple-darwin.tar.gz" "$RUNNER_TEMP/brew/"
           packaging/homebrew-test.sh --install "$VERSION" "$RUNNER_TEMP/brew"
+      # The install script (curl … | sh): offline tests under macOS's sh, then the real latest
+      # release.
+      - name: Install script
+        run: |
+          SH=sh packaging/install-test.sh
+          sh packaging/install.sh --dir "$RUNNER_TEMP/install-bin"
+          echo hello > "$RUNNER_TEMP/notes.txt"
+          cd "$RUNNER_TEMP" && test "$("$RUNNER_TEMP/install-bin/cant" run cat notes.txt)" = hello
