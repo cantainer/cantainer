@@ -2100,7 +2100,8 @@
 <p>Cantainer is an open-source Linux runtime that runs each executable with least privilege. A
 program runs as a <em>cant</em>: it can touch only what its manifest declares and the files you name on
 its command line, and the kernel enforces this with Landlock and seccomp. Cants run like ordinary
-commands, with about a millisecond of extra startup, and need no root and no daemon.</p>
+commands, with about a millisecond of extra startup on Linux (a few on a Mac), and need no root
+and no daemon.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>cant<span class="w"> </span>run<span class="w"> </span>cat<span class="w"> </span>~/.ssh/id_rsa
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="go">cant: cat can't read ~/.ssh/id_rsa (~/.ssh is protected); to allow it anyway: cant run --grant ~/.ssh/id_rsa:r cat ...</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
