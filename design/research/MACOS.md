@@ -193,6 +193,11 @@ dyld shared cache), as the kernel does on Linux. No Debian packages, no loader t
   a small profile (§8). Applying the profile in-process (§8) saves only `sandbox-exec`'s own
   start-up, not the compile. Only caching the compiled bytecode, as WebKit and Chromium do, would
   remove the compile, and that depends on private structures.
+  **Since 12.9 (2026-12-18)** `cant` caches the bytecode (ARCHITECTURE.md, "Compiled Seatbelt
+  profiles are cached"). `benches/startup.sh`, hyperfine, 300 runs, macOS 27.2: `cat notes.txt`
+  1.2 ms; `cant run cat notes.txt` with the profile compiled 13.5 ms, from the cache 5.1 ms.
+  Applying cached bytecode was checked first in C: a copy of `sandbox_compile_string`'s bytes
+  in a fresh `{NULL, data, size}` applies and enforces; random bytes are refused with EINVAL.
 
 ## 6. Distribution
 

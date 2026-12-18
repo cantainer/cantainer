@@ -1287,10 +1287,16 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   holds back publishing (cans#41: the Linux-only cans go out, `retry-macos.yml` re-runs the
   macOS job after a growing wait and then publishes the full cans under the same tags; the
   macOS test job stops at its first failure).
-- [ ] 12.9 (#142) **Compiled-profile cache** (maintainer, 2026-12-16): `sandbox_compile_string` +
+- [x] 12.9 (#142) **Compiled-profile cache** (maintainer, 2026-12-16): `sandbox_compile_string` +
   `sandbox_apply` with compiled profiles kept in the protected store, keyed by the macOS build and
   the profile's digest; a run whose profile isn't cached compiles as usual. Measured before and
   after (target: the 5-13 ms compile gone on a hit).
+  **Done 2026-12-18** (plan approved 2026-12-18 with decisions A-D as recommended: WebKit's
+  private struct with a shape check and the macOS build in the key; the whole profile, paths
+  included, as the key; `CANT_PROFILE_CACHE=0`; `<data>/cantainer/profiles`). `cant run cat`:
+  13.5 ms -> 5.1 ms on a hit. Deviation: the data directory is read-only protected (cants read
+  the store), so `profiles/` became a secret path of its own on macOS. ARCHITECTURE.md
+  "Compiled Seatbelt profiles are cached".
 - [ ] 12.10 (#143) **`cant lint` on macOS** from Seatbelt's own reports (`with report`, the refusal log),
   in place of ptrace.
 - [ ] 12.11 (#144) **Docs and security:** install and usage on macOS, SECURITY.md's macOS guarantees and

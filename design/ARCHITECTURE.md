@@ -1058,6 +1058,38 @@ darwin cans from `cant build` (12.7, decisions by the maintainer 2026-12-17: opt
 - Checked 2026-12-17: server-memory (node), github-mcp-server (Go binary) and mcp-server-fetch
   (python), built on arm64 Linux, answer MCP `initialize` on a Mac.
 
+#### Compiled Seatbelt profiles are cached (2026-12-18, Phase 12.9)
+
+Compiling a profile is most of a cant's start on macOS (`cant run cat FILE`: 13.5 ms with the
+compile, 5.1 ms without; bare `cat` 1.2 ms; hyperfine, 300 runs, M-series, macOS 27.2). So
+`cant` keeps the bytecode (`crates/cant-launch/src/darwin/cache.rs`):
+
+- **The shim** (`darwin/sys.rs`) gains `sandbox_compile_string` with a params object,
+  `sandbox_free_profile` and `sandbox_apply`, as WebKit uses them. `sandbox_apply` takes the
+  private `sandbox_profile_t` (`{builtin, data, size}`); `compile` refuses a result of another
+  shape (a builtin name, no bytecode, over 1 MiB), so a changed layout is never cached.
+- **Key:** sha256 of a format tag, the whole `SystemVersion.plist`, `cant`'s version, the
+  profile text and each parameter, length-prefixed. Paths are compiled into the bytecode, so
+  other files or another working directory are another key: repeated identical runs hit (an MCP
+  client restarting its server, `canx NAME`, a script's loop), new arguments compile as before.
+- **Where:** `$XDG_DATA_HOME/cantainer/profiles/<build>/<key>`, 0600 in 0700 directories,
+  written to a temporary file and renamed *before* the profile is applied (afterwards the
+  process can't reach the directory). `profiles/` is a **secret** protected path on macOS, not
+  read-only like the rest of the data directory: its entries name the paths other cants were
+  run on.
+- **Never weaker:** an entry is used only if it is a regular file (not a symlink) of this user,
+  writable by no one else, at most 1 MiB, matching its sha256 header. Anything else, bytecode
+  the kernel refuses (EINVAL; checked), a failed compile or a failed write falls back to
+  `sandbox_init_with_parameters` as before 12.9. The cache costs speed at worst.
+- `CANT_PROFILE_CACHE=0` turns it off; `--explain` says `cached`, `not cached yet` or
+  `cache off`; `cant gc` removes other builds' entries and those not used for 30 days (a hit
+  sets the entry's mtime), `--now` all.
+
+*Rejected:* `~/Library/Caches` (not protected, a cant could plant bytecode); a profile with the
+run's paths left out for more hits (the paths would then need enforcing some other way, i.e. a
+weaker profile); signing or MACing entries (a process that can write the protected directory
+is the user outside any cant, who can already change `cant`'s configuration).
+
 *Rejected (maintainer, 2026-12-16: "No vms. Not an option"):* running the Linux cans in a per-run
 micro-VM (Virtualization.framework, libkrun, Apple's Containerization). It was the earlier
 recommendation, for keeping one artifact and one security model.

@@ -87,6 +87,12 @@ for a cant that writes the project added about 0.45 ms (2.24 ms → 2.69 ms, mea
 `cat` with `fs.rw = ["$CWD"]`, probe child included; 2026-12-06, OrbStack VM on Apple silicon);
 without such a tree nothing changes.
 
+On macOS (`benches/startup.sh` runs there too, with `brew install hyperfine`) compiling the
+Seatbelt profile dominates: `cant run cat notes.txt` took 13.5 ms with the profile compiled and
+5.1 ms with it from `cant`'s cache, against 1.2 ms for `cat` (2026-12-18, macOS 27.2, Apple
+silicon, mean of 300 runs). The cache hits when a cant runs again with the same arguments in
+the same directory.
+
 ## Demo recording
 
 `demo/demo.tape` renders the README demo as a GIF with [vhs](https://github.com/charmbracelet/vhs):

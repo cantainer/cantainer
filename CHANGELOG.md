@@ -8,6 +8,21 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- macOS: compiled sandbox profiles are cached (`~/.local/share/cantainer/profiles/`), so a cant
+  run again the same way skips the compile: `cant run cat FILE` starts in about 5 ms instead
+  of 13.5 ms on an Apple silicon Mac. `--explain` says whether the profile is cached;
+  `CANT_PROFILE_CACHE=0` turns the cache off; `cant gc` removes the entries of other macOS
+  versions and those unused for 30 days (`--now`: all).
+
+### Security
+
+- macOS: the compiled-profile cache is a protected path no cant can read or write (it names
+  the paths other cants were run on). An entry is used only if it is a regular file of yours,
+  writable by you alone, and matches its digest; anything else, or bytecode macOS refuses, is
+  compiled again.
+
 ## [0.0.45] - 2026-12-17
 
 ### Added

@@ -29,6 +29,7 @@ finish, or its report isn't SARIF), and 0 when the report was stored, whatever i
 | `CANT_REGISTRY_USER`, `CANT_REGISTRY_TOKEN` | A registry login for `cant push` and `cant pull`. Never passed to a cant. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` (and lower case) | Your proxy (HTTP, or SOCKS5 with `socks5h://`), through which `cant` reaches the hosts in a cant's allow list. A login in the URL stays with `cant`; the program sees only `cant`'s own proxy. |
 | `NO_PROXY` | Hosts `cant` reaches directly rather than through your proxy. It never allows a host. |
+| `CANT_PROFILE_CACHE` | macOS: `0` turns off the cache of compiled sandbox profiles (below): every run compiles its profile, and nothing is kept. |
 
 ## Environment variables `cant` sets
 
@@ -52,6 +53,7 @@ everything else is removed, and `LD_*` never passes. A few other `CANT_*` variab
 | `~/.config/cantainer/approve/NAME.toml`, `/etc/cantainer/approve/NAME.toml` | approval policies for `--approve-if-within NAME` | no |
 | `~/.config/cantainer/scanners/NAME.toml`, `/etc/cantainer/scanners/NAME.toml` | scanner definitions for `cant scan CAN NAME` | no |
 | `~/.local/share/cantainer/` | the store: installed cans and their files, pins, Sigstore's trust root, scan reports (`cans/DIGEST/reports/`) | no (read-only) |
+| `~/.local/share/cantainer/profiles/` | macOS: compiled sandbox profiles, one per macOS build and profile, so a cant run again the same way starts faster; `cant gc` removes those of other macOS versions or unused for 30 days | no (nor read) |
 | `~/.local/state/cantainer/sessions/` | changes watched cants made to the project (`cant log`, `cant diff`) | no (read-only) |
 | `~/.cache/cantainer/build/` | sources and tools downloaded by `cant build` | not protected |
 | `/etc/apparmor.d/cant` | the AppArmor profile (Ubuntu, from the `.deb` or `cant setup apparmor`) | no |
