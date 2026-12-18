@@ -20,7 +20,8 @@
 #                        this script (CANT_VERSION also sets it)
 #   --dir DIR            install there instead of ~/.local/bin (CANT_INSTALL_DIR also sets it)
 #   --system             for every user: `sudo cant install --system` (/usr/local/bin, and on
-#                        Ubuntu the AppArmor profile host allow lists need)
+#                        Ubuntu the AppArmor profile host allow lists need); as root (in a
+#                        container) this is what happens anyway, without sudo
 #   --require-signature  fail when gpg isn't installed, instead of checking the checksum only
 #   --force              replace a newer cant
 #   --help
@@ -59,6 +60,16 @@ fetch() {
     curl -fsSL --proto =https --tlsv1.2 --retry 3 --retry-delay 2 -o "$2" "$1"
   else
     curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1"
+  fi
+}
+
+# Runs a command as root: directly when this is root, else with sudo (only for --system).
+as_root() {
+  if [ "$(id -u)" = 0 ]; then
+    "$@"
+  else
+    say "sudo $*"
+    sudo "$@"
   fi
 }
 
@@ -214,9 +225,14 @@ main() {
   set --
   [ -n "$dir" ] && set -- --dir "$dir"
   [ -n "$force" ] && set -- "$@" "$force"
+  # As root (a container, a Dockerfile's RUN) cant installs only for every user: --system.
+  if [ "$(id -u)" = 0 ] && ! $system; then
+    say "running as root: installing for every user (cant install --system)"
+    system=true
+  fi
   if $system; then
-    say "installing for every user: sudo $cant install --system $*"
-    sudo "$cant" install --system "$@" || fail "cant install --system failed"
+    if [ -n "$dir" ]; then as_root mkdir -p "$dir" || fail "couldn't create $dir"; fi
+    as_root "$cant" install --system "$@" || fail "cant install --system failed"
     [ -n "$dir" ] || dir=/usr/local/bin
   else
     if [ -n "$dir" ]; then mkdir -p "$dir" || fail "couldn't create $dir"; fi
