@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- An install script for any Linux (x86_64, aarch64) and Macs with Apple silicon:
+  `curl -fsSL https://cantainer.github.io/packages/install.sh | sh`. POSIX `sh`, no root; it
+  checks the release's tarball against `SHA256SUMS` and, with `gpg`, that file's signature by
+  the package key, then runs the release's own `cant install` (`~/.local/bin`) and `cant check`.
+  `--version`, `--dir`, `--system`, `--require-signature`, `--force`. Each release carries it,
+  signed in `SHA256SUMS`.
+
 ## [0.0.46] - 2026-12-18
 
 ### Added

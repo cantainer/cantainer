@@ -1,21 +1,22 @@
 ---
 description: >-
-  Install Cantainer with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and (experimentally) Apple silicon Macs.
+  Install Cantainer with one command (curl | sh), APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.
 ---
 
 # Installing Cantainer
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64, and,
-experimentally, on **macOS 14 or later on Apple silicon** (Homebrew from 0.0.46, npm, PyPI, the
-binary; [Cantainer on a Mac](macos.md)). The
+experimentally, on **macOS 14 or later on Apple silicon** (the install script from 0.0.47,
+Homebrew from 0.0.46, npm, PyPI, the binary; [Cantainer on a Mac](macos.md)). The
 package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
 binary under another name for running published cans ([canx](../canx.md)).
 
 | You use | Install with |
 |---|---|
+| Any Linux, or a Mac with Apple silicon | [`curl -fsSL https://cantainer.github.io/packages/install.sh \| sh`](#install-script) (0.0.47 and later; `cant` and `canx` in `~/.local/bin`) |
 | Debian, Ubuntu | [APT repository](#debian-and-ubuntu-apt) → `sudo apt-get install cantainer` |
 | Fedora, RHEL, openSUSE | [RPM repository](#fedora-rhel-opensuse-rpm) → `sudo dnf install cantainer` |
-| Homebrew (on Linux or WSL) | `brew install cantainer/tap/cantainer` |
+| Homebrew (Linux, WSL, Apple silicon Macs) | `brew install cantainer/tap/cantainer` |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
 | Node.js (npm, npx) | [`npx -y -p @cantainer/canx cant install`](#npm) (puts `cant` and `canx` in `~/.local/bin`) |
@@ -28,6 +29,55 @@ Every channel installs the same static binary, built and signed by the
 [release workflow](https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md), with shell completions and man pages (except cargo, npm and
 PyPI). On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
 network allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
+
+## Install script
+
+One command, on any Linux (x86_64, aarch64) or a Mac with Apple silicon, with nothing but a
+shell and `curl` or `wget` (`cant` 0.0.47 and later):
+
+```sh
+curl -fsSL https://cantainer.github.io/packages/install.sh | sh
+```
+
+It downloads the release's binary for this machine from GitHub, checks it, and runs that
+binary's own `cant install`: `cant` and `canx` go into `~/.local/bin` (it says if that isn't on
+your `PATH`), and then `cant check` says what this machine enforces. It needs no root and never
+runs `sudo` unless you ask for `--system`.
+
+**What it checks:**
+
+- the download against the release's `SHA256SUMS`, always;
+- that `SHA256SUMS` is signed by Cantainer's package key (fingerprint
+  `93B1 11A2 5A48 73A3 2AFA EF6D DEC0 3DB8 3F0D 540B`), when `gpg` is installed. Without `gpg`
+  it says that it didn't check the signature and goes on; `--require-signature` makes that an
+  error;
+- that the binary is the version asked for.
+
+**Read it first,** if you'd rather not pipe a script into your shell (it's short, and POSIX
+`sh`):
+
+```sh
+curl -fsSLO https://cantainer.github.io/packages/install.sh
+less install.sh
+sh install.sh
+```
+
+Each release also has its `install.sh` attached and listed in its signed `SHA256SUMS`: check a
+copy with `gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --check --ignore-missing
+SHA256SUMS` in the directory you downloaded them to (`shasum -a 256 -c` on a Mac).
+
+**Options**, after `sh -s --` when piped (`curl … | sh -s -- --version 0.0.47`):
+
+| Option | |
+|---|---|
+| `--version V` | a release (`0.0.47`) or `latest`; default: the release that published the script. `CANT_VERSION` also sets it. |
+| `--dir DIR` | install into `DIR` instead of `~/.local/bin`. `CANT_INSTALL_DIR` also sets it. |
+| `--system` | for every user: runs `sudo cant install --system` (`/usr/local/bin`, and on Ubuntu 24.04+ the AppArmor profile that [host allow lists](#network-allow-lists-apparmor-and-docker) need) |
+| `--require-signature` | fail when `gpg` isn't installed, rather than check the checksum only |
+| `--force` | replace a newer `cant` |
+
+To update, run it again; to remove what it installed, `rm ~/.local/bin/cant ~/.local/bin/canx`
+([Updating and uninstalling](update-uninstall.md)).
 
 ## Debian and Ubuntu (APT)
 

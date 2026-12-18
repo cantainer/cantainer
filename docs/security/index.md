@@ -37,6 +37,7 @@ denies it `ptrace`. Every other `cant run` is untraced.
 | An argument `cant` can't interpret | The file isn't granted. |
 | A protected path in a manifest or an argument | Refused, with the `--grant` that would allow it. |
 | A registry can without a matching trust policy entry, or with a bad signature | Refused; there is no flag to skip the check. |
+| The install script's download doesn't match the release's signed `SHA256SUMS`, or `SHA256SUMS` isn't signed by Cantainer's key | Refused, nothing installed. Without `gpg` the signature isn't checked, and the script says so (`--require-signature` refuses instead). |
 | A registry can that isn't approved, without a terminal | Refused (exit 125), saying to run `cant approve`. |
 | A host allow list where user namespaces don't work | `cant run`: limited to the list's ports, with a warning on every run. `canx`: refused unless `--allow-ports-only`. |
 | Read-only package trees where user namespaces don't work | They stay writable, with a warning. |

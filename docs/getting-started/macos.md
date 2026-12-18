@@ -17,12 +17,16 @@ is closed to it as well. Intel Macs aren't supported.
 Pick one:
 
 ```sh
+curl -fsSL https://cantainer.github.io/packages/install.sh | sh   # nothing else needed (0.0.47+)
 brew install cantainer/tap/cantainer          # Homebrew (cant 0.0.46 and later)
 npx -y -p @cantainer/canx cant install        # npm: cant and canx in ~/.local/bin
 uvx --from canx cant install                  # PyPI (pip, pipx and uv work too)
 ```
 
-Each puts `cant` and `canx` on your `PATH`; [Install](install.md) has the details of each.
+Each puts `cant` and `canx` on your `PATH`; [Install](install.md) has the details of each. The
+[install script](install.md#install-script) needs no Homebrew, Node or Python; it checks the
+download against the release's `SHA256SUMS`, and the signature too when `gpg` is installed
+(`brew install gnupg`). A download with `curl` isn't quarantined, so the binary starts.
 
 - **Homebrew 7** trusts a formula from a tap you name in full. Run
   `brew trust --formula cantainer/tap/cantainer` once if you want a plain `brew upgrade` to

@@ -25,6 +25,13 @@ description: >-
     npm, PyPI or the binary ([Cantainer on a Mac](getting-started/macos.md)).
     Windows: use WSL 2.
 
+**Is `curl … | sh` safe?**
+:   The [install script](getting-started/install.md#install-script) is short POSIX `sh` you can
+    read before running it. It installs only a release binary that matches the release's
+    `SHA256SUMS`, checks that file's signature by Cantainer's key when `gpg` is installed (and
+    says so when it isn't), and needs no root. Each release carries a signed copy of the script.
+    If you'd rather not, every other channel installs the same binary.
+
 **Can it run existing programs?**
 :   Yes, unmodified native binaries. `cant run` uses the programs already installed, and a can
     carries the same binaries with their libraries. Nothing is recompiled.

@@ -69,6 +69,7 @@ or later on Apple silicon. The package is
 
 | You use | Install with |
 |---|---|
+| any Linux, or a Mac with Apple silicon | `curl -fsSL https://cantainer.github.io/packages/install.sh \| sh` (0.0.47 and later; checks the signed checksums; [read it first](https://cantainer.github.io/cantainer/latest/getting-started/install/#install-script)) |
 | Debian, Ubuntu | `sudo apt-get install cantainer` after [adding the APT repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#debian-and-ubuntu-apt) |
 | Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#fedora-rhel-opensuse-rpm) |
 | Homebrew (Linux, WSL; macOS on Apple silicon from 0.0.46) | `brew install cantainer/tap/cantainer` |

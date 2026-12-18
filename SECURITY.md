@@ -17,6 +17,12 @@ kernel's Landlock, seccomp and namespaces, and `cant` itself), how it fails, sig
 approval for cans, and the known limitations are in the documentation:
 [docs/security/index.md](docs/security/index.md).
 
+Releases are signed: `SHA256SUMS`, the `.rpm` packages and the APT and RPM repositories by
+Cantainer's package key; the container image keylessly with Sigstore; crates, npm and PyPI
+packages are published through trusted publishing (npm with provenance, PyPI with
+attestations). The install script (`curl … | sh`) checks the download against `SHA256SUMS`,
+and that file's signature when `gpg` is installed.
+
 In short: a cant can reach only the files its manifest and your command line grant, can't reach
 credentials such as `~/.ssh` unless you `--grant` them, has no network unless its manifest asks
 for it, and can't gain rights by running other programs. The kernel enforces this. Cantainer

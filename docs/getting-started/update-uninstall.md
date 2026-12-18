@@ -10,6 +10,7 @@ Update `cant` the way you installed it:
 
 | Installed with | Update with |
 |---|---|
+| the install script | run it again: `curl -fsSL https://cantainer.github.io/packages/install.sh \| sh` |
 | APT | `sudo apt-get update && sudo apt-get install --only-upgrade cantainer` |
 | DNF | `sudo dnf upgrade cantainer` |
 | Homebrew | `brew upgrade cantainer` |
@@ -34,7 +35,8 @@ it records changes, and the changelog says so.
 
 Remove the program the way you installed it (`sudo apt-get remove cantainer`,
 `sudo dnf remove cantainer`, `brew uninstall cantainer`, `cargo uninstall cantainer`), or delete
-`~/.local/bin/cant` and `~/.local/bin/canx` after `cant install`.
+`~/.local/bin/cant` and `~/.local/bin/canx` after the install script or `cant install` (or the
+`--dir` you gave it; `sudo rm /usr/local/bin/cant /usr/local/bin/canx` after `--system`).
 
 `cant` keeps its data in your home directory, and removing the program leaves it there:
 

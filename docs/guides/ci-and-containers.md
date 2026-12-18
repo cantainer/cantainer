@@ -75,6 +75,15 @@ COPY --from=ghcr.io/cantainer/cant:0.0.27 /usr/bin/cant /usr/bin/cant
 RUN ln -s cant /usr/bin/canx
 ```
 
+Or install the release with the [install script](../getting-started/install.md#install-script)
+(it needs `curl` or `wget`, and checks the signature too when `gpg` is in the image):
+
+```dockerfile
+RUN curl -fsSL https://cantainer.github.io/packages/install.sh | sh -s -- --dir /usr/local/bin
+```
+
+In GitHub Actions, [`cantainer/setup-cant`](#github-actions) stays the simpler way.
+
 Landlock and seccomp work inside a container without extra privileges: `cant` restricts the
 process it starts, within whatever the container already allows. Host allow lists need a user
 and network namespace, which Docker's default seccomp profile refuses. Run the container with
