@@ -1299,8 +1299,17 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   "Compiled Seatbelt profiles are cached".
 - [ ] 12.10 (#143) **`cant lint` on macOS** from Seatbelt's own reports (`with report`, the refusal log),
   in place of ptrace.
-- [ ] 12.11 (#144) **Docs and security:** install and usage on macOS, SECURITY.md's macOS guarantees and
+- [x] 12.11 (#144) **Docs and security:** install and usage on macOS, SECURITY.md's macOS guarantees and
   limits (nested cants keep the parent's profile; unsupported Apple API), CLAUDE.md's constraints.
+  **Done 2026-12-18** (plan approved 2026-12-18; decisions: Homebrew reaches the tap with 0.0.46;
+  site title stays about Linux; comparisons change only Cantainer's facts): "Cantainer on a Mac"
+  (docs/getting-started/macos.md, every command checked on a Mac), SECURITY.md and the security
+  page's trust and foreign-sandbox notes, README, index, FAQ, requirements, install, MCP,
+  development, CI guide, releases and six comparison pages corrected; `packaging/homebrew.sh`
+  writes the darwin formula (arm64, macOS 14+; `brew audit --strict` clean), tested by
+  `packaging/homebrew-test.sh` (text in ci.yml, a local-tap install in macos.yml). Found on the
+  way: Homebrew 7 trusts a third-party formula only when named in full on install/upgrade, so
+  the docs give `brew trust --formula cantainer/tap/cantainer` for plain `brew upgrade`.
 - [ ] 12.12 (no issue yet) **Watched cants on macOS:** the supervisor, sessions and `cant
   diff/revert/keep/log` for cants that write the project directory (`git`, `cargo`,
   `agent-sh`); 12.4 refuses them on macOS. Mostly portable code (`session.rs`, `watch.rs`);

@@ -32,7 +32,7 @@ Desktop 4.102.0 docs ([methodology](methodology.md)).*
 | Distribution | OCI images in layers, Docker Hub and any registry | cans: OCI artifacts, one blob per file, any registry |
 | Signing | Docker Content Trust [is being retired](https://docs.docker.com/engine/security/trust/) | Sigstore bundles verified on every pull, against a trust policy |
 | Permissions travel with it | no: the person running `docker run` chooses flags | yes: the manifest, approved on first run |
-| Platforms | Linux; macOS and Windows through a VM (Docker Desktop) | Linux ≥ 6.2 |
+| Platforms | Linux; macOS and Windows through a VM (Docker Desktop) | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental), natively |
 | Startup, measured here | 150 ms (`sudo docker run --rm alpine cat …`) | 1.5 ms (`cant run cat …`) |
 
 ## Architecture
@@ -134,7 +134,7 @@ profile for Docker that allows what `cant` needs
 - Docker's root daemon is a privileged service; rootless mode needs `newuidmap`, `newgidmap`
   and subordinate IDs. Docker on macOS runs in a VM.
 - Cantainer has no resource limits, can't hide paths, depends on the kernel's Landlock ABI, and
-  runs only on Linux. It is experimental.
+  runs on Linux and macOS on Apple silicon, not Windows. It is experimental.
 
 ## When to choose which
 

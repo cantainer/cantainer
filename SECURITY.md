@@ -21,3 +21,10 @@ In short: a cant can reach only the files its manifest and your command line gra
 credentials such as `~/.ssh` unless you `--grant` them, has no network unless its manifest asks
 for it, and can't gain rights by running other programs. The kernel enforces this. Cantainer
 trusts the kernel, the manifests you install, and you at launch; a kernel exploit escapes it.
+
+On macOS (14 or later on Apple silicon; experimental) macOS's own sandbox, Seatbelt, enforces the
+same rights, deny by default and macOS services included. There Cantainer also trusts Apple's
+sandbox interface, which Apple deprecated without a replacement and doesn't document. A cant run
+by a cant keeps the outer cant's sandbox, since macOS can't narrow it further. A host allow
+list's proxy listens on this machine's loopback while the cant runs. Details:
+[docs/security/index.md, macOS](docs/security/index.md#macos-experimental).

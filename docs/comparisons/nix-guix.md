@@ -31,7 +31,7 @@ not run ([methodology](methodology.md)).*
 | Run-time confinement | none documented for `nix run` | `guix shell --container`: only the current directory and a dummy home, no network unless `-N` | Landlock + seccomp, per the manifest |
 | Permissions | none | per invocation: `--expose`, `--share`, `--network` | the manifest, shipped with the program |
 | Package set | Nixpkgs, "more than 140,000" packages | Guix's channel | what you build as cans |
-| Platforms | Linux and macOS ([supported platforms](https://nix.dev/manual/nix/2.25/installation/supported-platforms)) | not reviewed | Linux ≥ 6.2 |
+| Platforms | Linux and macOS ([supported platforms](https://nix.dev/manual/nix/2.25/installation/supported-platforms)) | not reviewed | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 
 ## Side by side
 
@@ -91,8 +91,8 @@ are the goal of all three. Guix's `--container` and Cantainer both confine at ru
 
 - Nix: `nix run` and flakes are experimental features; no run-time confinement.
 - Guix: its containers need user namespaces; not run for these pages.
-- Cantainer: far smaller package set (the published recipes are MCP servers); Linux only;
-  experimental.
+- Cantainer: far smaller package set (the published recipes are MCP servers); Linux and
+  macOS on Apple silicon; experimental.
 
 ## When to choose which
 

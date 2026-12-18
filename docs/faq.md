@@ -21,7 +21,8 @@ description: >-
 
 **Does it work on macOS or Windows?**
 :   macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
-    `cant run` works, with host allow lists and cans ([Requirements](getting-started/requirements.md#macos-experimental)).
+    cants, host allow lists and the public cans work; install with Homebrew (0.0.46 and later),
+    npm, PyPI or the binary ([Cantainer on a Mac](getting-started/macos.md)).
     Windows: use WSL 2.
 
 **Can it run existing programs?**

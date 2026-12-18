@@ -109,7 +109,8 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 - **Updates.** npx and uvx pick up new versions unless pinned. A can's tag is pinned to a digest;
   an update that asks for new rights, comes from another signer or is older is refused or asked
   about again.
-- **Portability.** npx and uvx work on macOS, Windows and Linux; Cantainer is Linux only.
+- **Portability.** npx and uvx work on macOS, Windows and Linux; Cantainer on Linux
+  and, experimentally, macOS on Apple silicon (the public cans have macOS builds), not Windows.
 - **Speed.** A can starts without resolving packages; `cant run` adds about a millisecond
   ([methodology](methodology.md#startup)).
 

@@ -94,8 +94,9 @@ Podman and other runtimes that use Docker's default seccomp profile need the sam
 
 ## Dev containers and VMs
 
-On macOS and Windows, run `cant` in a Linux VM, a dev container, or WSL 2 with a kernel of 6.2 or
-later. The repository's
+On Windows, run `cant` in WSL 2 with a kernel of 6.2 or later, a dev container, or a Linux VM.
+On a Mac with Apple silicon `cant` runs natively ([Cantainer on a Mac](../getting-started/macos.md));
+`cantainer/setup-cant` installs it on `macos-15` and later runners. An Intel Mac needs a VM. The repository's
 [`.devcontainer/`](https://github.com/cantainer/cantainer/tree/main/.devcontainer) and
 [`dev/lima.yaml`](https://github.com/cantainer/cantainer/blob/main/dev/lima.yaml) are working
 configurations.

@@ -26,7 +26,7 @@ documentation read ([methodology](methodology.md)).*
 | Status | "Beta Research Preview" | experimental |
 | Confines | a command and its children, with one settings file | each program, with its own manifest |
 | Linux mechanism | bubblewrap, network namespace removed; host-side HTTP and SOCKS5 proxies | Landlock and seccomp; a namespace and proxy for host allow lists |
-| macOS, Windows | macOS: `sandbox-exec`; Windows: alpha | no |
+| macOS, Windows | macOS: `sandbox-exec`; Windows: alpha | macOS 14+ on Apple silicon, experimental (Seatbelt, applied in-process); Windows: no |
 | Reads | allowed, except `filesystem.denyRead` | only the manifest's paths and the files named |
 | Writes | only `filesystem.allowWrite`, minus `denyWrite` | only the manifest's `fs.rw` and files granted `rw` |
 | Network | `network.allowedDomains` (wildcards, ports), `deniedDomains` checked first; deny by default; resolved addresses checked against private ranges | off, on, or a host allow list; a manifest's hosts never reach private addresses, link-local never |
@@ -85,7 +85,8 @@ or `canx NAME` ([MCP servers in a can](../mcp/index.md)).
   needs, `curl` gets too. Cantainer gives each tool its own, and attenuates down the chain.
 - **Defaults.** srt allows reads by default and lists what to deny; Cantainer denies by default
   and lists what to allow.
-- **Platforms.** srt and Claude Code work on macOS; Cantainer is Linux only.
+- **Platforms.** srt and Claude Code work on macOS; Cantainer runs on Linux and, experimentally,
+  on macOS on Apple silicon, where cants that write the project directory aren't supported yet.
 - **Packaging.** Agent sandboxes confine what is installed; Cantainer also ships tools as signed
   cans with their rights.
 

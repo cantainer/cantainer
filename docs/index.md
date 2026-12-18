@@ -61,7 +61,8 @@ OCI artifact, so a tool or an MCP server arrives with its permissions attached.
 ## Status
 
 Cantainer is **experimental** and has not had a security audit. It runs on Linux 6.2 or later,
-x86_64 and aarch64. The official cans at `ghcr.io/cantainer` are public and signed; their
+x86_64 and aarch64, and experimentally on macOS 14 or later on Apple silicon
+([Cantainer on a Mac](getting-started/macos.md)). The official cans at `ghcr.io/cantainer` are public and signed; their
 recipes are in [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the
 identical can from one. Read the [security page](security/index.md) before relying on it.
 

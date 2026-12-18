@@ -1,12 +1,13 @@
 ---
 description: >-
-  Install Cantainer on Linux with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary, plus AppArmor setup on Ubuntu.
+  Install Cantainer with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and (experimentally) Apple silicon Macs.
 ---
 
 # Installing Cantainer
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64, and,
-experimentally, on **macOS 14 or later on Apple silicon** (npm, PyPI, the binary). The
+experimentally, on **macOS 14 or later on Apple silicon** (Homebrew from 0.0.46, npm, PyPI, the
+binary; [Cantainer on a Mac](macos.md)). The
 package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
 binary under another name for running published cans ([canx](../canx.md)).
 
@@ -62,7 +63,8 @@ openSUSE: `sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantaine
 
 ## Homebrew
 
-On Linux (including WSL), with [Homebrew](https://brew.sh):
+On Linux (including WSL), and on macOS 14 or later on Apple silicon (`cant` 0.0.46 and later),
+with [Homebrew](https://brew.sh):
 
 ```sh
 brew install cantainer/tap/cantainer    # install (adds the cantainer/tap tap)
@@ -70,9 +72,13 @@ brew upgrade cantainer                  # update
 brew uninstall cantainer                # remove
 ```
 
-**macOS:** the formula is Linux-only for now, and `brew install` refuses on a Mac. On a Mac
-with Apple silicon, install with [npm](#npm), [PyPI](#pypi) or the [binary](#static-binary)
-(experimental, `cant` 0.0.45 and later).
+Homebrew 7 trusts a formula you name in full on `brew install`; to have a plain `brew upgrade`
+update it too, trust it once: `brew trust --formula cantainer/tap/cantainer`.
+
+**macOS** (experimental): the formula installs the release's Apple silicon binary; on an Intel
+Mac or macOS 13 Homebrew refuses it. Before 0.0.46 the formula was Linux-only: install 0.0.45
+with [npm](#npm), [PyPI](#pypi) or the [binary](#static-binary).
+[Cantainer on a Mac](macos.md) goes on from the install.
 
 ## npm
 

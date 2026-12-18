@@ -15,6 +15,17 @@ Security-relevant changes are listed under **Security**.
   of 13.5 ms on an Apple silicon Mac. `--explain` says whether the profile is cached;
   `CANT_PROFILE_CACHE=0` turns the cache off; `cant gc` removes the entries of other macOS
   versions and those unused for 30 days (`--now`: all).
+- Homebrew on macOS: `brew install cantainer/tap/cantainer` installs the Apple silicon binary
+  (macOS 14 or later); Intel Macs and macOS 13 get Homebrew's refusal.
+- Documentation: [Cantainer on a Mac](https://cantainer.github.io/cantainer/latest/getting-started/macos/)
+  (install, a first cant, MCP servers, what differs, troubleshooting); SECURITY.md and the
+  security page say what Cantainer trusts on macOS; pages that still said "Linux only" or "use a
+  Linux VM" are corrected.
+
+### Changed
+
+- On a system other than Linux and macOS, the commands that need cans say they work "on Linux
+  and macOS only".
 
 ### Security
 

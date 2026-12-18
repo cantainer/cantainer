@@ -68,7 +68,7 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 |---|---|
 | Debian, Ubuntu | `sudo apt-get install cantainer` after [adding the APT repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#debian-and-ubuntu-apt) |
 | Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#fedora-rhel-opensuse-rpm) |
-| Homebrew (Linux, WSL) | `brew install cantainer/tap/cantainer` |
+| Homebrew (Linux, WSL; macOS on Apple silicon from 0.0.46) | `brew install cantainer/tap/cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` |
 | npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](https://cantainer.github.io/cantainer/latest/getting-started/install/#npm)) |
 | PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](https://cantainer.github.io/cantainer/latest/getting-started/install/#pypi)) |
@@ -77,7 +77,9 @@ Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The packa
 | anything else | a signed [static binary](https://cantainer.github.io/cantainer/latest/getting-started/install/#static-binary) |
 
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.
-On macOS, use a Linux VM. Details: [Install](https://cantainer.github.io/cantainer/latest/getting-started/install/).
+On macOS 14 or later with Apple silicon, `cant` runs natively, experimentally (npm, PyPI, the
+binary, or Homebrew from 0.0.46): [Cantainer on a Mac](https://cantainer.github.io/cantainer/latest/getting-started/macos/).
+Details: [Install](https://cantainer.github.io/cantainer/latest/getting-started/install/).
 
 ## MCP servers in a can
 

@@ -100,7 +100,7 @@ command, at the cost of an image and container startup.
 
 - Rootless Podman needs subordinate IDs configured (the test machine needed `usermod
   --add-subuids` before an image would unpack) and cgroups v2 for resource limits.
-- Cantainer: no resource limits, Linux only, experimental.
+- Cantainer: no resource limits, Linux and macOS on Apple silicon only, experimental.
 
 ## When to choose which
 

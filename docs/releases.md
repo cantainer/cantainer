@@ -30,7 +30,8 @@ What's planned, in rough order. None of it is available yet.
 - **Package-manager install scripts as cants** (npm, pip): the code a package runs at install,
   confined.
 - **A stable Canfile format** (`canfile_version = 1`).
-- **macOS**, researched separately.
+- **macOS**: shipped experimentally in 0.0.45 ([Cantainer on a Mac](getting-started/macos.md));
+  next there: cants that write the project directory, and `cant lint`.
 
 ## The long-term vision
 

@@ -28,9 +28,12 @@ cargo clippy --all-targets -- -D warnings
 dev/check.sh                      # lints for every target CI checks (x86_64, aarch64, riscv64)
 ```
 
-Cantainer is Rust (edition 2024, stable). It compiles on macOS for editing, but runs and is
-tested on Linux only; the repository has a dev container and a Lima VM configuration with a
-recent kernel. New code comes with tests, measured with `cargo llvm-cov` on Linux.
+Cantainer is Rust (edition 2024, stable). On Linux, `cargo test` runs the Landlock and seccomp
+tests. On a Mac with Apple silicon it runs the Seatbelt tests natively (`sandbox_macos`; the
+registry tests need `dev/registry.sh install && dev/registry.sh start`, which runs zot); the Linux
+targets are checked there with `dev/check.sh` in a VM or the dev container (the repository has
+a Lima configuration and `.devcontainer/`). New code comes with tests, measured with
+`cargo llvm-cov`.
 
 ## Repository layout
 

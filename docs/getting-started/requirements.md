@@ -6,7 +6,8 @@ description: >-
 
 # Requirements
 
-Cantainer runs on Linux, and (experimental, from source for now) on macOS with Apple silicon.
+Cantainer runs on Linux, and experimentally on macOS 14 or later with Apple silicon
+([Cantainer on a Mac](macos.md)).
 It needs no root, no daemon and no container runtime.
 
 | | Required | Notes |
@@ -15,7 +16,7 @@ It needs no root, no daemon and no container runtime.
 | **Network rules** | Linux 6.7 or later (Landlock ABI 4) | Below it, seccomp blocks the network for cants without network access, and port limits aren't available. |
 | **Architecture** | x86_64 or aarch64 | Release binaries and packages are built for both. riscv64 builds from source; other architectures are unsupported. |
 | **Host allow lists** | unprivileged user and network namespaces | Needed to limit a cant to named hosts. On Ubuntu 24.04 and later this needs Cantainer's `.deb` or `cant setup apparmor`; in Docker, a seccomp profile. See [Install](install.md#network-allow-lists-apparmor-and-docker). |
-| **macOS** | 14 or later, Apple silicon | Experimental, and only `cant run` of installed programs so far: see [macOS](#macos-experimental). Intel Macs aren't supported. |
+| **macOS** | 14 or later, Apple silicon | Experimental (`cant` 0.0.45 and later): see [macOS](#macos-experimental) and [Cantainer on a Mac](macos.md). Intel Macs aren't supported. |
 | **Windows** | not supported | Use WSL 2 with a recent kernel. |
 
 Newer kernels add protections that `cant` uses automatically: signal and abstract-socket scoping
@@ -26,8 +27,8 @@ from Landlock ABI 6 (Linux 6.12), and pathname Unix socket rules from ABI 9. The
 
 On macOS, `cant` enforces a cant's label with macOS's own sandbox (Seatbelt): it generates a
 profile from the same rights Landlock gets on Linux, applies it to itself, and then starts the
-program. No VM, no daemon. Build `cant` from source on a Mac with Apple silicon and macOS 14 or
-later; packages follow.
+program. No VM, no daemon. Install it with Homebrew (0.0.46 and later), npm, PyPI or the release
+binary: [Cantainer on a Mac](macos.md).
 
 What works so far:
 
@@ -41,7 +42,8 @@ What works so far:
   programs can't be packed, see below), `cant push` and `cant pull` with signatures checked
   against your trust policy, approval on the terminal, `cant run REF`, `canx`, `cant inspect`,
   `cant scan`, `cant rm` and `cant gc`. A can holds a build for each system: darwin builds are
-  made by `cant build --platform darwin/arm64` on Linux, and public cans that have none yet say
+  made by `cant build --platform darwin/arm64` on Linux. Every public can in
+  `ghcr.io/cantainer` has one, signed and with its scan reports; a can built for Linux only says
   "has no build for darwin/arm64" on a Mac;
 - `cant check`.
 

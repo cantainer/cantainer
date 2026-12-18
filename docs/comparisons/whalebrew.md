@@ -23,7 +23,7 @@ not run ([methodology](methodology.md)).*
 |---|---|---|
 | A command is | a file in `/usr/local/bin` describing a `docker run` | a cant: a manifest, run by `cant` |
 | Runs in | a Docker container | the host, under Landlock and seccomp |
-| Needs | Docker (Docker Desktop on macOS) | Linux ≥ 6.2 |
+| Needs | Docker (Docker Desktop on macOS) | Linux ≥ 6.2, or macOS 14+ on Apple silicon (experimental) |
 | Files | the current directory, mounted read-write at `/workdir`, plus label volumes | files named on the command line, plus the manifest's paths |
 | Declared in | image labels: `io.whalebrew.config.volumes`, `…ports`, `…networks`, `…environment`, `…working_dir` | the can's manifest |
 | Packages from | Docker Hub (or a configured registry) | any OCI registry |

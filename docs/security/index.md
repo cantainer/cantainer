@@ -62,6 +62,10 @@ download you don't fully trust) from:
 
 - **The kernel.** Landlock and seccomp are only as strong as the kernel that enforces them. A
   kernel exploit escapes the sandbox.
+- **On macOS, Apple's sandbox.** The kernel's Sandbox extension enforces the profile, and
+  libsandbox compiles it. Neither is documented, and Apple deprecated the interface `cant` calls.
+  A compiled profile `cant` cached earlier is applied only as described under
+  [macOS](#macos-experimental).
 - **The manifest.** A manifest that grants `network = true` and `fs.rw = ["~/src"]` is honoured.
   Read manifests before you install them. Protected paths are the exception: no manifest can
   reach them, wherever the XDG variables put them.
@@ -178,6 +182,9 @@ macOS services included. Its limits, beyond those listed below:
 - **Cans:** a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).
+- **Inside another sandbox, `cant` refuses.** A process already in a macOS sandbox (an agent's
+  sandbox mode, `sandbox-exec`, `brew test`) can't get a cant's sandbox on top of it, so `cant`
+  refuses rather than run the program in that other sandbox alone.
 - **Not yet on macOS:** cants that write the project directory, and `cant lint`. Each is
   refused, never run without enforcement.
 

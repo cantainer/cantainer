@@ -110,6 +110,7 @@ nav:
   - Getting started:
       - Requirements: getting-started/requirements.md
       - Install: getting-started/install.md
+      - On a Mac: getting-started/macos.md
       - Your first cant: getting-started/first-cant.md
       - Your first can: getting-started/first-can.md
       - Updating and uninstalling: getting-started/update-uninstall.md

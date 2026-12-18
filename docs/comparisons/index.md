@@ -111,7 +111,7 @@ tool, on one machine, measured for these pages; plain `cat` took 0.67 ms
 | Sigstore verification, trust policy, first-run approval, `--approve-if-within` | Shell integration, cached sandboxes, Docker/Kubernetes integration ([vision](https://github.com/cantainer/cantainer/blob/main/design/VISION.md)) |
 | `canx`; installs through APT, RPM, Homebrew, cargo, npm, PyPI, a container image | |
 
-Cantainer runs on Linux only. On macOS, use a Linux VM.
+Cantainer runs on Linux, and experimentally on macOS 14 or later on Apple silicon, natively ([Cantainer on a Mac](../getting-started/macos.md)). Windows needs WSL 2.
 
 ## Short answers
 

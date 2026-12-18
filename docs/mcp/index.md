@@ -137,7 +137,8 @@ in a terminal.
 
 ## Limits
 
-- Linux only. A macOS or Windows client can't start a can locally.
+- Linux, and experimentally macOS 14 or later on Apple silicon, where the public cans have
+  their own build ([Cantainer on a Mac](../getting-started/macos.md)). Not Windows.
 - Remote (HTTP) MCP servers aren't affected: they run elsewhere. `mcp-remote`, as a can, is the
   local bridge to one, with only its own token cache.
 - A server is confined, not made trustworthy: what it does with the rights it has (your token,
