@@ -2389,7 +2389,8 @@ shell and <code>curl</code> or <code>wget</code> (<code>cant</code> 0.0.47 and l
 <p>It downloads the release's binary for this machine from GitHub, checks it, and runs that
 binary's own <code>cant install</code>: <code>cant</code> and <code>canx</code> go into <code>~/.local/bin</code> (it says if that isn't on
 your <code>PATH</code>), and then <code>cant check</code> says what this machine enforces. It needs no root and never
-runs <code>sudo</code> unless you ask for <code>--system</code>.</p>
+runs <code>sudo</code> unless you ask for <code>--system</code>. Run as root (in a container, a Dockerfile's <code>RUN</code>), it
+installs for every user, into <code>/usr/local/bin</code> or the <code>--dir</code> you give, as <code>--system</code> does.</p>
 <p><strong>What it checks:</strong></p>
 <ul>
 <li>the download against the release's <code>SHA256SUMS</code>, always;</li>

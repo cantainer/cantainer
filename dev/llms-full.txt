@@ -225,7 +225,8 @@ curl -fsSL https://cantainer.github.io/packages/install.sh | sh
 It downloads the release's binary for this machine from GitHub, checks it, and runs that
 binary's own `cant install`: `cant` and `canx` go into `~/.local/bin` (it says if that isn't on
 your `PATH`), and then `cant check` says what this machine enforces. It needs no root and never
-runs `sudo` unless you ask for `--system`.
+runs `sudo` unless you ask for `--system`. Run as root (in a container, a Dockerfile's `RUN`), it
+installs for every user, into `/usr/local/bin` or the `--dir` you give, as `--system` does.
 
 **What it checks:**
 
