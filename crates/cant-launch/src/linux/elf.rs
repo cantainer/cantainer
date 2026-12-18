@@ -1222,13 +1222,19 @@ mod tests {
     }
 
     #[test]
-    fn the_host_triplet_is_the_one_its_own_elf_machine_has() {
-        let machine = match std::env::consts::ARCH {
-            "x86_64" => 62,
-            "aarch64" => 183,
-            "riscv64" => 243,
-            _ => return,
-        };
-        assert_eq!(HOST_TRIPLET, triplet(machine));
+    fn each_elf_machine_has_its_triplet_and_the_host_its_own() {
+        for (machine, want, arch) in [
+            (62, "x86_64-linux-gnu", "x86_64"),
+            (183, "aarch64-linux-gnu", "aarch64"),
+            (243, "riscv64-linux-gnu", "riscv64"),
+        ] {
+            assert_eq!(triplet(machine), want);
+            assert_eq!(
+                HOST_TRIPLET == want,
+                std::env::consts::ARCH == arch,
+                "{arch}"
+            );
+        }
+        assert_eq!(triplet(40), "unknown", "32-bit Arm isn't supported");
     }
 }

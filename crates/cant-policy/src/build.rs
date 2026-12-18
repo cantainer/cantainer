@@ -214,6 +214,10 @@ pub enum PolicyError {
 /// The symlinks `path` goes through as written, each at its real location (its directory
 /// resolved), following chains of links one at a time. A link's own path is never a directory,
 /// so a grant on it covers the link alone.
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "macOS only; tested everywhere")
+)]
 fn links_on(path: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut cur = PathBuf::new();
@@ -378,16 +382,15 @@ impl Builder<'_> {
             Ok(canonical) => {
                 // Seatbelt checks every symlink a path goes through (Homebrew's
                 // /opt/homebrew/opt/NAME), Landlock none: on macOS the links are readable too.
-                if cfg!(target_os = "macos") {
-                    for link in links_on(&path) {
-                        self.policy.add(Grant {
-                            path: link,
-                            access: Access::R,
-                            origin: origin.clone(),
-                            create: false,
-                            dir: false,
-                        });
-                    }
+                #[cfg(target_os = "macos")]
+                for link in links_on(&path) {
+                    self.policy.add(Grant {
+                        path: link,
+                        access: Access::R,
+                        origin: origin.clone(),
+                        create: false,
+                        dir: false,
+                    });
                 }
                 self.grant(canonical, access, origin, false)
             }

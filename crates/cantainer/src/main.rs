@@ -2297,35 +2297,9 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
     let report = gc::collect(&data, &opts)
         .map_err(|e| Failure::new(format!("cant gc removed nothing: {e}")))?;
     let verb = if dry_run { "would remove" } else { "removed" };
-    // macOS: compiled profiles of other macOS builds, or unused for 30 days (`--now`: all).
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let profiles = {
-        use cant_launch::darwin::cache;
-        let max_age = if now {
-            std::time::Duration::ZERO
-        } else {
-            cache::MAX_UNUSED
-        };
-        cache::collect(
-            &data.join(PROFILES_DIR),
-            cache::Key::build_here().as_deref(),
-            std::time::SystemTime::now(),
-            max_age,
-            dry_run,
-        )
-        .map_err(|e| Failure::new(format!("cant gc: compiled profiles: {e}")))?
-    };
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    let profiles = (0usize, 0u64);
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let profiles = (profiles.entries, profiles.bytes);
-    if profiles.0 > 0 {
-        outln!(
-            out,
-            "cant gc: {verb} {} compiled profile(s): {}",
-            profiles.0,
-            progress::size(profiles.1)
-        );
+    let profiles = gc_profiles(&data, now, dry_run, verb)?;
+    if let Some(line) = &profiles {
+        outln!(out, "{line}");
     }
     for c in &report.cans {
         let short = &c.digest.hex()[..12];
@@ -2338,7 +2312,7 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
         outln!(out, "{verb} {}", display_path(l, &home));
     }
     if report.cans.is_empty() && report.leftovers.is_empty() && report.objects == 0 {
-        if profiles.0 == 0 {
+        if profiles.is_none() {
             outln!(out, "cant gc: nothing to remove");
         }
     } else {
@@ -2353,6 +2327,49 @@ fn gc_command(dry_run: bool, now: bool, out: &mut String) -> Result<ExitCode, Fa
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// macOS: removes compiled profiles of other macOS builds, or unused for 30 days (`--now`:
+/// all); the line saying so, if any were.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn gc_profiles(
+    data: &Path,
+    now: bool,
+    dry_run: bool,
+    verb: &str,
+) -> Result<Option<String>, Failure> {
+    use cant_launch::darwin::cache;
+    let max_age = if now {
+        std::time::Duration::ZERO
+    } else {
+        cache::MAX_UNUSED
+    };
+    let r = cache::collect(
+        &data.join(PROFILES_DIR),
+        cache::Key::build_here().as_deref(),
+        std::time::SystemTime::now(),
+        max_age,
+        dry_run,
+    )
+    .map_err(|e| Failure::new(format!("cant gc: compiled profiles: {e}")))?;
+    Ok((r.entries > 0).then(|| {
+        format!(
+            "cant gc: {verb} {} compiled profile(s): {}",
+            r.entries,
+            progress::size(r.bytes)
+        )
+    }))
+}
+
+/// Elsewhere there are no compiled profiles.
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+fn gc_profiles(
+    _data: &Path,
+    _now: bool,
+    _dry_run: bool,
+    _verb: &str,
+) -> Result<Option<String>, Failure> {
+    Ok(None)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]

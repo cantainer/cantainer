@@ -395,6 +395,10 @@ fn bundle_files(
 
 /// Whether `path` (canonical) is on macOS's sealed system volume, where every program is
 /// Apple's own: `/System`, `/bin`, `/sbin` and `/usr` but `/usr/local`.
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "macOS only; tested everywhere")
+)]
 fn part_of_macos(path: &Path) -> bool {
     ["/System", "/bin", "/sbin", "/usr"]
         .iter()
@@ -406,7 +410,8 @@ fn part_of_macos(path: &Path) -> bool {
 /// cache), as the kernel is on Linux, so there is nothing to bundle and no loader. It must be a
 /// Mach-O file that runs on Apple silicon ([`macho::check_file`]).
 fn darwin_closure(program: &Path) -> Result<(), Error> {
-    if cfg!(target_os = "macos") && part_of_macos(program) {
+    #[cfg(target_os = "macos")]
+    if part_of_macos(program) {
         return Err(Error::Invalid(vec![format!(
             "{} is part of macOS, which runs its own programs only from where they're \
              installed (launch constraints): a can of it would be killed at start. Pack a \
