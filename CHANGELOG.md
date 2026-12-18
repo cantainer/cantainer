@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.47] - 2026-12-18
+
 ### Added
 
 - An install script for any Linux (x86_64, aarch64) and Macs with Apple silicon:
@@ -1009,7 +1011,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.46...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.47...HEAD
+[0.0.47]: https://github.com/cantainer/cantainer/compare/v0.0.46...v0.0.47
 [0.0.46]: https://github.com/cantainer/cantainer/compare/v0.0.45...v0.0.46
 [0.0.45]: https://github.com/cantainer/cantainer/compare/v0.0.44...v0.0.45
 [0.0.44]: https://github.com/cantainer/cantainer/compare/v0.0.43...v0.0.44
