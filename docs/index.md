@@ -11,7 +11,8 @@ description: >-
 Cantainer is an open-source Linux runtime that runs each executable with least privilege. A
 program runs as a *cant*: it can touch only what its manifest declares and the files you name on
 its command line, and the kernel enforces this with Landlock and seccomp. Cants run like ordinary
-commands, with about a millisecond of extra startup, and need no root and no daemon.
+commands, with about a millisecond of extra startup on Linux (a few on a Mac), and need no root
+and no daemon.
 
 ```console
 $ cant run cat ~/.ssh/id_rsa

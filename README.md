@@ -8,6 +8,7 @@
 [![Downloads](https://img.shields.io/crates/d/cantainer.svg)](https://crates.io/crates/cantainer)
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/cantainer.svg)](#license)
 [![Linux ≥ 6.2](https://img.shields.io/badge/linux-%E2%89%A5%206.2-blue)](#install)
+[![macOS 14+ on Apple silicon (experimental)](https://img.shields.io/badge/macOS-14%2B%20Apple%20silicon-blue)](https://cantainer.github.io/cantainer/latest/getting-started/macos/)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 [![Docs](https://img.shields.io/badge/docs-cantainer.github.io-a3e635)](https://cantainer.github.io/cantainer/)
 [![Listed on Best MCP](https://bestmcp.it/badge/listed.svg)](https://bestmcp.it/security/cantainer/)
@@ -16,9 +17,10 @@
 **By default, you can't.**
 
 Cantainer runs every executable as a lightweight capsule called a *cant*. A cant can touch only
-what its manifest declares and the files you name on its command line. The kernel enforces this
-with Landlock and seccomp. Cants run like ordinary commands, with about a millisecond of extra
-startup, and need no root.
+what its manifest declares and the files you name on its command line. The kernel enforces this:
+Landlock and seccomp on Linux, and macOS's own sandbox (Seatbelt) on Macs with Apple silicon
+(experimental). Cants run like ordinary commands, with about a millisecond of extra
+startup on Linux (a few on a Mac), and need no root.
 
 There is no cantainerd. No daemon. You cant.
 
@@ -48,7 +50,7 @@ $ cant run vim notes.txt       # vim works normally, but can write only notes.tx
 
 ## Why
 
-On a normal Linux system every program you run can read your SSH keys, talk to the network and
+On a normal Linux or macOS system every program you run can read your SSH keys, talk to the network and
 start any other program. That matters more now that AI agents run tools on our behalf. Cantainer
 makes the **executable** the unit of isolation:
 
@@ -61,7 +63,8 @@ makes the **executable** the unit of isolation:
 
 ## Install
 
-Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64. The package is
+Linux ≥ 6.2 (≥ 6.7 for Landlock network rules), x86_64 or aarch64; or, experimentally, macOS 14
+or later on Apple silicon. The package is
 `cantainer`; the commands are `cant` and `canx` (for published cans).
 
 | You use | Install with |
