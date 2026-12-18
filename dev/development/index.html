@@ -332,6 +332,8 @@
       
         
       
+        
+      
     
     
     
@@ -418,6 +420,33 @@
     
   
   Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a Mac
 
     
   </span>
@@ -2132,9 +2161,12 @@ for each open step. New work starts as an issue, and a pull request names the is
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>cargo<span class="w"> </span>clippy<span class="w"> </span>--all-targets<span class="w"> </span>--<span class="w"> </span>-D<span class="w"> </span>warnings
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>dev/check.sh<span class="w">                      </span><span class="c1"># lints for every target CI checks (x86_64, aarch64, riscv64)</span>
 </code></pre></div>
-<p>Cantainer is Rust (edition 2024, stable). It compiles on macOS for editing, but runs and is
-tested on Linux only; the repository has a dev container and a Lima VM configuration with a
-recent kernel. New code comes with tests, measured with <code>cargo llvm-cov</code> on Linux.</p>
+<p>Cantainer is Rust (edition 2024, stable). On Linux, <code>cargo test</code> runs the Landlock and seccomp
+tests. On a Mac with Apple silicon it runs the Seatbelt tests natively (<code>sandbox_macos</code>; the
+registry tests need <code>dev/registry.sh install &amp;&amp; dev/registry.sh start</code>, which runs zot); the Linux
+targets are checked there with <code>dev/check.sh</code> in a VM or the dev container (the repository has
+a Lima configuration and <code>.devcontainer/</code>). New code comes with tests, measured with
+<code>cargo llvm-cov</code>.</p>
 <h2 id="repository-layout">Repository layout<a class="headerlink" href="#repository-layout" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

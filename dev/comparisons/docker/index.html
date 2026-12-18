@@ -332,6 +332,8 @@
       
         
       
+        
+      
     
     
     
@@ -418,6 +420,33 @@
     
   
   Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a Mac
 
     
   </span>
@@ -2332,7 +2361,7 @@ Desktop 4.102.0 docs (<a href="../methodology/">methodology</a>).</em></p>
 <tr>
 <td>Platforms</td>
 <td>Linux; macOS and Windows through a VM (Docker Desktop)</td>
-<td>Linux ≥ 6.2</td>
+<td>Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental), natively</td>
 </tr>
 <tr>
 <td>Startup, measured here</td>
@@ -2464,7 +2493,7 @@ profile for Docker that allows what <code>cant</code> needs
 <li>Docker's root daemon is a privileged service; rootless mode needs <code>newuidmap</code>, <code>newgidmap</code>
   and subordinate IDs. Docker on macOS runs in a VM.</li>
 <li>Cantainer has no resource limits, can't hide paths, depends on the kernel's Landlock ABI, and
-  runs only on Linux. It is experimental.</li>
+  runs on Linux and macOS on Apple silicon, not Windows. It is experimental.</li>
 </ul>
 <h2 id="when-to-choose-which">When to choose which<a class="headerlink" href="#when-to-choose-which" title="Permanent link">&para;</a></h2>
 <ul>

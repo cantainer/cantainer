@@ -332,6 +332,8 @@
       
         
       
+        
+      
     
     
     
@@ -418,6 +420,33 @@
     
   
   Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a Mac
 
     
   </span>
@@ -2282,6 +2311,10 @@ download you don't fully trust) from:</p>
 <ul>
 <li><strong>The kernel.</strong> Landlock and seccomp are only as strong as the kernel that enforces them. A
   kernel exploit escapes the sandbox.</li>
+<li><strong>On macOS, Apple's sandbox.</strong> The kernel's Sandbox extension enforces the profile, and
+  libsandbox compiles it. Neither is documented, and Apple deprecated the interface <code>cant</code> calls.
+  A compiled profile <code>cant</code> cached earlier is applied only as described under
+  <a href="#macos-experimental">macOS</a>.</li>
 <li><strong>The manifest.</strong> A manifest that grants <code>network = true</code> and <code>fs.rw = ["~/src"]</code> is honoured.
   Read manifests before you install them. Protected paths are the exception: no manifest can
   reach them, wherever the XDG variables put them.</li>
@@ -2394,6 +2427,9 @@ macOS services included. Its limits, beyond those listed below:</p>
 <li><strong>Cans:</strong> a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).</li>
+<li><strong>Inside another sandbox, <code>cant</code> refuses.</strong> A process already in a macOS sandbox (an agent's
+  sandbox mode, <code>sandbox-exec</code>, <code>brew test</code>) can't get a cant's sandbox on top of it, so <code>cant</code>
+  refuses rather than run the program in that other sandbox alone.</li>
 <li><strong>Not yet on macOS:</strong> cants that write the project directory, and <code>cant lint</code>. Each is
   refused, never run without enforcement.</li>
 </ul>

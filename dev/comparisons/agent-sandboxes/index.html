@@ -332,6 +332,8 @@
       
         
       
+        
+      
     
     
     
@@ -418,6 +420,33 @@
     
   
   Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a Mac
 
     
   </span>
@@ -2210,7 +2239,7 @@ documentation read (<a href="../methodology/">methodology</a>).</em></p>
 <tr>
 <td>macOS, Windows</td>
 <td>macOS: <code>sandbox-exec</code>; Windows: alpha</td>
-<td>no</td>
+<td>macOS 14+ on Apple silicon, experimental (Seatbelt, applied in-process); Windows: no</td>
 </tr>
 <tr>
 <td>Reads</td>
@@ -2291,7 +2320,8 @@ or <code>canx NAME</code> (<a href="../../mcp/">MCP servers in a can</a>).</p>
   needs, <code>curl</code> gets too. Cantainer gives each tool its own, and attenuates down the chain.</li>
 <li><strong>Defaults.</strong> srt allows reads by default and lists what to deny; Cantainer denies by default
   and lists what to allow.</li>
-<li><strong>Platforms.</strong> srt and Claude Code work on macOS; Cantainer is Linux only.</li>
+<li><strong>Platforms.</strong> srt and Claude Code work on macOS; Cantainer runs on Linux and, experimentally,
+  on macOS on Apple silicon, where cants that write the project directory aren't supported yet.</li>
 <li><strong>Packaging.</strong> Agent sandboxes confine what is installed; Cantainer also ships tools as signed
   cans with their rights.</li>
 </ul>

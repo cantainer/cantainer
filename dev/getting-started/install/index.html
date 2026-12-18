@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="Install Cantainer on Linux with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary, plus AppArmor setup on Ubuntu.">
+    <meta name="description" content="Install Cantainer with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and (experimentally) Apple silicon Macs.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -21,7 +21,7 @@
     <link rel="prev" href="../requirements/">
   
   
-    <link rel="next" href="../first-cant/">
+    <link rel="next" href="../macos/">
   
   <link rel="icon" href="../../assets/logo.svg">
   <link rel="describedby" href="../../llms.txt">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="Install - Cantainer">
-  <meta property="og:description" content="Install Cantainer on Linux with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed static binary, plus AppArmor setup on Ubuntu.">
+  <meta property="og:description" content="Install Cantainer with APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and (experimentally) Apple silicon Macs.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/getting-started/install/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -334,6 +334,8 @@
       
         
       
+        
+      
     
     
     
@@ -584,6 +586,33 @@
   
 </nav>
       
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a Mac
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2214,6 +2243,8 @@
       
         
       
+        
+      
     
     
     
@@ -2266,7 +2297,8 @@
 
 <h1 id="installing-cantainer">Installing Cantainer<a class="headerlink" href="#installing-cantainer" title="Permanent link">&para;</a></h1>
 <p>Cantainer runs on <strong>Linux ≥ 6.2</strong> (≥ 6.7 for Landlock network rules), x86_64 or aarch64, and,
-experimentally, on <strong>macOS 14 or later on Apple silicon</strong> (npm, PyPI, the binary). The
+experimentally, on <strong>macOS 14 or later on Apple silicon</strong> (Homebrew from 0.0.46, npm, PyPI, the
+binary; <a href="../macos/">Cantainer on a Mac</a>). The
 package is called <strong><code>cantainer</code></strong>; it installs the command <strong><code>cant</code></strong>, and <strong><code>canx</code></strong>, the same
 binary under another name for running published cans (<a href="../../canx/">canx</a>).</p>
 <table>
@@ -2344,14 +2376,18 @@ network allow lists need (<a href="#network-allow-lists-apparmor-and-docker">bel
 <p>openSUSE: <code>sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantainer.repo</code>, then
 <code>sudo zypper install cantainer</code>. Packages and repository metadata are signed with the same key.</p>
 <h2 id="homebrew">Homebrew<a class="headerlink" href="#homebrew" title="Permanent link">&para;</a></h2>
-<p>On Linux (including WSL), with <a href="https://brew.sh">Homebrew</a>:</p>
+<p>On Linux (including WSL), and on macOS 14 or later on Apple silicon (<code>cant</code> 0.0.46 and later),
+with <a href="https://brew.sh">Homebrew</a>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>brew<span class="w"> </span>install<span class="w"> </span>cantainer/tap/cantainer<span class="w">    </span><span class="c1"># install (adds the cantainer/tap tap)</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>brew<span class="w"> </span>upgrade<span class="w"> </span>cantainer<span class="w">                  </span><span class="c1"># update</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>brew<span class="w"> </span>uninstall<span class="w"> </span>cantainer<span class="w">                </span><span class="c1"># remove</span>
 </code></pre></div>
-<p><strong>macOS:</strong> the formula is Linux-only for now, and <code>brew install</code> refuses on a Mac. On a Mac
-with Apple silicon, install with <a href="#npm">npm</a>, <a href="#pypi">PyPI</a> or the <a href="#static-binary">binary</a>
-(experimental, <code>cant</code> 0.0.45 and later).</p>
+<p>Homebrew 7 trusts a formula you name in full on <code>brew install</code>; to have a plain <code>brew upgrade</code>
+update it too, trust it once: <code>brew trust --formula cantainer/tap/cantainer</code>.</p>
+<p><strong>macOS</strong> (experimental): the formula installs the release's Apple silicon binary; on an Intel
+Mac or macOS 13 Homebrew refuses it. Before 0.0.46 the formula was Linux-only: install 0.0.45
+with <a href="#npm">npm</a>, <a href="#pypi">PyPI</a> or the <a href="#static-binary">binary</a>.
+<a href="../macos/">Cantainer on a Mac</a> goes on from the install.</p>
 <h2 id="npm">npm<a class="headerlink" href="#npm" title="Permanent link">&para;</a></h2>
 <p>For MCP clients and anyone who has Node.js (18 or newer) on Linux, or on macOS 14 or later on
 Apple silicon (experimental, <code>cant</code> 0.0.45 and later). npm fetches the binary; <code>cant install</code>
@@ -2540,13 +2576,13 @@ cans with an allow list reach their hosts through it; <code>NO_PROXY</code> is h
         
         
           
-          <a href="../first-cant/" class="md-footer__link md-footer__link--next" aria-label="Next: Your first cant">
+          <a href="../macos/" class="md-footer__link md-footer__link--next" aria-label="Next: On a Mac">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Your first cant
+                On a Mac
               </div>
             </div>
             <div class="md-footer__button md-icon">

@@ -65,7 +65,8 @@ OCI artifact, so a tool or an MCP server arrives with its permissions attached.
 ## Status
 
 Cantainer is **experimental** and has not had a security audit. It runs on Linux 6.2 or later,
-x86_64 and aarch64. The official cans at `ghcr.io/cantainer` are public and signed; their
+x86_64 and aarch64, and experimentally on macOS 14 or later on Apple silicon
+([Cantainer on a Mac](getting-started/macos.md)). The official cans at `ghcr.io/cantainer` are public and signed; their
 recipes are in [cantainer/cans](https://github.com/cantainer/cans), and `cant build` makes the
 identical can from one. Read the [security page](security/index.md) before relying on it.
 
@@ -80,7 +81,8 @@ URL: https://cantainer.github.io/cantainer/dev/getting-started/requirements/
 
 # Requirements
 
-Cantainer runs on Linux, and (experimental, from source for now) on macOS with Apple silicon.
+Cantainer runs on Linux, and experimentally on macOS 14 or later with Apple silicon
+([Cantainer on a Mac](macos.md)).
 It needs no root, no daemon and no container runtime.
 
 | | Required | Notes |
@@ -89,7 +91,7 @@ It needs no root, no daemon and no container runtime.
 | **Network rules** | Linux 6.7 or later (Landlock ABI 4) | Below it, seccomp blocks the network for cants without network access, and port limits aren't available. |
 | **Architecture** | x86_64 or aarch64 | Release binaries and packages are built for both. riscv64 builds from source; other architectures are unsupported. |
 | **Host allow lists** | unprivileged user and network namespaces | Needed to limit a cant to named hosts. On Ubuntu 24.04 and later this needs Cantainer's `.deb` or `cant setup apparmor`; in Docker, a seccomp profile. See [Install](install.md#network-allow-lists-apparmor-and-docker). |
-| **macOS** | 14 or later, Apple silicon | Experimental, and only `cant run` of installed programs so far: see [macOS](#macos-experimental). Intel Macs aren't supported. |
+| **macOS** | 14 or later, Apple silicon | Experimental (`cant` 0.0.45 and later): see [macOS](#macos-experimental) and [Cantainer on a Mac](macos.md). Intel Macs aren't supported. |
 | **Windows** | not supported | Use WSL 2 with a recent kernel. |
 
 Newer kernels add protections that `cant` uses automatically: signal and abstract-socket scoping
@@ -100,8 +102,8 @@ from Landlock ABI 6 (Linux 6.12), and pathname Unix socket rules from ABI 9. The
 
 On macOS, `cant` enforces a cant's label with macOS's own sandbox (Seatbelt): it generates a
 profile from the same rights Landlock gets on Linux, applies it to itself, and then starts the
-program. No VM, no daemon. Build `cant` from source on a Mac with Apple silicon and macOS 14 or
-later; packages follow.
+program. No VM, no daemon. Install it with Homebrew (0.0.46 and later), npm, PyPI or the release
+binary: [Cantainer on a Mac](macos.md).
 
 What works so far:
 
@@ -115,7 +117,8 @@ What works so far:
   programs can't be packed, see below), `cant push` and `cant pull` with signatures checked
   against your trust policy, approval on the terminal, `cant run REF`, `canx`, `cant inspect`,
   `cant scan`, `cant rm` and `cant gc`. A can holds a build for each system: darwin builds are
-  made by `cant build --platform darwin/arm64` on Linux, and public cans that have none yet say
+  made by `cant build --platform darwin/arm64` on Linux. Every public can in
+  `ghcr.io/cantainer` has one, signed and with its scan reports; a can built for Linux only says
   "has no build for darwin/arm64" on a Mac;
 - `cant check`.
 
@@ -185,7 +188,8 @@ URL: https://cantainer.github.io/cantainer/dev/getting-started/install/
 # Installing Cantainer
 
 Cantainer runs on **Linux ≥ 6.2** (≥ 6.7 for Landlock network rules), x86_64 or aarch64, and,
-experimentally, on **macOS 14 or later on Apple silicon** (npm, PyPI, the binary). The
+experimentally, on **macOS 14 or later on Apple silicon** (Homebrew from 0.0.46, npm, PyPI, the
+binary; [Cantainer on a Mac](macos.md)). The
 package is called **`cantainer`**; it installs the command **`cant`**, and **`canx`**, the same
 binary under another name for running published cans ([canx](../canx.md)).
 
@@ -241,7 +245,8 @@ openSUSE: `sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantaine
 
 ## Homebrew
 
-On Linux (including WSL), with [Homebrew](https://brew.sh):
+On Linux (including WSL), and on macOS 14 or later on Apple silicon (`cant` 0.0.46 and later),
+with [Homebrew](https://brew.sh):
 
 ```sh
 brew install cantainer/tap/cantainer    # install (adds the cantainer/tap tap)
@@ -249,9 +254,13 @@ brew upgrade cantainer                  # update
 brew uninstall cantainer                # remove
 ```
 
-**macOS:** the formula is Linux-only for now, and `brew install` refuses on a Mac. On a Mac
-with Apple silicon, install with [npm](#npm), [PyPI](#pypi) or the [binary](#static-binary)
-(experimental, `cant` 0.0.45 and later).
+Homebrew 7 trusts a formula you name in full on `brew install`; to have a plain `brew upgrade`
+update it too, trust it once: `brew trust --formula cantainer/tap/cantainer`.
+
+**macOS** (experimental): the formula installs the release's Apple silicon binary; on an Intel
+Mac or macOS 13 Homebrew refuses it. Before 0.0.46 the formula was Linux-only: install 0.0.45
+with [npm](#npm), [PyPI](#pypi) or the [binary](#static-binary).
+[Cantainer on a Mac](macos.md) goes on from the install.
 
 ## npm
 
@@ -419,6 +428,135 @@ In Docker they stay writable for now: `cant-seccomp.json` allows the network nam
 
 Behind a proxy (`HTTPS_PROXY=http://...`, or `ALL_PROXY=socks5h://...`, with a login if needed),
 cans with an allow list reach their hosts through it; `NO_PROXY` is honored.
+
+
+---
+
+Page: On a Mac
+URL: https://cantainer.github.io/cantainer/dev/getting-started/macos/
+
+# Cantainer on a Mac
+
+Cantainer runs natively on **macOS 14 or later on Apple silicon**, experimentally (`cant`
+0.0.45 and later). There's no VM and no daemon. `cant` turns a cant's label into a profile for
+macOS's own sandbox (Seatbelt), applies it to itself, and then starts the program. A cant gets
+the same files, programs and network as on Linux, and every macOS service it isn't granted
+is closed to it as well. Intel Macs aren't supported.
+
+## Install
+
+Pick one:
+
+```sh
+brew install cantainer/tap/cantainer          # Homebrew (cant 0.0.46 and later)
+npx -y -p @cantainer/canx cant install        # npm: cant and canx in ~/.local/bin
+uvx --from canx cant install                  # PyPI (pip, pipx and uv work too)
+```
+
+Each puts `cant` and `canx` on your `PATH`; [Install](install.md) has the details of each.
+
+- **Homebrew 7** trusts a formula from a tap you name in full. Run
+  `brew trust --formula cantainer/tap/cantainer` once if you want a plain `brew upgrade` to
+  update it too.
+- **The release binary** (`cant-vX.Y.Z-aarch64-apple-darwin.tar.gz`, see
+  [Static binary](install.md#static-binary)) is signed ad hoc, not notarized. Download it with
+  `curl`: a copy downloaded with a browser is quarantined, and macOS refuses to start it.
+
+Then check:
+
+```console
+$ cant check
+system:   macOS 27.2.1 on aarch64
+sandbox:  Seatbelt (a profile per cant, applied in-process)
+network:  on or off, or host allow lists (enforced: a filtering proxy is the only way out)
+ok: cants can run here
+```
+
+## A first cant
+
+```console
+$ cant run cat ~/.ssh/id_rsa
+cant: cat can't read ~/.ssh/id_rsa (~/.ssh is protected); to allow it anyway: cant run --grant ~/.ssh/id_rsa:r cat ...
+
+$ cant run cat notes.txt
+hello
+```
+
+`cat` may read `notes.txt` because you named it, and nothing else in your home directory.
+`cant run --explain cat notes.txt` shows the rights and the Seatbelt profile that enforces
+them, without running anything. Its last line says whether the compiled profile is cached:
+`cant` keeps compiled profiles, so a cant run again the same way starts in about 5 ms instead of
+13. [Your first cant](first-cant.md) goes on from here. Apart from cants that write the
+project directory (below), it works the same on a Mac.
+
+## MCP servers
+
+The public cans in `ghcr.io/cantainer` have a build for macOS, signed in the same CI as the
+Linux ones, with their scan reports for macOS:
+
+```console
+$ cant approve ghcr.io/cantainer/server-memory      # shows what it may do, and asks
+$ cant inspect ghcr.io/cantainer/server-memory      # signature, label, reports
+$ claude mcp add --transport stdio memory -- canx server-memory
+```
+
+Claude Code, Claude Desktop and other clients start `canx` exactly as on Linux;
+[MCP servers in a can](../mcp/index.md) has the client configurations, secrets and file
+arguments. A can that has no macOS build says `this can has no build for darwin/arm64`. That's
+the case for third-party cans built for Linux only.
+
+## What's different from Linux
+
+The [requirements](requirements.md#macos-experimental) and the
+[security page](../security/index.md#macos-experimental) give each in full:
+
+- **A cant run by a cant keeps the outer cant's sandbox.** macOS can't narrow a sandbox further.
+  The inner cant never gets more than the outer one, but isn't held to its own, narrower label.
+- **`cant` refuses to run inside a sandbox it didn't make**, rather than run a cant without one
+  (see below).
+- **Host allow lists** are enforced on every Mac, through `cant`'s proxy, which listens on this
+  machine's loopback while the cant runs.
+- **A cant may list the names in its working directory** (not read the files): macOS's `getcwd`
+  needs it.
+- **`/bin/sh`** runs the shell the system chose, so a cant that may run `sh` may run that shell.
+- **macOS's own programs** (`/bin`, `/usr/bin`) can't be packed into cans, because macOS starts
+  them only from where they're installed.
+- **Apple deprecated the sandbox interface** `cant` uses, without a replacement, as Chromium,
+  Firefox and Nix also do. A macOS release could change it.
+
+## Not yet on macOS
+
+Each of these is refused with a clear message, never run without a sandbox:
+
+- **Cants that may write the project directory** (`git`, `cargo`, `agent-sh`): their
+  [sessions](../concepts/permissions.md#projects-writing-where-code-runs-later) need a supervisor that isn't on macOS yet.
+- **`cant lint`**.
+- **`cant build`**: cans for macOS are built on Linux (`cant build --platform darwin/arm64`).
+
+## Troubleshooting
+
+`… can't run here: this process is already inside a macOS sandbox cant didn't make …`
+:   You started `cant` from inside another sandbox: an AI agent's own sandbox mode,
+    `sandbox-exec`, an App Store app's terminal, or `brew test`. macOS can't put a second
+    sandbox inside the first. Run it from an ordinary terminal, or turn the other sandbox off
+    for that command.
+
+`"cant" cannot be opened` right after a download
+:   The binary was downloaded with a browser and is quarantined. Download it with `curl`, or
+    run `xattr -d com.apple.quarantine cant` once.
+
+Intel Mac
+:   `canx` says it isn't supported and Homebrew refuses the formula. Use a Linux VM.
+
+`this can has no build for darwin/arm64`
+:   The can was built for Linux only. Its publisher needs to add a macOS build
+    (`[build.darwin]` in its Canfile).
+
+A cant behaves differently from before
+:   `CANT_PROFILE_CACHE=0 cant run …` compiles the profile afresh instead of using the cache,
+    to rule the cache out. `cant gc --now` empties it.
+
+More: [Troubleshooting](troubleshooting.md).
 
 
 ---
@@ -2147,8 +2285,9 @@ Podman and other runtimes that use Docker's default seccomp profile need the sam
 
 ## Dev containers and VMs
 
-On macOS and Windows, run `cant` in a Linux VM, a dev container, or WSL 2 with a kernel of 6.2 or
-later. The repository's
+On Windows, run `cant` in WSL 2 with a kernel of 6.2 or later, a dev container, or a Linux VM.
+On a Mac with Apple silicon `cant` runs natively ([Cantainer on a Mac](../getting-started/macos.md));
+`cantainer/setup-cant` installs it on `macos-15` and later runners. An Intel Mac needs a VM. The repository's
 [`.devcontainer/`](https://github.com/cantainer/cantainer/tree/main/.devcontainer) and
 [`dev/lima.yaml`](https://github.com/cantainer/cantainer/blob/main/dev/lima.yaml) are working
 configurations.
@@ -2293,7 +2432,8 @@ in a terminal.
 
 ## Limits
 
-- Linux only. A macOS or Windows client can't start a can locally.
+- Linux, and experimentally macOS 14 or later on Apple silicon, where the public cans have
+  their own build ([Cantainer on a Mac](../getting-started/macos.md)). Not Windows.
 - Remote (HTTP) MCP servers aren't affected: they run elsewhere. `mcp-remote`, as a can, is the
   local bridge to one, with only its own token cache.
 - A server is confined, not made trustworthy: what it does with the rights it has (your token,
@@ -4000,6 +4140,10 @@ download you don't fully trust) from:
 
 - **The kernel.** Landlock and seccomp are only as strong as the kernel that enforces them. A
   kernel exploit escapes the sandbox.
+- **On macOS, Apple's sandbox.** The kernel's Sandbox extension enforces the profile, and
+  libsandbox compiles it. Neither is documented, and Apple deprecated the interface `cant` calls.
+  A compiled profile `cant` cached earlier is applied only as described under
+  [macOS](#macos-experimental).
 - **The manifest.** A manifest that grants `network = true` and `fs.rw = ["~/src"]` is honoured.
   Read manifests before you install them. Protected paths are the exception: no manifest can
   reach them, wherever the XDG variables put them.
@@ -4116,6 +4260,9 @@ macOS services included. Its limits, beyond those listed below:
 - **Cans:** a darwin can's program runs from the store under the same profile; signatures,
   the trust policy and approval work as on Linux. macOS's own programs can't be packed (macOS
   runs them only from where they're installed).
+- **Inside another sandbox, `cant` refuses.** A process already in a macOS sandbox (an agent's
+  sandbox mode, `sandbox-exec`, `brew test`) can't get a cant's sandbox on top of it, so `cant`
+  refuses rather than run the program in that other sandbox alone.
 - **Not yet on macOS:** cants that write the project directory, and `cant lint`. Each is
   refused, never run without enforcement.
 
@@ -4459,7 +4606,7 @@ tool, on one machine, measured for these pages; plain `cat` took 0.67 ms
 | Sigstore verification, trust policy, first-run approval, `--approve-if-within` | Shell integration, cached sandboxes, Docker/Kubernetes integration ([vision](https://github.com/cantainer/cantainer/blob/main/design/VISION.md)) |
 | `canx`; installs through APT, RPM, Homebrew, cargo, npm, PyPI, a container image | |
 
-Cantainer runs on Linux only. On macOS, use a Linux VM.
+Cantainer runs on Linux, and experimentally on macOS 14 or later on Apple silicon, natively ([Cantainer on a Mac](../getting-started/macos.md)). Windows needs WSL 2.
 
 ## Short answers
 
@@ -4661,7 +4808,8 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 - **Updates.** npx and uvx pick up new versions unless pinned. A can's tag is pinned to a digest;
   an update that asks for new rights, comes from another signer or is older is refused or asked
   about again.
-- **Portability.** npx and uvx work on macOS, Windows and Linux; Cantainer is Linux only.
+- **Portability.** npx and uvx work on macOS, Windows and Linux; Cantainer on Linux
+  and, experimentally, macOS on Apple silicon (the public cans have macOS builds), not Windows.
 - **Speed.** A can starts without resolving packages; `cant run` adds about a millisecond
   ([methodology](methodology.md#startup)).
 
@@ -4728,7 +4876,7 @@ Desktop 4.102.0 docs ([methodology](methodology.md)).*
 | Distribution | OCI images in layers, Docker Hub and any registry | cans: OCI artifacts, one blob per file, any registry |
 | Signing | Docker Content Trust [is being retired](https://docs.docker.com/engine/security/trust/) | Sigstore bundles verified on every pull, against a trust policy |
 | Permissions travel with it | no: the person running `docker run` chooses flags | yes: the manifest, approved on first run |
-| Platforms | Linux; macOS and Windows through a VM (Docker Desktop) | Linux ≥ 6.2 |
+| Platforms | Linux; macOS and Windows through a VM (Docker Desktop) | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental), natively |
 | Startup, measured here | 150 ms (`sudo docker run --rm alpine cat …`) | 1.5 ms (`cant run cat …`) |
 
 ## Architecture
@@ -4830,7 +4978,7 @@ profile for Docker that allows what `cant` needs
 - Docker's root daemon is a privileged service; rootless mode needs `newuidmap`, `newgidmap`
   and subordinate IDs. Docker on macOS runs in a VM.
 - Cantainer has no resource limits, can't hide paths, depends on the kernel's Landlock ABI, and
-  runs only on Linux. It is experimental.
+  runs on Linux and macOS on Apple silicon, not Windows. It is experimental.
 
 ## When to choose which
 
@@ -4956,7 +5104,7 @@ command, at the cost of an image and container startup.
 
 - Rootless Podman needs subordinate IDs configured (the test machine needed `usermod
   --add-subuids` before an image would unpack) and cgroups v2 for resource limits.
-- Cantainer: no resource limits, Linux only, experimental.
+- Cantainer: no resource limits, Linux and macOS on Apple silicon only, experimental.
 
 ## When to choose which
 
@@ -5366,7 +5514,7 @@ not run ([methodology](methodology.md)).*
 | Run-time confinement | none documented for `nix run` | `guix shell --container`: only the current directory and a dummy home, no network unless `-N` | Landlock + seccomp, per the manifest |
 | Permissions | none | per invocation: `--expose`, `--share`, `--network` | the manifest, shipped with the program |
 | Package set | Nixpkgs, "more than 140,000" packages | Guix's channel | what you build as cans |
-| Platforms | Linux and macOS ([supported platforms](https://nix.dev/manual/nix/2.25/installation/supported-platforms)) | not reviewed | Linux ≥ 6.2 |
+| Platforms | Linux and macOS ([supported platforms](https://nix.dev/manual/nix/2.25/installation/supported-platforms)) | not reviewed | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 
 ## Side by side
 
@@ -5426,8 +5574,8 @@ are the goal of all three. Guix's `--container` and Cantainer both confine at ru
 
 - Nix: `nix run` and flakes are experimental features; no run-time confinement.
 - Guix: its containers need user namespaces; not run for these pages.
-- Cantainer: far smaller package set (the published recipes are MCP servers); Linux only;
-  experimental.
+- Cantainer: far smaller package set (the published recipes are MCP servers); Linux and
+  macOS on Apple silicon; experimental.
 
 ## When to choose which
 
@@ -5563,7 +5711,7 @@ not run ([methodology](methodology.md)).*
 |---|---|---|
 | A command is | a file in `/usr/local/bin` describing a `docker run` | a cant: a manifest, run by `cant` |
 | Runs in | a Docker container | the host, under Landlock and seccomp |
-| Needs | Docker (Docker Desktop on macOS) | Linux ≥ 6.2 |
+| Needs | Docker (Docker Desktop on macOS) | Linux ≥ 6.2, or macOS 14+ on Apple silicon (experimental) |
 | Files | the current directory, mounted read-write at `/workdir`, plus label volumes | files named on the command line, plus the manifest's paths |
 | Declared in | image labels: `io.whalebrew.config.volumes`, `…ports`, `…networks`, `…environment`, `…working_dir` | the can's manifest |
 | Packages from | Docker Hub (or a configured registry) | any OCI registry |
@@ -5632,7 +5780,7 @@ documentation read ([methodology](methodology.md)).*
 | Status | "Beta Research Preview" | experimental |
 | Confines | a command and its children, with one settings file | each program, with its own manifest |
 | Linux mechanism | bubblewrap, network namespace removed; host-side HTTP and SOCKS5 proxies | Landlock and seccomp; a namespace and proxy for host allow lists |
-| macOS, Windows | macOS: `sandbox-exec`; Windows: alpha | no |
+| macOS, Windows | macOS: `sandbox-exec`; Windows: alpha | macOS 14+ on Apple silicon, experimental (Seatbelt, applied in-process); Windows: no |
 | Reads | allowed, except `filesystem.denyRead` | only the manifest's paths and the files named |
 | Writes | only `filesystem.allowWrite`, minus `denyWrite` | only the manifest's `fs.rw` and files granted `rw` |
 | Network | `network.allowedDomains` (wildcards, ports), `deniedDomains` checked first; deny by default; resolved addresses checked against private ranges | off, on, or a host allow list; a manifest's hosts never reach private addresses, link-local never |
@@ -5691,7 +5839,8 @@ or `canx NAME` ([MCP servers in a can](../mcp/index.md)).
   needs, `curl` gets too. Cantainer gives each tool its own, and attenuates down the chain.
 - **Defaults.** srt allows reads by default and lists what to deny; Cantainer denies by default
   and lists what to allow.
-- **Platforms.** srt and Claude Code work on macOS; Cantainer is Linux only.
+- **Platforms.** srt and Claude Code work on macOS; Cantainer runs on Linux and, experimentally,
+  on macOS on Apple silicon, where cants that write the project directory aren't supported yet.
 - **Packaging.** Agent sandboxes confine what is installed; Cantainer also ships tools as signed
   cans with their rights.
 
@@ -5969,7 +6118,8 @@ URL: https://cantainer.github.io/cantainer/dev/faq/
 
 **Does it work on macOS or Windows?**
 :   macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
-    `cant run` works, with host allow lists and cans ([Requirements](getting-started/requirements.md#macos-experimental)).
+    cants, host allow lists and the public cans work; install with Homebrew (0.0.46 and later),
+    npm, PyPI or the binary ([Cantainer on a Mac](getting-started/macos.md)).
     Windows: use WSL 2.
 
 **Can it run existing programs?**
@@ -6066,9 +6216,12 @@ cargo clippy --all-targets -- -D warnings
 dev/check.sh                      # lints for every target CI checks (x86_64, aarch64, riscv64)
 ```
 
-Cantainer is Rust (edition 2024, stable). It compiles on macOS for editing, but runs and is
-tested on Linux only; the repository has a dev container and a Lima VM configuration with a
-recent kernel. New code comes with tests, measured with `cargo llvm-cov` on Linux.
+Cantainer is Rust (edition 2024, stable). On Linux, `cargo test` runs the Landlock and seccomp
+tests. On a Mac with Apple silicon it runs the Seatbelt tests natively (`sandbox_macos`; the
+registry tests need `dev/registry.sh install && dev/registry.sh start`, which runs zot); the Linux
+targets are checked there with `dev/check.sh` in a VM or the dev container (the repository has
+a Lima configuration and `.devcontainer/`). New code comes with tests, measured with
+`cargo llvm-cov`.
 
 ## Repository layout
 
@@ -6144,7 +6297,8 @@ What's planned, in rough order. None of it is available yet.
 - **Package-manager install scripts as cants** (npm, pip): the code a package runs at install,
   confined.
 - **A stable Canfile format** (`canfile_version = 1`).
-- **macOS**, researched separately.
+- **macOS**: shipped experimentally in 0.0.45 ([Cantainer on a Mac](getting-started/macos.md));
+  next there: cants that write the project directory, and `cant lint`.
 
 ## The long-term vision
 

@@ -332,6 +332,8 @@
       
         
       
+        
+      
     
     
     
@@ -418,6 +420,33 @@
     
   
   Install
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/macos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a Mac
 
     
   </span>
@@ -2198,8 +2227,9 @@ network namespace).</p>
 <p>Podman and other runtimes that use Docker's default seccomp profile need the same profile; the
 <code>netns</code> line of <code>cant check</code> says whether host allow lists are enforced.</p>
 <h2 id="dev-containers-and-vms">Dev containers and VMs<a class="headerlink" href="#dev-containers-and-vms" title="Permanent link">&para;</a></h2>
-<p>On macOS and Windows, run <code>cant</code> in a Linux VM, a dev container, or WSL 2 with a kernel of 6.2 or
-later. The repository's
+<p>On Windows, run <code>cant</code> in WSL 2 with a kernel of 6.2 or later, a dev container, or a Linux VM.
+On a Mac with Apple silicon <code>cant</code> runs natively (<a href="../../getting-started/macos/">Cantainer on a Mac</a>);
+<code>cantainer/setup-cant</code> installs it on <code>macos-15</code> and later runners. An Intel Mac needs a VM. The repository's
 <a href="https://github.com/cantainer/cantainer/tree/main/.devcontainer"><code>.devcontainer/</code></a> and
 <a href="https://github.com/cantainer/cantainer/blob/main/dev/lima.yaml"><code>dev/lima.yaml</code></a> are working
 configurations.</p>
