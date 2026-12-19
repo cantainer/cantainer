@@ -1730,6 +1730,7 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
          description = \"MCP memory server\"\n[build]\nruntime = \"node@24.22.3\"\n\
          npm = \"@modelcontextprotocol/server-memory@2.2.1\"\nrun = \"dist/index.js\"\n\
          license = \"https://raw.githubusercontent.com/modelcontextprotocol/servers/b502fd9fc711de7285977396db3b8a732d1c9f64/LICENSE\"\n\
+         [build.darwin]\n\
          [capabilities]\nfs.rw = [\"~/data\"]\n\
          [env]\nset = { MEMORY_FILE_PATH = \"~/data/memory.jsonl\" }\n",
     )
@@ -1754,6 +1755,18 @@ fn a_node_mcp_server_is_locked_built_and_answers() {
     assert!(sbom.contains("\"purl\":\"pkg:npm/zod@"), "{sbom}");
     assert!(sbom.contains("\"expression\":\"MIT\""), "{sbom}");
     assert!(sbom.contains("pkg:generic/node@24.22.3"), "{sbom}");
+
+    // The macOS can: darwin's own node, npm told the Mac's platform, from the same lock.
+    let o = f.cant(&[
+        "build",
+        canfile,
+        "--platform",
+        "darwin/arm64",
+        "-o",
+        "mem-mac.can",
+    ]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert_eq!(platforms(&f.root.join("mem-mac.can")), ["darwin/arm64"]);
 
     std::fs::create_dir_all(f.home.join("data")).expect("mkdir");
     let mut child = Command::new(CANT)
