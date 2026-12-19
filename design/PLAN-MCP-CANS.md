@@ -1325,7 +1325,9 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   `sandbox_check` refuses a path that doesn't exist whatever the profile says, so the member
   is a real empty file. Follow-up: Apple's `/usr/bin/git` shim prints "couldn't create cache
   file" in a cant (xcrun's cache needs the `com.apple.bsd.dirhelper` service, which labels
-  can't grant; the commands work, Homebrew's git is unaffected).
+  can't grant; the commands work, Homebrew's git is unaffected); with an Xcode.app selected
+  (GitHub's runners), the shim also stats that Xcode's Info.plist and runs its `xcodebuild`
+  from a versioned path, so Apple's git doesn't run in a cant there (docs say so).
 - Then 12.3 and a release.
 
 ## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)

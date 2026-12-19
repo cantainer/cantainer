@@ -902,23 +902,47 @@ fn a_watched_cant_s_leftovers_are_stopped() {
     assert!(pids.is_empty(), "left running:\n{shown}");
 }
 
-/// The built-in `git` runs watched, through Apple's shim or Homebrew's git.
+/// The built-in `git` runs watched: Homebrew's git where it's installed, otherwise Apple's
+/// `/usr/bin/git` when the Command Line Tools are selected. With an Xcode selected (as on
+/// GitHub's runners), Apple's shim reads that Xcode's `Info.plist` and runs its `xcodebuild`,
+/// under a versioned path no label names, so it can't run in a cant (documented).
 #[test]
 fn the_built_in_git_runs_watched() {
     if !supported() {
         return;
     }
+    let path = if Path::new("/opt/homebrew/bin/git").exists() {
+        "/opt/homebrew/bin:/usr/bin:/bin"
+    } else {
+        let selected = Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .output()
+            .map(|o| stdout(&o))
+            .unwrap_or_default();
+        if selected.trim() != "/Library/Developer/CommandLineTools" {
+            eprintln!("SKIP: no Homebrew git, and Apple's git goes through {selected}");
+            return;
+        }
+        "/usr/bin:/bin"
+    };
     let f = Fixture::new();
-    let init = Command::new("/usr/bin/git")
+    let git = |args: &[&str]| {
+        let mut all = vec!["run", "git"];
+        all.extend_from_slice(args);
+        f.command(&all)
+            .env("PATH", path)
+            .stdin(Stdio::null())
+            .output()
+            .expect("run cant")
+    };
+    let init = Command::new("git")
         .args(["init", "-q", "."])
         .current_dir(&f.work)
         .env("HOME", &f.home)
+        .env("PATH", path)
         .output();
-    if !init.as_ref().is_ok_and(|o| o.status.success()) {
-        eprintln!("SKIP: no git here");
-        return;
-    }
-    let o = f.cant(&["run", "git", "status", "--short"]);
+    assert!(init.is_ok_and(|o| o.status.success()), "git init");
+    let o = git(&["status", "--short"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(
         stdout(&o).contains("?? notes.txt"),
@@ -926,11 +950,9 @@ fn the_built_in_git_runs_watched() {
         stdout(&o),
         stderr(&o)
     );
-    let o = f.cant(&["run", "git", "add", "notes.txt"]);
+    let o = git(&["add", "notes.txt"]);
     assert!(o.status.success(), "{}", stderr(&o));
-    let o = f.cant(&[
-        "run",
-        "git",
+    let o = git(&[
         "-c",
         "user.name=t",
         "-c",
