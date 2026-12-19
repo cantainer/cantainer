@@ -22,16 +22,18 @@ rather than misreading it.
 
 What's planned, in rough order. None of it is available yet.
 
-- **Public official cans**, with the sources of their GPL and LGPL programs published alongside.
-- **AI models as cans**: an inference engine and model weights as one can, run with no network
-  and only the files named (`canx qwen3-0.6b "…"`).
 - **Resource limits** for every cant: memory, CPU, processes, time.
-- **Can reports**: known vulnerabilities and licenses of what's inside a can.
 - **Package-manager install scripts as cants** (npm, pip): the code a package runs at install,
   confined.
 - **A stable Canfile format** (`canfile_version = 1`).
-- **macOS**: shipped experimentally in 0.0.45 ([Cantainer on a Mac](getting-started/macos.md));
-  next there: cants that write the project directory, and `cant lint`.
+- **A catalog of cans** to search and browse (`canx search`, a page per can).
+- **Windows**, natively.
+
+Already shipped from earlier versions of this list: public, signed official cans with the
+sources of their GPL and LGPL programs (0.0.33); AI models as cans (`canx qwen3-0.6b`, 0.0.34
+to 0.0.36); can reports, known vulnerabilities and licenses (0.0.40 to 0.0.44); and macOS
+(0.0.45 to 0.0.49: cants, cans, `cant lint`, watched cants, Homebrew's programs and
+`cant build`; [Cantainer on a Mac](getting-started/macos.md)).
 
 ## The long-term vision
 

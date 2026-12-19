@@ -82,7 +82,8 @@ or later on Apple silicon. The package is
 
 Then `cant check` says whether this kernel can sandbox cants and enforce network allow lists.
 On macOS 14 or later with Apple silicon, `cant` runs natively, experimentally (npm, PyPI, the
-binary, or Homebrew from 0.0.46): [Cantainer on a Mac](https://cantainer.github.io/cantainer/latest/getting-started/macos/).
+binary, or Homebrew from 0.0.46): cants, the public cans, Homebrew's programs, `cant lint`,
+and `cant build` for macOS cans. [Cantainer on a Mac](https://cantainer.github.io/cantainer/latest/getting-started/macos/).
 Details: [Install](https://cantainer.github.io/cantainer/latest/getting-started/install/).
 
 ## MCP servers in a can

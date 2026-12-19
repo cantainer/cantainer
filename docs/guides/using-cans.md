@@ -260,14 +260,15 @@ came from (via `dpkg` or `rpm`) and its SHA-256.
 ## Building from a Canfile
 
 `cant build` makes a can from a recipe instead of from programs installed on your machine
-([the Canfile reference](../reference/canfile.md); experimental, Linux). A Canfile names the program's source pinned by
+([the Canfile reference](../reference/canfile.md); experimental: Linux cans on Linux, macOS cans on
+Linux or a Mac). A Canfile names the program's source pinned by
 hash (an npm package on the official Node build, or a release archive) and the label:
 
 | Command | What it does |
 |---|---|
 | `cant build --explain CANFILE` | Shows the can, its sources, the lock's state and the full label, with what the preset adds and why. Builds nothing; works on any OS. |
 | `cant build --lock CANFILE` | Downloads the sources for every architecture, checks them against upstream's checksums, resolves npm dependencies (npm runs inside a cant with network, without `~`), and rewrites the lock at the end of the Canfile. |
-| `cant build CANFILE [-o DIR] [--platform darwin/arm64]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. With `--platform darwin/arm64` it builds the macOS can of a Canfile with `[build.darwin]` instead, on any Linux machine, from upstream's darwin files as they are ([Canfile reference §3.2.2](../reference/canfile.md#322-macos-builds-builddarwin)). |
+| `cant build CANFILE [-o DIR] [--platform darwin/arm64]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. With `--platform darwin/arm64` it builds the macOS can of a Canfile with `[build.darwin]` instead, on any Linux machine, from upstream's darwin files as they are ([Canfile reference §3.2.2](../reference/canfile.md#322-macos-builds-builddarwin)). On a Mac (`cant` 0.0.49), `cant build` builds that macOS can, byte for byte the same as Linux's, and refuses Linux targets; `--lock` works there too. |
 
 - Builds of a Canfile committed in git are reproducible: the can's time is the Canfile's last
   commit, and the system libraries a dynamic program needs (`libc`, `libstdc++`, …) and the
@@ -277,7 +278,7 @@ hash (an npm package on the official Node build, or a release archive) and the l
 - A stale lock (the top part changed after `--lock`) is refused, with what changed.
 - `cant inspect` on a built can shows the preset that built it and what it added to the label;
   its SBOM names every npm package with its license, and the upstream digest of stripped files.
-- Build each Linux architecture on its own machine, the darwin build on either, and
+- Build each Linux architecture on its own machine, the darwin build on any of them or on a Mac, and
   `cant merge` the results.
 - Recipes are in [cantainer/cans](https://github.com/cantainer/cans).
 

@@ -118,8 +118,9 @@ enum Command {
         /// Where to write the can (default: ./NAME.can)
         #[arg(short = 'o', long = "output", conflicts_with_all = ["lock", "explain"])]
         output: Option<PathBuf>,
-        /// The platform to build for: this machine's Linux architecture (the default), or
-        /// darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin]
+        /// The platform to build for: on Linux, this machine's architecture (the default) or
+        /// darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin]; on a Mac,
+        /// darwin/arm64 only (the default)
         #[arg(long, value_name = "OS/ARCH", conflicts_with_all = ["lock", "explain"])]
         platform: Option<String>,
     },
