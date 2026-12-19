@@ -1327,7 +1327,11 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   file" in a cant (xcrun's cache needs the `com.apple.bsd.dirhelper` service, which labels
   can't grant; the commands work, Homebrew's git is unaffected); with an Xcode.app selected
   (GitHub's runners), the shim also stats that Xcode's Info.plist and runs its `xcodebuild`
-  from a versioned path, so Apple's git doesn't run in a cant there (docs say so).
+  from a versioned path, so Apple's git doesn't run in a cant there (docs say so). Pending
+  maintainer decision: a manifest's bare program name resolves only in `SYSTEM_BIN_DIRS`
+  (`/usr/local/bin`, `/usr/bin`, `/bin`, sbin), so Homebrew's `/opt/homebrew/bin` (Apple
+  silicon) is never used by built-in cants; adding it on macOS would match Intel Homebrew's
+  `/usr/local/bin`, already listed, and like it is writable by the user.
 - [ ] 12.13 (#157) **`cant build --platform darwin/arm64` on macOS** (maintainer, 2026-12-19:
   agreed, after the 0.0.48 release; plan before building). So a Canfile written on a Mac can be
   built and run there without CI or a Linux machine (Can Hub contributors). Only darwin

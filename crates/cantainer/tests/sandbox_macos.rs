@@ -902,29 +902,26 @@ fn a_watched_cant_s_leftovers_are_stopped() {
     assert!(pids.is_empty(), "left running:\n{shown}");
 }
 
-/// The built-in `git` runs watched: Homebrew's git where it's installed, otherwise Apple's
-/// `/usr/bin/git` when the Command Line Tools are selected. With an Xcode selected (as on
-/// GitHub's runners), Apple's shim reads that Xcode's `Info.plist` and runs its `xcodebuild`,
-/// under a versioned path no label names, so it can't run in a cant (documented).
+/// The built-in `git` runs watched. Its bare name resolves only in the system directories
+/// (`find_program`), so it is Apple's `/usr/bin/git`, which works in a cant when the Command
+/// Line Tools are selected. With an Xcode selected (as on GitHub's runners), the shim reads that
+/// Xcode's `Info.plist` and runs its `xcodebuild`, under a versioned path no label names, so the
+/// test skips there (documented).
 #[test]
 fn the_built_in_git_runs_watched() {
     if !supported() {
         return;
     }
-    let path = if Path::new("/opt/homebrew/bin/git").exists() {
-        "/opt/homebrew/bin:/usr/bin:/bin"
-    } else {
-        let selected = Command::new("/usr/bin/xcode-select")
-            .arg("-p")
-            .output()
-            .map(|o| stdout(&o))
-            .unwrap_or_default();
-        if selected.trim() != "/Library/Developer/CommandLineTools" {
-            eprintln!("SKIP: no Homebrew git, and Apple's git goes through {selected}");
-            return;
-        }
-        "/usr/bin:/bin"
-    };
+    let selected = Command::new("/usr/bin/xcode-select")
+        .arg("-p")
+        .output()
+        .map(|o| stdout(&o))
+        .unwrap_or_default();
+    if selected.trim() != "/Library/Developer/CommandLineTools" {
+        eprintln!("SKIP: Apple's git goes through {}", selected.trim());
+        return;
+    }
+    let path = "/usr/bin:/bin";
     let f = Fixture::new();
     let git = |args: &[&str]| {
         let mut all = vec!["run", "git"];
