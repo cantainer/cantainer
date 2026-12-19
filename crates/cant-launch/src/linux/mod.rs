@@ -1,6 +1,6 @@
 //! Linux implementation of planning and launching.
 
-pub mod elf;
+pub use crate::elf;
 pub mod landlock;
 pub(crate) mod readonly;
 pub mod seccomp;

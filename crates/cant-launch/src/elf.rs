@@ -9,6 +9,9 @@
 //!
 //! This is an approximation of the loader (no `ld.so.cache`, no `$LIB`/`$PLATFORM`).
 //! Libraries it misses are reported, and the loader's own error appears if one is needed.
+//!
+//! Compiled on every platform: `cant build --lock` reads a Linux can's libraries in a sysroot
+//! on a Mac too (12.13). Only the host search reads this system's files.
 
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
@@ -638,6 +641,8 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
 mod tests {
     use super::*;
 
+    /// Linux only: reads this system's own ELF programs.
+    #[cfg(target_os = "linux")]
     #[test]
     fn resolves_inside_a_sysroot_only() {
         let cat = std::fs::canonicalize("/bin/cat").expect("cat exists");
@@ -723,6 +728,8 @@ mod tests {
         assert_eq!(triplet(1), "unknown");
     }
 
+    /// Linux only: reads this system's own ELF programs.
+    #[cfg(target_os = "linux")]
     #[test]
     fn resolves_cat_like_ldd() {
         let cat = std::fs::canonicalize("/bin/cat").expect("cat exists");

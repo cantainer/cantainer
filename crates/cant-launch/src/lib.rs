@@ -33,14 +33,14 @@ use cant_policy::Policy;
 mod linux;
 
 pub mod darwin;
+pub mod elf;
 pub mod macho;
 pub mod netns;
 #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 mod pending;
 pub mod readonly;
 
-#[cfg(target_os = "linux")]
-pub use linux::elf::{
+pub use elf::{
     ElfError, Resolved, in_merged_usr, resolve as resolve_libraries,
     resolve_in as resolve_libraries_in,
 };
