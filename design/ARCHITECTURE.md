@@ -657,6 +657,26 @@ or libseccomp in C); fanotify (unprivileged marks aren't recursive and never see
 static analysis (paths built at run time); a tracer in every `cant run` (the no-supervisor
 decision stands: only lint traces).
 
+### Mach-O libraries on macOS (2026-12-19, Phase 12.14)
+
+A program outside macOS (Homebrew's) links its own libraries, which the Seatbelt profile
+refused dyld until 12.14: `darwin::plan` granted none, since Apple's programs load theirs from
+the shared cache. Now `cant_launch::macho::resolve` (our own reader, as for ELF; moved from
+cant-pack, compiled everywhere) reads the arm64 slice's load commands (`LC_LOAD_DYLIB`, the
+weak, re-export, lazy and upward kinds, `LC_RPATH`) and finds each library as dyld does: an
+absolute name as it is, `@executable_path/` and `@loader_path/` from the program's and the
+loading image's directories (real paths), `@rpath/` through the loading image's run paths and
+then the program's; names under `/usr/lib` and `/System/Library` are the shared cache's and
+skipped; a missing weak library is fine, others go to `missing_libs`. Each library is granted
+read-only (`Origin::Library`) at its real path, with each symlink on the way granted alone
+(`links_on`; Seatbelt checks every link), for the program and, best effort, its `exec` targets;
+never for a can, whose root is granted. Read grants are enough: dyld needs no
+`file-map-executable` rule (checked with Homebrew's git). Then bare names search
+`/opt/homebrew/bin` and `/opt/homebrew/sbin` before `/usr/bin` and `/usr/sbin` on macOS
+(maintainer left it to Claude), so the built-in `git` is Homebrew's where installed. Rejected:
+a Mach-O crate (none in the tree; the reader is small and bounded, like the ELF one); granting
+`/opt/homebrew` whole (every package's files for every cant).
+
 ### Watched cants on macOS (2026-12-19, Phase 12.12)
 
 The supervisor, snapshots and sessions are the Linux ones. Three things differ:

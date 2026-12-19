@@ -15,11 +15,29 @@ use crate::{Access, Grant, Origin, Policy, UserHostGrant, file_args, url_args};
 
 /// Fixed directories searched for bare program names. The caller's `$PATH` is never used:
 /// it is attacker-influenced in exactly the situations a sandbox is for.
+#[cfg(not(target_os = "macos"))]
 pub const SYSTEM_BIN_DIRS: &[&str] = &[
     "/usr/local/bin",
     "/usr/bin",
     "/bin",
     "/usr/local/sbin",
+    "/usr/sbin",
+    "/sbin",
+];
+
+/// macOS: also Homebrew's directories on Apple silicon, before the system's, in Homebrew's own
+/// order, so the built-in `git` is Homebrew's git where it's installed (Apple's shim can't run
+/// in a cant with Xcode selected). Like Intel Homebrew's `/usr/local/bin`, already first, they
+/// are writable by the user (maintainer left it to Claude, 2026-12-19; 12.14 grants such a
+/// program's own libraries).
+#[cfg(target_os = "macos")]
+pub const SYSTEM_BIN_DIRS: &[&str] = &[
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/local/sbin",
+    "/opt/homebrew/sbin",
     "/usr/sbin",
     "/sbin",
 ];
@@ -210,15 +228,11 @@ pub enum PolicyError {
     },
 }
 
-/// Finds a bare program name in [`SYSTEM_BIN_DIRS`].
 /// The symlinks `path` goes through as written, each at its real location (its directory
 /// resolved), following chains of links one at a time. A link's own path is never a directory,
 /// so a grant on it covers the link alone.
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(dead_code, reason = "macOS only; tested everywhere")
-)]
-fn links_on(path: &Path) -> Vec<PathBuf> {
+/// Public for macOS's launcher, which grants the links on a library's way (12.14).
+pub fn links_on(path: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut cur = PathBuf::new();
     for component in path.components() {
@@ -243,6 +257,7 @@ fn links_on(path: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Finds a bare program name in [`SYSTEM_BIN_DIRS`], the first executable file in their order.
 pub fn find_program(name: &str) -> Option<PathBuf> {
     SYSTEM_BIN_DIRS.iter().find_map(|dir| {
         let candidate = Path::new(dir).join(name);

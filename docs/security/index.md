@@ -186,6 +186,11 @@ macOS services included. Its limits, beyond those listed below:
 - **Inside another sandbox, `cant` refuses.** A process already in a macOS sandbox (an agent's
   sandbox mode, `sandbox-exec`, `brew test`) can't get a cant's sandbox on top of it, so `cant`
   refuses rather than run the program in that other sandbox alone.
+- **Libraries a program links** outside macOS (Homebrew's) are granted read-only, as on Linux,
+  and a bare program name finds Homebrew's `/opt/homebrew/bin` before `/usr/bin` (`cant`
+  0.0.49). Like Intel Homebrew's `/usr/local/bin`, searched first everywhere, those directories
+  are writable by you: a program running as you could replace what a label's bare name runs,
+  as it could replace your cants' labels themselves.
 - **Cants that write the project run watched**, as on Linux (`cant` 0.0.48). With no child
   subreaper on macOS, the supervisor finds what a cant left running by its sandbox: the
   cant's profile alone may read an empty file the supervisor made for that run, and macOS's

@@ -79,6 +79,11 @@ mod imp {
     /// (`readlink`) and then its target, both by their real paths (`/etc/localtime` is the link
     /// `/private/etc/localtime` to a file under `/private/var/db/timezone`).
     fn add_existing(policy: &mut Policy, path: &Path, access: Access) {
+        add_existing_as(policy, path, access, Origin::Runtime);
+    }
+
+    /// [`add_existing`] with another origin (a program's libraries are `Library`).
+    fn add_existing_as(policy: &mut Policy, path: &Path, access: Access, origin: Origin) {
         let Ok(target) = std::fs::canonicalize(path) else {
             return;
         };
@@ -89,7 +94,7 @@ mod imp {
             policy.add(Grant {
                 path: parent.join(name),
                 access: Access::R,
-                origin: Origin::Runtime,
+                origin: origin.clone(),
                 create: false,
                 dir: false,
             });
@@ -97,10 +102,53 @@ mod imp {
         policy.add(Grant {
             path: target,
             access,
-            origin: Origin::Runtime,
+            origin,
             create: false,
             dir: false,
         });
+    }
+
+    /// The libraries a program outside macOS loads (Homebrew's `git` links
+    /// `/opt/homebrew/opt/pcre2/lib/…`), granted read-only as `library` at their real paths,
+    /// with every symlink on the way (Seatbelt checks each); the names not found. The
+    /// program must be readable as Mach-O; `exec` targets are best effort, as on Linux. A can's
+    /// libraries are its own files, granted with its root, so nothing is resolved for it.
+    fn grant_libraries(
+        policy: &mut Policy,
+        program: &Path,
+        exec_targets: &[PathBuf],
+    ) -> Result<Vec<String>, LaunchError> {
+        let mut resolved = vec![crate::macho::resolve(program).map_err(LaunchError::Macho)?];
+        resolved.extend(
+            exec_targets
+                .iter()
+                .filter_map(|t| crate::macho::resolve(t).ok()),
+        );
+        let mut missing = Vec::new();
+        for r in resolved {
+            // Each link alone (its own path is never a directory, so the grant covers the link
+            // and nothing behind it): the library's real path is granted below.
+            for found in &r.found {
+                for link in cant_policy::links_on(found) {
+                    policy.add(Grant {
+                        path: link,
+                        access: Access::R,
+                        origin: Origin::Library,
+                        create: false,
+                        dir: false,
+                    });
+                }
+            }
+            for lib in &r.libs {
+                add_existing_as(policy, lib, Access::R, Origin::Library);
+            }
+            for name in r.missing {
+                if !missing.contains(&name) {
+                    missing.push(name);
+                }
+            }
+        }
+        Ok(missing)
     }
 
     /// The macOS major version, from `SystemVersion.plist` (no subprocess, no sysctl FFI).
@@ -161,6 +209,10 @@ mod imp {
             });
         }
         let mut policy = built.policy;
+        let missing_libs = match can {
+            Some(_) => Vec::new(),
+            None => grant_libraries(&mut policy, &built.program_canonical, &built.exec_targets)?,
+        };
         for path in RUNTIME_READ {
             add_existing(&mut policy, Path::new(path), Access::R);
         }
@@ -202,7 +254,7 @@ mod imp {
             policy,
             effective,
             nested: parent.is_some(),
-            missing_libs: Vec::new(),
+            missing_libs,
             proxy_port: None,
             readonly: Vec::new(),
             readonly_lock: false,

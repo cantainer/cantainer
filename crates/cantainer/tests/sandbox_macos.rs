@@ -902,26 +902,31 @@ fn a_watched_cant_s_leftovers_are_stopped() {
     assert!(pids.is_empty(), "left running:\n{shown}");
 }
 
-/// The built-in `git` runs watched. Its bare name resolves only in the system directories
-/// (`find_program`), so it is Apple's `/usr/bin/git`, which works in a cant when the Command
-/// Line Tools are selected. With an Xcode selected (as on GitHub's runners), the shim reads that
-/// Xcode's `Info.plist` and runs its `xcodebuild`, under a versioned path no label names, so the
-/// test skips there (documented).
+/// The built-in `git` runs watched: Homebrew's git where it's installed (on macOS a bare name
+/// finds `/opt/homebrew/bin` before `/usr/bin`, and the cant gets its libraries, 12.14),
+/// otherwise Apple's `/usr/bin/git`, which works in a cant when the Command Line Tools are
+/// selected. With an Xcode selected and no Homebrew git, Apple's shim reads that Xcode's
+/// `Info.plist` and runs its `xcodebuild` under a versioned path no label names: skipped.
 #[test]
 fn the_built_in_git_runs_watched() {
     if !supported() {
         return;
     }
-    let selected = Command::new("/usr/bin/xcode-select")
-        .arg("-p")
-        .output()
-        .map(|o| stdout(&o))
-        .unwrap_or_default();
-    if selected.trim() != "/Library/Developer/CommandLineTools" {
-        eprintln!("SKIP: Apple's git goes through {}", selected.trim());
-        return;
+    if !Path::new("/opt/homebrew/bin/git").exists() {
+        let selected = Command::new("/usr/bin/xcode-select")
+            .arg("-p")
+            .output()
+            .map(|o| stdout(&o))
+            .unwrap_or_default();
+        if selected.trim() != "/Library/Developer/CommandLineTools" {
+            eprintln!(
+                "SKIP: no Homebrew git, and Apple's git goes through {}",
+                selected.trim()
+            );
+            return;
+        }
     }
-    let path = "/usr/bin:/bin";
+    let path = "/opt/homebrew/bin:/usr/bin:/bin";
     let f = Fixture::new();
     let git = |args: &[&str]| {
         let mut all = vec!["run", "git"];
@@ -1656,4 +1661,80 @@ fn lint_refuses_and_runs_nothing_without_the_log() {
         .expect("run cant");
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(stderr(&o).contains("/no/such/log"), "{}", stderr(&o));
+}
+
+/// A program outside macOS gets its own libraries (12.14): one linked through `@rpath`, found
+/// in the cant's grants as `library`, and the program runs. Built here with the system's
+/// compiler (Apple's linker signs it); skipped without one.
+#[test]
+fn a_program_gets_the_libraries_it_links() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let src = f.root.join("src");
+    let (lib, bin) = (f.root.join("tool/lib"), f.root.join("tool/bin"));
+    for d in [&src, &lib, &bin] {
+        std::fs::create_dir_all(d).expect("mkdir");
+    }
+    std::fs::write(
+        src.join("hi.c"),
+        "const char *hi(void) { return \"hi from a library\"; }\n",
+    )
+    .expect("write");
+    std::fs::write(
+        src.join("main.c"),
+        "#include <stdio.h>\nconst char *hi(void);\nint main(void) { puts(hi()); return 0; }\n",
+    )
+    .expect("write");
+    let cc = |args: &[&str]| {
+        Command::new("/usr/bin/cc")
+            .args(args)
+            .current_dir(&src)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    let dylib = lib.join("libhi.dylib");
+    let tool = bin.join("tool");
+    if !cc(&[
+        "-dynamiclib",
+        "-install_name",
+        "@rpath/libhi.dylib",
+        "-o",
+        dylib.to_str().expect("utf-8"),
+        "hi.c",
+    ]) || !cc(&[
+        "-o",
+        tool.to_str().expect("utf-8"),
+        "main.c",
+        "-L",
+        lib.to_str().expect("utf-8"),
+        "-lhi",
+        "-Wl,-rpath,@executable_path/../lib",
+    ]) {
+        eprintln!("SKIP: no C compiler here");
+        return;
+    }
+    let m = f.manifest(
+        "tool",
+        &format!("[entrypoint]\npath = \"{}\"\n", tool.display()),
+    );
+    let m = m.to_str().expect("utf-8");
+    let o = f.cant(&["run", m]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "hi from a library\n");
+    let o = f.cant(&["run", "--explain", m]);
+    assert!(
+        stdout(&o).contains(&format!("{} ", dylib.display())) && stdout(&o).contains("library"),
+        "{}",
+        stdout(&o)
+    );
+    // A library that's gone is named, and the program can't start.
+    std::fs::remove_file(&dylib).expect("rm");
+    let o = f.cant(&["run", "--explain", m]);
+    assert!(
+        stdout(&o).contains("libraries not found: @rpath/libhi.dylib"),
+        "{}",
+        stdout(&o)
+    );
 }

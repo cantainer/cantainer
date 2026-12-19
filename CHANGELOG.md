@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- On macOS, a cant gets read access to the libraries its program links outside macOS
+  (Homebrew's `git` links `/opt/homebrew/opt/pcre2/lib/…`), found as macOS's loader finds
+  them (`@rpath`, `@loader_path`, `@executable_path`) and listed by `--explain`, so Homebrew's
+  programs run in cants. A bare program name in a label also looks in `/opt/homebrew/bin` and
+  `/opt/homebrew/sbin`, before `/usr/bin` and `/usr/sbin`: the built-in `git` is Homebrew's
+  where it's installed.
+
 ## [0.0.48] - 2026-12-19
 
 ### Added

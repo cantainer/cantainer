@@ -97,14 +97,16 @@ The [requirements](requirements.md#macos-experimental) and the
 - **Cants that may write the project** (`git`, `cargo`, `agent-sh`) run
   [watched](../concepts/permissions.md#projects-writing-where-code-runs-later) as on Linux.
   What they leave running is found by its sandbox, not its parent process, so a program that
-  detached is stopped all the same. The built-in `git` runs Apple's `/usr/bin/git` (a
-  manifest's bare program name is looked up in the system directories only). It works when
-  the Command Line Tools are selected (`xcode-select -p` shows
-  `/Library/Developer/CommandLineTools`), printing `couldn't create cache file` first. With
-  Xcode itself selected it needs that Xcode's `xcodebuild` and doesn't run in a cant: select
-  the Command Line Tools (`sudo xcode-select -s /Library/Developer/CommandLineTools`), or copy
-  the built-in label (`cant show git`) into `~/.config/cantainer/cants/git.toml` with
-  `path = "/opt/homebrew/bin/git"` for Homebrew's git.
+  detached is stopped all the same.
+- **Homebrew's programs run in cants** (`cant` 0.0.49): a cant gets read access to the
+  libraries its program links outside macOS (`/opt/homebrew/opt/pcre2/lib/…` for git), found
+  as macOS's loader finds them, and `--explain` lists them as `library`. A bare program name
+  in a label finds `/opt/homebrew/bin` before `/usr/bin`, so the built-in `git` is Homebrew's
+  git when it's installed. Without it, the built-in `git` is Apple's `/usr/bin/git`, which works
+  when the Command Line Tools are selected (`xcode-select -p` shows
+  `/Library/Developer/CommandLineTools`), printing `couldn't create cache file` first; with
+  Xcode itself selected it needs that Xcode's `xcodebuild` and doesn't run in a cant
+  (`brew install git`, or select the Command Line Tools).
 - **[`cant lint`](../guides/lint-a-label.md#on-macos)** reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.

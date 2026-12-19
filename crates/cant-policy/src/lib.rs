@@ -23,7 +23,7 @@ mod rights;
 pub use access::Access;
 pub use build::{
     Built, Context, PolicyError, SYSTEM_BIN_DIRS, Skipped, UserGrant, build, display_path,
-    find_program, resolve_entrypoint,
+    find_program, links_on, resolve_entrypoint,
 };
 pub use dirs::Xdg;
 pub use policy::{Grant, Origin, Policy, UserHostGrant, intersect, not_permitted_by, union_allow};
