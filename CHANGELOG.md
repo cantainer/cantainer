@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.48] - 2026-12-19
+
 ### Added
 
 - `cant lint` on macOS (14 or later, Apple silicon): the same lists, report and SARIF as on
@@ -1033,7 +1035,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.47...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.48...HEAD
+[0.0.48]: https://github.com/cantainer/cantainer/compare/v0.0.47...v0.0.48
 [0.0.47]: https://github.com/cantainer/cantainer/compare/v0.0.46...v0.0.47
 [0.0.46]: https://github.com/cantainer/cantainer/compare/v0.0.45...v0.0.46
 [0.0.45]: https://github.com/cantainer/cantainer/compare/v0.0.44...v0.0.45
