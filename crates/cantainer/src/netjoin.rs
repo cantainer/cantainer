@@ -11,9 +11,7 @@
 //! `unsafe`, which the crates forbid. Where the namespace can't be made (the supervisor probes
 //! first), [`NETNS_ENV`] is [`UNAVAILABLE`] and the cant runs with its allow list's ports only.
 
-use std::path::Path;
-#[cfg(target_os = "linux")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cant_manifest::net::HostPort;
 
@@ -245,7 +243,7 @@ fn proxy_rules(
 
 /// macOS: starts the proxy for `cant` on this machine's loopback (a port of its own) and
 /// returns that port. It runs on threads for as long as this process does; refusals are
-/// printed in cant's voice.
+/// printed in cant's voice, and with `lint_log` every decision is logged there for `cant lint`.
 #[cfg_attr(
     not(any(target_os = "macos", test)),
     expect(dead_code, reason = "Linux runs the proxy inside the namespace")
@@ -255,6 +253,7 @@ pub fn start_proxy(
     allow: Vec<HostPort>,
     user: Vec<cant_manifest::net::UserHost>,
     loopback: bool,
+    lint_log: Option<PathBuf>,
 ) -> std::io::Result<u16> {
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
@@ -263,7 +262,13 @@ pub fn start_proxy(
         if let Some(line) = refusal_line(&cant, d) {
             eprintln!("cant: {line}");
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let (Some(path), Some(line)) = (&lint_log, crate::lint::host_line(d)) {
+            append_line(path, &line);
+        }
     });
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let _ = lint_log;
     cant_proxy::Proxy::new(proxy_rules(allow, user, loopback), log).serve(listener);
     Ok(port)
 }
@@ -283,7 +288,7 @@ pub struct Supervisor {
 }
 
 /// Appends `line` to the file at `path` (created if missing); a failure only loses the line.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn append_line(path: &Path, line: &str) {
     use std::io::Write as _;
     if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -633,7 +638,10 @@ mod tests {
     fn a_proxy_on_this_machines_loopback_allows_only_its_list() {
         use std::io::{Read as _, Write as _};
         let allow = vec![HostPort::parse("example.com").expect("entry")];
-        let port = start_proxy("web", allow, Vec::new(), false).expect("started");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let log = dir.path().join("hosts.jsonl");
+        let port =
+            start_proxy("web", allow, Vec::new(), false, Some(log.clone())).expect("started");
         let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
         s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
             .expect("timeout");
@@ -642,5 +650,12 @@ mod tests {
         let mut head = [0u8; 12];
         s.read_exact(&mut head).expect("answer");
         assert_eq!(&head, b"HTTP/1.1 403");
+        // `cant lint`'s log has the decision.
+        let logged = crate::lint::read_hosts(&std::fs::read_to_string(&log).expect("logged"));
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            !logged[0].allowed && logged[0].target == "other.invalid:443",
+            "{logged:?}"
+        );
     }
 }

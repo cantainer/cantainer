@@ -1297,8 +1297,12 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   13.5 ms -> 5.1 ms on a hit. Deviation: the data directory is read-only protected (cants read
   the store), so `profiles/` became a secret path of its own on macOS. ARCHITECTURE.md
   "Compiled Seatbelt profiles are cached".
-- [ ] 12.10 (#143) **`cant lint` on macOS** from Seatbelt's own reports (`with report`, the refusal log),
-  in place of ptrace.
+- [x] 12.10 (#143) **`cant lint` on macOS** from Seatbelt's own reports (`with report`, the refusal log),
+  in place of ptrace. **Done 2026-12-19** (plan approved 2026-12-19; decisions: `log stream`
+  with a per-run tag, markers before and after, macOS services and other operations listed,
+  dyld's probes left out, an administrator account needed): the same command, text, SARIF and
+  stored report as on Linux; the proxy's decisions on macOS reach lint too; symlink grants
+  are no longer judged (ARCHITECTURE.md "Label lint on macOS").
 - [x] 12.11 (#144) **Docs and security:** install and usage on macOS, SECURITY.md's macOS guarantees and
   limits (nested cants keep the parent's profile; unsupported Apple API), CLAUDE.md's constraints.
   **Done 2026-12-18** (plan approved 2026-12-18; decisions: Homebrew reaches the tap with 0.0.46;

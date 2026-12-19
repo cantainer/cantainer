@@ -8,7 +8,18 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant lint` on macOS (14 or later, Apple silicon): the same lists, report and SARIF as on
+  Linux, from macOS's own sandbox reports instead of a tracer, so the program runs at full
+  speed. It also lists the macOS services a program asked for, which labels can't grant
+  (SARIF rules `refused-service`, `refused-other`). Needs an administrator account (it reads
+  the system log with `log stream`).
+
 ### Fixed
+
+- `cant lint` no longer lists a symlink's own grant as unused (macOS grants `/etc` beside
+  `/private/etc/…`).
 
 - The install script's `--version latest` reads the latest release from the packages site
   instead of GitHub's API, which refuses unauthenticated callers past its rate limit (shared CI

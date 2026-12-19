@@ -94,6 +94,9 @@ The [requirements](requirements.md#macos-experimental) and the
 - **`/bin/sh`** runs the shell the system chose, so a cant that may run `sh` may run that shell.
 - **macOS's own programs** (`/bin`, `/usr/bin`) can't be packed into cans, because macOS starts
   them only from where they're installed.
+- **[`cant lint`](../guides/lint-a-label.md#on-macos)** reads macOS's own sandbox reports
+  from the system log, so it needs an administrator account, and it also lists the macOS
+  services a program asked for.
 - **Apple deprecated the sandbox interface** `cant` uses, without a replacement, as Chromium,
   Firefox and Nix also do. A macOS release could change it.
 
@@ -103,7 +106,6 @@ Each of these is refused with a clear message, never run without a sandbox:
 
 - **Cants that may write the project directory** (`git`, `cargo`, `agent-sh`): their
   [sessions](../concepts/permissions.md#projects-writing-where-code-runs-later) need a supervisor that isn't on macOS yet.
-- **`cant lint`**.
 - **`cant build`**: cans for macOS are built on Linux (`cant build --platform darwin/arm64`).
 
 ## Troubleshooting

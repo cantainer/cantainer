@@ -1349,3 +1349,117 @@ fn the_cache_can_be_off_or_unwritable_and_gc_removes_it() {
     );
     assert!(f.cached_profiles().is_empty());
 }
+
+/// `cant lint` (12.10): Seatbelt's reports, read from `log stream`, show what the label refused
+/// and what it granted unused; the program's exit status is lint's.
+#[test]
+fn lint_lists_what_seatbelt_refused_and_what_went_unused() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    std::fs::create_dir_all(f.home.join("unused-dir")).expect("mkdir");
+    let m = f.manifest(
+        "lint-test",
+        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\n\
+         fs.ro = [\"$CWD\", \"~/unused-dir\"]\nexec = [\"/bin/cat\"]\n",
+    );
+    let script = format!(
+        "cat notes.txt; cat {p} 2>/dev/null; (exec 3<>/dev/tcp/127.0.0.1/9) 2>/dev/null; exit 3",
+        p = f.home.join("private.txt").display()
+    );
+    let o = f.cant(&["lint", m.to_str().expect("utf-8"), "-c", &script]);
+    let err = stderr(&o);
+    assert_eq!(o.status.code(), Some(3), "{err}");
+    assert_eq!(stdout(&o), "hello\nworld\n");
+    for line in [
+        "lint: refused to lint-test (too tight, or rightly denied):\n",
+        "  read ~/private.txt\n",
+        "  open a network socket (no `network`)\n",
+        "lint: granted to lint-test but not used in this run",
+        "  ~/unused-dir: never used\n",
+    ] {
+        assert!(err.contains(line), "missing {line:?} in:\n{err}");
+    }
+    // Used grants aren't listed; dyld's probes are left out.
+    assert!(!err.contains("/bin/cat: never used"), "{err}");
+    assert!(!err.contains("~/proj"), "{err}");
+    assert!(
+        !err.contains("dtracehelper") && !err.contains("Rosetta"),
+        "{err}"
+    );
+}
+
+#[test]
+fn lint_shows_the_hosts_an_allowlisted_cant_reached_and_was_refused() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let m = curl_allow(&f, "\"example.com\"");
+    let o = f.cant(&[
+        "lint",
+        &m,
+        "-sS",
+        "--max-time",
+        "5",
+        "https://other.invalid/",
+    ]);
+    let err = stderr(&o);
+    assert_ne!(o.status.code(), Some(0), "{err}");
+    assert!(err.contains("  reach other.invalid:443 ("), "{err}");
+    assert!(
+        err.contains("example.com:443: in the allow list, never reached"),
+        "{err}"
+    );
+}
+
+#[test]
+fn lint_of_a_can_keeps_its_report_beside_it() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let Some(prog) = own_program(&f, "mycat") else {
+        return;
+    };
+    let can = pack_own(&f, "mycat", &prog);
+    let o = f.cant(&["lint", &can, "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("lint: report "), "{}", stderr(&o));
+    let o = f.cant(&["scan", "--list", &can]);
+    assert!(stdout(&o).contains("lint"), "{}", stdout(&o));
+}
+
+#[test]
+fn lint_refuses_and_runs_nothing_without_the_log() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let bash = f.bash();
+    let o = f
+        .command(&["lint", &bash, "-c", "echo ran > ran.txt"])
+        .env("CANT_TEST_LOG_COMMAND", "/usr/bin/false")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run cant");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(
+            "cant lint reads macOS's sandbox reports with `log stream`, which didn't start"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    assert!(stderr(&o).contains("nothing was run"), "{}", stderr(&o));
+    assert!(!f.work.join("ran.txt").exists());
+    let o = f
+        .command(&["lint", &bash, "-c", "true"])
+        .env("CANT_TEST_LOG_COMMAND", "/no/such/log")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run cant");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(stderr(&o).contains("/no/such/log"), "{}", stderr(&o));
+}

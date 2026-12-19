@@ -6,7 +6,7 @@
 //! counts once it has executed something other than `cant`, and so do its children. All of it
 //! goes through `nix`'s safe wrappers; there is no unsafe code here.
 
-use super::{Event, Family, Kind};
+use super::{Event, Family, Kind, Traced};
 use nix::sys::ptrace::{self, Options};
 use nix::sys::signal::{Signal, kill};
 use nix::sys::uio::{RemoteIoVec, process_vm_readv};
@@ -17,14 +17,6 @@ use std::ffi::OsString;
 use std::io::IoSliceMut;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
-
-/// What a traced run gave.
-#[derive(Debug)]
-pub struct Traced {
-    /// The child's exit status, as a shell gives it (128 + signal when killed).
-    pub status: i32,
-    pub events: Vec<Event>,
-}
 
 /// Why lint can't trace here, from `kernel.yama.ptrace_scope`; `None` when it can (0 or 1:
 /// a parent may trace its own child).

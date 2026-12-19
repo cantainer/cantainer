@@ -1,9 +1,10 @@
 //! `cant lint`: run a cant under a tracer and compare what it did with what its label grants
 //! (PLAN-MCP-CANS.md 7.4). Too tight shows as refusals, too loose as grants the run never used.
 //!
-//! The tracer ([`trace`], Linux on x86_64 and aarch64) records [`Event`]s; everything else here
-//! is a pure function of those events, the effective policy and the proxy's decisions, so it is
-//! tested without tracing anything.
+//! The tracer ([`trace`], Linux on x86_64 and aarch64) records [`Event`]s, and so do Seatbelt's
+//! own reports on macOS ([`seatbelt`], 12.10); everything else here is a pure function of those
+//! events, the effective policy and the proxy's decisions, so it is tested without running
+//! anything.
 
 #![cfg_attr(
     not(any(target_arch = "x86_64", target_arch = "aarch64")),
@@ -18,6 +19,8 @@ use std::path::{Path, PathBuf};
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub mod trace;
+
+pub mod seatbelt;
 
 /// What a traced syscall tried to do with a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -58,8 +61,33 @@ pub enum Event {
         kind: Kind,
         errno: i32,
     },
-    /// `socket(family, …)`, with its error number.
+    /// `socket(family, …)` (on macOS: a connection or bind), with its error number.
     Socket { family: Family, errno: i32 },
+    /// macOS: a service looked up by name (`mach-lookup`), which no label can grant.
+    #[cfg_attr(
+        not(any(target_os = "macos", test)),
+        expect(dead_code, reason = "Seatbelt reports these, on macOS only")
+    )]
+    Service { name: String, errno: i32 },
+    /// macOS: any other operation Seatbelt checked, in its own words (`iokit-open`,
+    /// `file-ioctl path:/dev/x …`).
+    #[cfg_attr(
+        not(any(target_os = "macos", test)),
+        expect(dead_code, reason = "Seatbelt reports these, on macOS only")
+    )]
+    Other {
+        operation: String,
+        target: String,
+        errno: i32,
+    },
+}
+
+/// What a linted run gave: traced on Linux, reported by Seatbelt on macOS.
+#[derive(Debug)]
+pub struct Traced {
+    /// The child's exit status, as a shell gives it (128 + signal when killed).
+    pub status: i32,
+    pub events: Vec<Event>,
 }
 
 /// A decision of the network proxy, as `cant` logs it for lint (one JSON line each).
@@ -108,12 +136,15 @@ pub struct Label {
 impl Label {
     /// The label's part of an effective policy: grants from the manifest (`fs`, `exec`) and
     /// from the cants it may run. The can's own files, libraries, runtime files and the user's
-    /// own grants are not the label's.
+    /// own grants are not the label's. Neither is a symlink's own grant (macOS grants `/etc`
+    /// beside `/private/etc/hosts`, so programs may read the link): uses are judged by the
+    /// real path, whose grant is there too.
     pub fn of(policy: &cant_policy::Policy) -> Label {
         use cant_policy::Origin;
         let grants = policy
             .grants
             .iter()
+            .filter(|g| !g.path.is_symlink())
             .filter_map(|g| {
                 let from = match &g.origin {
                     Origin::Manifest => From::Fs,
@@ -148,6 +179,10 @@ pub struct Findings {
     pub refused_sockets: Vec<(Family, u64)>,
     /// Hosts the proxy refused, with its reason.
     pub refused_hosts: Vec<(String, String)>,
+    /// macOS services refused, how many times.
+    pub refused_services: Vec<(String, u64)>,
+    /// Other operations refused (operation, target), how many times.
+    pub refused_other: Vec<(String, String, u64)>,
     /// Grants the run never used, each with what to say about it.
     pub unused: Vec<Unused>,
 }
@@ -176,6 +211,8 @@ pub fn findings(
 ) -> Findings {
     let mut refused: BTreeMap<(PathBuf, Kind), u64> = BTreeMap::new();
     let mut refused_sockets: BTreeMap<Family, u64> = BTreeMap::new();
+    let mut refused_services: BTreeMap<String, u64> = BTreeMap::new();
+    let mut refused_other: BTreeMap<(String, String), u64> = BTreeMap::new();
     // Per grant index: what it was used for.
     let mut used: BTreeMap<usize, BTreeSet<Kind>> = BTreeMap::new();
     let mut sockets: BTreeSet<Family> = BTreeSet::new();
@@ -203,6 +240,19 @@ pub fn findings(
                 sockets.insert(*family);
             }
             Event::Socket { .. } => {}
+            Event::Service { name, errno } if refusal(*errno) => {
+                *refused_services.entry(name.clone()).or_default() += 1;
+            }
+            Event::Other {
+                operation,
+                target,
+                errno,
+            } if refusal(*errno) => {
+                *refused_other
+                    .entry((operation.clone(), target.clone()))
+                    .or_default() += 1;
+            }
+            Event::Service { .. } | Event::Other { .. } => {}
         }
     }
 
@@ -283,6 +333,11 @@ pub fn findings(
         refused: refused.into_iter().map(|((p, k), n)| (p, k, n)).collect(),
         refused_sockets: refused_sockets.into_iter().collect(),
         refused_hosts,
+        refused_services: refused_services.into_iter().collect(),
+        refused_other: refused_other
+            .into_iter()
+            .map(|((o, t), n)| (o, t, n))
+            .collect(),
         unused,
     }
 }
@@ -330,6 +385,8 @@ impl Findings {
         if self.refused.is_empty()
             && self.refused_sockets.is_empty()
             && self.refused_hosts.is_empty()
+            && self.refused_services.is_empty()
+            && self.refused_other.is_empty()
         {
             out.push_str(&format!("lint: {cant} was refused nothing\n"));
         } else {
@@ -348,6 +405,22 @@ impl Findings {
             }
             for (target, reason) in &self.refused_hosts {
                 out.push_str(&format!("  reach {target} ({reason})\n"));
+            }
+            for (other, target, count) in &self.refused_other {
+                let target = if target.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {target}")
+                };
+                out.push_str(&format!("  {other}{target}{}\n", n(*count)));
+            }
+            if !self.refused_services.is_empty() {
+                out.push_str(&format!(
+                    "lint: macOS services {cant} asked for (labels can't grant these; `network = true` adds name resolution and certificate trust):\n"
+                ));
+                for (name, count) in &self.refused_services {
+                    out.push_str(&format!("  {name}{}\n", n(*count)));
+                }
             }
         }
         if self.unused.is_empty() {
@@ -369,7 +442,7 @@ impl Findings {
     }
 
     /// The findings as a SARIF 2.1.0 log: rules `refused-path`, `refused-socket`,
-    /// `refused-host` (warnings) and `unused-grant` (notes).
+    /// `refused-host`, `refused-service`, `refused-other` (warnings) and `unused-grant` (notes).
     pub fn sarif(&self, version: &str) -> serde_json::Value {
         use serde_json::json;
         let result = |rule: &str, level: &str, text: String| json!({ "ruleId": rule, "level": level, "message": { "text": text } });
@@ -403,6 +476,23 @@ impl Findings {
                 format!("refused to reach {target}: {reason}"),
             ));
         }
+        for (name, count) in &self.refused_services {
+            results.push(result(
+                "refused-service",
+                "warning",
+                format!("refused to look up the macOS service {name} ({count} times)"),
+            ));
+        }
+        for (other, target, count) in &self.refused_other {
+            results.push(result(
+                "refused-other",
+                "warning",
+                format!(
+                    "refused {} ({count} times)",
+                    [other.as_str(), target.as_str()].join(" ").trim()
+                ),
+            ));
+        }
         for u in &self.unused {
             results.push(result(
                 "unused-grant",
@@ -423,6 +513,8 @@ impl Findings {
                         rule("refused-path", "The sandbox refused a file the program asked for"),
                         rule("refused-socket", "The sandbox refused a socket the program asked for"),
                         rule("refused-host", "The proxy refused a host outside the allow list"),
+                        rule("refused-service", "macOS's sandbox refused a service the program looked up"),
+                        rule("refused-other", "macOS's sandbox refused another operation"),
                         rule("unused-grant", "The label grants something this run never used"),
                     ],
                 }},
@@ -509,6 +601,41 @@ mod tests {
 
     fn hp(s: &str) -> cant_manifest::net::HostPort {
         cant_manifest::net::HostPort::parse(s).expect("host:port")
+    }
+
+    #[test]
+    fn macos_services_and_other_operations_refused_are_counted() {
+        let svc = |name: &str, errno| Event::Service {
+            name: name.into(),
+            errno,
+        };
+        let other = |op: &str, target: &str, errno| Event::Other {
+            operation: op.into(),
+            target: target.into(),
+            errno,
+        };
+        let eperm = libc::EPERM;
+        let events = [
+            svc("com.apple.pasteboard.1", eperm),
+            svc("com.apple.pasteboard.1", eperm),
+            svc("com.apple.trustd", 0),
+            other("system-info", "net.link.addr", eperm),
+            other("iokit-open", "", eperm),
+            other("file-ioctl", "path:/dev/ttys001", 0),
+        ];
+        let f = findings(&events, &Label::default(), &[], &anyone);
+        assert_eq!(
+            f.refused_services,
+            [("com.apple.pasteboard.1".to_string(), 2)]
+        );
+        assert_eq!(
+            f.refused_other,
+            [
+                ("iokit-open".to_string(), String::new(), 1),
+                ("system-info".to_string(), "net.link.addr".to_string(), 1),
+            ]
+        );
+        assert!(f.refused.is_empty() && f.unused.is_empty());
     }
 
     #[test]
@@ -685,6 +812,10 @@ mod tests {
     #[test]
     fn label_of_a_policy_keeps_the_labels_grants() {
         use cant_policy::{Access, Origin, Policy};
+        // A symlink's own grant (macOS's `/etc`) isn't judged: its real path's grant is.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let link = dir.path().join("etc");
+        std::os::unix::fs::symlink("/", &link).expect("symlink");
         let g = |p: &str, origin: Origin| cant_policy::Grant {
             path: p.into(),
             access: Access::R,
@@ -710,6 +841,7 @@ mod tests {
                 ),
                 g("/lib", Origin::Library),
                 g("/u", Origin::User),
+                g(&link.to_string_lossy(), Origin::Manifest),
             ],
             network: true,
             unix_sockets: true,
@@ -728,6 +860,11 @@ mod tests {
             refused: vec![("/home/u/.ssh/id".into(), Kind::Read, 2)],
             refused_sockets: vec![(Family::Ip, 1), (Family::Unix, 3)],
             refused_hosts: vec![("x.org:443".into(), "not in the allow list".into())],
+            refused_services: vec![("com.apple.pasteboard.1".into(), 2)],
+            refused_other: vec![
+                ("iokit-open".into(), String::new(), 1),
+                ("system-info".into(), "net.link.addr".into(), 4),
+            ],
             unused: vec![
                 Unused {
                     what: "/home/u/data".into(),
@@ -757,17 +894,41 @@ mod tests {
         );
         assert!(text.contains("  ~/data: never used\n"), "{text}");
         assert!(
+            text.contains("  iokit-open\n  system-info net.link.addr (4 times)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("lint: macOS services demo asked for (labels can't grant these; `network = true` adds name resolution and certificate trust):\n  com.apple.pasteboard.1 (2 times)\n"),
+            "{text}"
+        );
+        assert!(
             text.contains("  network: granted, no network socket opened\n"),
             "{text}"
         );
 
         let sarif = serde_json::to_vec(&f.sarif("0.0.43")).expect("json");
         let summary = crate::scan::check_sarif(&sarif).expect("SARIF");
-        assert_eq!(summary.results, 6);
-        assert_eq!(summary.levels.get("warning"), Some(&4));
+        assert_eq!(summary.results, 9);
+        assert_eq!(summary.levels.get("warning"), Some(&7));
+        let texts = serde_json::to_string(&f.sarif("0.0.43")).expect("json");
+        assert!(texts.contains("refused iokit-open (1 times)"), "{texts}");
+        assert!(
+            texts.contains("refused system-info net.link.addr (4 times)"),
+            "{texts}"
+        );
+        assert!(
+            texts.contains("the macOS service com.apple.pasteboard.1 (2 times)"),
+            "{texts}"
+        );
         assert_eq!(summary.levels.get("note"), Some(&2));
         assert_eq!(summary.tools, ["cant lint 0.0.43"]);
 
+        // Services alone still count as refusals.
+        let only = Findings {
+            refused_services: vec![("com.apple.x".into(), 1)],
+            ..Findings::default()
+        };
+        assert!(!only.text("demo", &show).contains("refused nothing"));
         let clean = Findings::default().text("demo", &show);
         assert_eq!(
             clean,

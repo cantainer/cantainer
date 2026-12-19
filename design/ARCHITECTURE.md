@@ -657,6 +657,32 @@ or libseccomp in C); fanotify (unprivileged marks aren't recursive and never see
 static analysis (paths built at run time); a tracer in every `cant run` (the no-supervisor
 decision stands: only lint traces).
 
+### Label lint on macOS: Seatbelt's own reports (2026-12-19, Phase 12.10)
+
+On macOS `cant lint` traces nothing. The linted `cant run` (hidden `--lint-tag TAG`, a random
+word per run) applies its usual profile with `(deny default (with message (param
+"CANT_LINT_TAG")))` and `(with report) (with message …)` on the grant rules and the network's
+allow rules; the tag is a parameter, so the text is the same for every linted run and caches
+(12.9). The kernel then reports every refusal and every use of a grant, `Sandbox: NAME(PID)
+deny(1)|allow OPERATION TARGET`, with the tag on the next line, for every process of that
+sandbox; `log stream --style ndjson` with a predicate on the tag delivers only those.
+Markers make the window exact: a probe (`cant` with `CANT_LINT_MARK`/`CANT_LINT_TAG`) applies
+`(allow default)` but a tagged refusal of one file and execs `/bin/cat FILE` before and after
+the run. Seatbelt reports nothing for the process that applied a profile until it executes a
+program (checked on macOS 27), which is also why `cant`'s own setup goes unreported.
+
+The reports become the same events as the tracer's (`deny` = `EPERM`, `allow` = 0; file
+operations to `Kind`, `network-*` to sockets by a path or an address), plus two macOS-only
+ones: `mach-lookup` services and any other operation in Seatbelt's words. Three loader probes
+every program makes are dropped (`/dev/dtracehelper`, the syslog socket, the Rosetta cryptex).
+A symlink's own grant (macOS's `/etc` link grants) is left out of the label everywhere:
+uses are judged by real paths. The proxy on macOS logs its decisions to `--lint-log` as the
+Linux supervisor does. 3,000 reported reads in one run arrived complete.
+
+Needs an account that may run `log stream` (an administrator); otherwise lint refuses and
+runs nothing. Rejected: `log show` after the run (the persisted store, flush delays, a time
+window instead of markers); waiting for the log to go quiet instead of markers.
+
 ### Reports as attestations (2026-12-16, Phase 7.5)
 
 Scan reports travel with a can as **cosign attestations** of its index digest, predicate type

@@ -12,7 +12,7 @@ mod canx;
 mod catalog;
 mod compose;
 mod install;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod lint;
 mod netinfo;
 mod netjoin;
@@ -89,9 +89,10 @@ enum Command {
     /// refused
     #[command(override_usage = "cant x [OPTIONS] <REF> [ARGS]...")]
     X(XArgs),
-    /// Run a cant as `cant run` would, traced, and compare what it did with what its label
-    /// grants: what the sandbox refused (too tight?) and what the run never used (too loose?).
-    /// A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64
+    /// Run a cant as `cant run` would, traced (on macOS: from the sandbox's own reports), and
+    /// compare what it did with what its label grants: what the sandbox refused (too tight?)
+    /// and what the run never used (too loose?). A can's findings are stored as a report
+    /// (`cant scan --list`). Linux on x86_64 or aarch64, and macOS
     #[command(override_usage = "cant lint [OPTIONS] <CANT> [ARGS]...")]
     Lint(RunCommand),
     /// Make a can from a cant: its program, the program's libraries (libc and the loader
@@ -411,6 +412,11 @@ struct RunOptions {
     /// log the network proxy's decisions to FILE
     #[arg(long, hide = true, value_name = "FILE")]
     lint_log: Option<PathBuf>,
+
+    /// Set by `cant lint` on macOS on the `cant run` it reads Seatbelt's reports of: the tag
+    /// they carry
+    #[arg(long, hide = true, value_name = "TAG")]
+    lint_tag: Option<String>,
 }
 
 /// Whether running a registry can may download it.
@@ -546,6 +552,11 @@ impl From<LaunchError> for Failure {
 }
 
 fn main() -> ExitCode {
+    // `cant lint`'s marker probe on macOS (lint::seatbelt): sandboxes itself, reads one file.
+    #[cfg(target_os = "macos")]
+    if let Some(marker) = std::env::var_os(lint::seatbelt::MARK_ENV) {
+        return lint::seatbelt::mark(&marker);
+    }
     let canx = std::env::args_os()
         .next()
         .is_some_and(|a| canx::invoked_as_canx(&a));
@@ -1152,6 +1163,7 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         fetch,
     )?;
     let from_registry = can_layout(&args.cant).is_none() && cant_registry::is_reference(&args.cant);
+    plan.lint_tag = args.opts.lint_tag.clone();
     if args.opts.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
         if from_registry {
@@ -1332,13 +1344,14 @@ fn network_setup(
 
 /// macOS: no namespace to make, so nothing to probe. The proxy listens on this machine's
 /// loopback, and the cant's Seatbelt profile allows only its port: hosts are enforced on
-/// every Mac. `canx`'s `strict` has nothing to refuse; `cant lint` on macOS is 12.10.
+/// every Mac. `canx`'s `strict` has nothing to refuse. `cant lint` gets the proxy's decisions
+/// in `lint_log`, as on Linux.
 #[cfg(target_os = "macos")]
 fn network_setup(
     plan: &Plan,
     allow: Vec<cant_manifest::net::HostPort>,
     _strict: bool,
-    _lint_log: Option<&Path>,
+    lint_log: Option<&Path>,
 ) -> Result<NetSetup, Failure> {
     let user = plan
         .effective
@@ -1346,8 +1359,14 @@ fn network_setup(
         .iter()
         .map(|g| g.host.clone())
         .collect();
-    let port = netjoin::start_proxy(&plan.cant, allow, user, plan.effective.net_loopback)
-        .map_err(|e| Failure::new(format!("can't start {}'s proxy: {e}", plan.cant)))?;
+    let port = netjoin::start_proxy(
+        &plan.cant,
+        allow,
+        user,
+        plan.effective.net_loopback,
+        lint_log.map(Path::to_path_buf),
+    )
+    .map_err(|e| Failure::new(format!("can't start {}'s proxy: {e}", plan.cant)))?;
     Ok((
         vec![(netjoin::PROXY_PORT_ENV, port.to_string().into())],
         None,
@@ -2623,14 +2642,19 @@ fn scan_command(can: &str, how: ScanArgs, out: &mut String) -> Result<ExitCode, 
     Ok(ExitCode::SUCCESS)
 }
 
-/// `cant lint`: runs `cant run` with the same arguments under the tracer, then compares what
-/// the run did with the label ([`lint::findings`]). The program's exit status is lint's. For a
-/// can, the findings are stored as a report beside it.
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+/// `cant lint`: runs `cant run` with the same arguments under the tracer (Linux) or with
+/// Seatbelt reporting (macOS), then compares what the run did with the label
+/// ([`lint::findings`]). The program's exit status is lint's. For a can, the findings are
+/// stored as a report beside it.
+#[cfg(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    target_os = "macos"
 ))]
 fn lint_command(c: RunCommand, out: &mut String) -> Result<ExitCode, Failure> {
+    #[cfg(target_os = "linux")]
     lint::trace::ptrace_allowed().map_err(Failure::new)?;
     let (cant, args) = split_command(c.command)?;
     if c.opts.explain {
@@ -2666,13 +2690,17 @@ fn lint_command(c: RunCommand, out: &mut String) -> Result<ExitCode, Failure> {
         .skip(1)
         .collect();
     let mut child = std::process::Command::new(&exe);
-    child
-        .arg("run")
-        .arg("--lint-log")
-        .arg(&hosts_log)
-        .args(&given);
+    child.arg("run").arg("--lint-log").arg(&hosts_log);
+    #[cfg(target_os = "macos")]
+    let tag = lint::seatbelt::new_tag().map_err(Failure::new)?;
+    #[cfg(target_os = "macos")]
+    child.arg("--lint-tag").arg(&tag);
+    child.args(&given);
     let started = scan::now();
+    #[cfg(target_os = "linux")]
     let traced = lint::trace::run(child, &exe);
+    #[cfg(target_os = "macos")]
+    let traced = lint::seatbelt::run(child, &exe, &dir, &tag);
     let finished = scan::now();
     let hosts = std::fs::read_to_string(&hosts_log).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
@@ -2733,13 +2761,16 @@ fn lint_command(c: RunCommand, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::from(u8::try_from(traced.status).unwrap_or(1)))
 }
 
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
+#[cfg(not(any(
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ),
+    target_os = "macos"
 )))]
 fn lint_command(_c: RunCommand, _out: &mut String) -> Result<ExitCode, Failure> {
     Err(Failure::new(
-        "cant lint needs Linux on x86_64 or aarch64 (its tracer reads those registers)",
+        "cant lint needs Linux on x86_64 or aarch64 (its tracer reads those registers), or macOS",
     ))
 }
 

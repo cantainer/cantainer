@@ -223,7 +223,7 @@ dyld shared cache), as the kernel does on Linux. No Debian packages, no loader t
 | Landlock + seccomp | Seatbelt profile, generated from the same `Rights` |
 | Nested cants narrow (stacking) | Not possible (§2) |
 | Host allow lists via netns | Via the profile, on every Mac (§3) |
-| `cant lint` (ptrace) | Not ptrace, but Seatbelt's reports give the same lists: `(allow (with report) default)` for "what was used", `(deny default)` refusals for "what was refused" |
+| `cant lint` (ptrace) | Not ptrace, but Seatbelt's reports give the same lists (done in 12.10): `(with report)` on the grants for "what was used", `(deny default)` refusals for "what was refused", both tagged `(with message …)` per run |
 | CPU-count `/proc` allow list | `sysctl-read` (allowed whole here; could be narrowed per name) |
 | `own_exe`, the loader launch | Not needed: a darwin can runs its program directly |
 | Debian system libraries, `[lock.libs]` | Not needed: macOS frameworks |
@@ -333,7 +333,8 @@ the macOS SDK's `sandbox.h`, `libsystem_sandbox.tbd`, `libsandbox.1.tbd`, `man 3
 
    `cant merge` carries three platforms.
 4. **Nested cants:** the parent's profile, stated plainly (SECURITY.md); a policy may refuse them.
-5. **`cant lint` on macOS** from Seatbelt reports, later.
+5. **`cant lint` on macOS** from Seatbelt reports: done in 12.10 (ARCHITECTURE.md, "Label
+   lint on macOS").
 6. **CI:** builds stay on Linux; the cans CI tests darwin cans on a macOS arm64 runner.
 7. **Channels:**
    - `darwin-arm64` npm and PyPI packages, and the Homebrew formula on macOS (12.3);
