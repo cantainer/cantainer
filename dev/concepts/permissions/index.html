@@ -2296,7 +2296,8 @@ ways:</p>
   before and after the run and reports changes: <code>cant verify</code> lists them, <code>cant diff</code> shows
   them, <code>cant revert</code> puts them back and <code>cant keep</code> accepts them. Nothing is reverted
   automatically. <a href="../../agents/#noticing-planted-files-sessions">Agents</a> explains the
-  workflow and its limits.</li>
+  workflow and its limits. On macOS, whose disks ignore case by default, a file the session
+  watches is found whatever case it was written in (<code>.ENVRC</code> is the <code>.envrc</code> direnv loads).</li>
 </ul>
 <p><code>node_modules</code> and <code>.venv</code> trees made of hard links to a shared store (pnpm, Bun, uv) are mounted
 read-only for such cants where user namespaces work, so a cant can't change a package every

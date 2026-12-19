@@ -2278,6 +2278,12 @@ the case for third-party cans built for Linux only.</p>
 <li><strong><code>/bin/sh</code></strong> runs the shell the system chose, so a cant that may run <code>sh</code> may run that shell.</li>
 <li><strong>macOS's own programs</strong> (<code>/bin</code>, <code>/usr/bin</code>) can't be packed into cans, because macOS starts
   them only from where they're installed.</li>
+<li><strong>Cants that may write the project</strong> (<code>git</code>, <code>cargo</code>, <code>agent-sh</code>) run
+  <a href="../../concepts/permissions/#projects-writing-where-code-runs-later">watched</a> as on Linux.
+  What they leave running is found by its sandbox, not its parent process, so a program that
+  detached is stopped all the same. Apple's <code>/usr/bin/git</code> prints <code>couldn't create cache file</code>
+  inside a cant (its tool lookup can't reach its temporary-directory service); the commands
+  work. Homebrew's git doesn't print it.</li>
 <li><strong><a href="../../guides/lint-a-label/#on-macos"><code>cant lint</code></a></strong> reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.</li>
@@ -2287,8 +2293,6 @@ the case for third-party cans built for Linux only.</p>
 <h2 id="not-yet-on-macos">Not yet on macOS<a class="headerlink" href="#not-yet-on-macos" title="Permanent link">&para;</a></h2>
 <p>Each of these is refused with a clear message, never run without a sandbox:</p>
 <ul>
-<li><strong>Cants that may write the project directory</strong> (<code>git</code>, <code>cargo</code>, <code>agent-sh</code>): their
-  <a href="../../concepts/permissions/#projects-writing-where-code-runs-later">sessions</a> need a supervisor that isn't on macOS yet.</li>
 <li><strong><code>cant build</code></strong>: cans for macOS are built on Linux (<code>cant build --platform darwin/arm64</code>).</li>
 </ul>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>

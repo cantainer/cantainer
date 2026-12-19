@@ -123,8 +123,8 @@ What works so far:
   "has no build for darwin/arm64" on a Mac;
 - `cant check`.
 
-Not yet on macOS, each refused with a clear message: cants that may write the project directory
-(git, cargo, agent-sh), `cant lint` and `cant build` (which builds darwin cans on Linux).
+Not yet on macOS, refused with a clear message: `cant build` (which builds darwin cans on
+Linux).
 
 Differences from Linux:
 
@@ -577,6 +577,12 @@ The [requirements](requirements.md#macos-experimental) and the
 - **`/bin/sh`** runs the shell the system chose, so a cant that may run `sh` may run that shell.
 - **macOS's own programs** (`/bin`, `/usr/bin`) can't be packed into cans, because macOS starts
   them only from where they're installed.
+- **Cants that may write the project** (`git`, `cargo`, `agent-sh`) run
+  [watched](../concepts/permissions.md#projects-writing-where-code-runs-later) as on Linux.
+  What they leave running is found by its sandbox, not its parent process, so a program that
+  detached is stopped all the same. Apple's `/usr/bin/git` prints `couldn't create cache file`
+  inside a cant (its tool lookup can't reach its temporary-directory service); the commands
+  work. Homebrew's git doesn't print it.
 - **[`cant lint`](../guides/lint-a-label.md#on-macos)** reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.
@@ -587,8 +593,6 @@ The [requirements](requirements.md#macos-experimental) and the
 
 Each of these is refused with a clear message, never run without a sandbox:
 
-- **Cants that may write the project directory** (`git`, `cargo`, `agent-sh`): their
-  [sessions](../concepts/permissions.md#projects-writing-where-code-runs-later) need a supervisor that isn't on macOS yet.
 - **`cant build`**: cans for macOS are built on Linux (`cant build --platform darwin/arm64`).
 
 ## Troubleshooting
@@ -1169,7 +1173,8 @@ ways:
   before and after the run and reports changes: `cant verify` lists them, `cant diff` shows
   them, `cant revert` puts them back and `cant keep` accepts them. Nothing is reverted
   automatically. [Agents](../agents/index.md#noticing-planted-files-sessions) explains the
-  workflow and its limits.
+  workflow and its limits. On macOS, whose disks ignore case by default, a file the session
+  watches is found whatever case it was written in (`.ENVRC` is the `.envrc` direnv loads).
 
 `node_modules` and `.venv` trees made of hard links to a shared store (pnpm, Bun, uv) are mounted
 read-only for such cants where user namespaces work, so a cant can't change a package every
@@ -2272,7 +2277,8 @@ speed, and `cant`'s own setup isn't reported.
 - Refusals list more than on Linux: macOS services and operations such as
   `system-info net.link.addr` that Linux has no equivalent for. A `curl` without `network`,
   for example, shows the user and network-configuration services it asked for.
-- Cants that may write the project directory aren't on macOS yet, so neither is linting them.
+- A report the run made just before it ended can reach the log after the end marker (macOS
+  logs through a buffer per processor), so lint reads on for half a second more.
 
 
 ---
@@ -4358,8 +4364,13 @@ macOS services included. Its limits, beyond those listed below:
 - **Inside another sandbox, `cant` refuses.** A process already in a macOS sandbox (an agent's
   sandbox mode, `sandbox-exec`, `brew test`) can't get a cant's sandbox on top of it, so `cant`
   refuses rather than run the program in that other sandbox alone.
-- **Not yet on macOS:** cants that write the project directory, and `cant lint`. Each is
-  refused, never run without enforcement.
+- **Cants that write the project run watched**, as on Linux (`cant` 0.0.48). With no child
+  subreaper on macOS, the supervisor finds what a cant left running by its sandbox: the
+  cant's profile alone may read an empty file the supervisor made for that run, and macOS's
+  `sandbox_check` tells which of your processes it allows, however they detached. Those still
+  running two seconds after the program exits are stopped. A cant can't signal the supervisor
+  (Seatbelt allows signals only within the cant's own sandbox). On a disk that ignores case,
+  `.ENVRC` is `.envrc`, and the session sees it as such.
 
 ## Known limitations
 
