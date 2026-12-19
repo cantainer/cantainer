@@ -20,7 +20,7 @@
 //! [`SUPERVISED_ENV`]: crate::session::SUPERVISED_ENV
 
 /// How long processes the program left behind may keep running after it exits.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub const GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How the supervised program ended.
@@ -161,23 +161,148 @@ mod child {
     }
 }
 
-/// macOS: the supervisor waits for its child, which `exec`s the program. Watched cants
-/// (sessions, leftovers) are Linux-only so far (12.12), so nothing is reaped or killed.
+/// What a supervisor left with processes it can't find by parentage (macOS) does after the
+/// program exits: waits up to `grace` for `members()` to be empty, then kills each member that
+/// `still(pid)` confirms right before the kill, and reports their names. `members()` is `None`
+/// when the processes can't be listed. Pure apart from the clock, so it's tested everywhere.
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    expect(dead_code, reason = "Linux finds leftovers as a child subreaper")
+)]
+fn settle(
+    grace: std::time::Duration,
+    members: &mut dyn FnMut() -> Option<Vec<(i32, String)>>,
+    still: &dyn Fn(i32) -> bool,
+    kill: &mut dyn FnMut(i32) -> bool,
+) -> Result<Vec<String>, String> {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + grace;
+    // After the kills, a moment for them to be gone; then stop looking.
+    let give_up = deadline + Duration::from_secs(2);
+    let mut killed: Vec<String> = Vec::new();
+    loop {
+        let list = members().ok_or("couldn't list this user's processes")?;
+        if list.is_empty() {
+            return Ok(killed);
+        }
+        let now = Instant::now();
+        if now >= give_up {
+            return Err(format!(
+                "couldn't stop {}",
+                list.iter()
+                    .map(|(_, n)| n.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if now >= deadline {
+            for (pid, name) in list {
+                if still(pid) && kill(pid) && !killed.contains(&name) {
+                    killed.push(name);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// `ps -o pid=,comm=` output: each process's ID and name (the last part of its program's path).
+#[cfg_attr(
+    not(any(target_os = "macos", test)),
+    expect(dead_code, reason = "Linux reads /proc")
+)]
+fn parse_ps(out: &str) -> Vec<(i32, String)> {
+    out.lines()
+        .filter_map(|l| {
+            let (pid, comm) = l.trim_start().split_once(char::is_whitespace)?;
+            let comm = comm.trim();
+            let name = comm.rsplit('/').next().unwrap_or(comm);
+            Some((pid.parse().ok()?, name.to_string()))
+        })
+        .collect()
+}
+
+/// macOS: the supervisor waits for its child, which `exec`s the program, then finds what the
+/// program left running by sandbox membership: the child's profile allows reading an empty
+/// file made here for this run ([`cant_launch::MEMBER_ENV`]), and a process is this run's when
+/// its sandbox allows that file and refuses a second one beside it
+/// (`cant_launch::seatbelt_member`; both must exist: `sandbox_check` refuses a missing path
+/// whatever the profile says). A process that detached (`setsid`, a double fork,
+/// re-parented to launchd) keeps its sandbox, so it's found all the same.
 #[cfg(target_os = "macos")]
 mod macos {
     use std::io;
     use std::os::unix::process::ExitStatusExt as _;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicI32, Ordering};
 
-    use super::{AfterSpawn, Outcome, Status, child};
+    use rustix::process::{Pid, Signal, getuid, kill_process};
 
-    /// As Linux's [`super::linux::run`], without the subreaper and leftovers.
+    use super::{AfterSpawn, GRACE, Outcome, Status, child, parse_ps, settle};
+
+    /// This run's two empty files, `member` (which the profile lets the cant read: nothing to
+    /// read) and `other` (never in any profile), in a fresh private directory, removed on drop.
+    struct Members {
+        dir: PathBuf,
+        member: PathBuf,
+        other: PathBuf,
+    }
+
+    impl Members {
+        fn new() -> io::Result<Members> {
+            use std::io::Read as _;
+            use std::os::unix::fs::DirBuilderExt as _;
+            let mut bytes = [0u8; 8];
+            std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let base = std::fs::canonicalize(std::env::temp_dir())?;
+            let dir = base.join(format!("cant-members-{hex}"));
+            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+            let m = Members {
+                member: dir.join("member"),
+                other: dir.join("other"),
+                dir,
+            };
+            std::fs::write(&m.member, b"")?;
+            std::fs::write(&m.other, b"")?;
+            Ok(m)
+        }
+    }
+
+    impl Drop for Members {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// This user's processes in the run's sandbox, from `/bin/ps`; `None` if it fails.
+    fn members(member: &Path, other: &Path) -> Option<Vec<(i32, String)>> {
+        let out = std::process::Command::new("/bin/ps")
+            .args(["-U", &getuid().as_raw().to_string(), "-o", "pid=,comm="])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        // ps exits 1 when it lists nothing; any output is still the list.
+        let me = std::process::id() as i32;
+        Some(
+            parse_ps(&String::from_utf8_lossy(&out.stdout))
+                .into_iter()
+                .filter(|(pid, _)| *pid != me && cant_launch::seatbelt_member(*pid, member, other))
+                .collect(),
+        )
+    }
+
+    /// As Linux's [`super::linux::run`], finding leftovers by sandbox membership.
     pub fn run(
         session: Option<&str>,
-        env: Vec<(&'static str, std::ffi::OsString)>,
+        mut env: Vec<(&'static str, std::ffi::OsString)>,
         after: Option<AfterSpawn>,
     ) -> io::Result<Outcome> {
+        let paths = Members::new()?;
+        let (member, other) = (&paths.member, &paths.other);
+        env.push((cant_launch::MEMBER_ENV, member.clone().into_os_string()));
         let child_pid = Arc::new(AtomicI32::new(0));
         child::forward_signals(Arc::clone(&child_pid))?;
         let (mut c, pid) = child::spawn(session, env)?;
@@ -191,10 +316,104 @@ mod macos {
             Some(sig) => Status::Signaled(sig),
             None => Status::Exited(st.code().unwrap_or(1)),
         };
-        Ok(Outcome {
-            status,
-            killed: Vec::new(),
-        })
+        let killed = settle(
+            GRACE,
+            &mut || members(member, other),
+            &|pid| cant_launch::seatbelt_member(pid, member, other),
+            &mut |pid| Pid::from_raw(pid).is_some_and(|p| kill_process(p, Signal::KILL).is_ok()),
+        );
+        let killed = match killed {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("cant: what the cant left running: {e}");
+                Vec::new()
+            }
+        };
+        Ok(Outcome { status, killed })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn ps_lines_give_ids_and_names() {
+        assert_eq!(
+            parse_ps(
+                "  412 /bin/sleep\n 7 node\n99 /Applications/My App.app/Contents/MacOS/My App\nx y\n\n"
+            ),
+            [
+                (412, "sleep".to_string()),
+                (7, "node".to_string()),
+                (99, "My App".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_left_is_nothing_killed() {
+        let t = Instant::now();
+        let r = settle(
+            Duration::from_secs(2),
+            &mut || Some(Vec::new()),
+            &|_| true,
+            &mut |_| true,
+        );
+        assert_eq!(r, Ok(Vec::new()));
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "no wait without leftovers"
+        );
+    }
+
+    #[test]
+    fn leftovers_get_the_grace_then_are_killed_once_confirmed() {
+        // Two processes: 10 goes away by itself; 11 stays until killed; 12 is listed but no
+        // longer a member when checked again (its PID was reused), so it's not killed.
+        let alive = std::cell::RefCell::new(vec![
+            (10, "make".to_string()),
+            (11, "sleep".to_string()),
+            (12, "x".to_string()),
+        ]);
+        let t = Instant::now();
+        let mut calls = 0;
+        let mut kills = Vec::new();
+        let r = settle(
+            Duration::from_millis(200),
+            &mut || {
+                calls += 1;
+                if calls == 3 {
+                    alive.borrow_mut().retain(|(p, _)| *p != 10);
+                }
+                Some(alive.borrow().clone())
+            },
+            &|pid| pid != 12,
+            &mut |pid| {
+                kills.push(pid);
+                alive.borrow_mut().retain(|(p, _)| *p != pid && *p != 12);
+                true
+            },
+        );
+        assert_eq!(r, Ok(vec!["sleep".to_string()]));
+        assert_eq!(kills, [11]);
+        assert!(t.elapsed() >= Duration::from_millis(200));
+    }
+
+    #[test]
+    fn unlisted_or_unkillable_leftovers_are_errors() {
+        let r = settle(Duration::from_secs(1), &mut || None, &|_| true, &mut |_| {
+            true
+        });
+        assert_eq!(r, Err("couldn't list this user's processes".to_string()));
+        let r = settle(
+            Duration::from_millis(10),
+            &mut || Some(vec![(5, "stuck".to_string())]),
+            &|_| true,
+            &mut |_| false,
+        );
+        assert_eq!(r, Err("couldn't stop stuck".to_string()));
     }
 }
 

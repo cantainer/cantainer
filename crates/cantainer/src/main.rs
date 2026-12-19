@@ -1164,6 +1164,8 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     )?;
     let from_registry = can_layout(&args.cant).is_none() && cant_registry::is_reference(&args.cant);
     plan.lint_tag = args.opts.lint_tag.clone();
+    // macOS: started again by a supervisor, which finds what this run leaves behind by it.
+    plan.member = std::env::var_os(cant_launch::MEMBER_ENV).map(PathBuf::from);
     if args.opts.explain {
         print_explain(out, &found, &ctx, &plan, &skipped);
         if from_registry {
@@ -1197,17 +1199,6 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
             eprintln!("cant: {line}");
         }
         let watched = watched(&plan.policy, &ctx.cwd);
-        // macOS: no sessions yet (12.12), and a watched cant never runs unwatched.
-        #[cfg(target_os = "macos")]
-        if watched {
-            return Err(Failure::new(format!(
-                "can't run {}: {}",
-                plan.cant,
-                cant_launch::LaunchError::NotYetOnMacos(
-                    "a cant that may write the project directory (it runs watched)"
-                )
-            )));
-        }
         let allow = plan
             .effective
             .network
