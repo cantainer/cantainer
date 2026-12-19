@@ -1,5 +1,5 @@
 {
- "version": "0.0.46",
+ "version": "0.0.47",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -16,7 +16,7 @@
      ],
      [
       "lint",
-      "Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64"
+      "Run a cant as `cant run` would, traced (on macOS: from the sandbox's own reports), and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64, and macOS"
      ],
      [
       "pack",
@@ -236,7 +236,7 @@
      "children": []
     },
     {
-     "about": "Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64",
+     "about": "Run a cant as `cant run` would, traced (on macOS: from the sandbox's own reports), and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64, and macOS",
      "usage": "cant lint [OPTIONS] <CANT> [ARGS]...",
      "sections": {
       "Arguments": [

@@ -2278,6 +2278,9 @@ the case for third-party cans built for Linux only.</p>
 <li><strong><code>/bin/sh</code></strong> runs the shell the system chose, so a cant that may run <code>sh</code> may run that shell.</li>
 <li><strong>macOS's own programs</strong> (<code>/bin</code>, <code>/usr/bin</code>) can't be packed into cans, because macOS starts
   them only from where they're installed.</li>
+<li><strong><a href="../../guides/lint-a-label/#on-macos"><code>cant lint</code></a></strong> reads macOS's own sandbox reports
+  from the system log, so it needs an administrator account, and it also lists the macOS
+  services a program asked for.</li>
 <li><strong>Apple deprecated the sandbox interface</strong> <code>cant</code> uses, without a replacement, as Chromium,
   Firefox and Nix also do. A macOS release could change it.</li>
 </ul>
@@ -2286,7 +2289,6 @@ the case for third-party cans built for Linux only.</p>
 <ul>
 <li><strong>Cants that may write the project directory</strong> (<code>git</code>, <code>cargo</code>, <code>agent-sh</code>): their
   <a href="../../concepts/permissions/#projects-writing-where-code-runs-later">sessions</a> need a supervisor that isn't on macOS yet.</li>
-<li><strong><code>cant lint</code></strong>.</li>
 <li><strong><code>cant build</code></strong>: cans for macOS are built on Linux (<code>cant build --platform darwin/arm64</code>).</li>
 </ul>
 <h2 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h2>

@@ -991,6 +991,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#on-macos" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        On macOS
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2055,6 +2066,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#on-macos" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        On macOS
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2183,7 +2205,8 @@ ways:</p>
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="go">lint: report ~/.local/share/cantainer/cans/a52b88…/reports/20261216T100753Z-lint.sarif</span>
 </code></pre></div>
 <blockquote>
-<p><strong>Status: experimental</strong> (<code>cant</code> 0.0.43). Linux on x86_64 or aarch64.</p>
+<p><strong>Status: experimental</strong> (<code>cant</code> 0.0.43). Linux on x86_64 or aarch64, and macOS 14 or
+later on Apple silicon since 0.0.48 (<a href="#on-macos">on macOS</a>).</p>
 </blockquote>
 <h2 id="running-it">Running it<a class="headerlink" href="#running-it" title="Permanent link">&para;</a></h2>
 <p><code>cant lint</code> takes everything <code>cant run</code> takes: the cant or can, its arguments and the same
@@ -2197,10 +2220,13 @@ and read "unused" as "not needed <strong>in this run</strong>".</p>
 <p><strong>Refused</strong> lists what the sandbox said no to:</p>
 <ul>
 <li>a file the program tried to read, write, create, remove or run (Landlock's and the seccomp
-  filter's refusals);</li>
+  filter's refusals, or Seatbelt's on macOS);</li>
 <li>a socket it wasn't allowed to open: a network socket without <code>network</code>, a Unix socket
   without <code>unix_sockets</code>;</li>
-<li>a host the network proxy refused, for a cant with an allow list.</li>
+<li>a host the network proxy refused, for a cant with an allow list;</li>
+<li>on macOS, a macOS service the program looked up (the pasteboard, LaunchServices), which no
+  label can grant, and any other operation Seatbelt refused, in its own words
+  (<code>system-info net.link.addr</code>, <code>iokit-open</code>).</li>
 </ul>
 <p>A refusal you would get outside the sandbox too (a file only root may read) isn't listed:
 that's the file's permissions, not the label. Not every refusal is a mistake in the label.
@@ -2220,12 +2246,13 @@ count) aren't the label's choice, so they're never listed. Neither are your own 
 <h2 id="the-report">The report<a class="headerlink" href="#the-report" title="Permanent link">&para;</a></h2>
 <p>For a can (a published one, or a can directory), the findings are also kept as a report beside
 it, like a scanner's: SARIF 2.1.0 from the tool <code>cant lint</code>, with refusals as warnings
-(<code>refused-path</code>, <code>refused-socket</code>, <code>refused-host</code>) and unused grants as notes (<code>unused-grant</code>).
+(<code>refused-path</code>, <code>refused-socket</code>, <code>refused-host</code>, and on macOS <code>refused-service</code> and
+<code>refused-other</code>) and unused grants as notes (<code>unused-grant</code>).
 <code>cant inspect</code> shows the newest, and <code>cant scan --list</code> lists them all
 (<a href="../scan-a-can/#reading-the-reports">Scanning a can</a>). A cant that runs this system's files
 has no fixed contents to keep a report beside; its findings are only printed.</p>
 <h2 id="how-it-works-and-its-limits">How it works, and its limits<a class="headerlink" href="#how-it-works-and-its-limits" title="Permanent link">&para;</a></h2>
-<p><code>cant lint</code> starts <code>cant run</code> as its child and traces it with <code>ptrace</code>, from outside the
+<p>On Linux, <code>cant lint</code> starts <code>cant run</code> as its child and traces it with <code>ptrace</code>, from outside the
 sandbox. The traced <code>cant</code> stops itself before it does anything, the tracer attaches, and
 from then on every process and thread is followed. Nothing is recorded until the cant's program
 starts: <code>cant</code>'s own setup isn't the label's business. Every other <code>cant run</code> stays as it
@@ -2242,6 +2269,25 @@ always is, with no tracer and no supervisor.</p>
   ends.</li>
 <li>A cant started by this one (<code>capabilities.cants</code>) counts as run when one of its programs
   starts. Its own label is checked by linting it on its own.</li>
+</ul>
+<h2 id="on-macos">On macOS<a class="headerlink" href="#on-macos" title="Permanent link">&para;</a></h2>
+<p>There is no tracer on a Mac. The linted run's sandbox profile has macOS's sandbox (Seatbelt)
+report every refusal and every use of a grant, each report tagged with a random word for this
+run, and <code>cant lint</code> reads them from the system log with <code>log stream</code>. Only this run's
+processes carry the tag, so other programs' sandbox reports never mix in. A marker before and
+after the run tells lint exactly where its reports start and end. The program runs at full
+speed, and <code>cant</code>'s own setup isn't reported.</p>
+<ul>
+<li>It needs an account that may read the system log with <code>log stream</code>: an administrator,
+  as the first account on most Macs is. Otherwise <code>cant lint</code> says so and runs nothing.</li>
+<li>Paths are the real ones macOS checks: <code>/private/etc/hosts</code>, not <code>/etc/hosts</code>.</li>
+<li>Three things every program on a Mac touches through the system's loader are left out:
+  <code>/dev/dtracehelper</code>, the syslog socket <code>/private/var/run/syslog</code>, and
+  <code>/System/Volumes/Preboot/Cryptexes/Rosetta</code>.</li>
+<li>Refusals list more than on Linux: macOS services and operations such as
+  <code>system-info net.link.addr</code> that Linux has no equivalent for. A <code>curl</code> without <code>network</code>,
+  for example, shows the user and network-configuration services it asked for.</li>
+<li>Cants that may write the project directory aren't on macOS yet, so neither is linting them.</li>
 </ul>
 
 

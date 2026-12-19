@@ -577,6 +577,9 @@ The [requirements](requirements.md#macos-experimental) and the
 - **`/bin/sh`** runs the shell the system chose, so a cant that may run `sh` may run that shell.
 - **macOS's own programs** (`/bin`, `/usr/bin`) can't be packed into cans, because macOS starts
   them only from where they're installed.
+- **[`cant lint`](../guides/lint-a-label.md#on-macos)** reads macOS's own sandbox reports
+  from the system log, so it needs an administrator account, and it also lists the macOS
+  services a program asked for.
 - **Apple deprecated the sandbox interface** `cant` uses, without a replacement, as Chromium,
   Firefox and Nix also do. A macOS release could change it.
 
@@ -586,7 +589,6 @@ Each of these is refused with a clear message, never run without a sandbox:
 
 - **Cants that may write the project directory** (`git`, `cargo`, `agent-sh`): their
   [sessions](../concepts/permissions.md#projects-writing-where-code-runs-later) need a supervisor that isn't on macOS yet.
-- **`cant lint`**.
 - **`cant build`**: cans for macOS are built on Linux (`cant build --platform darwin/arm64`).
 
 ## Troubleshooting
@@ -2178,7 +2180,8 @@ lint: granted to mcp-server-fetch but not used in this run (one run is one path 
 lint: report ~/.local/share/cantainer/cans/a52b88…/reports/20261216T100753Z-lint.sarif
 ```
 
-> **Status: experimental** (`cant` 0.0.43). Linux on x86_64 or aarch64.
+> **Status: experimental** (`cant` 0.0.43). Linux on x86_64 or aarch64, and macOS 14 or
+> later on Apple silicon since 0.0.48 ([on macOS](#on-macos)).
 
 ## Running it
 
@@ -2196,10 +2199,13 @@ and read "unused" as "not needed **in this run**".
 **Refused** lists what the sandbox said no to:
 
 - a file the program tried to read, write, create, remove or run (Landlock's and the seccomp
-  filter's refusals);
+  filter's refusals, or Seatbelt's on macOS);
 - a socket it wasn't allowed to open: a network socket without `network`, a Unix socket
   without `unix_sockets`;
-- a host the network proxy refused, for a cant with an allow list.
+- a host the network proxy refused, for a cant with an allow list;
+- on macOS, a macOS service the program looked up (the pasteboard, LaunchServices), which no
+  label can grant, and any other operation Seatbelt refused, in its own words
+  (`system-info net.link.addr`, `iokit-open`).
 
 A refusal you would get outside the sandbox too (a file only root may read) isn't listed:
 that's the file's permissions, not the label. Not every refusal is a mistake in the label.
@@ -2222,14 +2228,15 @@ count) aren't the label's choice, so they're never listed. Neither are your own 
 
 For a can (a published one, or a can directory), the findings are also kept as a report beside
 it, like a scanner's: SARIF 2.1.0 from the tool `cant lint`, with refusals as warnings
-(`refused-path`, `refused-socket`, `refused-host`) and unused grants as notes (`unused-grant`).
+(`refused-path`, `refused-socket`, `refused-host`, and on macOS `refused-service` and
+`refused-other`) and unused grants as notes (`unused-grant`).
 `cant inspect` shows the newest, and `cant scan --list` lists them all
 ([Scanning a can](scan-a-can.md#reading-the-reports)). A cant that runs this system's files
 has no fixed contents to keep a report beside; its findings are only printed.
 
 ## How it works, and its limits
 
-`cant lint` starts `cant run` as its child and traces it with `ptrace`, from outside the
+On Linux, `cant lint` starts `cant run` as its child and traces it with `ptrace`, from outside the
 sandbox. The traced `cant` stops itself before it does anything, the tracer attaches, and
 from then on every process and thread is followed. Nothing is recorded until the cant's program
 starts: `cant`'s own setup isn't the label's business. Every other `cant run` stays as it
@@ -2246,6 +2253,26 @@ always is, with no tracer and no supervisor.
   ends.
 - A cant started by this one (`capabilities.cants`) counts as run when one of its programs
   starts. Its own label is checked by linting it on its own.
+
+## On macOS
+
+There is no tracer on a Mac. The linted run's sandbox profile has macOS's sandbox (Seatbelt)
+report every refusal and every use of a grant, each report tagged with a random word for this
+run, and `cant lint` reads them from the system log with `log stream`. Only this run's
+processes carry the tag, so other programs' sandbox reports never mix in. A marker before and
+after the run tells lint exactly where its reports start and end. The program runs at full
+speed, and `cant`'s own setup isn't reported.
+
+- It needs an account that may read the system log with `log stream`: an administrator,
+  as the first account on most Macs is. Otherwise `cant lint` says so and runs nothing.
+- Paths are the real ones macOS checks: `/private/etc/hosts`, not `/etc/hosts`.
+- Three things every program on a Mac touches through the system's loader are left out:
+  `/dev/dtracehelper`, the syslog socket `/private/var/run/syslog`, and
+  `/System/Volumes/Preboot/Cryptexes/Rosetta`.
+- Refusals list more than on Linux: macOS services and operations such as
+  `system-info net.link.addr` that Linux has no equivalent for. A `curl` without `network`,
+  for example, shows the user and network-configuration services it asked for.
+- Cants that may write the project directory aren't on macOS yet, so neither is linting them.
 
 
 ---
@@ -2849,7 +2876,7 @@ cant <COMMAND>
 |---|---|
 | [`run`](cant-run.md) | Run a cant: `cant run cat notes.txt` |
 | [`x`](cant-x.md) | Run a published can: `cant x server-memory` (also installed as `canx`). Like `cant run`, but only for registry references and short names, and an allow list it can't enforce is refused |
-| [`lint`](cant-lint.md) | Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64 |
+| [`lint`](cant-lint.md) | Run a cant as `cant run` would, traced (on macOS: from the sandbox's own reports), and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64, and macOS |
 | [`pack`](cant-pack.md) | Make a can from a cant: its program, the program's libraries (libc and the loader included), the manifest's `[pack]` files and an SBOM, as an OCI layout directory |
 | [`build`](cant-build.md) | Build a can from a Canfile (docs/reference/canfile.md; experimental). `--explain` shows what it would build and the full label without building anything |
 | [`merge`](cant-merge.md) | Merge builds of one can for different platforms (from `cant pack` or `cant build` for each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o grep.can`. Every build must have the same name, version and manifest (apart from `[pack]`), so the can declares the same rights on every platform |
@@ -2886,7 +2913,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.46.*
+*Generated from `cant --help`, cant 0.0.47.*
 
 
 ---
@@ -6410,7 +6437,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.46.*
+*Generated from `cant approve --help`, cant 0.0.47.*
 
 
 ---
@@ -6444,7 +6471,7 @@ cant build [OPTIONS] <CANFILE>
 | `--platform <OS/ARCH>` | The platform to build for: this machine's Linux architecture (the default), or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin] |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.46.*
+*Generated from `cant build --help`, cant 0.0.47.*
 
 
 ---
@@ -6468,7 +6495,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.46.*
+*Generated from `cant check --help`, cant 0.0.47.*
 
 
 ---
@@ -6498,7 +6525,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.46.*
+*Generated from `cant completions --help`, cant 0.0.47.*
 
 
 ---
@@ -6528,7 +6555,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.46.*
+*Generated from `cant diff --help`, cant 0.0.47.*
 
 
 ---
@@ -6554,7 +6581,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more), and on macOS every compiled profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.46.*
+*Generated from `cant gc --help`, cant 0.0.47.*
 
 
 ---
@@ -6585,7 +6612,7 @@ cant inspect [OPTIONS] <CANT>
 | `--json` | Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin, the signature, the SBOM summary and the newest report of each scanner |
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.46.*
+*Generated from `cant inspect --help`, cant 0.0.47.*
 
 
 ---
@@ -6612,7 +6639,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.46.*
+*Generated from `cant install --help`, cant 0.0.47.*
 
 
 ---
@@ -6642,7 +6669,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.46.*
+*Generated from `cant keep --help`, cant 0.0.47.*
 
 
 ---
@@ -6654,7 +6681,7 @@ URL: https://cantainer.github.io/cantainer/dev/reference/cli/cant-lint/
 <!-- Generated by scripts/docs/cli.py from the binary's --help; edit the clap
      definitions in crates/cantainer/src, not this page. -->
 
-Run a cant as `cant run` would, traced, and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64
+Run a cant as `cant run` would, traced (on macOS: from the sandbox's own reports), and compare what it did with what its label grants: what the sandbox refused (too tight?) and what the run never used (too loose?). A can's findings are stored as a report (`cant scan --list`). Linux on x86_64 or aarch64, and macOS
 
 ```text
 cant lint [OPTIONS] <CANT> [ARGS]...
@@ -6679,7 +6706,7 @@ cant lint [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant lint --help`, cant 0.0.46.*
+*Generated from `cant lint --help`, cant 0.0.47.*
 
 
 ---
@@ -6703,7 +6730,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.46.*
+*Generated from `cant list --help`, cant 0.0.47.*
 
 
 ---
@@ -6733,7 +6760,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.46.*
+*Generated from `cant log --help`, cant 0.0.47.*
 
 
 ---
@@ -6764,7 +6791,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.46.*
+*Generated from `cant merge --help`, cant 0.0.47.*
 
 
 ---
@@ -6795,7 +6822,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.46.*
+*Generated from `cant new --help`, cant 0.0.47.*
 
 
 ---
@@ -6826,7 +6853,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.46.*
+*Generated from `cant pack --help`, cant 0.0.47.*
 
 
 ---
@@ -6854,7 +6881,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.46.*
+*Generated from `cant proxy --help`, cant 0.0.47.*
 
 
 ---
@@ -6886,7 +6913,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.46.*
+*Generated from `cant pull --help`, cant 0.0.47.*
 
 
 ---
@@ -6919,7 +6946,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.46.*
+*Generated from `cant push --help`, cant 0.0.47.*
 
 
 ---
@@ -6950,7 +6977,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.46.*
+*Generated from `cant revert --help`, cant 0.0.47.*
 
 
 ---
@@ -6980,7 +7007,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.46.*
+*Generated from `cant revoke --help`, cant 0.0.47.*
 
 
 ---
@@ -7010,7 +7037,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.46.*
+*Generated from `cant rm --help`, cant 0.0.47.*
 
 
 ---
@@ -7047,7 +7074,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.46.*
+*Generated from `cant run --help`, cant 0.0.47.*
 
 
 ---
@@ -7087,7 +7114,7 @@ cant scan [OPTIONS] <CAN> <SCANNER>
 
 cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>
 
-*Generated from `cant scan --help`, cant 0.0.46.*
+*Generated from `cant scan --help`, cant 0.0.47.*
 
 
 ---
@@ -7113,7 +7140,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.46.*
+*Generated from `cant setup apparmor --help`, cant 0.0.47.*
 
 
 ---
@@ -7143,7 +7170,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.46.*
+*Generated from `cant setup --help`, cant 0.0.47.*
 
 
 ---
@@ -7173,7 +7200,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.46.*
+*Generated from `cant show --help`, cant 0.0.47.*
 
 
 ---
@@ -7203,7 +7230,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.46.*
+*Generated from `cant verify --help`, cant 0.0.47.*
 
 
 ---
@@ -7241,7 +7268,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.46.*
+*Generated from `cant x --help`, cant 0.0.47.*
 
 
 ---
@@ -7282,4 +7309,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.46.*
+*Generated from `canx --help`, cant 0.0.47.*
