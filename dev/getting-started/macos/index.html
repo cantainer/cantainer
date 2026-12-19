@@ -2281,9 +2281,11 @@ the case for third-party cans built for Linux only.</p>
 <li><strong>Cants that may write the project</strong> (<code>git</code>, <code>cargo</code>, <code>agent-sh</code>) run
   <a href="../../concepts/permissions/#projects-writing-where-code-runs-later">watched</a> as on Linux.
   What they leave running is found by its sandbox, not its parent process, so a program that
-  detached is stopped all the same. Apple's <code>/usr/bin/git</code> prints <code>couldn't create cache file</code>
-  inside a cant (its tool lookup can't reach its temporary-directory service); the commands
-  work. Homebrew's git doesn't print it.</li>
+  detached is stopped all the same. The built-in <code>git</code> runs Homebrew's git, or Apple's
+  <code>/usr/bin/git</code> when the Command Line Tools are selected (<code>xcode-select -p</code> shows
+  <code>/Library/Developer/CommandLineTools</code>); there it prints <code>couldn't create cache file</code>, and the
+  commands work. With Xcode itself selected, Apple's <code>git</code> needs that Xcode's <code>xcodebuild</code> and
+  doesn't run in a cant: install Homebrew's git, or select the Command Line Tools.</li>
 <li><strong><a href="../../guides/lint-a-label/#on-macos"><code>cant lint</code></a></strong> reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.</li>
