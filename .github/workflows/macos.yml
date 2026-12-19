@@ -10,9 +10,9 @@ name: macos
 on:
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/install*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "dev/repro.sh", "dev/repro/**", "packaging/tarball.sh", "packaging/homebrew*", "packaging/install*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   pull_request:
-    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "packaging/tarball.sh", "packaging/homebrew*", "packaging/install*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
+    paths: ["crates/**", "Cargo.toml", "Cargo.lock", "dev/registry.sh", "dev/repro.sh", "dev/repro/**", "packaging/tarball.sh", "packaging/homebrew*", "packaging/install*", "packaging/npm*", "packaging/npm/**", "packaging/wheels*", "packaging/pypi/**", ".github/workflows/macos.yml"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -103,3 +103,44 @@ jobs:
           sh packaging/install.sh --dir "$RUNNER_TEMP/install-bin"
           echo hello > "$RUNNER_TEMP/notes.txt"
           cd "$RUNNER_TEMP" && test "$("$RUNNER_TEMP/install-bin/cant" run cat notes.txt)" = hello
+
+  # A darwin can is the same wherever it's built (12.13): build the same locked Canfiles for
+  # darwin/arm64 on Linux and on a Mac, and require the same digests. A Node and a Python one,
+  # since their tools (npm, pip, compileall) run on each machine's own runtime.
+  repro-darwin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, name: linux }
+          - { os: macos-15, name: mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # a can is dated by its Canfile's last commit
+          persist-credentials: false
+      - run: cargo build --locked -p cantainer
+      - run: |
+          for c in darwin-node darwin-python; do
+            CANT=$PWD/target/debug/cant CANFILE=dev/repro/$c/Canfile PLATFORM=darwin/arm64 \
+              dev/repro.sh "digest-$c-${{ matrix.name }}.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: "repro-darwin-${{ matrix.name }}", path: "digest-*.txt" }
+
+  repro-darwin-compare:
+    needs: repro-darwin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: repro-darwin-*, merge-multiple: true }
+      - run: |
+          for c in darwin-node darwin-python; do
+            echo "$c: $(cat digest-$c-linux.txt) (Linux) $(cat digest-$c-mac.txt) (Mac)"
+            if [ "$(cat digest-$c-linux.txt)" != "$(cat digest-$c-mac.txt)" ]; then
+              echo "::error::$c built to different darwin cans on Linux and on a Mac"
+              exit 1
+            fi
+          done
