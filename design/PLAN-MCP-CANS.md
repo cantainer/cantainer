@@ -1348,6 +1348,19 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   runtime); package trees with case-only name differences, refused with a clear message (as
   12.6 refuses such cans). Done when: the build works on macOS, and a macOS CI job checks its
   digests match Linux's.
+- [ ] 12.14 (#158) **Homebrew programs in cants on macOS: their libraries granted** (maintainer,
+  2026-12-19: added as a step; plan before building, with 12.13 after 0.0.48). A host program
+  outside the system (Homebrew's `git`, `jq`, `rg`, `tree`) links its own libraries
+  (`/opt/homebrew/opt/pcre2/lib/…`), and dyld is refused them in a cant, since macOS has no
+  counterpart of the Linux builder's ELF library closure. Read the program's Mach-O load
+  commands (`LC_LOAD_DYLIB` and kin, with `@rpath`, `@loader_path`, `@executable_path`; fat
+  binaries' arm64 slice) and grant the libraries outside the dyld shared cache, read-only, as
+  the ELF closure does. Then search `/opt/homebrew/bin` and `/opt/homebrew/sbin` for bare
+  names before `/usr/bin` and `/usr/sbin`, so the built-in `git` is Homebrew's where
+  installed (tried without the closure and reverted, see 12.12). Open questions for the plan:
+  a Mach-O reader of our own (as for ELF) or a crate; frameworks and `@rpath` chains; what
+  `--explain` shows. Done when: Homebrew's git, jq and rg run in cants on a Mac and on the
+  macOS CI runners, and the built-in git works with Xcode selected.
 - Then 12.3 and a release.
 
 ## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)
