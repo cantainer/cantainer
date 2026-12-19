@@ -16,7 +16,7 @@ pub mod gc;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod glob;
 pub mod layout;
-pub mod macho;
+pub use cant_launch::macho;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod sbom;
 pub mod tree;

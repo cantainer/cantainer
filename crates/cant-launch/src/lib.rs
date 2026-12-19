@@ -33,6 +33,7 @@ use cant_policy::Policy;
 mod linux;
 
 pub mod darwin;
+pub mod macho;
 pub mod netns;
 #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 mod pending;
@@ -319,6 +320,9 @@ pub enum LaunchError {
          make, and macOS can't add {cant}'s on top of it"
     )]
     ForeignSandbox { cant: String },
+    /// macOS: a program's Mach-O file that can't be read, so its libraries can't be found.
+    #[error("can't read the program's libraries: {0}")]
+    Macho(String),
     /// A Linux can (it starts through its own ELF loader) on macOS.
     #[error("{cant} is a Linux can (it starts through its own loader), which can't run on macOS")]
     LinuxCan { cant: String },
