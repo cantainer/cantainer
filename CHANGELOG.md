@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.49] - 2026-12-19
+
 ### Added
 
 - On macOS, a cant gets read access to the libraries its program links outside macOS
@@ -1057,7 +1059,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.48...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.49...HEAD
+[0.0.49]: https://github.com/cantainer/cantainer/compare/v0.0.48...v0.0.49
 [0.0.48]: https://github.com/cantainer/cantainer/compare/v0.0.47...v0.0.48
 [0.0.47]: https://github.com/cantainer/cantainer/compare/v0.0.46...v0.0.47
 [0.0.46]: https://github.com/cantainer/cantainer/compare/v0.0.45...v0.0.46
