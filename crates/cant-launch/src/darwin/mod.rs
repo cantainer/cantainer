@@ -213,6 +213,7 @@ mod imp {
             ),
             profile_cache: None,
             lint_tag: None,
+            member: None,
         })
     }
 
@@ -288,6 +289,7 @@ mod imp {
             proxy_port: plan.proxy_port,
             cwd: plan.cwd.clone(),
             lint_tag: plan.lint_tag.clone(),
+            member: plan.member.clone(),
         };
         profile(&policy, &extras)
     }
@@ -449,6 +451,7 @@ mod imp {
                 cwd: None,
                 profile_cache: None,
                 lint_tag: None,
+                member: None,
             };
             // Refused before anything is applied (the test process stays unsandboxed).
             let e = exec(plan, &mut |_| {});

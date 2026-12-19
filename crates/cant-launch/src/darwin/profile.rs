@@ -53,6 +53,11 @@ pub const ALLOW_LIST_SERVICES: &[&str] = &[
 /// The parameter naming the proxy's port, in an allow list's profile.
 pub const PROXY_PORT_PARAM: &str = "PROXY_PORT";
 
+/// The parameter naming a supervised run's member file (12.12): an empty file its supervisor
+/// made, which only this run's sandbox allows reading, so the supervisor can tell its processes
+/// (`sandbox_check`) from everyone else's, however they detached.
+pub const MEMBER_PARAM: &str = "CANT_MEMBER";
+
 /// The parameter holding `cant lint`'s tag, in a linted run's profile: every report of the
 /// sandbox carries it, so lint reads this run's reports only (12.10).
 pub const LINT_TAG_PARAM: &str = "CANT_LINT_TAG";
@@ -88,6 +93,8 @@ pub struct Extras {
     /// `cant lint`'s tag: refusals and the grants' uses are reported, carrying it (Plan's
     /// `lint_tag`). `None` for every other run, whose profile doesn't change.
     pub lint_tag: Option<String>,
+    /// A supervised run's member path (Plan's `member`); `None` adds nothing.
+    pub member: Option<PathBuf>,
 }
 
 /// A profile ready for `sandbox_init_with_parameters`: the text, and the value of each
@@ -186,6 +193,13 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
         .map(|s| format!("(global-name \"{s}\")"))
         .collect();
     rule(&mut out, "mach-lookup", "", &services);
+    if extras.member.is_some() {
+        let _ = writeln!(
+            out,
+            "; This run's processes, for its supervisor: an empty file of its own.\n\
+             (allow file-read-data (literal (param \"{MEMBER_PARAM}\")))"
+        );
+    }
 
     // Grants, by kind. `subpath` covers a file or a whole directory tree.
     let (mut read, mut write, mut exec) = (Vec::new(), Vec::new(), Vec::new());
@@ -283,6 +297,12 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
     }
     if let Some(tag) = &extras.lint_tag {
         params.push((LINT_TAG_PARAM.to_string(), tag.clone()));
+    }
+    if let Some(member) = &extras.member {
+        params.push((
+            MEMBER_PARAM.to_string(),
+            member.to_string_lossy().into_owned(),
+        ));
     }
     Profile { text: out, params }
 }
@@ -522,6 +542,37 @@ mod tests {
     }
 
     #[test]
+    fn a_supervised_run_allows_reading_its_member_path_only() {
+        let pol = policy(vec![grant("/usr/bin/true", Access::RX)]);
+        let plain = profile(&pol, &Extras::default());
+        assert!(!plain.text.contains(MEMBER_PARAM));
+        let with = profile(
+            &pol,
+            &Extras {
+                member: Some(PathBuf::from("/private/var/empty/cant-member-0a1b")),
+                ..Extras::default()
+            },
+        );
+        assert!(
+            with.expanded().contains(
+                "(allow file-read-data (literal \"/private/var/empty/cant-member-0a1b\"))"
+            ),
+            "{}",
+            with.expanded()
+        );
+        // The path is a parameter: the same text for every supervised run.
+        assert!(!with.text.contains("0a1b"));
+        let other = profile(
+            &pol,
+            &Extras {
+                member: Some(PathBuf::from("/private/var/empty/cant-member-ffff")),
+                ..Extras::default()
+            },
+        );
+        assert_eq!(with.text, other.text);
+    }
+
+    #[test]
     fn the_marker_refuses_reading_one_file_with_the_tag() {
         let m = marker("t0a1", Path::new("/private/tmp/lint/start"));
         assert_eq!(
@@ -557,6 +608,7 @@ mod tests {
             proxy_port: None,
             cwd: None,
             lint_tag: None,
+            member: None,
         };
         let x = profile(&pol, &extras).expanded();
         assert!(x.contains("(subpath \"/private/tmp/out.txt\")"), "{x}");

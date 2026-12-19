@@ -55,6 +55,10 @@ pub const POLICY_ENV: &str = "CANT_POLICY";
 /// pulls with (`CANT_REGISTRY_USER`, `CANT_REGISTRY_TOKEN`).
 pub const WITHHELD_ENV_PREFIX: &str = "CANT_REGISTRY_";
 
+/// macOS: the supervised run's member path, from its supervisor to the `cant` it starts again
+/// ([`Plan::member`]). Never passed on to the program.
+pub const MEMBER_ENV: &str = "CANT_MEMBER";
+
 /// Files every program may need to read: the loader cache, locale, time zone, terminfo, the CA
 /// trust store and a few devices.
 pub const RUNTIME_READ: &[&str] = &[
@@ -235,6 +239,10 @@ pub struct Plan {
     /// refusal and every use of a grant, each carrying the tag (`darwin::profile`). `None`
     /// for every other run, and always on Linux, where lint traces instead.
     pub lint_tag: Option<String>,
+    /// macOS: a supervised run's member path (`darwin::profile::MEMBER_PARAM`), by which its
+    /// supervisor finds the processes it left running ([`seatbelt_member`]). `None` otherwise,
+    /// and always on Linux, where the supervisor is a child subreaper.
+    pub member: Option<PathBuf>,
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
@@ -301,9 +309,6 @@ pub enum LaunchError {
         std::env::consts::ARCH
     )]
     Unsupported,
-    /// Something `cant` doesn't do on macOS yet (Phase 12).
-    #[error("{0} can't run on macOS yet")]
-    NotYetOnMacos(&'static str),
     /// macOS is older than cants support.
     #[error("this is macOS {version}; cants need macOS {min} or later")]
     MacosTooOld { version: u32, min: u32 },
@@ -544,6 +549,13 @@ pub fn seatbelt_profile(plan: &Plan) -> String {
     darwin::profile::profile(&plan.policy, &extras).expanded()
 }
 
+/// macOS: whether process `pid` belongs to the supervised run whose profile allows reading
+/// `member` (and not `other`): see `darwin::sys::in_sandbox_of`.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn seatbelt_member(pid: i32, member: &std::path::Path, other: &std::path::Path) -> bool {
+    darwin::sys::in_sandbox_of(pid, member, other)
+}
+
 /// macOS: `cant lint`'s marker. Applies [`darwin::profile::marker`] to this process and
 /// replaces it with `/bin/cat MARKER`, whose refusal Seatbelt reports carrying `tag`: lint
 /// knows its reports start (or end) there. Seatbelt reports nothing for the process that
@@ -613,8 +625,9 @@ pub(crate) fn attenuate(
     Ok(cant_policy::intersect(parent, policy))
 }
 
-/// The program's environment: what the policy passes from ours (never [`POLICY_ENV`] or the
-/// registry credentials), `[env] set`, and the effective policy in [`POLICY_ENV`].
+/// The program's environment: what the policy passes from ours (never [`POLICY_ENV`],
+/// [`MEMBER_ENV`] or the registry credentials), `[env] set`, and the effective policy in
+/// [`POLICY_ENV`].
 #[cfg(any(target_os = "linux", all(target_os = "macos", target_arch = "aarch64")))]
 pub(crate) fn environment(
     policy: &Policy,
@@ -624,6 +637,7 @@ pub(crate) fn environment(
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(k, _)| {
             k != POLICY_ENV
+                && k != MEMBER_ENV
                 && k.to_str()
                     .is_some_and(|k| policy.passes_env(k) && !k.starts_with(WITHHELD_ENV_PREFIX))
         })
@@ -737,6 +751,7 @@ mod tests {
             cwd: None,
             profile_cache: None,
             lint_tag: None,
+            member: None,
         };
         plan.use_proxy(41000);
         assert_eq!(plan.proxy_port, Some(41000));

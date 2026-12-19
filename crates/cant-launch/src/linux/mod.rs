@@ -177,6 +177,7 @@ pub fn plan(
         cwd: None,
         profile_cache: None,
         lint_tag: None,
+        member: None,
     })
 }
 

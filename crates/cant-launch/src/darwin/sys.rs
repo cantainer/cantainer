@@ -2,7 +2,10 @@
 //! libsandbox (both part of every macOS), behind a safe API. Documented exception to
 //! `forbid(unsafe_code)` (CLAUDE.md, "Hard constraints"; design/research/MACOS.md §8).
 //!
-//! - `sandbox_check(pid, NULL, 0)`: 1 when the process is already sandboxed.
+//! - `sandbox_check(pid, NULL, 0)`: 1 when the process is already sandboxed;
+//!   `sandbox_check(pid, "file-read-data", SANDBOX_FILTER_PATH, path)`: 0 when that process's
+//!   sandbox allows reading `path`, 1 when it refuses (a supervisor finding a cant's processes,
+//!   12.12).
 //! - `sandbox_init_with_parameters(profile, 0, params, &error)`: compiles an SBPL profile and
 //!   applies it to the calling process, for good; inherited across `fork` and `execve`.
 //!   `params` is a flat `{key, value, …, NULL}` array, read by `(param "key")`.
@@ -72,6 +75,34 @@ pub fn already_sandboxed() -> bool {
     // SAFETY: a NULL operation with filter type 0 (SANDBOX_FILTER_NONE) asks only whether `pid`
     // is sandboxed and reads no variadic arguments; `pid` is this process.
     unsafe { sandbox_check(pid, ptr::null(), 0) == 1 }
+}
+
+/// Whether process `pid` is in a cant's sandbox whose profile allows reading `member` (an empty
+/// file its supervisor made, a parameter of that run's profile): it is sandboxed, its sandbox
+/// allows `member` and refuses `other`, a second such file no profile names. A sandbox that
+/// allows everything allows `other` too, so it doesn't count. Both files must exist:
+/// `sandbox_check` answers "refused" for a missing path whatever the profile says. False for a
+/// process that is gone.
+pub fn in_sandbox_of(pid: i32, member: &std::path::Path, other: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    /// libsandbox's `SANDBOX_FILTER_PATH`: the variadic argument is a path.
+    const SANDBOX_FILTER_PATH: c_int = 1;
+    let (Ok(member), Ok(other)) = (
+        CString::new(member.as_os_str().as_bytes()),
+        CString::new(other.as_os_str().as_bytes()),
+    ) else {
+        return false;
+    };
+    let read = c"file-read-data";
+    // SAFETY: a NULL operation with filter type 0 reads no variadic argument; with
+    // SANDBOX_FILTER_PATH the one variadic argument is a NUL-terminated path, and `read`,
+    // `member` and `other` live until the calls return. Any `pid` is fine: a process that is
+    // gone (or was never there) gives -1.
+    unsafe {
+        sandbox_check(pid, ptr::null(), 0) == 1
+            && sandbox_check(pid, read.as_ptr(), SANDBOX_FILTER_PATH, member.as_ptr()) == 0
+            && sandbox_check(pid, read.as_ptr(), SANDBOX_FILTER_PATH, other.as_ptr()) == 1
+    }
 }
 
 /// Applies `profile` to this process. Irreversible: on success every later action of this
@@ -197,6 +228,17 @@ mod tests {
     }
 
     #[test]
+    fn an_unsandboxed_or_missing_process_is_no_cants_member() {
+        let (m, o) = (
+            std::path::Path::new("/private/var/empty/cant-member-a"),
+            std::path::Path::new("/private/var/empty/cant-member-b"),
+        );
+        assert!(!in_sandbox_of(std::process::id() as i32, m, o));
+        assert!(!in_sandbox_of(i32::MAX, m, o));
+        assert!(!in_sandbox_of(1, std::path::Path::new("/a\0b"), o));
+    }
+
+    #[test]
     fn a_profile_that_does_not_compile_is_refused_with_libsandboxs_message() {
         // Fails while compiling, so nothing is applied to the test process.
         let bad = Profile {
@@ -259,6 +301,11 @@ mod tests {
             ..Extras::default()
         };
         compile(&profile(&policy, &lint)).expect("a linted run's profile compiles");
+        let supervised = Extras {
+            member: Some("/private/var/empty/cant-member-0a1b".into()),
+            ..Extras::default()
+        };
+        compile(&profile(&policy, &supervised)).expect("a supervised run's profile compiles");
         compile(&marker("t0a1", std::path::Path::new("/private/tmp/m")))
             .expect("the marker compiles");
         assert!(!already_sandboxed());
