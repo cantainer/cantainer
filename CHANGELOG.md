@@ -16,6 +16,19 @@ Security-relevant changes are listed under **Security**.
   programs run in cants. A bare program name in a label also looks in `/opt/homebrew/bin` and
   `/opt/homebrew/sbin`, before `/usr/bin` and `/usr/sbin`: the built-in `git` is Homebrew's
   where it's installed.
+- `cant build` on a Mac with Apple silicon builds darwin cans (darwin/arm64 is its default and
+  only platform there), byte for byte the same as `--platform darwin/arm64` on Linux, and
+  `cant build --lock` locks every platform. `npm`, `pip` and `compileall` run on the darwin
+  runtime the lock pins, in a cant with no network.
+
+### Fixed
+
+- Python cans are reproducible across machines: pip's `direct_url.json` (the wheel's path in
+  the build's scratch directory) and the `RECORD` lines of the scripts `cant build` removes
+  (which name the build machine's Python) are left out. Python cans built before get a new
+  digest on their next build; their contents are otherwise the same.
+- Files unpacked by `cant build` get their mode whatever the umask, and a darwin can with two
+  paths that differ only in case is refused (they are one file on a Mac's disk).
 
 ## [0.0.48] - 2026-12-19
 

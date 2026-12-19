@@ -1337,7 +1337,7 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   `@rpath`, `@loader_path`, `@executable_path`) and grant its libraries outside the shared
   cache, as the Linux builder does for ELF. That also makes Homebrew programs (`jq`, `rg`,
   `tree`) usable in cants by absolute path.
-- [ ] 12.13 (#157) **`cant build --platform darwin/arm64` on macOS** (maintainer, 2026-12-19:
+- [x] 12.13 (#157) **`cant build --platform darwin/arm64` on macOS** (maintainer, 2026-12-19:
   agreed, after the 0.0.48 release; plan before building). So a Canfile written on a Mac can be
   built and run there without CI or a Linux machine (Can Hub contributors). Only darwin
   builds: no Debian packages or `strip`, upstream files checked against hashes; Linux cans stay
@@ -1348,6 +1348,13 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   runtime); package trees with case-only name differences, refused with a clear message (as
   12.6 refuses such cans). Done when: the build works on macOS, and a macOS CI job checks its
   digests match Linux's.
+  **Done 2026-12-19** (plan approved 2026-12-19; after the spike, the maintainer approved the
+  pip fix and `--lock` on macOS): `cant build` on a Mac builds darwin cans, byte for byte as
+  on Linux (server-memory, github-mcp-server, mcp-server-fetch checked), `--lock` locks every
+  platform (the ELF reader compiled everywhere); pip's machine-specific files removed (Python
+  cans weren't reproducible across machines, Linux included); macos.yml `repro-darwin`
+  compares a Node and a Python Canfile built on Linux and on a Mac; ARCHITECTURE.md "Built on
+  a Mac too".
 - [x] 12.14 (#158) **Homebrew programs in cants on macOS: their libraries granted** (maintainer,
   2026-12-19: added as a step; plan before building, with 12.13 after 0.0.48). A host program
   outside the system (Homebrew's `git`, `jq`, `rg`, `tree`) links its own libraries

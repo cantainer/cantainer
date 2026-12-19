@@ -1128,6 +1128,21 @@ darwin cans from `cant build` (12.7, decisions by the maintainer 2026-12-17: opt
   build machine's package database is never asked about a darwin can's files.
 - Checked 2026-12-17: server-memory (node), github-mcp-server (Go binary) and mcp-server-fetch
   (python), built on arm64 Linux, answer MCP `initialize` on a Mac.
+- **Built on a Mac too (12.13, 2026-12-19).** `cant build` compiles on macOS; there its default
+  and only platform is darwin/arm64 (a Linux target is refused: a Linux can's tools are Linux
+  programs). The tools are the darwin runtime the lock already pins (`tools_key()`), run by
+  `run_in_cant` in a Seatbelt cant, the same release as Linux's, so their output is the same:
+  the three recipes above built byte for byte the same on a Mac and on arm64 Linux, and
+  macos.yml's `repro-darwin` compares a Node and a Python Canfile on every change. `--lock`
+  works on a Mac for every platform: the ELF reader (`cant_launch::elf`) now compiles
+  everywhere for the Linux targets' sysroots, and a Mac's lock was identical to Linux's. Found
+  on the way, and fixed for Linux too: pip writes this machine into a Python can
+  (`direct_url.json` with the wheel's scratch path, and `RECORD` lines hashing `bin/` scripts
+  that start with this machine's Python), so Python cans differed between machines or
+  temporary directories; `forget_this_machine` removes both. Files are written with their mode
+  set explicitly (no umask), and a darwin can with two paths that differ only in case is
+  refused (one file on a Mac's disk). Rejected: running the Linux tools on a Mac (they're Linux
+  programs; no VMs on macOS).
 
 #### Compiled Seatbelt profiles are cached (2026-12-18, Phase 12.9)
 

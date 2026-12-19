@@ -42,13 +42,12 @@ What works so far:
   programs can't be packed, see below), `cant push` and `cant pull` with signatures checked
   against your trust policy, approval on the terminal, `cant run REF`, `canx`, `cant inspect`,
   `cant scan`, `cant rm` and `cant gc`. A can holds a build for each system: darwin builds are
-  made by `cant build --platform darwin/arm64` on Linux. Every public can in
+  made by `cant build --platform darwin/arm64` on Linux or `cant build` on a Mac. Every public can in
   `ghcr.io/cantainer` has one, signed and with its scan reports; a can built for Linux only says
   "has no build for darwin/arm64" on a Mac;
 - `cant check`.
 
-Not yet on macOS, refused with a clear message: `cant build` (which builds darwin cans on
-Linux).
+`cant build` on a Mac builds darwin cans only (Linux cans are built on Linux).
 
 Differences from Linux:
 

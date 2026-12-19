@@ -89,7 +89,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
 | `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it checks its own name, or finds files next to itself (for plugins alone, `beside_loader` does better: the can then runs everywhere). Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
 | `beside_loader` | no | Files of the package or archive (glob patterns as in `exclude`: `*`, `?`, `**`) that are also placed in the directory of the program's loader in the can (`lib/` or `lib64/`): `["llama-b13171/libggml-cpu-*.so"]`. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so `/proc/self/exe` is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (`cant` 0.0.36). A darwin build (§3.2.2) has no loader and ignores it. |
-| `darwin` | no | `[build.darwin]`: build the can for macOS on Apple silicon too (§3.2.2), with `cant build --platform darwin/arm64` on Linux (`cant` 0.0.45). |
+| `darwin` | no | `[build.darwin]`: build the can for macOS on Apple silicon too (§3.2.2), with `cant build --platform darwin/arm64` on Linux (`cant` 0.0.45) or `cant build` on a Mac (`cant` 0.0.49). |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
 Exactly one of `npm`, `pypi` and `url` is required.
@@ -138,13 +138,18 @@ source yet, so `cant push` would refuse the can), and resources taken from an OC
 ### 3.2.2 macOS builds: `[build.darwin]`
 
 A Canfile with a `[build.darwin]` table also builds a **darwin/arm64** can, for macOS on Apple
-silicon: `cant build --platform darwin/arm64` on any Linux machine, from upstream's own darwin
-files. macOS supplies the system libraries (libSystem, the frameworks), so a darwin can has no
+silicon: `cant build --platform darwin/arm64` on any Linux machine, or `cant build` on a Mac
+with Apple silicon (`cant` 0.0.49; darwin is its default and only platform), from upstream's
+own darwin files. Both build the same can, byte for byte: `npm`, `pip` and `compileall` run on
+each machine's own copy of the runtime the lock pins, in a cant with no network, and CI builds
+the same Canfiles on Linux and on a Mac and compares the digests. On a Mac, `cant build --lock`
+locks every platform too, Linux's included. macOS supplies the system libraries (libSystem, the frameworks), so a darwin can has no
 Debian packages and no loader, and nothing in it is stripped: a Mach-O file changed after it was
 signed is killed at start, so upstream's bytes and signatures are kept. Every Mach-O file the
 system would load (programs, dylibs, Python's extension modules) must be arm64 code (thin, or
 universal with an arm64 slice) and signed, and no ELF file may be in the can: `cant build`
-refuses either, naming the file, instead of making a can that fails on the Mac.
+refuses either, naming the file, instead of making a can that fails on the Mac. So are two
+paths that differ only in case (`README`, `readme`), which are one file on a Mac's disk.
 
 For **`node`** and **`python`** the table is empty: nodejs.org and python-build-standalone build
 every version for macOS.
