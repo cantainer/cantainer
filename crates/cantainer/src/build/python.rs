@@ -617,6 +617,40 @@ fn install_wheels(
     }
     // Scripts pip wrote point at this machine's paths; the can runs `python -m` instead.
     let _ = std::fs::remove_dir_all(target.join("bin"));
+    forget_this_machine(target)
+}
+
+/// Removes what pip records about this machine, which differs from one machine (or
+/// temporary directory) to the next and so made Python cans unreproducible: PEP 610's
+/// `direct_url.json` (the path of the wheel in this build's scratch directory) and, from
+/// `RECORD`, its line and those of the scripts pip wrote to `bin/` (removed above: their first
+/// line names this machine's Python). Found when a Mac and Linux built different cans (12.13).
+fn forget_this_machine(site: &Path) -> Result<(), String> {
+    let rd = std::fs::read_dir(site).map_err(|e| format!("{}: {e}", site.display()))?;
+    for e in rd.filter_map(Result::ok) {
+        let dir = e.path();
+        if dir.extension().is_none_or(|x| x != "dist-info") {
+            continue;
+        }
+        let url = dir.join("direct_url.json");
+        if url.is_file() {
+            std::fs::remove_file(&url).map_err(|e| format!("{}: {e}", url.display()))?;
+        }
+        let record = dir.join("RECORD");
+        let Ok(text) = std::fs::read_to_string(&record) else {
+            continue;
+        };
+        let url_line = format!("{}/direct_url.json", e.file_name().to_string_lossy());
+        let gone = |path: &str| {
+            path == url_line || path.trim_start_matches("../").split('/').next() == Some("bin")
+        };
+        let kept: String = text
+            .lines()
+            .filter(|l| !gone(l.split(',').next().unwrap_or("")))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        std::fs::write(&record, kept).map_err(|e| format!("{}: {e}", record.display()))?;
+    }
     Ok(())
 }
 
@@ -948,6 +982,39 @@ pub fn sbom_packages(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn what_pip_records_about_this_machine_is_removed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let site = dir.path();
+        let info = site.join("httpx-0.29.0.dist-info");
+        std::fs::create_dir_all(&info).expect("mkdir");
+        std::fs::write(
+            info.join("direct_url.json"),
+            "{\"url\": \"file:///tmp/x.whl\"}",
+        )
+        .expect("write");
+        std::fs::write(
+            info.join("RECORD"),
+            "httpx/__init__.py,sha256=a,10\n\
+             ../../bin/httpx,sha256=b,200\n\
+             bin/httpx2,sha256=c,200\n\
+             httpx-0.29.0.dist-info/direct_url.json,sha256=d,30\n\
+             httpx-0.29.0.dist-info/RECORD,,\n",
+        )
+        .expect("write");
+        // A dist-info without either, and something else entirely.
+        std::fs::create_dir_all(site.join("idna-3.22.dist-info")).expect("mkdir");
+        std::fs::create_dir_all(site.join("httpx")).expect("mkdir");
+        forget_this_machine(site).expect("forgotten");
+        assert!(!info.join("direct_url.json").exists());
+        assert_eq!(
+            std::fs::read_to_string(info.join("RECORD")).expect("read"),
+            "httpx/__init__.py,sha256=a,10\nhttpx-0.29.0.dist-info/RECORD,,\n"
+        );
+        assert!(forget_this_machine(&site.join("missing")).is_err());
+    }
+
     use super::*;
 
     #[test]
