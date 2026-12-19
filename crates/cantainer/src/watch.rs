@@ -208,6 +208,20 @@ fn listing(dir: &Path) -> Vec<(String, bool)> {
     names
 }
 
+/// Whether the watched name `first` is in a directory whose `names` were listed. `fold`
+/// (macOS, whose disks ignore case by default) also counts a name that matches ignoring ASCII
+/// case, or any non-ASCII name, once `lookup` (an `lstat` by the watched name) says the disk
+/// finds it: the filesystem's own folding decides (`.ENVRC` is `.envrc` to direnv, and APFS
+/// folds the Kelvin sign to `k`).
+fn listed(names: &[(String, bool)], first: &str, fold: bool, lookup: &dyn Fn() -> bool) -> bool {
+    names.iter().any(|(n, _)| n == first)
+        || (fold
+            && names
+                .iter()
+                .any(|(n, _)| n.eq_ignore_ascii_case(first) || !n.is_ascii())
+            && lookup())
+}
+
 struct Walker<'a> {
     cwd: &'a Path,
     snap: Snapshot,
@@ -258,8 +272,12 @@ impl Walker<'_> {
             return;
         }
         let names = listing(&self.cwd.join(rel));
-        let present: BTreeSet<&str> = names.iter().map(|(n, _)| n.as_str()).collect();
-        let has = |path: &str| present.contains(path.split('/').next().unwrap_or(""));
+        let fold = cfg!(target_os = "macos");
+        let has = |path: &str| {
+            let first = path.split('/').next().unwrap_or("");
+            let lookup = || std::fs::symlink_metadata(self.cwd.join(join_rel(rel, first))).is_ok();
+            listed(&names, first, fold, &lookup)
+        };
         for f in ROOT_FILES {
             if has(f) {
                 self.file(&join_rel(rel, f));
@@ -718,6 +736,58 @@ mod tests {
     fn report(before: &Snapshot, after: &Snapshot) -> String {
         let changes = diff(before, after);
         describe(&reportable(&changes), true)
+    }
+
+    #[test]
+    fn names_are_matched_as_the_disk_folds_them() {
+        let names = |list: &[&str]| -> Vec<(String, bool)> {
+            list.iter().map(|n| (n.to_string(), false)).collect()
+        };
+        let found = || true;
+        let missing = || false;
+        // Exact names, everywhere; no lookup needed.
+        assert!(listed(&names(&[".envrc"]), ".envrc", false, &missing));
+        assert!(listed(&names(&[".envrc"]), ".envrc", true, &missing));
+        // Another case: only where the disk folds, and only if it finds it by the watched name.
+        assert!(!listed(&names(&[".ENVRC"]), ".envrc", false, &found));
+        assert!(listed(&names(&[".ENVRC"]), ".envrc", true, &found));
+        assert!(!listed(&names(&[".ENVRC"]), ".envrc", true, &missing));
+        // A non-ASCII name could fold to a watched one (Kelvin sign, long s).
+        assert!(listed(&names(&[".hu\u{17f}ky"]), ".husky", true, &found));
+        // Unrelated names don't even ask.
+        let asked = std::cell::Cell::new(false);
+        let ask = || {
+            asked.set(true);
+            true
+        };
+        assert!(!listed(&names(&["src", "README"]), ".envrc", true, &ask));
+        assert!(!asked.get());
+    }
+
+    /// On a Mac's case-insensitive disk, `.ENVRC` is `.envrc` to direnv: the snapshot sees it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_watched_file_in_another_case_is_seen_on_macos() {
+        let (_d, work) = project();
+        // Only on a disk that ignores case (the default); a case-sensitive one has no such file.
+        std::fs::write(work.join(".ENVRC"), "x\n").expect("write");
+        if !work.join(".envrc").exists() {
+            return;
+        }
+        let snap = collect(&work);
+        assert!(
+            snap.entries.contains_key(".envrc"),
+            "{:?}",
+            snap.entries.keys()
+        );
+        std::fs::create_dir_all(work.join(".GIT/HOOKS")).ok();
+        std::fs::write(work.join(".GIT/HOOKS/post-merge"), "#!/bin/sh\n").expect("write");
+        let snap = collect(&work);
+        assert!(
+            snap.entries.contains_key(".git/hooks/post-merge"),
+            "{:?}",
+            snap.entries.keys()
+        );
     }
 
     #[test]

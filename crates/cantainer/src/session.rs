@@ -140,12 +140,32 @@ fn random_id() -> io::Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Process start time (clock ticks since boot), to tell a live supervisor from a reused PID.
-fn start_time(pid: u32) -> Option<u64> {
+/// When process `pid` started, as one word, to tell a live supervisor from a reused PID: clock
+/// ticks since boot on Linux (`/proc/PID/stat`), `ps`'s start time on macOS.
+#[cfg(target_os = "linux")]
+fn start_time(pid: u32) -> Option<String> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rest = &stat[stat.rfind(')')? + 1..];
     // Fields after the command name start at field 3 (state); start time is field 22.
-    rest.split_whitespace().nth(19)?.parse().ok()
+    let ticks: u64 = rest.split_whitespace().nth(19)?.parse().ok()?;
+    Some(ticks.to_string())
+}
+
+/// When process `pid` started, as one word: `ps -o lstart=` (to the second) in a fixed locale
+/// and time zone, so every `cant` reads the same text.
+#[cfg(not(target_os = "linux"))]
+fn start_time(pid: u32) -> Option<String> {
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC0")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let word = text.split_whitespace().collect::<Vec<_>>().join("_");
+    (out.status.success() && !word.is_empty()).then_some(word)
 }
 
 fn read_session(path: &Path) -> io::Result<Session> {
@@ -228,7 +248,7 @@ pub fn begin(home: &Path, cwd: &Path, cant: &str) -> io::Result<(Session, Snapsh
     })?;
     std::fs::write(session.path.join("directory"), path_text)?;
     let me = std::process::id();
-    let started = start_time(me).unwrap_or(0);
+    let started = start_time(me).unwrap_or_else(|| "0".into());
     std::fs::write(session.path.join("running"), format!("{me} {started}"))?;
     session.write_meta()?;
     let before = watch::collect(cwd);
@@ -286,11 +306,11 @@ fn supervisor_alive(s: &Session) -> bool {
     let mut parts = text.split_whitespace();
     let (Some(pid), Some(start)) = (
         parts.next().and_then(|p| p.parse::<u32>().ok()),
-        parts.next().and_then(|p| p.parse::<u64>().ok()),
+        parts.next(),
     ) else {
         return false;
     };
-    start_time(pid) == Some(start)
+    start_time(pid).as_deref() == Some(start)
 }
 
 /// Paths of the reportable changes in a session.
@@ -501,12 +521,14 @@ pub fn log(home: &Path, dir: Option<&Path>) -> String {
     out
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod restore {
-    //! Writing files back without following links: every directory on the way is opened with
-    //! `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)` relative to the project directory, and
-    //! files are written to a new temporary name and renamed into place. A cant that swapped a
-    //! directory for a symlink to `~/.ssh` can't make the revert write there.
+    //! Writing files back without following links: every directory on the way is opened one
+    //! name at a time relative to the project directory, never through a symlink
+    //! (`openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)` on Linux, `openat(O_NOFOLLOW)` of a
+    //! single name on macOS), and files are written to a new temporary name and renamed into
+    //! place. A cant that swapped a directory for a symlink to `~/.ssh` can't make the revert
+    //! write there.
 
     use std::io::Write as _;
     use std::os::fd::OwnedFd;
@@ -514,8 +536,7 @@ mod restore {
     use std::path::Path;
 
     use rustix::fs::{
-        AtFlags, Mode, OFlags, ResolveFlags, fchmod, mkdirat, open, openat, openat2, renameat,
-        symlinkat, unlinkat,
+        AtFlags, Mode, OFlags, fchmod, mkdirat, open, openat, renameat, symlinkat, unlinkat,
     };
     use rustix::io::Errno;
 
@@ -528,7 +549,9 @@ mod restore {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn open_beneath(dir: &OwnedFd, name: &str) -> rustix::io::Result<OwnedFd> {
+        use rustix::fs::{ResolveFlags, openat2};
         openat2(
             dir,
             name,
@@ -536,6 +559,46 @@ mod restore {
             Mode::empty(),
             ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
         )
+    }
+
+    /// macOS: one name, never `.`, `..` or a path, opened without following a symlink.
+    #[cfg(target_os = "macos")]
+    fn open_beneath(dir: &OwnedFd, name: &str) -> rustix::io::Result<OwnedFd> {
+        if !single_name(name) {
+            return Err(Errno::INVAL);
+        }
+        openat(
+            dir,
+            name,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+    }
+
+    /// A recorded mode (permission bits) as the platform's `mode_t` (32 bits on Linux, 16 on
+    /// macOS).
+    #[cfg(target_os = "linux")]
+    fn mode_of(mode: u32) -> Mode {
+        Mode::from_raw_mode(mode & 0o7777)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn mode_of(mode: u32) -> Mode {
+        // Masked to the permission bits, which fit in 16.
+        Mode::from_raw_mode(u16::try_from(mode & 0o7777).unwrap_or(0o600))
+    }
+
+    /// A name that is one entry of the directory itself.
+    #[cfg_attr(
+        not(any(target_os = "macos", test)),
+        expect(dead_code, reason = "Linux's openat2 refuses the rest itself")
+    )]
+    pub(super) fn single_name(name: &str) -> bool {
+        !name.is_empty()
+            && name != "."
+            && name != ".."
+            && !name.contains('/')
+            && !name.contains('\0')
     }
 
     /// The directory containing `rel`, created as needed when `create`.
@@ -625,7 +688,7 @@ mod restore {
             }
             let dir = parent(&root, p, true)?.ok_or_else(|| format!("{p}: no parent"))?;
             let name = split(p).1;
-            let mode = Mode::from_raw_mode(want.mode);
+            let mode = mode_of(want.mode);
             let err = |e: Errno| format!("{p}: {e}");
             match want.kind {
                 FileKind::Dir => {
@@ -681,7 +744,7 @@ mod restore {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod restore {
     use std::path::Path;
 
@@ -695,13 +758,13 @@ mod restore {
         _tag: &str,
     ) -> Result<(), String> {
         Err(format!(
-            "reverting needs Linux (this is {})",
+            "reverting needs Linux or macOS (this is {})",
             std::env::consts::OS
         ))
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
 
@@ -786,6 +849,25 @@ mod tests {
             e.contains("no session") || e.contains("sessions start with"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn a_supervisor_is_alive_while_its_start_time_matches() {
+        let me = std::process::id();
+        let start = start_time(me).expect("this process's start time");
+        assert!(!start.contains(char::is_whitespace), "{start}");
+        assert_eq!(start_time(me), Some(start));
+        assert_eq!(start_time(u32::MAX), None);
+    }
+
+    #[test]
+    fn only_single_names_are_opened_beneath() {
+        for ok in ["hooks", ".git", "a b", "..x"] {
+            assert!(restore::single_name(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "a/b", "a\0b"] {
+            assert!(!restore::single_name(bad), "{bad:?}");
+        }
     }
 
     #[test]
@@ -1006,6 +1088,8 @@ mod tests {
         assert!(log(&f.home, Some(Path::new("/elsewhere"))).starts_with("no sessions"));
     }
 
+    /// Linux only: APFS itself refuses names that aren't UTF-8.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_directory_that_is_not_utf8_is_refused() {
         use std::os::unix::ffi::OsStrExt as _;
