@@ -1025,6 +1025,42 @@ mod tests {
     }
 
     #[test]
+    fn a_garbled_or_missing_supervisor_record_is_a_dead_supervisor() {
+        let Some(f) = fx() else { return };
+        for record in [Some("not a pid"), Some("12"), None] {
+            let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+            match record {
+                Some(text) => std::fs::write(s.path.join("running"), text).expect("write"),
+                None => std::fs::remove_file(s.path.join("running")).expect("rm"),
+            }
+            assert!(!supervisor_alive(&s), "{record:?}");
+            // The next check finishes it: nothing changed, so it's closed.
+            drop(before);
+            assert!(pending(&f.home, &f.work).is_empty(), "{record:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_says_when_not_everything_was_checked() {
+        let Some(f) = fx() else { return };
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        plant(&f);
+        let text = finish(
+            s,
+            &watch::Snapshot {
+                truncated: true,
+                ..before
+            },
+        )
+        .expect("finish")
+        .expect("changes");
+        assert!(
+            text.contains("  (not everything was checked: too many files)\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn short_or_unknown_ids_are_refused() {
         let Some(f) = fx() else { return };
         assert!(find(&f.home, "ab").is_err());

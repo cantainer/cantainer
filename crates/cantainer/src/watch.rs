@@ -739,6 +739,45 @@ mod tests {
     }
 
     #[test]
+    fn too_many_entries_cut_the_snapshot_short() {
+        let (_d, work) = project();
+        for i in 0..MAX_ENTRIES + 5 {
+            std::fs::write(work.join(format!(".git/hooks/h{i}")), "").expect("write");
+        }
+        let snap = collect(&work);
+        assert!(snap.truncated);
+        assert_eq!(snap.entries.len(), MAX_ENTRIES);
+    }
+
+    #[test]
+    fn names_with_a_newline_and_unlistable_directories_are_left_out() {
+        let (_d, work) = project();
+        // Linux and macOS both allow a newline in a name; nothing a tool looks for has one.
+        let odd = work.join(".git/hooks/pre-\ncommit");
+        if std::fs::write(&odd, "x").is_ok() {
+            let snap = collect(&work);
+            assert!(
+                !snap.entries.keys().any(|k| k.contains('\n')),
+                "{:?}",
+                snap.entries
+            );
+        }
+        assert!(listing(&work.join("no-such-dir")).is_empty());
+    }
+
+    #[test]
+    fn a_removed_line_is_shown_with_a_minus() {
+        let (_d, work) = project();
+        let hook = work.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\ncargo fmt --check\n").expect("write");
+        let before = collect(&work);
+        std::fs::write(&hook, "#!/bin/sh\n").expect("write");
+        let after = collect(&work);
+        let text = report(&before, &after);
+        assert!(text.contains("    - cargo fmt --check"), "{text}");
+    }
+
+    #[test]
     fn names_are_matched_as_the_disk_folds_them() {
         let names = |list: &[&str]| -> Vec<(String, bool)> {
             list.iter().map(|n| (n.to_string(), false)).collect()
