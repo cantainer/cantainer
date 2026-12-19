@@ -36,6 +36,10 @@ fs.ro = [
   # Name resolution and TLS.
   "/etc/hosts", "/etc/resolv.conf", "/etc/host.conf", "/etc/gai.conf",
   "/etc/ssl", "/etc/ca-certificates", "/usr/share/ca-certificates", "/etc/pki",
+  # macOS: cc is Apple's shim for the Command Line Tools (xcode-select's link, clang, ld, the
+  # SDK).
+  "/private/var/select/developer_dir",
+  "/Library/Developer/CommandLineTools",
 ]
 # The project's own binaries (build scripts, tests), the toolchain, and the C toolchain.
 exec = [
@@ -44,6 +48,7 @@ exec = [
   "~/.rustup/toolchains",
   "cc", "c++", "gcc", "g++", "ld", "as", "ar", "pkg-config",
   "/usr/libexec/gcc", "/usr/lib/gcc",
+  "/Library/Developer/CommandLineTools/usr/bin",
 ]
 
 [env]

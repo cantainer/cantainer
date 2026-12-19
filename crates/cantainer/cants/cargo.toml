@@ -37,6 +37,11 @@ fs.ro = [
   # The C toolchain and system libraries, for linking and for build scripts that compile C.
   "/usr/lib", "/usr/lib64", "/usr/include", "/usr/local/lib", "/usr/local/include",
   "/etc/passwd", "/etc/group", "/etc/nsswitch.conf",
+  # macOS: rustup's libcurl reads LibreSSL's configuration when it starts, and cc is Apple's
+  # shim for the Command Line Tools (xcode-select's link, clang, ld, the SDK).
+  "/etc/ssl/openssl.cnf",
+  "/private/var/select/developer_dir",
+  "/Library/Developer/CommandLineTools",
 ]
 # The project's own binaries (build scripts, tests), the toolchain, and the C toolchain.
 exec = [
@@ -45,6 +50,7 @@ exec = [
   "~/.rustup/toolchains",
   "cc", "c++", "gcc", "g++", "ld", "as", "ar", "pkg-config",
   "/usr/libexec/gcc", "/usr/lib/gcc",
+  "/Library/Developer/CommandLineTools/usr/bin",
 ]
 
 [env]

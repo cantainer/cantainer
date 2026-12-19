@@ -33,9 +33,23 @@ fs.ro = [
   "/etc/passwd",
   "/etc/group",
   "/etc/nsswitch.conf",
+  # macOS: /usr/bin/git is Apple's shim, which reads xcode-select's link and runs the Command
+  # Line Tools' git; Homebrew's git keeps its files under /opt/homebrew.
+  "/private/var/select/developer_dir",
+  "/Library/Developer/CommandLineTools/usr/share/git-core",
+  "/Applications/Xcode.app/Contents/Developer/usr/share/git-core",
+  "/opt/homebrew/share/git-core",
+  "/opt/homebrew/etc/gitconfig",
 ]
 # git runs helpers from its exec path (location differs between distributions and builds).
-exec = ["git", "/usr/lib/git-core", "/usr/libexec/git-core", "/usr/local/libexec/git-core"]
+exec = [
+  "git", "/usr/lib/git-core", "/usr/libexec/git-core", "/usr/local/libexec/git-core",
+  "/Library/Developer/CommandLineTools/usr/bin/git",
+  "/Library/Developer/CommandLineTools/usr/libexec/git-core",
+  "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+  "/Applications/Xcode.app/Contents/Developer/usr/libexec/git-core",
+  "/opt/homebrew/opt/git/libexec/git-core",
+]
 
 [env]
 pass = ["HOME", "LANG", "LC_*", "TERM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_PAGER", "PAGER", "EDITOR"]
