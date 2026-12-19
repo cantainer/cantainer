@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- The built-in `git` labels grant `~/.config/git/config`, `ignore` and `attributes` instead of
+  the whole `~/.config/git`, so `git` runs for people whose git credential store,
+  `~/.config/git/credentials` (protected), is in that directory. Before, `cant run git` refused
+  to start for them.
+
 ## [0.0.49] - 2026-12-19
 
 ### Added

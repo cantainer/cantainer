@@ -26,7 +26,10 @@ network = false
 fs.rw = ["$CWD"]
 fs.ro = [
   "~/.gitconfig",
-  "~/.config/git",
+  # Not the whole directory: ~/.config/git/credentials (git's credential store) is protected.
+  "~/.config/git/config",
+  "~/.config/git/ignore",
+  "~/.config/git/attributes",
   "/etc/gitconfig",
   "/usr/share/git-core",
   "/usr/local/share/git-core",

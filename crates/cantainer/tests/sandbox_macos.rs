@@ -944,6 +944,20 @@ fn the_built_in_git_runs_watched() {
         .env("PATH", path)
         .output();
     assert!(init.is_ok_and(|o| o.status.success()), "git init");
+    // git's own directory under ~/.config holds its credential store too, which is protected:
+    // the label grants the files git reads there, so git runs and reads its config.
+    let xdg = f.home.join(".config/git");
+    std::fs::create_dir_all(&xdg).expect("mkdir");
+    std::fs::write(
+        xdg.join("credentials"),
+        "https://t:secret@example.invalid\n",
+    )
+    .expect("write");
+    std::fs::write(
+        xdg.join("config"),
+        "[user]\n\tname = t\n\temail = t@example.invalid\n",
+    )
+    .expect("write");
     let o = git(&["status", "--short"]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(
@@ -954,15 +968,7 @@ fn the_built_in_git_runs_watched() {
     );
     let o = git(&["add", "notes.txt"]);
     assert!(o.status.success(), "{}", stderr(&o));
-    let o = git(&[
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.invalid",
-        "commit",
-        "-qm",
-        "one",
-    ]);
+    let o = git(&["commit", "-qm", "one"]);
     assert!(o.status.success(), "{}", stderr(&o));
 }
 
