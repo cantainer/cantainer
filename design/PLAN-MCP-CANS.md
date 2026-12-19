@@ -1328,6 +1328,17 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   can't grant; the commands work, Homebrew's git is unaffected); with an Xcode.app selected
   (GitHub's runners), the shim also stats that Xcode's Info.plist and runs its `xcodebuild`
   from a versioned path, so Apple's git doesn't run in a cant there (docs say so).
+- [ ] 12.13 (#157) **`cant build --platform darwin/arm64` on macOS** (maintainer, 2026-12-19:
+  agreed, after the 0.0.48 release; plan before building). So a Canfile written on a Mac can be
+  built and run there without CI or a Linux machine (Can Hub contributors). Only darwin
+  builds: no Debian packages or `strip`, upstream files checked against hashes; Linux cans stay
+  Linux-built. Spike first: build a Node, a Go binary and a Python recipe on a Mac and compare
+  digests with the CI builds. Open questions for the plan: the same digest from Linux and macOS
+  (file order, metadata, modes on APFS); whether the node and python presets' install step
+  leans on Linux for darwin builds (if so, it runs in a Seatbelt cant with the darwin
+  runtime); package trees with case-only name differences, refused with a clear message (as
+  12.6 refuses such cans). Done when: the build works on macOS, and a macOS CI job checks its
+  digests match Linux's.
 - Then 12.3 and a release.
 
 ## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)
