@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- The install script's `--version latest` reads the latest release from the packages site
+  instead of GitHub's API, which refuses unauthenticated callers past its rate limit (shared CI
+  runners hit it).
+
 ## [0.0.47] - 2026-12-18
 
 ### Added

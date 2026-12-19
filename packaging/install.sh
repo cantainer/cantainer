@@ -27,7 +27,8 @@
 #   --help
 #
 # For tests only: CANT_INSTALL_TEST_BASE_URL (the releases' download URL),
-# CANT_INSTALL_TEST_KEY_URL and CANT_INSTALL_TEST_KEY_FPR (another signing key).
+# CANT_INSTALL_TEST_KEY_URL and CANT_INSTALL_TEST_KEY_FPR (another signing key),
+# CANT_INSTALL_TEST_LATEST_URL (a script whose PUBLISHED_VERSION is `latest`).
 #
 # Everything runs from main, called on the last line: a download cut off halfway runs nothing.
 
@@ -36,7 +37,9 @@ set -eu
 KEY_FPR=93B111A25A4873A32AFAEF6DDEC03DB83F0D540B
 KEY_URL=https://cantainer.github.io/packages/signing-key.asc
 RELEASES=https://github.com/cantainer/cantainer/releases
-API=https://api.github.com/repos/cantainer/cantainer/releases/latest
+# `latest` is the release that published the script on the packages site (GitHub's API limits
+# unauthenticated callers, and shared CI runners hit that limit).
+LATEST_URL=https://cantainer.github.io/packages/install.sh
 DOCS=https://cantainer.github.io/cantainer/latest/getting-started
 # The release that published this script (written in by the release); `latest` from a checkout.
 PUBLISHED_VERSION=@VERSION@
@@ -154,6 +157,7 @@ main() {
   base="${CANT_INSTALL_TEST_BASE_URL:-$RELEASES/download}"
   key_url="${CANT_INSTALL_TEST_KEY_URL:-$KEY_URL}"
   key_fpr="${CANT_INSTALL_TEST_KEY_FPR:-$KEY_FPR}"
+  latest_url="${CANT_INSTALL_TEST_LATEST_URL:-$LATEST_URL}"
   # HTTPS only, except where a test points at local files.
   if [ -n "${CANT_INSTALL_TEST_BASE_URL:-}" ]; then
     https_only=false
@@ -174,8 +178,8 @@ main() {
   fi
   version="${version#v}"
   if [ "$version" = latest ]; then
-    fetch "$API" "$tmp/latest.json" || fail "couldn't ask GitHub for the latest release ($API)"
-    version="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$tmp/latest.json" | head -n 1)"
+    fetch "$latest_url" "$tmp/latest.sh" || fail "couldn't find the latest release ($latest_url)"
+    version="$(sed -n 's/^PUBLISHED_VERSION=//p' "$tmp/latest.sh" | head -n 1)"
   fi
   case "$version" in
     [0-9]*.[0-9]*.[0-9]*) ;;

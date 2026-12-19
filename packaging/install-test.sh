@@ -167,6 +167,15 @@ done
 [ ! -e "$work/e" ] && [ ! -e "$work/home2" ] || fail "a cut-off script installed something"
 ok "a script cut off halfway does nothing"
 
+# latest: the version the packages site's script was published with.
+sed 's/^PUBLISHED_VERSION=@VERSION@$/PUBLISHED_VERSION=1.2.4/' "$installer" > "$work/latest.sh"
+run CANT_INSTALL_TEST_LATEST_URL="file://$work/latest.sh" -- --version latest --dir "$work/f" \
+  > /dev/null 2>&1 || fail "--version latest"
+[ "$("$work/f/cant" --version)" = "cant 1.2.4" ] || fail "latest is the published version"
+refused "latest that isn't published" "not a release version" \
+  CANT_INSTALL_TEST_LATEST_URL="file://$installer" -- --version latest --dir "$work/r"
+ok "--version latest reads the packages site's script"
+
 out="$(run -- --help 2>&1)" || fail "--help"
 grep -q -- "--require-signature" <<<"$out" || fail "--help lists the options: $out"
 ok "--help"
