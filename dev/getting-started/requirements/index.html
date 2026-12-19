@@ -2184,13 +2184,12 @@ binary: <a href="../macos/">Cantainer on a Mac</a>.</p>
   programs can't be packed, see below), <code>cant push</code> and <code>cant pull</code> with signatures checked
   against your trust policy, approval on the terminal, <code>cant run REF</code>, <code>canx</code>, <code>cant inspect</code>,
   <code>cant scan</code>, <code>cant rm</code> and <code>cant gc</code>. A can holds a build for each system: darwin builds are
-  made by <code>cant build --platform darwin/arm64</code> on Linux. Every public can in
+  made by <code>cant build --platform darwin/arm64</code> on Linux or <code>cant build</code> on a Mac. Every public can in
   <code>ghcr.io/cantainer</code> has one, signed and with its scan reports; a can built for Linux only says
   "has no build for darwin/arm64" on a Mac;</li>
 <li><code>cant check</code>.</li>
 </ul>
-<p>Not yet on macOS, refused with a clear message: <code>cant build</code> (which builds darwin cans on
-Linux).</p>
+<p><code>cant build</code> on a Mac builds darwin cans only (Linux cans are built on Linux).</p>
 <p>Differences from Linux:</p>
 <ul>
 <li><strong>A cant run by a cant keeps the enclosing cant's sandbox.</strong> macOS doesn't let a sandboxed
