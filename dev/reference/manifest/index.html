@@ -2424,7 +2424,7 @@ another cant's manifest.</p>
 <tr>
 <td><code>path</code></td>
 <td>yes</td>
-<td>An absolute path, <code>~/...</code> (a tool installed in your home, such as <code>~/.cargo/bin/cargo</code>), or a bare program name. Bare names are looked up in a fixed list of system directories (<code>/usr/local/bin</code>, <code>/usr/bin</code>, <code>/bin</code>, <code>/usr/local/sbin</code>, <code>/usr/sbin</code>, <code>/sbin</code>), <strong>never</strong> in the caller's <code>$PATH</code>.</td>
+<td>An absolute path, <code>~/...</code> (a tool installed in your home, such as <code>~/.cargo/bin/cargo</code>), or a bare program name. Bare names are looked up in a fixed list of system directories (<code>/usr/local/bin</code>, <code>/usr/bin</code>, <code>/bin</code>, <code>/usr/local/sbin</code>, <code>/usr/sbin</code>, <code>/sbin</code>; on macOS also Homebrew's <code>/opt/homebrew/bin</code> and <code>/opt/homebrew/sbin</code>, each before <code>/usr/bin</code> and <code>/usr/sbin</code>), <strong>never</strong> in the caller's <code>$PATH</code>.</td>
 </tr>
 <tr>
 <td><code>args</code></td>

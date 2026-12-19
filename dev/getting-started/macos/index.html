@@ -2281,14 +2281,16 @@ the case for third-party cans built for Linux only.</p>
 <li><strong>Cants that may write the project</strong> (<code>git</code>, <code>cargo</code>, <code>agent-sh</code>) run
   <a href="../../concepts/permissions/#projects-writing-where-code-runs-later">watched</a> as on Linux.
   What they leave running is found by its sandbox, not its parent process, so a program that
-  detached is stopped all the same. The built-in <code>git</code> runs Apple's <code>/usr/bin/git</code> (a
-  manifest's bare program name is looked up in the system directories only). It works when
-  the Command Line Tools are selected (<code>xcode-select -p</code> shows
-  <code>/Library/Developer/CommandLineTools</code>), printing <code>couldn't create cache file</code> first. With
-  Xcode itself selected it needs that Xcode's <code>xcodebuild</code> and doesn't run in a cant: select
-  the Command Line Tools (<code>sudo xcode-select -s /Library/Developer/CommandLineTools</code>), or copy
-  the built-in label (<code>cant show git</code>) into <code>~/.config/cantainer/cants/git.toml</code> with
-  <code>path = "/opt/homebrew/bin/git"</code> for Homebrew's git.</li>
+  detached is stopped all the same.</li>
+<li><strong>Homebrew's programs run in cants</strong> (<code>cant</code> 0.0.49): a cant gets read access to the
+  libraries its program links outside macOS (<code>/opt/homebrew/opt/pcre2/lib/…</code> for git), found
+  as macOS's loader finds them, and <code>--explain</code> lists them as <code>library</code>. A bare program name
+  in a label finds <code>/opt/homebrew/bin</code> before <code>/usr/bin</code>, so the built-in <code>git</code> is Homebrew's
+  git when it's installed. Without it, the built-in <code>git</code> is Apple's <code>/usr/bin/git</code>, which works
+  when the Command Line Tools are selected (<code>xcode-select -p</code> shows
+  <code>/Library/Developer/CommandLineTools</code>), printing <code>couldn't create cache file</code> first; with
+  Xcode itself selected it needs that Xcode's <code>xcodebuild</code> and doesn't run in a cant
+  (<code>brew install git</code>, or select the Command Line Tools).</li>
 <li><strong><a href="../../guides/lint-a-label/#on-macos"><code>cant lint</code></a></strong> reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.</li>

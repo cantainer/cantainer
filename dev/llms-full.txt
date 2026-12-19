@@ -580,14 +580,16 @@ The [requirements](requirements.md#macos-experimental) and the
 - **Cants that may write the project** (`git`, `cargo`, `agent-sh`) run
   [watched](../concepts/permissions.md#projects-writing-where-code-runs-later) as on Linux.
   What they leave running is found by its sandbox, not its parent process, so a program that
-  detached is stopped all the same. The built-in `git` runs Apple's `/usr/bin/git` (a
-  manifest's bare program name is looked up in the system directories only). It works when
-  the Command Line Tools are selected (`xcode-select -p` shows
-  `/Library/Developer/CommandLineTools`), printing `couldn't create cache file` first. With
-  Xcode itself selected it needs that Xcode's `xcodebuild` and doesn't run in a cant: select
-  the Command Line Tools (`sudo xcode-select -s /Library/Developer/CommandLineTools`), or copy
-  the built-in label (`cant show git`) into `~/.config/cantainer/cants/git.toml` with
-  `path = "/opt/homebrew/bin/git"` for Homebrew's git.
+  detached is stopped all the same.
+- **Homebrew's programs run in cants** (`cant` 0.0.49): a cant gets read access to the
+  libraries its program links outside macOS (`/opt/homebrew/opt/pcre2/lib/…` for git), found
+  as macOS's loader finds them, and `--explain` lists them as `library`. A bare program name
+  in a label finds `/opt/homebrew/bin` before `/usr/bin`, so the built-in `git` is Homebrew's
+  git when it's installed. Without it, the built-in `git` is Apple's `/usr/bin/git`, which works
+  when the Command Line Tools are selected (`xcode-select -p` shows
+  `/Library/Developer/CommandLineTools`), printing `couldn't create cache file` first; with
+  Xcode itself selected it needs that Xcode's `xcodebuild` and doesn't run in a cant
+  (`brew install git`, or select the Command Line Tools).
 - **[`cant lint`](../guides/lint-a-label.md#on-macos)** reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.
@@ -2924,7 +2926,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.47.*
+*Generated from `cant --help`, cant 0.0.48.*
 
 
 ---
@@ -3002,7 +3004,7 @@ pass = ["TERM", "LANG", "LC_*", "HOME"]
 
 | Field | Required | Meaning |
 |---|---|---|
-| `path` | yes | An absolute path, `~/...` (a tool installed in your home, such as `~/.cargo/bin/cargo`), or a bare program name. Bare names are looked up in a fixed list of system directories (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin`, `/sbin`), **never** in the caller's `$PATH`. |
+| `path` | yes | An absolute path, `~/...` (a tool installed in your home, such as `~/.cargo/bin/cargo`), or a bare program name. Bare names are looked up in a fixed list of system directories (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin`, `/sbin`; on macOS also Homebrew's `/opt/homebrew/bin` and `/opt/homebrew/sbin`, each before `/usr/bin` and `/usr/sbin`), **never** in the caller's `$PATH`. |
 | `args` | no | Arguments always placed before the user's arguments. In a can (`manifest_version = 2`), an argument that is exactly `$CAN` or starts with `$CAN/` becomes that path inside the can, so an interpreter can be given its script: `args = ["$CAN/app/server.js"]`. Nothing else is expanded (`~`, `$CWD` and `--opt=$CAN/x` stay literal). |
 | `own_exe` | no | In a can: `true` when the program needs `/proc/self/exe` to be itself. A dynamic can's program starts itself, with the can's loader as its interpreter, wherever user namespaces work (`cant` 0.0.35); elsewhere it starts through the loader, so `/proc/self/exe` is the loader. A can with `own_exe = true` is refused there, with the fix. Default `false`. |
 
@@ -4369,6 +4371,11 @@ macOS services included. Its limits, beyond those listed below:
 - **Inside another sandbox, `cant` refuses.** A process already in a macOS sandbox (an agent's
   sandbox mode, `sandbox-exec`, `brew test`) can't get a cant's sandbox on top of it, so `cant`
   refuses rather than run the program in that other sandbox alone.
+- **Libraries a program links** outside macOS (Homebrew's) are granted read-only, as on Linux,
+  and a bare program name finds Homebrew's `/opt/homebrew/bin` before `/usr/bin` (`cant`
+  0.0.49). Like Intel Homebrew's `/usr/local/bin`, searched first everywhere, those directories
+  are writable by you: a program running as you could replace what a label's bare name runs,
+  as it could replace your cants' labels themselves.
 - **Cants that write the project run watched**, as on Linux (`cant` 0.0.48). With no child
   subreaper on macOS, the supervisor finds what a cant left running by its sandbox: the
   cant's profile alone may read an empty file the supervisor made for that run, and macOS's
@@ -6453,7 +6460,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.47.*
+*Generated from `cant approve --help`, cant 0.0.48.*
 
 
 ---
@@ -6487,7 +6494,7 @@ cant build [OPTIONS] <CANFILE>
 | `--platform <OS/ARCH>` | The platform to build for: this machine's Linux architecture (the default), or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin] |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.47.*
+*Generated from `cant build --help`, cant 0.0.48.*
 
 
 ---
@@ -6511,7 +6518,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.47.*
+*Generated from `cant check --help`, cant 0.0.48.*
 
 
 ---
@@ -6541,7 +6548,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.47.*
+*Generated from `cant completions --help`, cant 0.0.48.*
 
 
 ---
@@ -6571,7 +6578,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.47.*
+*Generated from `cant diff --help`, cant 0.0.48.*
 
 
 ---
@@ -6597,7 +6604,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more), and on macOS every compiled profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.47.*
+*Generated from `cant gc --help`, cant 0.0.48.*
 
 
 ---
@@ -6628,7 +6635,7 @@ cant inspect [OPTIONS] <CANT>
 | `--json` | Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin, the signature, the SBOM summary and the newest report of each scanner |
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.47.*
+*Generated from `cant inspect --help`, cant 0.0.48.*
 
 
 ---
@@ -6655,7 +6662,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.47.*
+*Generated from `cant install --help`, cant 0.0.48.*
 
 
 ---
@@ -6685,7 +6692,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.47.*
+*Generated from `cant keep --help`, cant 0.0.48.*
 
 
 ---
@@ -6722,7 +6729,7 @@ cant lint [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant lint --help`, cant 0.0.47.*
+*Generated from `cant lint --help`, cant 0.0.48.*
 
 
 ---
@@ -6746,7 +6753,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.47.*
+*Generated from `cant list --help`, cant 0.0.48.*
 
 
 ---
@@ -6776,7 +6783,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.47.*
+*Generated from `cant log --help`, cant 0.0.48.*
 
 
 ---
@@ -6807,7 +6814,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.47.*
+*Generated from `cant merge --help`, cant 0.0.48.*
 
 
 ---
@@ -6838,7 +6845,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.47.*
+*Generated from `cant new --help`, cant 0.0.48.*
 
 
 ---
@@ -6869,7 +6876,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.47.*
+*Generated from `cant pack --help`, cant 0.0.48.*
 
 
 ---
@@ -6897,7 +6904,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.47.*
+*Generated from `cant proxy --help`, cant 0.0.48.*
 
 
 ---
@@ -6929,7 +6936,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.47.*
+*Generated from `cant pull --help`, cant 0.0.48.*
 
 
 ---
@@ -6962,7 +6969,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.47.*
+*Generated from `cant push --help`, cant 0.0.48.*
 
 
 ---
@@ -6993,7 +7000,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.47.*
+*Generated from `cant revert --help`, cant 0.0.48.*
 
 
 ---
@@ -7023,7 +7030,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.47.*
+*Generated from `cant revoke --help`, cant 0.0.48.*
 
 
 ---
@@ -7053,7 +7060,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.47.*
+*Generated from `cant rm --help`, cant 0.0.48.*
 
 
 ---
@@ -7090,7 +7097,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.47.*
+*Generated from `cant run --help`, cant 0.0.48.*
 
 
 ---
@@ -7130,7 +7137,7 @@ cant scan [OPTIONS] <CAN> <SCANNER>
 
 cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>
 
-*Generated from `cant scan --help`, cant 0.0.47.*
+*Generated from `cant scan --help`, cant 0.0.48.*
 
 
 ---
@@ -7156,7 +7163,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.47.*
+*Generated from `cant setup apparmor --help`, cant 0.0.48.*
 
 
 ---
@@ -7186,7 +7193,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.47.*
+*Generated from `cant setup --help`, cant 0.0.48.*
 
 
 ---
@@ -7216,7 +7223,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.47.*
+*Generated from `cant show --help`, cant 0.0.48.*
 
 
 ---
@@ -7246,7 +7253,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.47.*
+*Generated from `cant verify --help`, cant 0.0.48.*
 
 
 ---
@@ -7284,7 +7291,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.47.*
+*Generated from `cant x --help`, cant 0.0.48.*
 
 
 ---
@@ -7325,4 +7332,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.47.*
+*Generated from `canx --help`, cant 0.0.48.*
