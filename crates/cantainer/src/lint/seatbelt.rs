@@ -218,25 +218,15 @@ pub fn run(
             .stderr(Stdio::null())
             .status()
     };
-    let is = |e: &Event, m: &std::path::Path| matches!(e, Event::Path { path, errno, .. } if path == m && *errno != 0);
     // Wait for the start marker: from here on, every report of this tag is the run's.
-    if let Err(e) = mark(&start) {
-        stop(&mut stream);
-        return Err(format!("can't start lint's marker: {e}"));
-    }
-    let deadline = std::time::Instant::now() + WAIT;
-    loop {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        match rx.recv_timeout(left) {
-            Ok(line) if parse(&line, tag).is_some_and(|(e, _)| is(&e, &start)) => break,
-            Ok(_) => {}
-            Err(_) => {
-                return Err(failed(
-                    &mut stream,
-                    "delivered no sandbox reports (it needs an admin account)",
-                ));
-            }
-        }
+    let mut remark = |m: &std::path::Path| {
+        let _ = mark(m);
+    };
+    if !await_marker(&rx, tag, &start, WAIT, &mut remark, &mut |_, _| {}) {
+        return Err(failed(
+            &mut stream,
+            "delivered no sandbox reports (it needs an admin account)",
+        ));
     }
 
     let status = child.status().map_err(|e| {
@@ -252,22 +242,12 @@ pub fn run(
     };
 
     let mut events = Vec::new();
-    let ended = mark(&end).is_ok() && {
-        let deadline = std::time::Instant::now() + WAIT;
-        loop {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            match rx.recv_timeout(left) {
-                Ok(line) => match parse(&line, tag) {
-                    Some((e, _)) if is(&e, &end) => break true,
-                    Some((e, n)) => {
-                        events.extend(std::iter::repeat_n(e, usize::try_from(n).unwrap_or(1)));
-                    }
-                    None => {}
-                },
-                Err(_) => break false,
-            }
+    let ended = await_marker(&rx, tag, &end, WAIT, &mut remark, &mut |e, n| {
+        // A start marker repeated while the log caught up isn't the run's.
+        if !matches!(&e, Event::Path { path, .. } if path == &start) {
+            events.extend(std::iter::repeat_n(e, n));
         }
-    };
+    });
     stop(&mut stream);
     if !ended {
         eprintln!(
@@ -275,6 +255,46 @@ pub fn run(
         );
     }
     Ok(super::Traced { status, events })
+}
+
+/// Whether `marker`'s report arrives on `rx` within `wait`. `remark` makes the marker's report
+/// (once at once, then again each second without it: `log stream` says it has started before
+/// its subscription is live, so an early report can be lost). Every other report of the tag
+/// goes to `seen`, with its count. False when the time is up or the stream has ended.
+fn await_marker(
+    rx: &std::sync::mpsc::Receiver<String>,
+    tag: &str,
+    marker: &std::path::Path,
+    wait: std::time::Duration,
+    remark: &mut dyn FnMut(&std::path::Path),
+    seen: &mut dyn FnMut(Event, usize),
+) -> bool {
+    use std::sync::mpsc::RecvTimeoutError;
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + wait;
+    remark(marker);
+    let mut next = Instant::now() + Duration::from_secs(1);
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        if now >= next {
+            remark(marker);
+            next = now + Duration::from_secs(1);
+        }
+        match rx.recv_timeout(deadline.min(next).saturating_duration_since(now)) {
+            Ok(line) => match parse(&line, tag) {
+                Some((Event::Path { path, errno, .. }, _)) if path == marker && errno != 0 => {
+                    return true;
+                }
+                Some((e, n)) => seen(e, usize::try_from(n).unwrap_or(1)),
+                None => {}
+            },
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
 }
 
 /// `cant`'s marker probe (lint's, see [`MARK_ENV`]): sandboxed, it becomes `/bin/cat MARKER`,
@@ -460,6 +480,77 @@ mod tests {
         );
         assert_eq!(parse("{\"eventMessage\": 3}", TAG), None);
         assert_eq!(parse("{}", TAG), None);
+    }
+
+    fn marker_line(path: &str, tag: &str) -> String {
+        line(&format!(
+            "Sandbox: cat(1) deny(1) file-read-data {path}\n{tag}"
+        ))
+    }
+
+    #[test]
+    fn a_marker_is_made_again_until_the_log_delivers_it() {
+        use std::path::Path;
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let m = Path::new("/private/tmp/lint/start");
+        // The log drops the first marker (not yet subscribed) and delivers the second.
+        let (tx, rx) = mpsc::channel();
+        let mut made = 0;
+        let mut seen = Vec::new();
+        let ok = await_marker(
+            &rx,
+            TAG,
+            m,
+            Duration::from_secs(5),
+            &mut |p| {
+                made += 1;
+                if made == 2 {
+                    tx.send(line(&format!(
+                        "Sandbox: x(1) deny(1) file-read-data /a\n{TAG}"
+                    )))
+                    .expect("send");
+                    tx.send(marker_line(&p.display().to_string(), TAG))
+                        .expect("send");
+                }
+            },
+            &mut |e, n| seen.push((e, n)),
+        );
+        assert!(ok);
+        assert_eq!(made, 2);
+        assert_eq!(seen, [(path("/a", Kind::Read, libc::EPERM), 1)]);
+
+        // Another tag's marker, an allowed read of it, garbage: not the marker. Time runs out.
+        let (tx, rx) = mpsc::channel();
+        tx.send(marker_line(
+            "/private/tmp/lint/start",
+            "cantlintffffffffffffffff",
+        ))
+        .expect("send");
+        tx.send(line(&format!(
+            "Sandbox: cat(1) allow file-read-data /private/tmp/lint/start\n{TAG}"
+        )))
+        .expect("send");
+        tx.send("garbage".into()).expect("send");
+        let ok = await_marker(
+            &rx,
+            TAG,
+            m,
+            Duration::from_millis(300),
+            &mut |_| {},
+            &mut |_, _| {},
+        );
+        assert!(!ok);
+        // A stream that ended.
+        drop(tx);
+        assert!(!await_marker(
+            &rx,
+            TAG,
+            m,
+            Duration::from_secs(5),
+            &mut |_| {},
+            &mut |_, _| {}
+        ));
     }
 
     #[test]
