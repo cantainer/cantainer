@@ -2089,17 +2089,18 @@ rather than misreading it.</p>
 <h2 id="roadmap">Roadmap<a class="headerlink" href="#roadmap" title="Permanent link">&para;</a></h2>
 <p>What's planned, in rough order. None of it is available yet.</p>
 <ul>
-<li><strong>Public official cans</strong>, with the sources of their GPL and LGPL programs published alongside.</li>
-<li><strong>AI models as cans</strong>: an inference engine and model weights as one can, run with no network
-  and only the files named (<code>canx qwen3-0.6b "…"</code>).</li>
 <li><strong>Resource limits</strong> for every cant: memory, CPU, processes, time.</li>
-<li><strong>Can reports</strong>: known vulnerabilities and licenses of what's inside a can.</li>
 <li><strong>Package-manager install scripts as cants</strong> (npm, pip): the code a package runs at install,
   confined.</li>
 <li><strong>A stable Canfile format</strong> (<code>canfile_version = 1</code>).</li>
-<li><strong>macOS</strong>: shipped experimentally in 0.0.45 (<a href="../getting-started/macos/">Cantainer on a Mac</a>);
-  next there: cants that write the project directory, and <code>cant lint</code>.</li>
+<li><strong>A catalog of cans</strong> to search and browse (<code>canx search</code>, a page per can).</li>
+<li><strong>Windows</strong>, natively.</li>
 </ul>
+<p>Already shipped from earlier versions of this list: public, signed official cans with the
+sources of their GPL and LGPL programs (0.0.33); AI models as cans (<code>canx qwen3-0.6b</code>, 0.0.34
+to 0.0.36); can reports, known vulnerabilities and licenses (0.0.40 to 0.0.44); and macOS
+(0.0.45 to 0.0.49: cants, cans, <code>cant lint</code>, watched cants, Homebrew's programs and
+<code>cant build</code>; <a href="../getting-started/macos/">Cantainer on a Mac</a>).</p>
 <h2 id="the-long-term-vision">The long-term vision<a class="headerlink" href="#the-long-term-vision" title="Permanent link">&para;</a></h2>
 <p>A minimal Linux with no shared userland: no <code>/usr/bin</code>, every command, even <code>ls</code> and <code>sh</code>, a
 cant with its own identity and rights. That is a direction, not something Cantainer does today.

@@ -1822,14 +1822,15 @@ came from (via `dpkg` or `rpm`) and its SHA-256.
 ## Building from a Canfile
 
 `cant build` makes a can from a recipe instead of from programs installed on your machine
-([the Canfile reference](../reference/canfile.md); experimental, Linux). A Canfile names the program's source pinned by
+([the Canfile reference](../reference/canfile.md); experimental: Linux cans on Linux, macOS cans on
+Linux or a Mac). A Canfile names the program's source pinned by
 hash (an npm package on the official Node build, or a release archive) and the label:
 
 | Command | What it does |
 |---|---|
 | `cant build --explain CANFILE` | Shows the can, its sources, the lock's state and the full label, with what the preset adds and why. Builds nothing; works on any OS. |
 | `cant build --lock CANFILE` | Downloads the sources for every architecture, checks them against upstream's checksums, resolves npm dependencies (npm runs inside a cant with network, without `~`), and rewrites the lock at the end of the Canfile. |
-| `cant build CANFILE [-o DIR] [--platform darwin/arm64]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. With `--platform darwin/arm64` it builds the macOS can of a Canfile with `[build.darwin]` instead, on any Linux machine, from upstream's darwin files as they are ([Canfile reference §3.2.2](../reference/canfile.md#322-macos-builds-builddarwin)). |
+| `cant build CANFILE [-o DIR] [--platform darwin/arm64]` | Builds for this machine from the pinned files only (cached under `~/.cache/cantainer/build`, hashed again on use), runs npm inside a cant with **no network**, strips the binaries and packs. With `--platform darwin/arm64` it builds the macOS can of a Canfile with `[build.darwin]` instead, on any Linux machine, from upstream's darwin files as they are ([Canfile reference §3.2.2](../reference/canfile.md#322-macos-builds-builddarwin)). On a Mac (`cant` 0.0.49), `cant build` builds that macOS can, byte for byte the same as Linux's, and refuses Linux targets; `--lock` works there too. |
 
 - Builds of a Canfile committed in git are reproducible: the can's time is the Canfile's last
   commit, and the system libraries a dynamic program needs (`libc`, `libstdc++`, …) and the
@@ -1839,7 +1840,7 @@ hash (an npm package on the official Node build, or a release archive) and the l
 - A stale lock (the top part changed after `--lock`) is refused, with what changed.
 - `cant inspect` on a built can shows the preset that built it and what it added to the label;
   its SBOM names every npm package with its license, and the upstream digest of stripped files.
-- Build each Linux architecture on its own machine, the darwin build on either, and
+- Build each Linux architecture on its own machine, the darwin build on any of them or on a Mac, and
   `cant merge` the results.
 - Recipes are in [cantainer/cans](https://github.com/cantainer/cans).
 
@@ -6237,7 +6238,8 @@ URL: https://cantainer.github.io/cantainer/dev/faq/
 
 **Does it work on macOS or Windows?**
 :   macOS on Apple silicon (14 or later): experimentally, natively, with macOS's own sandbox;
-    cants, host allow lists and the public cans work; install with Homebrew (0.0.46 and later),
+    cants, host allow lists, the public cans, `cant lint`, watched cants, Homebrew's programs
+    and `cant build` for macOS cans work; install with Homebrew (0.0.46 and later),
     npm, PyPI or the binary ([Cantainer on a Mac](getting-started/macos.md)).
     Windows: use WSL 2.
 
@@ -6415,16 +6417,18 @@ rather than misreading it.
 
 What's planned, in rough order. None of it is available yet.
 
-- **Public official cans**, with the sources of their GPL and LGPL programs published alongside.
-- **AI models as cans**: an inference engine and model weights as one can, run with no network
-  and only the files named (`canx qwen3-0.6b "…"`).
 - **Resource limits** for every cant: memory, CPU, processes, time.
-- **Can reports**: known vulnerabilities and licenses of what's inside a can.
 - **Package-manager install scripts as cants** (npm, pip): the code a package runs at install,
   confined.
 - **A stable Canfile format** (`canfile_version = 1`).
-- **macOS**: shipped experimentally in 0.0.45 ([Cantainer on a Mac](getting-started/macos.md));
-  next there: cants that write the project directory, and `cant lint`.
+- **A catalog of cans** to search and browse (`canx search`, a page per can).
+- **Windows**, natively.
+
+Already shipped from earlier versions of this list: public, signed official cans with the
+sources of their GPL and LGPL programs (0.0.33); AI models as cans (`canx qwen3-0.6b`, 0.0.34
+to 0.0.36); can reports, known vulnerabilities and licenses (0.0.40 to 0.0.44); and macOS
+(0.0.45 to 0.0.49: cants, cans, `cant lint`, watched cants, Homebrew's programs and
+`cant build`; [Cantainer on a Mac](getting-started/macos.md)).
 
 ## The long-term vision
 
@@ -6492,7 +6496,7 @@ cant build [OPTIONS] <CANFILE>
 | `--lock` | Resolve and download the sources and rewrite the Canfile's lock section |
 | `--explain` | Show the can, its inputs, the lock's state and the label; build nothing |
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
-| `--platform <OS/ARCH>` | The platform to build for: this machine's Linux architecture (the default), or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin] |
+| `--platform <OS/ARCH>` | The platform to build for: on Linux, this machine's architecture (the default) or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin]; on a Mac, darwin/arm64 only (the default) |
 | `-h, --help` | Print help |
 
 *Generated from `cant build --help`, cant 0.0.48.*
