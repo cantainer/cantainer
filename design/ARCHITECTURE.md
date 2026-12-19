@@ -657,6 +657,31 @@ or libseccomp in C); fanotify (unprivileged marks aren't recursive and never see
 static analysis (paths built at run time); a tracer in every `cant run` (the no-supervisor
 decision stands: only lint traces).
 
+### Watched cants on macOS (2026-12-19, Phase 12.12)
+
+The supervisor, snapshots and sessions are the Linux ones. Three things differ:
+
+- **Leftovers by sandbox membership.** macOS has no child subreaper, and an orphan's parent
+  becomes launchd. The supervisor makes a private directory with two empty files, passes the
+  first (`CANT_MEMBER`, withheld from the program) to the `cant` it starts, whose profile then
+  allows reading it (`(allow file-read-data (literal (param "CANT_MEMBER")))`; the text is the
+  same every run, so it caches). After the program exits it lists this user's processes with
+  `/bin/ps` and keeps those `sandbox_check` says are sandboxed, allow the member file and
+  refuse the other (a sandbox that allows everything allows both). The same two-second grace,
+  then `SIGKILL`, each PID confirmed again right before. `sandbox_check` answers "refused" for a
+  path that doesn't exist, whatever the profile says, so the files must be real. A cant can't
+  signal the supervisor: the profile allows signals only within its own sandbox.
+- **Revert** opens each directory one name at a time with `openat(O_DIRECTORY|O_NOFOLLOW)`,
+  refusing `.`, `..` and paths, where Linux uses `openat2(RESOLVE_BENEATH|NO_SYMLINKS)`.
+- **Names as the disk folds them.** A listed name equal to a watched one ignoring ASCII case,
+  or any non-ASCII name, makes the watcher `lstat` the watched name, so the filesystem's own
+  folding (APFS: case and Unicode) decides; `.ENVRC` is recorded as `.envrc`.
+
+The session's supervisor is recognised by `ps -o lstart=` (fixed locale and time zone) where
+Linux reads `/proc/PID/stat`. Rejected: process groups (a `setsid` escapes them); kqueue
+`NOTE_TRACK` (unsupported since 10.5, says `sys/event.h`); `proc_listallpids` (one more unsafe function for what `ps`
+gives); coalitions and audit sessions (private or root-only).
+
 ### Label lint on macOS: Seatbelt's own reports (2026-12-19, Phase 12.10)
 
 On macOS `cant lint` traces nothing. The linted `cant run` (hidden `--lint-tag TAG`, a random

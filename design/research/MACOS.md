@@ -227,7 +227,7 @@ dyld shared cache), as the kernel does on Linux. No Debian packages, no loader t
 | CPU-count `/proc` allow list | `sysctl-read` (allowed whole here; could be narrowed per name) |
 | `own_exe`, the loader launch | Not needed: a darwin can runs its program directly |
 | Debian system libraries, `[lock.libs]` | Not needed: macOS frameworks |
-| Watched cants' supervisor and sessions | Portable in principle (file snapshots); untested |
+| Watched cants' supervisor and sessions | Done in 12.12: snapshots as on Linux; leftovers found by sandbox membership (`sandbox_check`), not a subreaper; revert one name at a time with `O_NOFOLLOW`; case-folded names |
 | `/proc/self/exe` limits | None |
 
 ## 8. Applying the profile in-process (research, 2026-12-16)

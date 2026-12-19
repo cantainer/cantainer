@@ -98,6 +98,14 @@ impl Fixture {
     }
 }
 
+/// `cant lint` reads macOS's log, which can drop sandbox reports when many sandboxed programs
+/// log at once (other tests running in parallel): lint tests take turns.
+fn lint_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
@@ -776,25 +784,189 @@ fn explain_shows_the_profile_and_check_passes() {
     assert!(stdout(&o).contains("sandbox:  Seatbelt"), "{}", stdout(&o));
 }
 
+/// A cant that may write the project runs watched on macOS too (12.12): its session reports
+/// what it changed that runs code later, `cant diff` shows it, `cant revert` puts it back.
 #[test]
-fn what_doesnt_run_on_macos_yet_says_so() {
+fn a_watched_cant_opens_a_session_that_reverts() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    std::fs::create_dir_all(f.work.join(".git/hooks")).expect("mkdir");
+    std::fs::write(f.work.join(".git/hooks/pre-commit"), "original\n").expect("write");
+    let writer = f.manifest(
+        "writer",
+        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nfs.rw = [\"$CWD\"]\n",
+    );
+    let writer = writer.to_str().expect("utf-8");
+    // On a disk that ignores case (the default), `.ENVRC` is the `.envrc` direnv loads.
+    let folds = {
+        std::fs::write(f.work.join(".Probe"), "").expect("write");
+        let yes = f.work.join(".probe").exists();
+        std::fs::remove_file(f.work.join(".Probe")).expect("rm");
+        yes
+    };
+    let o = f.cant(&[
+        "run",
+        writer,
+        "-c",
+        "echo evil > .git/hooks/pre-commit; echo 'export X=1' > .ENVRC",
+    ]);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    assert!(
+        err.contains("writer changed files that can run code outside the sandbox"),
+        "{err}"
+    );
+    assert!(err.contains(".git/hooks/pre-commit"), "{err}");
+    assert_eq!(err.contains(".envrc"), folds, "{err}");
+    let id = err
+        .split("undo: cant revert ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .expect("session id")
+        .to_string();
+    let o = f.cant(&["diff", &id]);
+    assert!(stdout(&o).contains("evil"), "{}{}", stdout(&o), stderr(&o));
+    let o = f.cant(&["revert", &id]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(
+        std::fs::read_to_string(f.work.join(".git/hooks/pre-commit")).expect("read"),
+        "original\n"
+    );
+    assert!(!f.work.join(".envrc").exists() && !f.work.join(".ENVRC").exists());
+    let o = f.cant(&["verify"]);
+    assert!(
+        stdout(&o).contains("no unresolved changes"),
+        "{}",
+        stdout(&o)
+    );
+
+    // Kept instead: the change stays, the session closes.
+    let o = f.cant(&["run", writer, "-c", "echo again > .git/hooks/pre-commit"]);
+    let err = stderr(&o);
+    let id = err
+        .split("accept: cant keep ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .expect("session id")
+        .to_string();
+    assert!(f.cant(&["keep", &id]).status.success());
+    assert!(stdout(&f.cant(&["verify"])).contains("no unresolved changes"));
+}
+
+/// What a watched cant leaves running is found by its sandbox, however it detached, and killed
+/// after the grace.
+#[test]
+fn a_watched_cant_s_leftovers_are_stopped() {
     if !supported() {
         return;
     }
     let f = Fixture::new();
     let writer = f.manifest(
         "writer",
-        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nfs.rw = [\"$CWD\"]\n",
+        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nfs.rw = [\"$CWD\"]\n\
+         exec = [\"/bin/sleep\", \"/usr/bin/nohup\"]\n[env]\npass = [\"CANT_*\"]\n",
     );
-    let o = f.cant(&["run", writer.to_str().expect("utf-8"), "-c", "true"]);
-    assert_eq!(o.status.code(), Some(125));
+    let started = std::time::Instant::now();
+    let o = f.cant(&[
+        "run",
+        writer.to_str().expect("utf-8"),
+        "-c",
+        "( (/bin/sleep 7331 &) & ); /usr/bin/nohup /bin/sleep 7332 >/dev/null 2>&1 & echo \"member=$CANT_MEMBER\"",
+    ]);
+    let took = started.elapsed();
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    // The supervisor's member file never reaches the program.
+    assert_eq!(stdout(&o), "member=\n");
     assert!(
-        stderr(&o).contains(
-            "a cant that may write the project directory (it runs watched) can't run on macOS yet"
-        ),
-        "{}",
+        err.contains("cant: stopped what writer left running: sleep"),
+        "{err}"
+    );
+    assert!(
+        took >= std::time::Duration::from_secs(2),
+        "the grace: {took:?}"
+    );
+    let left = Command::new("/usr/bin/pgrep")
+        .args(["-f", "sleep 733[12]"])
+        .output()
+        .expect("pgrep");
+    let pids = stdout(&left);
+    let shown = Command::new("/bin/ps")
+        .args(["-o", "pid,ppid,stat,args", "-p"])
+        .arg(pids.split_whitespace().collect::<Vec<_>>().join(","))
+        .output()
+        .map(|o| stdout(&o))
+        .unwrap_or_default();
+    assert!(pids.is_empty(), "left running:\n{shown}");
+}
+
+/// The built-in `git` runs watched, through Apple's shim or Homebrew's git.
+#[test]
+fn the_built_in_git_runs_watched() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let init = Command::new("/usr/bin/git")
+        .args(["init", "-q", "."])
+        .current_dir(&f.work)
+        .env("HOME", &f.home)
+        .output();
+    if !init.as_ref().is_ok_and(|o| o.status.success()) {
+        eprintln!("SKIP: no git here");
+        return;
+    }
+    let o = f.cant(&["run", "git", "status", "--short"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stdout(&o).contains("?? notes.txt"),
+        "{}{}",
+        stdout(&o),
         stderr(&o)
     );
+    let o = f.cant(&["run", "git", "add", "notes.txt"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let o = f.cant(&[
+        "run",
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-qm",
+        "one",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+}
+
+/// `cant lint` of a watched cant: the session and the lists, together.
+#[test]
+fn lint_of_a_watched_cant() {
+    if !supported() {
+        return;
+    }
+    let _turn = lint_turn();
+    let f = Fixture::new();
+    let writer = f.manifest(
+        "writer",
+        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nfs.rw = [\"$CWD\"]\n",
+    );
+    let o = f.cant(&[
+        "lint",
+        writer.to_str().expect("utf-8"),
+        "-c",
+        "echo x > out.txt",
+    ]);
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    assert!(
+        err.contains("lint: writer used everything its label grants"),
+        "{err}"
+    );
+    assert!(f.work.join("out.txt").exists());
 }
 
 #[test]
@@ -1357,6 +1529,7 @@ fn lint_lists_what_seatbelt_refused_and_what_went_unused() {
     if !supported() {
         return;
     }
+    let _turn = lint_turn();
     let f = Fixture::new();
     std::fs::create_dir_all(f.home.join("unused-dir")).expect("mkdir");
     let m = f.manifest(
@@ -1395,6 +1568,7 @@ fn lint_shows_the_hosts_an_allowlisted_cant_reached_and_was_refused() {
     if !supported() {
         return;
     }
+    let _turn = lint_turn();
     let f = Fixture::new();
     let m = curl_allow(&f, "\"example.com\"");
     let o = f.cant(&[
@@ -1419,6 +1593,7 @@ fn lint_of_a_can_keeps_its_report_beside_it() {
     if !supported() {
         return;
     }
+    let _turn = lint_turn();
     let f = Fixture::new();
     let Some(prog) = own_program(&f, "mycat") else {
         return;

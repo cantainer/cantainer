@@ -47,8 +47,8 @@ What works so far:
   "has no build for darwin/arm64" on a Mac;
 - `cant check`.
 
-Not yet on macOS, each refused with a clear message: cants that may write the project directory
-(git, cargo, agent-sh), `cant lint` and `cant build` (which builds darwin cans on Linux).
+Not yet on macOS, refused with a clear message: `cant build` (which builds darwin cans on
+Linux).
 
 Differences from Linux:
 

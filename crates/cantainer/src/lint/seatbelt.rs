@@ -137,6 +137,27 @@ fn log_command() -> PathBuf {
 #[cfg(target_os = "macos")]
 const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long lint reads on after the end marker, for reports delivered out of order.
+#[cfg(target_os = "macos")]
+const DRAIN: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Every report of the tag that arrives on `rx` within `time`, to `seen`.
+fn drain(
+    rx: &std::sync::mpsc::Receiver<String>,
+    tag: &str,
+    time: std::time::Duration,
+    seen: &mut dyn FnMut(Event, usize),
+) {
+    let deadline = std::time::Instant::now() + time;
+    while let Ok(line) =
+        rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+    {
+        if let Some((e, n)) = parse(&line, tag) {
+            seen(e, usize::try_from(n).unwrap_or(1));
+        }
+    }
+}
+
 /// Runs `child` (`cant run --lint-log … --lint-tag TAG …`, with [`new_tag`]'s `tag`) and
 /// returns its status and the events its sandbox reported. `cant_exe` is started as the marker
 /// probe; `dir` (lint's private scratch directory) holds the markers.
@@ -242,12 +263,17 @@ pub fn run(
     };
 
     let mut events = Vec::new();
-    let ended = await_marker(&rx, tag, &end, WAIT, &mut remark, &mut |e, n| {
-        // A start marker repeated while the log caught up isn't the run's.
-        if !matches!(&e, Event::Path { path, .. } if path == &start) {
+    let markers = [start.clone(), end.clone()];
+    let mut keep = |e: Event, n: usize| {
+        // Markers (repeated while the log caught up) aren't the run's.
+        if !matches!(&e, Event::Path { path, .. } if markers.contains(path)) {
             events.extend(std::iter::repeat_n(e, n));
         }
-    });
+    };
+    let ended = await_marker(&rx, tag, &end, WAIT, &mut remark, &mut keep);
+    // macOS logs through a buffer per CPU: a report the run made just before it ended can be
+    // delivered after the marker, made later on another CPU. Take what comes in a moment more.
+    drain(&rx, tag, DRAIN, &mut keep);
     stop(&mut stream);
     if !ended {
         eprintln!(
@@ -551,6 +577,30 @@ mod tests {
             &mut |_| {},
             &mut |_, _| {}
         ));
+    }
+
+    #[test]
+    fn late_reports_are_drained_for_a_moment() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+        let (tx, rx) = mpsc::channel();
+        tx.send(line(&format!(
+            "Sandbox: x(1) allow file-read-data /late\n{TAG}"
+        )))
+        .expect("send");
+        tx.send("garbage".into()).expect("send");
+        let mut seen = Vec::new();
+        let t = Instant::now();
+        drain(&rx, TAG, Duration::from_millis(200), &mut |e, n| {
+            seen.push((e, n))
+        });
+        assert_eq!(seen, [(path("/late", Kind::Read, 0), 1)]);
+        assert!(t.elapsed() >= Duration::from_millis(200));
+        // A stream that ended stops it at once.
+        drop(tx);
+        let t = Instant::now();
+        drain(&rx, TAG, Duration::from_secs(5), &mut |_, _| {});
+        assert!(t.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

@@ -120,4 +120,5 @@ speed, and `cant`'s own setup isn't reported.
 - Refusals list more than on Linux: macOS services and operations such as
   `system-info net.link.addr` that Linux has no equivalent for. A `curl` without `network`,
   for example, shows the user and network-configuration services it asked for.
-- Cants that may write the project directory aren't on macOS yet, so neither is linting them.
+- A report the run made just before it ended can reach the log after the end marker (macOS
+  logs through a buffer per processor), so lint reads on for half a second more.

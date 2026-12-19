@@ -94,6 +94,12 @@ The [requirements](requirements.md#macos-experimental) and the
 - **`/bin/sh`** runs the shell the system chose, so a cant that may run `sh` may run that shell.
 - **macOS's own programs** (`/bin`, `/usr/bin`) can't be packed into cans, because macOS starts
   them only from where they're installed.
+- **Cants that may write the project** (`git`, `cargo`, `agent-sh`) run
+  [watched](../concepts/permissions.md#projects-writing-where-code-runs-later) as on Linux.
+  What they leave running is found by its sandbox, not its parent process, so a program that
+  detached is stopped all the same. Apple's `/usr/bin/git` prints `couldn't create cache file`
+  inside a cant (its tool lookup can't reach its temporary-directory service); the commands
+  work. Homebrew's git doesn't print it.
 - **[`cant lint`](../guides/lint-a-label.md#on-macos)** reads macOS's own sandbox reports
   from the system log, so it needs an administrator account, and it also lists the macOS
   services a program asked for.
@@ -104,8 +110,6 @@ The [requirements](requirements.md#macos-experimental) and the
 
 Each of these is refused with a clear message, never run without a sandbox:
 
-- **Cants that may write the project directory** (`git`, `cargo`, `agent-sh`): their
-  [sessions](../concepts/permissions.md#projects-writing-where-code-runs-later) need a supervisor that isn't on macOS yet.
 - **`cant build`**: cans for macOS are built on Linux (`cant build --platform darwin/arm64`).
 
 ## Troubleshooting

@@ -186,8 +186,13 @@ macOS services included. Its limits, beyond those listed below:
 - **Inside another sandbox, `cant` refuses.** A process already in a macOS sandbox (an agent's
   sandbox mode, `sandbox-exec`, `brew test`) can't get a cant's sandbox on top of it, so `cant`
   refuses rather than run the program in that other sandbox alone.
-- **Not yet on macOS:** cants that write the project directory, and `cant lint`. Each is
-  refused, never run without enforcement.
+- **Cants that write the project run watched**, as on Linux (`cant` 0.0.48). With no child
+  subreaper on macOS, the supervisor finds what a cant left running by its sandbox: the
+  cant's profile alone may read an empty file the supervisor made for that run, and macOS's
+  `sandbox_check` tells which of your processes it allows, however they detached. Those still
+  running two seconds after the program exits are stopped. A cant can't signal the supervisor
+  (Seatbelt allows signals only within the cant's own sandbox). On a disk that ignores case,
+  `.ENVRC` is `.envrc`, and the session sees it as such.
 
 ## Known limitations
 

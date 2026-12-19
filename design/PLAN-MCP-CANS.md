@@ -1314,11 +1314,18 @@ recommendation are in [design/research/MACOS.md](research/MACOS.md).
   `packaging/homebrew-test.sh` (text in ci.yml, a local-tap install in macos.yml). Found on the
   way: Homebrew 7 trusts a third-party formula only when named in full on install/upgrade, so
   the docs give `brew trust --formula cantainer/tap/cantainer` for plain `brew upgrade`.
-- [ ] 12.12 (no issue yet) **Watched cants on macOS:** the supervisor, sessions and `cant
+- [x] 12.12 (#156) **Watched cants on macOS:** the supervisor, sessions and `cant
   diff/revert/keep/log` for cants that write the project directory (`git`, `cargo`,
-  `agent-sh`); 12.4 refuses them on macOS. Mostly portable code (`session.rs`, `watch.rs`);
-  the supervisor's signal forwarding and leftover-process kill need a macOS path (no
-  `PR_SET_CHILD_SUBREAPER`: a process group, or kqueue `NOTE_EXIT`).
+  `agent-sh`); 12.4 refused them on macOS. **Done 2026-12-19** (plan approved 2026-12-19;
+  decisions: leftovers by sandbox membership, `sandbox_check` with a per-run member file and
+  `/bin/ps`, no new unsafe function; revert one name at a time with `O_NOFOLLOW`; names
+  matched as the disk folds them; the built-in labels' macOS paths): the supervisor finds and
+  stops what a cant left running however it detached; the session's supervisor is recognised
+  by `ps`'s start time; `cant revert` works; `.ENVRC` is seen as `.envrc`. Found on the way:
+  `sandbox_check` refuses a path that doesn't exist whatever the profile says, so the member
+  is a real empty file. Follow-up: Apple's `/usr/bin/git` shim prints "couldn't create cache
+  file" in a cant (xcrun's cache needs the `com.apple.bsd.dirhelper` service, which labels
+  can't grant; the commands work, Homebrew's git is unaffected).
 - Then 12.3 and a release.
 
 ## Phase 13: AI in a Can (maintainer, 2026-12-07; brief in design/AI-CANS.md)

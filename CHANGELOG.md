@@ -15,6 +15,11 @@ Security-relevant changes are listed under **Security**.
   speed. It also lists the macOS services a program asked for, which labels can't grant
   (SARIF rules `refused-service`, `refused-other`). Needs an administrator account (it reads
   the system log with `log stream`).
+- Cants that may write the project directory (`git`, `cargo`, `agent-sh`) run on macOS,
+  watched as on Linux: sessions (`cant diff/revert/keep/log/verify`), and what they leave
+  running is found by its sandbox and stopped after two seconds, however it detached. A
+  watched file written in another case (`.ENVRC`) is seen as the one tools load. The built-in
+  `git`, `cargo` and `cargo-net` labels grant the Command Line Tools paths a Mac needs.
 
 ### Fixed
 
