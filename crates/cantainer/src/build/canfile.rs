@@ -30,13 +30,13 @@ pub fn is_darwin(key: &str) -> bool {
 }
 
 /// The OCI architecture of a lock key: `amd64`, `arm64`, or `arm64` for [`DARWIN`].
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
 pub fn arch_of(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or(key)
 }
 
 /// The OCI platform a lock key builds.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
 pub fn platform_of(key: &str) -> cant_pack::layout::Platform {
     cant_pack::layout::Platform {
         os: if is_darwin(key) { "darwin" } else { "linux" }.into(),
@@ -45,7 +45,7 @@ pub fn platform_of(key: &str) -> cant_pack::layout::Platform {
 }
 
 /// The lock key of a `cant build --platform` value (`linux/amd64`, `darwin/arm64`).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
 pub fn key_of(platform: &str) -> Option<&str> {
     match platform {
         "linux/amd64" => Some("amd64"),
@@ -56,7 +56,7 @@ pub fn key_of(platform: &str) -> Option<&str> {
 }
 
 /// The `cant build --platform` name of a lock key.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
 pub fn platform_name(key: &str) -> String {
     let p = platform_of(key);
     format!("{}/{}", p.os, p.architecture)
@@ -103,7 +103,7 @@ impl Base {
         })
     }
 
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // used by the Linux-only builder
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // used by the builder (Linux and macOS)
     pub fn url(&self, rel: &str) -> String {
         format!(
             "https://snapshot.debian.org/archive/debian/{}/{rel}",
@@ -114,8 +114,11 @@ impl Base {
     /// The suite's security updates (`trixie-security`), which Debian's main archive only takes
     /// at point releases; None for suites that have none (sid, unstable, experimental).
     #[cfg_attr(
-        all(not(target_os = "linux"), not(test)),
-        expect(dead_code, reason = "Debian packages are fetched on Linux only")
+        all(not(any(target_os = "linux", target_os = "macos")), not(test)),
+        expect(
+            dead_code,
+            reason = "Debian packages are fetched by cant build (Linux and macOS)"
+        )
     )]
     pub fn security_suite(&self) -> Option<String> {
         (!matches!(
@@ -126,7 +129,7 @@ impl Base {
     }
 
     /// A file of the security archive at the same snapshot time.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // used by the Linux-only builder
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // used by the builder (Linux and macOS)
     pub fn security_url(&self, rel: &str) -> String {
         format!(
             "https://snapshot.debian.org/archive/debian-security/{}/{rel}",
@@ -706,7 +709,7 @@ impl Recipe {
     }
 
     /// A `binary` source's checksum file for lock key `key`, `{version}` and `{arch}` replaced.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
     pub fn checksums_for(&self, key: &str) -> Option<String> {
         let b = &self.canfile.build;
         let (template, name) = if is_darwin(key) {
@@ -726,7 +729,7 @@ impl Recipe {
     }
 
     /// The program's path in lock key `key`'s archive (`build.run`, or darwin's own).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
     pub fn run_in_source(&self, key: &str) -> &str {
         match self.darwin().and_then(|d| d.run.as_deref()) {
             Some(run) if is_darwin(key) => run,
@@ -735,7 +738,7 @@ impl Recipe {
     }
 
     /// The paths of lock key `key`'s archive to ship (`build.include`, or darwin's own).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // `cant build` is Linux-only
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
     pub fn include_for(&self, key: &str) -> &[String] {
         match self.darwin().and_then(|d| d.include.as_deref()) {
             Some(include) if is_darwin(key) => include,
@@ -944,7 +947,7 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
 /// The Canfile `text` with its generated part replaced by `lock`. The human part is kept
 /// byte for byte (only a missing final newline is added).
 // Used by `cant build --lock`, which exists on Linux only; tested everywhere.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub fn with_lock(text: &str, lock: &Lock) -> Result<String, Vec<String>> {
     #[derive(Serialize)]
     struct Out<'a> {

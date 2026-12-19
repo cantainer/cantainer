@@ -3,27 +3,27 @@
 //! Reading and explaining a Canfile, `--lock`, and building with the `binary` preset. The
 //! `node` preset follows (Phase 3e).
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod archive;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod binary;
 pub mod canfile;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod deb;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod debian;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod gomod;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod make;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod node;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod python;
 
 use std::path::Path;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use make::{build, lock};
 
 use canfile::{Addition, LockState, Options, Recipe, Runtime, Source};
@@ -37,12 +37,12 @@ pub(crate) fn allow_file_urls() -> bool {
 /// A service's base URL: `default`, unless a debug build is pointed elsewhere through the
 /// environment variable `var` (a local `file:///…` directory, so tests don't need the network).
 /// A released `cant` always asks the real service.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn service_base(var: &str, default: &str) -> String {
     pick_base(std::env::var(var).ok(), cfg!(debug_assertions), default)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn pick_base(set: Option<String>, debug: bool, default: &str) -> String {
     match set {
         Some(m) if debug && !m.is_empty() => m.trim_end_matches('/').to_string(),
@@ -223,7 +223,7 @@ mod tests {
         explain(Path::new("recipes/x/Canfile"), &r)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn only_debug_builds_ask_another_service() {
         let local = || Some("file:///srv/proxy/".to_string());

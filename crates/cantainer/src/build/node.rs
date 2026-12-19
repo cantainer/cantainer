@@ -147,7 +147,7 @@ pub fn stage(
         .runtime
         .get(arch)
         .ok_or_else(|| format!("the lock has no Node for {arch}; remake it with --lock"))?;
-    let here = cant_pack::layout::this_platform().architecture;
+    let here = super::make::tools_key();
     let host = lock
         .runtime
         .get(&here)

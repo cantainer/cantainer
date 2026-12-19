@@ -529,18 +529,41 @@ fn place(source: &Path, c: Compression, to: &Path, max: u64) -> Result<(), Strin
     Ok(())
 }
 
-/// Writes a new regular file (never through an existing name or link) with a plain mode;
+/// Writes a new regular file (never through an existing name or link) with a plain mode, set
+/// explicitly so the umask can't change it (a can's bytes are the same on every machine);
 /// returns how many bytes it wrote.
 fn write_new(to: &Path, from: &mut impl Read, executable: bool) -> Result<u64, String> {
-    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let mode = if executable { 0o755 } else { 0o644 };
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(mode)
         .open(to)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => format!(
+                "{}: the archive has this file twice, or two names that differ only in case \
+                 (one file on a disk that ignores case, as a Mac's does by default)",
+                to.display()
+            ),
+            _ => format!("{}: {e}", to.display()),
+        })?;
+    f.set_permissions(std::fs::Permissions::from_mode(mode))
         .map_err(|e| format!("{}: {e}", to.display()))?;
     std::io::copy(from, &mut f).map_err(|e| format!("{}: {e}", to.display()))
+}
+
+/// Two paths among `paths` that differ only in case, if any: one file on a disk that ignores
+/// case, so a darwin can can't hold both (12.6 refuses such a can on a Mac).
+pub(crate) fn case_twins(paths: &[PathBuf]) -> Option<(String, String)> {
+    let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for p in paths {
+        let shown = p.to_string_lossy().into_owned();
+        if let Some(first) = seen.insert(shown.to_lowercase(), shown.clone()) {
+            return Some((first, shown));
+        }
+    }
+    None
 }
 
 /// A member path as a relative path with only normal components, or `None` if it would leave
@@ -584,6 +607,33 @@ pub fn walk(dir: &Path) -> Result<Vec<PathBuf>, String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn paths_that_differ_only_in_case_are_found() {
+        let p = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(case_twins(&p(&["a/README", "a/b", "c"])), None);
+        assert_eq!(
+            case_twins(&p(&["a/README", "a/b", "a/readme"])),
+            Some(("a/README".into(), "a/readme".into()))
+        );
+    }
+
+    /// Modes are set explicitly after creating (so the umask can't change them); changing the
+    /// process's umask here would race other tests, so this checks the result only.
+    #[test]
+    fn written_files_get_their_mode_and_are_never_written_twice() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let f = dir.path().join("f");
+        let x = dir.path().join("x");
+        assert_eq!(write_new(&f, &mut &b"data"[..], false), Ok(4));
+        assert_eq!(write_new(&x, &mut &b"#!"[..], true), Ok(2));
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        assert_eq!(mode(&f), 0o644);
+        assert_eq!(mode(&x), 0o755);
+        let e = write_new(&f, &mut &b"again"[..], false).expect_err("twice");
+        assert!(e.contains("differ only in case"), "{e}");
+    }
 
     /// A `.tar.gz` with the given members: (path, mode, contents), or a symlink when the
     /// contents start with `->`, a hard link when they start with `=>`, a directory when the

@@ -479,7 +479,7 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
     let mut lock = match (&r.runtime, &r.source) {
         (Runtime::Binary, Source::Url { .. }) => binary::lock(&r, &env)?,
         (Runtime::Node { version }, Source::Npm { package, .. }) => {
-            let arch = cant_pack::layout::this_platform().architecture;
+            let arch = tools_key();
             node::lock(&r, package, version, &arch, &env)?
         }
         (Runtime::Python { version: py, build }, Source::Pypi { package, version }) => {
@@ -779,8 +779,13 @@ pub struct Built {
 /// or darwin/arm64 for a Canfile with `[build.darwin]`. Linux cans are built on their own
 /// architecture (their tools run there).
 fn target(r: &Recipe, platform: Option<&str>) -> Result<String, String> {
+    target_on(r, platform, cfg!(target_os = "macos"))
+}
+
+/// [`target`] on a Mac (`mac`) or on Linux: a Mac builds darwin cans only, by default too.
+fn target_on(r: &Recipe, platform: Option<&str>, mac: bool) -> Result<String, String> {
     let host = cant_pack::layout::this_platform().architecture;
-    let Some(p) = platform else {
+    let Some(p) = platform.or(mac.then_some(canfile::DARWIN)) else {
         return Ok(host);
     };
     let key = canfile::key_of(p).ok_or_else(|| {
@@ -796,6 +801,11 @@ fn target(r: &Recipe, platform: Option<&str>) -> Result<String, String> {
                 r.canfile.name
             ));
         }
+    } else if mac {
+        return Err(format!(
+            "--platform {p}: a Linux can is built on Linux; on a Mac, build --platform {}",
+            canfile::DARWIN
+        ));
     } else if key != host {
         return Err(format!(
             "--platform {p}: a Linux can is built on its own architecture (this machine is \
@@ -803,6 +813,21 @@ fn target(r: &Recipe, platform: Option<&str>) -> Result<String, String> {
         ));
     }
     Ok(key.to_string())
+}
+
+/// The lock key of the runtime that runs a build's tools (npm, pip, compileall) on this
+/// machine: its Linux architecture, or on a Mac the darwin runtime, run in a Seatbelt cant
+/// (12.13). The same release on every platform, so what they write is the same.
+pub(crate) fn tools_key() -> String {
+    tools_key_on(cfg!(target_os = "macos"))
+}
+
+fn tools_key_on(mac: bool) -> String {
+    if mac {
+        canfile::DARWIN.to_string()
+    } else {
+        cant_pack::layout::this_platform().architecture
+    }
 }
 
 /// `cant build`: builds the can for `platform` (default: this machine's) into `out`.
@@ -1094,6 +1119,9 @@ pub fn build(
     }
     if let Some(revision) = provenance.revision {
         annotations.insert("org.opencontainers.image.revision".into(), revision);
+    }
+    if darwin {
+        refuse_case_twins(&r.canfile.name, &staged.app)?;
     }
     let opts = cant_pack::pack::PackOptions {
         stage_root: Some(staged.root.clone()),
@@ -1415,9 +1443,90 @@ fn add_license(
     }
 }
 
+/// A darwin can whose names differ only in case can't be unpacked on a Mac's disk, which
+/// holds them as one file: refused at build time, wherever it's built.
+fn refuse_case_twins(name: &str, app: &Path) -> Result<(), String> {
+    match archive::case_twins(&archive::walk(app)?) {
+        Some((a, b)) => Err(format!(
+            "{name} can't be a darwin can: {a} and {b} differ only in case, and are one file on \
+             a Mac's disk"
+        )),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// github-mcp-server's Canfile, with `[build.darwin]` when `darwin`.
+    fn recipe(darwin: bool) -> Recipe {
+        let mut text = canfile::tests::GITHUB.to_string();
+        if darwin {
+            text.push_str(
+                "\n[build.darwin]\nurl = \"https://example.com/tool-{version}-darwin.tar.gz\"\n",
+            );
+        }
+        canfile::parse(&text, canfile::Options::default()).unwrap_or_else(|e| panic!("{e:?}"))
+    }
+
+    #[test]
+    fn a_mac_builds_darwin_cans_by_default_and_linux_ones_never() {
+        let host = cant_pack::layout::this_platform().architecture;
+        let (with, without) = (recipe(true), recipe(false));
+        let darwin = canfile::DARWIN.to_string();
+        // On a Mac: darwin by default, and only darwin.
+        assert_eq!(target_on(&with, None, true), Ok(darwin.clone()));
+        assert_eq!(
+            target_on(&with, Some("darwin/arm64"), true),
+            Ok(darwin.clone())
+        );
+        let e = target_on(&with, Some("linux/arm64"), true).expect_err("linux on a mac");
+        assert!(e.contains("a Linux can is built on Linux"), "{e}");
+        let e = target_on(&without, None, true).expect_err("no darwin table");
+        assert!(e.contains("add [build.darwin]"), "{e}");
+        // On Linux: this machine's architecture by default; darwin with the table.
+        assert_eq!(target_on(&with, None, false), Ok(host.clone()));
+        assert_eq!(target_on(&with, Some("darwin/arm64"), false), Ok(darwin));
+        let e = target_on(&with, Some("windows/arm64"), false).expect_err("unknown");
+        assert!(e.contains("cant builds linux/amd64"), "{e}");
+        let other = if host == "amd64" {
+            "linux/arm64"
+        } else {
+            "linux/amd64"
+        };
+        let e = target_on(&with, Some(other), false).expect_err("other arch");
+        assert!(e.contains("its own architecture"), "{e}");
+    }
+
+    #[test]
+    fn the_tools_run_on_this_machines_runtime() {
+        assert_eq!(tools_key_on(true), canfile::DARWIN);
+        assert_eq!(
+            tools_key_on(false),
+            cant_pack::layout::this_platform().architecture
+        );
+        assert_eq!(tools_key(), tools_key_on(cfg!(target_os = "macos")));
+    }
+
+    #[test]
+    fn darwin_cans_with_names_that_differ_only_in_case_are_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("lib")).expect("mkdir");
+        std::fs::write(dir.path().join("lib/README"), "a").expect("write");
+        refuse_case_twins("x", dir.path()).expect("one name");
+        if std::fs::write(dir.path().join("lib/readme"), "b").is_ok()
+            && std::fs::read_dir(dir.path().join("lib"))
+                .expect("ls")
+                .count()
+                == 2
+        {
+            // A disk that keeps both (Linux): the can is refused.
+            let e = refuse_case_twins("x", dir.path()).expect_err("twins");
+            assert!(e.contains("x can't be a darwin can"), "{e}");
+            assert!(e.contains("differ only in case"), "{e}");
+        }
+    }
 
     #[test]
     fn download_retries_are_printed_like_registry_retries() {
@@ -1451,6 +1560,7 @@ mod tests {
     }
 
     /// An ELF header followed by section headers of these types (at offset 64).
+    #[cfg(target_os = "linux")]
     fn elf_with_sections(types: &[u32]) -> Vec<u8> {
         let mut e = elf(62, 2, 2);
         e[40..48].copy_from_slice(&64u64.to_le_bytes());
@@ -1464,6 +1574,8 @@ mod tests {
         e
     }
 
+    /// Linux only: strips this test's own ELF binary.
+    #[cfg(target_os = "linux")]
     #[test]
     fn only_files_with_a_symbol_table_are_stripped() {
         let dir = tempfile::tempdir().expect("tempdir");

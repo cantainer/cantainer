@@ -123,7 +123,7 @@ pub fn lock(
         );
     }
     let bundled = lock_bundled(env, &r.canfile.name, py, build, &sums, &targets)?;
-    let here = cant_pack::layout::this_platform().architecture;
+    let here = super::make::tools_key();
     let tools = tools(env, py, &runtime[&here])?;
     let staged = Staged::new(env, &r.canfile.name)?;
     let home = staged.root.join("home");
@@ -684,7 +684,7 @@ pub fn lock_elfs(
         &python,
         |p| runtime_wanted(p, &minor),
     )?;
-    let here = cant_pack::layout::this_platform().architecture;
+    let here = super::make::tools_key();
     let tools = tools(env, py, &lock.runtime[&here])?;
     let staged = Staged::new(env, &r.canfile.name)?;
     let site = dest.join("site");
@@ -720,7 +720,7 @@ pub fn stage(
     )?;
     // pip and compileall run on this machine's CPython of the same build: bytecode is the
     // same on every platform of one CPython version, so a darwin can gets it too.
-    let here = cant_pack::layout::this_platform().architecture;
+    let here = super::make::tools_key();
     let host = lock
         .runtime
         .get(&here)

@@ -3051,7 +3051,7 @@ fn build_can(
     build_or_lock(canfile, &recipe, lock, output, platform, out)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn build_or_lock(
     canfile: &Path,
     recipe: &build::canfile::Recipe,
@@ -3104,7 +3104,7 @@ fn build_or_lock(
     Ok(ExitCode::SUCCESS)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn build_or_lock(
     _canfile: &Path,
     _recipe: &build::canfile::Recipe,
@@ -3114,7 +3114,7 @@ fn build_or_lock(
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {
     Err(Failure::new(
-        "cant build runs on Linux only; --explain works anywhere",
+        "cant build runs on Linux and macOS only; --explain works anywhere",
     ))
 }
 
