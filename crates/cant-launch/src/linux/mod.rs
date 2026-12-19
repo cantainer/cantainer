@@ -176,6 +176,7 @@ pub fn plan(
         readonly_lock: false,
         cwd: None,
         profile_cache: None,
+        lint_tag: None,
     })
 }
 

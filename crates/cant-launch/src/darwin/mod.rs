@@ -212,6 +212,7 @@ mod imp {
                 &cant_policy::Protected::new(&cant_policy::Xdg::from_env(home)),
             ),
             profile_cache: None,
+            lint_tag: None,
         })
     }
 
@@ -286,6 +287,7 @@ mod imp {
             inherited: inherited(),
             proxy_port: plan.proxy_port,
             cwd: plan.cwd.clone(),
+            lint_tag: plan.lint_tag.clone(),
         };
         profile(&policy, &extras)
     }
@@ -446,6 +448,7 @@ mod imp {
                 start: crate::Start::Planned,
                 cwd: None,
                 profile_cache: None,
+                lint_tag: None,
             };
             // Refused before anything is applied (the test process stays unsandboxed).
             let e = exec(plan, &mut |_| {});

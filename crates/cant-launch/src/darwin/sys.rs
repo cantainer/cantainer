@@ -242,6 +242,29 @@ mod tests {
     }
 
     #[test]
+    fn lints_profiles_compile() {
+        use crate::darwin::profile::{Extras, marker, profile};
+        use cant_policy::{Access, Grant, Origin, Policy};
+        let mut policy = Policy::default();
+        policy.add(Grant {
+            path: "/usr/bin/true".into(),
+            access: Access::RX,
+            origin: Origin::Manifest,
+            create: false,
+            dir: false,
+        });
+        policy.network = true;
+        let lint = Extras {
+            lint_tag: Some("t0a1".into()),
+            ..Extras::default()
+        };
+        compile(&profile(&policy, &lint)).expect("a linted run's profile compiles");
+        compile(&marker("t0a1", std::path::Path::new("/private/tmp/m")))
+            .expect("the marker compiles");
+        assert!(!already_sandboxed());
+    }
+
+    #[test]
     fn a_compile_error_is_libsandboxs_message() {
         let bad = Profile {
             text: "(version 1)\n(allow no-such-operation)\n".into(),

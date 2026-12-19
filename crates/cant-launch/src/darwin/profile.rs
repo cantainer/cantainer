@@ -53,6 +53,14 @@ pub const ALLOW_LIST_SERVICES: &[&str] = &[
 /// The parameter naming the proxy's port, in an allow list's profile.
 pub const PROXY_PORT_PARAM: &str = "PROXY_PORT";
 
+/// The parameter holding `cant lint`'s tag, in a linted run's profile: every report of the
+/// sandbox carries it, so lint reads this run's reports only (12.10).
+pub const LINT_TAG_PARAM: &str = "CANT_LINT_TAG";
+
+/// What `cant lint` adds to the refusal and to each grant: Seatbelt reports each use, tagged.
+const LINT_DENY: &str = " (with message (param \"CANT_LINT_TAG\"))";
+const LINT_ALLOW: &str = " (with report) (with message (param \"CANT_LINT_TAG\"))";
+
 /// A file the program inherits as standard input, output or error, which Seatbelt checks by
 /// path even though it's already open (`fstat` on stdout to a file is refused otherwise).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +85,9 @@ pub struct Extras {
     /// The working directory (its real path) the cant may read itself, for `getcwd` (Plan's
     /// `cwd`): listing its names, never a file or a directory below.
     pub cwd: Option<PathBuf>,
+    /// `cant lint`'s tag: refusals and the grants' uses are reported, carrying it (Plan's
+    /// `lint_tag`). `None` for every other run, whose profile doesn't change.
+    pub lint_tag: Option<String>,
 }
 
 /// A profile ready for `sandbox_init_with_parameters`: the text, and the value of each
@@ -121,12 +132,13 @@ impl Params {
     }
 }
 
-/// One `(allow OPERATION FILTER…)` per kind, its filters each on a line.
-fn rule(out: &mut String, operation: &str, filters: &[String]) {
+/// One `(allow OPERATION FILTER…)` per kind, its filters each on a line; `report` is
+/// [`LINT_ALLOW`] in a linted run, else empty.
+fn rule(out: &mut String, operation: &str, report: &str, filters: &[String]) {
     if filters.is_empty() {
         return;
     }
-    let _ = writeln!(out, "(allow {operation}");
+    let _ = writeln!(out, "(allow {operation}{report}");
     for f in filters {
         let _ = writeln!(out, "  {f}");
     }
@@ -148,9 +160,13 @@ pub fn readable_cwd(cwd: Option<PathBuf>, protected: &Protected) -> Option<PathB
 /// The profile enforcing `policy`.
 pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
     let mut p = Params { names: Vec::new() };
-    let mut out = String::from(
-        "(version 1)\n\
-         (deny default)\n\
+    let (deny, report) = match extras.lint_tag {
+        Some(_) => (LINT_DENY, LINT_ALLOW),
+        None => ("", ""),
+    };
+    let mut out = format!("(version 1)\n(deny default{deny})\n");
+    out.push_str(
+        "\
          ; Processes and signals within this sandbox, as on Linux.\n\
          (allow process-fork)\n\
          (allow signal (target same-sandbox))\n\
@@ -169,7 +185,7 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
         })
         .map(|s| format!("(global-name \"{s}\")"))
         .collect();
-    rule(&mut out, "mach-lookup", &services);
+    rule(&mut out, "mach-lookup", "", &services);
 
     // Grants, by kind. `subpath` covers a file or a whole directory tree.
     let (mut read, mut write, mut exec) = (Vec::new(), Vec::new(), Vec::new());
@@ -221,12 +237,12 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
         .collect();
 
     out.push_str("; The policy's grants.\n");
-    rule(&mut out, "file-read*", &read);
-    rule(&mut out, "file-write*", &write);
-    rule(&mut out, "process-exec", &exec);
-    rule(&mut out, "file-ioctl", &ioctl);
+    rule(&mut out, "file-read*", report, &read);
+    rule(&mut out, "file-write*", report, &write);
+    rule(&mut out, "process-exec", report, &exec);
+    rule(&mut out, "file-ioctl", "", &ioctl);
     out.push_str("; The directories above them: stat only, never list or read.\n");
-    rule(&mut out, "file-read-metadata", &above);
+    rule(&mut out, "file-read-metadata", "", &above);
 
     let mut params = p.names;
     if policy.network && policy.net_allow.is_some() {
@@ -235,16 +251,16 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
         // loopback to a proxy). The port is a parameter, so the text is the same every run.
         out.push_str(&format!(
             "; network: an allow list, through the filtering proxy only\n\
-             (allow network-outbound (remote ip (string-append \"localhost:\" (param \"{PROXY_PORT_PARAM}\"))))\n"
+             (allow network-outbound{report} (remote ip (string-append \"localhost:\" (param \"{PROXY_PORT_PARAM}\"))))\n"
         ));
         if policy.net_loopback {
             for port in policy.loopback_ports() {
                 out.push_str(&format!(
-                    "(allow network-outbound (remote ip \"localhost:{port}\"))\n"
+                    "(allow network-outbound{report} (remote ip \"localhost:{port}\"))\n"
                 ));
             }
         }
-        out.push_str("(allow system-socket)\n");
+        let _ = writeln!(out, "(allow system-socket{report})");
         params.push((
             PROXY_PORT_PARAM.to_string(),
             extras
@@ -252,16 +268,37 @@ pub fn profile(policy: &Policy, extras: &Extras) -> Profile {
                 .map_or_else(|| "PORT".to_string(), |p| p.to_string()),
         ));
     } else if policy.network {
-        out.push_str("; network = true\n(allow network*)\n(allow system-socket)\n");
+        let _ = writeln!(
+            out,
+            "; network = true\n(allow network*{report})\n(allow system-socket{report})"
+        );
     } else if policy.unix_sockets {
-        out.push_str(
+        let _ = writeln!(
+            out,
             "; unix_sockets = true\n\
-             (allow network-outbound (remote unix-socket))\n\
-             (allow network-bind (local unix-socket))\n\
-             (allow system-socket)\n",
+             (allow network-outbound{report} (remote unix-socket))\n\
+             (allow network-bind{report} (local unix-socket))\n\
+             (allow system-socket{report})"
         );
     }
+    if let Some(tag) = &extras.lint_tag {
+        params.push((LINT_TAG_PARAM.to_string(), tag.clone()));
+    }
     Profile { text: out, params }
+}
+
+/// The profile of `cant lint`'s marker probe: everything allowed but reading `marker`, whose
+/// refusal Seatbelt reports with `tag` (see `seatbelt_mark`).
+pub fn marker(tag: &str, marker: &Path) -> Profile {
+    Profile {
+        text: format!(
+            "(version 1)\n(allow default)\n(deny file-read-data (literal (param \"M\")){LINT_DENY})\n"
+        ),
+        params: vec![
+            ("M".to_string(), marker.to_string_lossy().into_owned()),
+            (LINT_TAG_PARAM.to_string(), tag.to_string()),
+        ],
+    }
 }
 
 #[cfg(test)]
@@ -413,6 +450,87 @@ mod tests {
     }
 
     #[test]
+    fn a_linted_run_reports_refusals_and_uses_with_its_tag() {
+        let mut pol = policy(vec![
+            grant("/usr/bin/curl", Access::RX),
+            grant("/srv/out", Access::RW),
+        ]);
+        let lint = Extras {
+            lint_tag: Some("t0a1".into()),
+            ..Extras::default()
+        };
+        let plain = profile(&pol, &Extras::default());
+        assert!(!plain.text.contains("with report") && !plain.text.contains("with message"));
+        assert!(plain.params.iter().all(|(k, _)| k != LINT_TAG_PARAM));
+        let prof = profile(&pol, &lint);
+        // The tag is a parameter: the text is the same for every linted run (and cached).
+        assert!(!prof.text.contains("t0a1"), "{}", prof.text);
+        assert!(
+            prof.params
+                .contains(&(LINT_TAG_PARAM.to_string(), "t0a1".to_string()))
+        );
+        let t = &prof.text;
+        assert!(
+            t.starts_with("(version 1)\n(deny default (with message (param \"CANT_LINT_TAG\")))\n"),
+            "{t}"
+        );
+        for op in ["file-read*", "file-write*", "process-exec"] {
+            assert!(
+                t.contains(&format!(
+                    "(allow {op} (with report) (with message (param \"CANT_LINT_TAG\"))\n"
+                )),
+                "{op}: {t}"
+            );
+        }
+        // Only the grants are reported; the fixed base and the directories above are not.
+        assert!(t.contains("(allow file-read-metadata\n"), "{t}");
+        assert!(t.contains("(allow mach-lookup\n"), "{t}");
+        // Without the tag the rules are as ever.
+        assert_eq!(
+            prof.text.replace(LINT_ALLOW, "").replace(LINT_DENY, ""),
+            plain.text
+        );
+
+        // The network's allow rules are reported too, in each mode.
+        pol.unix_sockets = true;
+        let t = profile(&pol, &lint).text;
+        assert!(
+            t.contains(&format!(
+                "(allow network-outbound{LINT_ALLOW} (remote unix-socket))"
+            )),
+            "{t}"
+        );
+        assert!(
+            t.contains(&format!("(allow system-socket{LINT_ALLOW})")),
+            "{t}"
+        );
+        pol.network = true;
+        let t = profile(&pol, &lint).text;
+        assert!(t.contains(&format!("(allow network*{LINT_ALLOW})")), "{t}");
+        pol.net_allow = Some(vec![
+            cant_manifest::net::HostPort::parse("a.example").expect("entry"),
+        ]);
+        let t = profile(&pol, &lint).text;
+        assert!(
+            t.contains(&format!("(allow network-outbound{LINT_ALLOW} (remote ip")),
+            "{t}"
+        );
+        assert_eq!(
+            t.replace(LINT_ALLOW, "").replace(LINT_DENY, ""),
+            profile(&pol, &Extras::default()).text
+        );
+    }
+
+    #[test]
+    fn the_marker_refuses_reading_one_file_with_the_tag() {
+        let m = marker("t0a1", Path::new("/private/tmp/lint/start"));
+        assert_eq!(
+            m.expanded(),
+            "(version 1)\n(allow default)\n(deny file-read-data (literal \"/private/tmp/lint/start\") (with message \"t0a1\"))\n"
+        );
+    }
+
+    #[test]
     fn inherited_files_and_terminals() {
         let pol = policy(vec![
             grant("/bin/cat", Access::RX),
@@ -438,6 +556,7 @@ mod tests {
             ],
             proxy_port: None,
             cwd: None,
+            lint_tag: None,
         };
         let x = profile(&pol, &extras).expanded();
         assert!(x.contains("(subpath \"/private/tmp/out.txt\")"), "{x}");

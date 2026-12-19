@@ -231,6 +231,10 @@ pub struct Plan {
     /// the caller unless the cache is off (`CANT_PROFILE_CACHE=0`); `None` compiles every
     /// time. Always `None` on Linux. darwin::cache.
     pub profile_cache: Option<PathBuf>,
+    /// macOS: `cant lint`'s tag for this run. The profile then has Seatbelt report every
+    /// refusal and every use of a grant, each carrying the tag (`darwin::profile`). `None`
+    /// for every other run, and always on Linux, where lint traces instead.
+    pub lint_tag: Option<String>,
 }
 
 /// The environment a program behind the namespace's proxy gets, whatever `[env] pass` says
@@ -540,6 +544,21 @@ pub fn seatbelt_profile(plan: &Plan) -> String {
     darwin::profile::profile(&plan.policy, &extras).expanded()
 }
 
+/// macOS: `cant lint`'s marker. Applies [`darwin::profile::marker`] to this process and
+/// replaces it with `/bin/cat MARKER`, whose refusal Seatbelt reports carrying `tag`: lint
+/// knows its reports start (or end) there. Seatbelt reports nothing for the process that
+/// applied a profile until it executes a program (checked on macOS 27), hence `cat`, as a
+/// cant's own setup goes unreported until its program starts. Returns only on failure.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn seatbelt_mark(tag: &str, marker: &std::path::Path) -> String {
+    use std::os::unix::process::CommandExt as _;
+    if let Err(e) = darwin::sys::apply(&darwin::profile::marker(tag, marker)) {
+        return e;
+    }
+    let e = std::process::Command::new("/bin/cat").arg(marker).exec();
+    format!("can't run /bin/cat: {e}")
+}
+
 /// macOS, `--explain`: whether a run of `plan` from here, with these standard descriptors,
 /// would find its compiled profile cached. `None` when the cache is off.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -717,6 +736,7 @@ mod tests {
             start: Start::Planned,
             cwd: None,
             profile_cache: None,
+            lint_tag: None,
         };
         plan.use_proxy(41000);
         assert_eq!(plan.proxy_port, Some(41000));
