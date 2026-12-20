@@ -28,9 +28,12 @@ CATALOG = "https://cantainer.github.io/cans/index.json"
 
 # (pattern, why it's retired). Matched in prose and code alike, case-insensitively.
 RETIRED = [
-    (r"\b(?:\d+|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
-     r"seventeen|eighteen|nineteen|twenty)\s+(?:MCP\s+)?servers\b",
-     "a count of servers goes stale with every recipe: link to Can Hub, which counts them"),
+    # "16 MCP servers", "sixteen servers", "16 official MCP cans"; not "shared by ten cans" or
+    # a format's limit ("1,000 cans at most").
+    (r"(?<![\d,])\b(?:\d+|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+     r"seventeen|eighteen|nineteen|twenty)\s+(?:(?:(?:official|public)\s+)?(?:MCP\s+)?servers"
+     r"|(?:official|public|MCP)\s+(?:MCP\s+)?cans)\b",
+     "a count of servers or cans goes stale with every recipe: link to Can Hub, which counts them"),
     (r"runs on Linux, so", "Cantainer runs on macOS too (0.0.45)"),
     (r"once the official cans are public", "the official cans are public (0.0.33)"),
 ]

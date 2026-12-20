@@ -35,11 +35,12 @@ network = { allow = [%s], allow_env = ["GITHUB_HOST"] }
 
 class Retired(unittest.TestCase):
     def test_counts_of_servers(self):
-        for text in ("Sixteen servers have recipes", "recipes (16 MCP servers)", "for 19 servers"):
+        for text in ("Sixteen servers have recipes", "recipes (16 MCP servers)", "for 19 servers", "(16 official MCP cans)"):
             self.assertTrue(claims.retired("x.md", text), text)
 
     def test_other_counts_pass(self):
-        self.assertEqual(claims.retired("x.md", "12 tool pages, 1 CPU, a server per client"), [])
+        self.assertEqual(claims.retired("x.md", "12 tool pages, 1 CPU, a server per client, "
+                                                "libc shared by ten cans, 1,000 cans at most"), [])
 
     def test_linux_only(self):
         (p,) = claims.retired("x.md", "a\nCantainer runs on Linux, so the client")
