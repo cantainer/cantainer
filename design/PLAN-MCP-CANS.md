@@ -1963,11 +1963,18 @@ distribution: [CAN-HUB-DISTRIBUTION.md](CAN-HUB-DISTRIBUTION.md), nothing sent w
 maintainer's OK.
 
 - [x] 17.2 cans description, homepage, topics (2026-12-20).
-- [ ] 17.1 Cross-links (docs and README done; npm/PyPI with 0.0.50; org profile).
-- [ ] 17.3 Stale claims (docs done; the cans README table generated).
-- [ ] 17.4 Hub homepage. [ ] 17.5 Landing pages. [ ] 17.6 Can pages.
-- [ ] 17.7 Validation (docs: `scripts/docs/check-claims.py` done; the hub's checks).
-- [x] 17.8 Distribution checklist and upstream snippet (design/CAN-HUB-DISTRIBUTION.md).
+- [ ] 17.1 Cross-links: docs, README, org profile (`cantainer/.github`, org description and
+  URL) done 2026-12-20; npm/PyPI READMEs and metadata go out with 0.0.50.
+- [ ] 17.3 Stale claims: docs done; the cans README table generated in cans#67 (in review).
+- [ ] 17.4 Hub homepage and Atom feed: cans#68 (in review).
+- [ ] 17.5 Seven topic pages: cans#69 (in review).
+- [ ] 17.6 Can pages (upstream names, access summary, client tabs checked by the collect job):
+  cans#70 (in review). Cursor left out: its documentation couldn't be read (redirected).
+- [ ] 17.7 Validation: docs `scripts/docs/check-claims.py` done; hub checks in cans#67-#71.
+- [ ] 17.8 Distribution checklist done (design/CAN-HUB-DISTRIBUTION.md); the upstream README
+  section on each can page in cans#70. Nothing external sent.
+
+The cans PRs are stacked: #67, then #68, #69, #70, #71.
 
 ## Backlog touched by this plan
 

@@ -1,6 +1,12 @@
 # Phase 17: Can Hub discoverability and organic growth
 
-Status: plan approved by the maintainer 2026-12-20; in progress. Issue: see the board (Phase 17).
+Status: plan approved by the maintainer 2026-12-20; built 2026-12-20, cans side in review
+(cans#67-#71, stacked), cantainer side on main (npm/PyPI with 0.0.50). Issue: cantainer#163.
+Deviations from this plan, as built: `cant approve` doesn't prompt, so the home page shows its
+own output (no `script(1)`); the client check is a handshake in `hub_collect.py`, not
+`ci/can-test.py` (which runs a recipe's own test); Cursor isn't offered (its documentation
+couldn't be read); VS Code's format is Copilot's `.mcp.json` (`.vscode/mcp.json` is deprecated
+there).
 
 
 ## Context
