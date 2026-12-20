@@ -1954,6 +1954,21 @@ order is decided at 15.1.
 split (`cantainer/cans` vs `cantainer/cantainer`); where queue state lives; the qualification
 criteria for publishing without review; which catalogs to adapt first.
 
+## Phase 17: Can Hub discoverability and organic growth (maintainer, 2026-12-20)
+
+**Plan:** [design/CAN-HUB-GROWTH.md](CAN-HUB-GROWTH.md) (approved 2026-12-20). Issue #163;
+children #164-#167 here and cantainer/cans#63-#66. Absorbs 14.4c M5 P4-P6, M2's permission
+summary on can pages and M4's client tabs ([CAN-HUB-UX.md](CAN-HUB-UX.md)). External
+distribution: [CAN-HUB-DISTRIBUTION.md](CAN-HUB-DISTRIBUTION.md), nothing sent without the
+maintainer's OK.
+
+- [x] 17.2 cans description, homepage, topics (2026-12-20).
+- [ ] 17.1 Cross-links (docs and README done; npm/PyPI with 0.0.50; org profile).
+- [ ] 17.3 Stale claims (docs done; the cans README table generated).
+- [ ] 17.4 Hub homepage. [ ] 17.5 Landing pages. [ ] 17.6 Can pages.
+- [ ] 17.7 Validation (docs: `scripts/docs/check-claims.py` done; the hub's checks).
+- [x] 17.8 Distribution checklist and upstream snippet (design/CAN-HUB-DISTRIBUTION.md).
+
 ## Backlog touched by this plan
 
 - **`--approve-if-within` from protected locations only**: done in 11.4b (0.0.26).

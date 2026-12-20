@@ -143,6 +143,11 @@ can was built before them.
 - Maintainer: Search Console and Bing; the cans repository's homepage field; an org profile
   README.
 
+**Phase 17 (maintainer, 2026-12-20)** takes over P4, P5's Atom feed and P6, M2's permission
+summary on can pages and M4's client tabs: [CAN-HUB-GROWTH.md](CAN-HUB-GROWTH.md). Its "Claude
+Code MCP security" page is the one per-client page, allowed because its content is specific to
+Claude Code. P3 (badges, cans#62) and P2 (cans#61) are merged.
+
 **M5 in detail** (approved by the maintainer 2026-12-20, ahead of M1; in progress): six parts, one
 cans PR each.
 - **P0.** Release dates: a version's release is the commit that set it in the recipe (git), in
