@@ -547,7 +547,8 @@ project directory (below), it works the same on a Mac.
 
 ## MCP servers
 
-The public cans in `ghcr.io/cantainer` ([Can Hub](https://cantainer.github.io/cans/) lists them) have a build for macOS,
+The public cans in `ghcr.io/cantainer` (Can Hub lists the
+[MCP servers built for macOS](https://cantainer.github.io/cans/macos-mcp-servers/)) have a build for macOS,
 signed in the same CI as the Linux ones, with their scan reports for macOS:
 
 ```console
@@ -2428,7 +2429,9 @@ it on a Linux machine it runs commands on: a VM, a dev container or a remote hos
 
 **Find it on [Can Hub](https://cantainer.github.io/cans/).** The catalog of public cans: search and filter MCP servers by
 what they may access (files, network hosts, credentials), and see each one's versions, signer
-and the commands to approve and run it.
+and the commands to approve and run it. [Sandboxed MCP servers](https://cantainer.github.io/cans/sandboxed-mcp-servers/) compares
+what each may access; [Claude Code MCP security](https://cantainer.github.io/cans/claude-code-mcp-security/) covers scopes and
+shared `.mcp.json` files.
 
 **Build it from a recipe.** Every can on Can Hub has its recipe (a Canfile) in
 [cantainer/cans](https://github.com/cantainer/cans). A recipe pins every source by hash, so the
@@ -4928,7 +4931,7 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 ## Differences and trade-offs
 
 - **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
-  as a can: the public cans on [Can Hub](https://cantainer.github.io/cans/), or your own
+  as a can: the public cans on Can Hub ([a sandboxed alternative to npx and uvx](https://cantainer.github.io/cans/npx-uvx-alternative/)), or your own
   Canfile; packaging a server takes a few lines ([Canfile](../reference/canfile.md)). The
   official ones are public: `canx server-memory`.
 - **What you trust.** With npx, you trust the package, every dependency, their install scripts,
@@ -5082,6 +5085,9 @@ Not run for these pages (it needs Docker Desktop).
 | Signatures | Docker-signed images, SBOM, verified by default | Sigstore bundles, a trust policy, first-run approval |
 | Catalog | Docker's, including third-party servers | [Can Hub](https://cantainer.github.io/cans/): public, signed cans built from [recipes](https://github.com/cantainer/cans) |
 | Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2, or macOS 14+ on Apple silicon (experimental) |
+
+Can Hub's [Docker MCP Toolkit alternative](https://cantainer.github.io/cans/docker-mcp-toolkit-alternative/) page lists the MCP
+servers you can run this way, with what each may access.
 
 ## Where they overlap
 
