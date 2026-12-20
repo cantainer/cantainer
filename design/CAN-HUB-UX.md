@@ -147,6 +147,10 @@ can was built before them.
 cans PR each.
 - **P0.** Release dates: a version's release is the commit that set it in the recipe (git), in
   the catalog as `versions[].released`; pages say "Released".
+- **Name** (maintainer, 2026-12-20): "Cantainer Hub" is the site's name for search engines and
+  link previews (titles end "| Cantainer Hub", `og:site_name`, JSON-LD `alternateName`), because
+  "CAN hub" is also a CAN-bus hardware term; the header and pages say Can Hub.
+- **P0** in cans#58, **P1** in cans#59.
 - **P1.** Titles from upstream names; JSON-LD (`SoftwareApplication`, `BreadcrumbList`); Open
   Graph with one preview image made once with Chrome; Google/Bing verification tags; a sitemap
   with `lastmod` written by `hub.py`; `llms-full.txt`.
