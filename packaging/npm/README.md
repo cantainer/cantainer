@@ -21,6 +21,10 @@ starts it:
 { "command": "canx", "args": ["server-memory"] }
 ```
 
+**Find cans on [Can Hub](https://cantainer.github.io/cans/)**: MCP servers, local AI models and
+tools, each with what it may access, its versions and signer, and the configuration for your
+MCP client.
+
 **Try it without installing:** `npx -y @cantainer/canx server-memory` runs the same binary
 through this package's launcher, at the cost of a Node start per run (in an MCP configuration,
 pin the version: `["-y", "@cantainer/canx@VERSION", "server-memory"]`).

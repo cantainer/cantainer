@@ -48,7 +48,7 @@ common() { # common DESCRIPTION
   cat <<EOF
   "description": "$1",
   "license": "MIT OR Apache-2.0",
-  "homepage": "https://github.com/cantainer/cantainer#readme",
+  "homepage": "https://cantainer.github.io/cantainer/latest/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/cantainer/cantainer.git",
@@ -121,7 +121,7 @@ else
     printf '{\n  "name": "@cantainer/canx",\n  "version": "%s",\n' "$version"
     common "Run signed, sandboxed programs (cans) on Linux and macOS: canx REF, by default you can't"
     cat <<EOF
-  "keywords": ["sandbox", "landlock", "seccomp", "mcp", "security"],
+  "keywords": ["sandbox", "landlock", "seccomp", "mcp", "mcp-server", "model-context-protocol", "security"],
   "bin": {
     "canx": "bin/canx.js",
     "cant": "bin/cant.js"

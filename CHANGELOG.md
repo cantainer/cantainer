@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Changed
+
+- The npm package's homepage is the documentation, its keywords and PyPI's add `mcp-server` and
+  `model-context-protocol`, PyPI lists Can Hub among the project's links, and both READMEs
+  point to [Can Hub](https://cantainer.github.io/cans/), the catalog of public cans.
+
 ### Fixed
 
 - The built-in `git` labels grant `~/.config/git/config`, `ignore` and `attributes` instead of

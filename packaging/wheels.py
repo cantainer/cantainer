@@ -101,7 +101,7 @@ def metadata(dist, version, summary):
         "Name: " + dist,
         "Version: " + pep440(version),
         "Summary: " + summary,
-        "Keywords: sandbox,landlock,seccomp,mcp,security",
+        "Keywords: sandbox,landlock,seccomp,mcp,mcp-server,model-context-protocol,security",
         "License-Expression: MIT OR Apache-2.0",
     ]
     lines += ["License-File: " + name for name in LICENSES]
@@ -109,6 +109,7 @@ def metadata(dist, version, summary):
         "Project-URL: Homepage, " + REPO,
         "Project-URL: Documentation, https://cantainer.github.io/cantainer/latest/",
         "Project-URL: Issues, %s/issues" % REPO,
+        "Project-URL: Can Hub, https://cantainer.github.io/cans/",
         "Classifier: Development Status :: 3 - Alpha",
         "Classifier: Operating System :: MacOS",
         "Classifier: Operating System :: POSIX :: Linux",

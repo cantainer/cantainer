@@ -20,6 +20,10 @@ can asks you, on the terminal, to approve what it asks for. An MCP client then j
 { "command": "canx", "args": ["server-memory"] }
 ```
 
+**Find cans on [Can Hub](https://cantainer.github.io/cans/)**: MCP servers, local AI models and
+tools, each with what it may access, its versions and signer, and the configuration for your
+MCP client.
+
 **Try it without installing:** `uvx canx server-memory` (or `pipx run canx server-memory`).
 `uv tool install canx` and `pipx install canx` work too: `canx` is then the binary itself, and
 `cant` a small Python script that starts it (a cant that runs `cant` itself, such as
