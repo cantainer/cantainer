@@ -160,8 +160,10 @@ cans PR each.
 - **P1.** Titles from upstream names; JSON-LD (`SoftwareApplication`, `BreadcrumbList`); Open
   Graph with one preview image made once with Chrome; Google/Bing verification tags; a sitemap
   with `lastmod` written by `hub.py`; `llms-full.txt`.
-- **P2.** IndexNow with the hub's own key under `/cans/`, submitting only new or changed URLs
-  (live sitemap compared before deploy).
+- **P2.** IndexNow with the hub's own key under `/cans/`, submitting only new or changed URLs.
+  Changed means changed content since Phase 17 (maintainer, 2026-12-20; cans#72): a hash per
+  page of its title, description, structured data and main content, against the live
+  `page-hashes.json`, not the sitemap's dates; the first deploy with it submits every page.
 - **P3.** Badges made here: `badge.svg`, `badge-network.svg`, `shields.json`, a generic
   "available on Can Hub" badge; snippets on each page.
 - **P4.** Homepage: headline, three actions, counts, a first run with `cant approve`'s real
