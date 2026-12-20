@@ -1645,7 +1645,7 @@ published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--ex
 `--grant`, `--allow-host`, `--allow-loopback`, `--approve-if-within`, `--offline`, `--refresh`).
 
 - **Short names** are cans in `ghcr.io/cantainer`: `canx server-memory` is
-  `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.1` and
+  `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.3` and
   `canx server-memory@sha256:…` pin a version or a digest. That one namespace is built in; no
   setting points short names elsewhere. Any other registry takes a full reference. A plain name
   is always a short name: `canx cat` means `ghcr.io/cantainer/cat`, never the built-in `cat`
@@ -2415,13 +2415,14 @@ A **can** gives an MCP server only what it declares, and the kernel holds it to 
 
 | | `npx -y @modelcontextprotocol/server-memory` | the `server-memory` can |
 |---|---|---|
-| **What runs** | whatever npm resolves at that moment | Node, 7 npm packages and Debian's libc, each pinned by hash; the same bytes wherever it's built |
+| **What runs** | whatever npm resolves at that moment | Node, the server's npm packages and Debian's libc, each pinned by hash; the same bytes wherever it's built |
 | **Your files** | everything you can read | one directory, `~/.local/share/mcp-memory` |
 | **Network** | unrestricted | none |
 | **Who enforces it** | nobody | the kernel, with no daemon and no root |
 
-Cantainer runs on Linux, so the MCP client must start the server on a Linux machine: a Linux
-desktop, a VM, a dev container, or a remote machine the client runs commands on.
+The server runs where the MCP client starts it: on Linux, or experimentally on a Mac with Apple
+silicon ([Cantainer on a Mac](../getting-started/macos.md)). A client on another system can start
+it on a Linux machine it runs commands on: a VM, a dev container or a remote host.
 
 ## Get a server as a can
 
@@ -2429,11 +2430,9 @@ desktop, a VM, a dev container, or a remote machine the client runs commands on.
 what they may access (files, network hosts, credentials), and see each one's versions, signer
 and the commands to approve and run it.
 
-**Build it from a recipe.** [cantainer/cans](https://github.com/cantainer/cans) has recipes
-(Canfiles) for sixteen servers: memory, filesystem, sequential-thinking, fetch, time, GitHub,
-Grafana, Terraform, Kubernetes, Context7, Brave Search, Exa, Firecrawl, Notion, Supabase and
-`mcp-remote`. A recipe pins every source by hash, so the build gives the same can, to the digest,
-as the official one:
+**Build it from a recipe.** Every can on Can Hub has its recipe (a Canfile) in
+[cantainer/cans](https://github.com/cantainer/cans). A recipe pins every source by hash, so the
+build gives the same can, to the digest, as the official one:
 
 ```sh
 git clone https://github.com/cantainer/cans && cd cans
@@ -2458,7 +2457,7 @@ An MCP client starts a stdio server by running a command. Make that command `can
 
 ```sh
 claude mcp add --transport stdio memory -- cant run /home/you/cans/server-memory.can
-claude mcp add --transport stdio memory -- canx server-memory:2.2.1   # a pulled, approved can
+claude mcp add --transport stdio memory -- canx server-memory:2.2.3   # a pulled, approved can
 ```
 
 Everything after `--` is the command Claude Code runs
@@ -2471,22 +2470,24 @@ Everything after `--` is the command Claude Code runs
   "mcpServers": {
     "memory": {
       "command": "canx",
-      "args": ["server-memory:2.2.1"]
+      "args": ["server-memory:2.2.3"]
     }
   }
 }
 ```
 
-**VS Code:** add a server with **Command (stdio)** and enter `canx server-memory:2.2.1` as its
+**VS Code:** add a server with **Command (stdio)** and enter `canx server-memory:2.2.3` as its
 launch command ([VS Code's MCP documentation](https://code.visualstudio.com/docs/agent-customization/mcp-servers)).
 
-The Claude Code setup is tested; the others follow each client's own documentation. Any client
+The Claude Code setup is tested; the others follow each client's own documentation. Each can's
+page on [Can Hub](https://cantainer.github.io/cans/) has its own configuration for each client, with its version and the
+variables it receives. Any client
 that runs a stdio server by command works the same way, because the can is just a command.
 
 !!! tip "Approve before the client starts it"
     The first run of a registry can asks you to approve its label on the terminal. An MCP
     client starts servers without a terminal, so the run would be refused. Run
-    `cant approve server-memory:2.2.1` once in a terminal, then add the server to the client.
+    `cant approve server-memory:2.2.3` once in a terminal, then add the server to the client.
     Local `./x.can` cans need no approval (and have no signature).
 
 ## Secrets
@@ -2496,12 +2497,13 @@ A server receives only the environment variables its manifest passes (`[env] pas
 variables:
 
 ```sh
-claude mcp add --transport stdio github -e GITHUB_PERSONAL_ACCESS_TOKEN=... -- canx github-mcp-server:2.3.0
+claude mcp add --transport stdio github -e GITHUB_PERSONAL_ACCESS_TOKEN=... -- canx github-mcp-server
 ```
 
 A token is only as safe as the hosts the server can reach. That's why servers with network
 access name their hosts:
 
+<!-- checked against the catalog by scripts/docs/check-claims.py -->
 ```toml
 [capabilities]          # github-mcp-server's label: no files, and only these hosts
 network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] }
@@ -2771,7 +2773,7 @@ run `cant approve`, edit the policies and approvals, or point `XDG_CONFIG_HOME` 
 **MCP servers as cans.** The same applies to the MCP servers an agent uses: each runs as a can
 with only the files, hosts and variables its label declares. GitHub's server reaches only
 `api.github.com` and a few related hosts, so the token it holds can't be sent anywhere else. See
-[MCP servers in a can](../mcp/index.md).
+[MCP servers in a can](../mcp/index.md); [Can Hub](https://cantainer.github.io/cans/) lists each public can's permissions.
 
 ## Limits
 
@@ -2822,7 +2824,7 @@ need no network.
 The official cans at `ghcr.io/cantainer` are public: no account or token is needed.
 [Can Hub](https://cantainer.github.io/cans/) lists them with their permissions and versions; their
 recipes are in [cantainer/cans](https://github.com/cantainer/cans); a can of your own runs the
-same way from any registry, `canx ghcr.io/you/server-memory:2.2.1`.
+same way from any registry, `canx ghcr.io/you/server-memory:2.2.3`.
 
 ## Compared with `npx` and `uvx`
 
@@ -2860,7 +2862,7 @@ onto your `PATH`, so later runs don't go through Node or Python. They download n
 | Reference | Meaning |
 |---|---|
 | `canx server-memory` | `:latest`, resolved on the first pull and then pinned locally |
-| `canx server-memory:2.2.1` | a version tag, pinned the same way |
+| `canx server-memory:2.2.3` | a version tag, pinned the same way |
 | `canx ghcr.io/you/x@sha256:…` | exactly this can, never anything else |
 | `canx --refresh server-memory` | look the tag up again; new rights are asked about |
 | `canx --offline server-memory` | never touch the network; run only what's in the store |
@@ -4680,7 +4682,7 @@ tool, on one machine, measured for these pages; plain `cat` took 0.67 ms
 
 | | Unit | Filesystem | Network | System calls | Needs | Measured here |
 |---|---|---|---|---|---|---|
-| **Cantainer** | one executable | Landlock, per file and directory; files named on the command line are granted | off, on, or a host allow list[^allow] | seccomp deny list | Linux ≥ 6.2; no root, no daemon | 1.5 ms |
+| **Cantainer** | one executable | Landlock, per file and directory; files named on the command line are granted | off, on, or a host allow list[^allow] | seccomp deny list | Linux ≥ 6.2, macOS 14+ on Apple silicon (experimental); no root, no daemon | 1.5 ms |
 | **[npx, uvx](npx-uvx.md)** | a package | | | | Node.js or uv | |
 | **[Docker](docker.md)** | a container | its image; host paths you mount | own network namespace, or none | seccomp profile (blocks ~44 of 300+) | a daemon (root or rootless) | 150 ms[^sudo] |
 | **[Docker MCP Toolkit](docker.md#docker-mcp-toolkit-and-gateway)** | an MCP server's container | no host files unless selected | `--block-network`, off by default | container defaults | Docker Desktop (the Gateway also runs on Engine) | |
@@ -4855,7 +4857,7 @@ programs it declares, pinned to a digest and checked against a signature.
 | Network | everything you can reach | off, on, or a host allow list |
 | Signatures | npm provenance and registry signatures, checked with `npm audit signatures`; PyPI attestations | Sigstore bundle verified on every pull, against a trust policy; no skip flag |
 | Permissions shown to the user | none | the can's rights, approved on first run; changes asked again |
-| Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2 |
+| Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 | Programs available | every package on npm and PyPI | programs built as cans (16 official MCP cans) |
 
 uvx's isolation is of **dependencies**: "Tools are installed into temporary, isolated
@@ -4888,8 +4890,8 @@ request on stdio. Tested.
     ```
 
     The server can write its own data directory (`~/.local/share/mcp-memory`), read its own
-    files, and nothing else of yours; it has no network. Once the official cans are public,
-    `canx server-memory:2.2.1` pulls the signed can by name.
+    files, and nothing else of yours; it has no network. `canx server-memory` pulls the
+    official signed can by name.
 
 ### What a package can read
 
@@ -4926,7 +4928,7 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 ## Differences and trade-offs
 
 - **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
-  as a can: from the [recipes](https://github.com/cantainer/cans) (16 MCP servers), or your own
+  as a can: the public cans on [Can Hub](https://cantainer.github.io/cans/), or your own
   Canfile; packaging a server takes a few lines ([Canfile](../reference/canfile.md)). The
   official ones are public: `canx server-memory`.
 - **What you trust.** With npx, you trust the package, every dependency, their install scripts,
@@ -5078,8 +5080,8 @@ Not run for these pages (it needs Docker Desktop).
 | Network | open by default; `--block-network` blocks "forbidden network resources" | off, on, or a per-server host allow list |
 | Secrets | stored by Docker Desktop; secret-carrying requests blocked | environment variables you pass; never `CANT_REGISTRY_*` |
 | Signatures | Docker-signed images, SBOM, verified by default | Sigstore bundles, a trust policy, first-run approval |
-| Catalog | Docker's, including third-party servers | the [cantainer/cans recipes](https://github.com/cantainer/cans) (16 servers, public and signed) |
-| Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2 |
+| Catalog | Docker's, including third-party servers | [Can Hub](https://cantainer.github.io/cans/): public, signed cans built from [recipes](https://github.com/cantainer/cans) |
+| Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2, or macOS 14+ on Apple silicon (experimental) |
 
 ## Where they overlap
 
@@ -5800,7 +5802,7 @@ that travel with the package and a sandbox that enforces them.
 ## Limits on each side
 
 - AppImage: no sandbox documented. Flatpak: permissions designed around desktop apps.
-- Cantainer: no desktop integration, Linux ≥ 6.2, experimental; few programs are packaged.
+- Cantainer: no desktop integration, Linux ≥ 6.2 or macOS 14+ on Apple silicon (experimental), experimental; few programs are packaged.
 
 ## References
 
@@ -5913,7 +5915,7 @@ documentation read ([methodology](methodology.md)).*
 | Network | `network.allowedDomains` (wildcards, ports), `deniedDomains` checked first; deny by default; resolved addresses checked against private ranges | off, on, or a host allow list; a manifest's hosts never reach private addresses, link-local never |
 | Unix sockets | unrestricted without its seccomp filter | refused by seccomp unless `unix_sockets = true` |
 | Credentials | what `denyRead` lists | protected paths no manifest can grant |
-| Needs | Node.js ≥ 22.12, bubblewrap, socat, ripgrep (Linux) | Linux ≥ 6.2 |
+| Needs | Node.js ≥ 22.12, bubblewrap, socat, ripgrep (Linux) | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 | Startup, measured here | 163 ms | 1.5 ms |
 
 **Claude Code's sandbox** confines the Bash tool and its children: writes to the working
@@ -6015,7 +6017,7 @@ read, not run ([methodology](methodology.md)).*
 | **ToolHive** | a container per server | its registry, or any image or package | JSON permission profiles (`read`, `write`, `network.outbound`) | host and port allow lists through an egress proxy (HTTP and HTTPS), on by default | not documented | Docker, Podman or Colima |
 | **Wassette** | WebAssembly (Wasmtime) | Wasm components, from OCI | a per-component policy; bundled policies need `--trust-bundled-policy` | per-component policy | not documented | Wassette |
 | **Sandlock** | Landlock, seccomp, supervisor | Python tools in its SDK; any command | code, flags or profiles | `host:port`, HTTP rules | | Linux 6.12 |
-| **Cantainer** | Landlock, seccomp | stdio servers built as cans (Node.js, Python, native binaries) | the can's manifest, approved on first run | host allow list per server | Sigstore, trust policy, required | Linux ≥ 6.2 |
+| **Cantainer** | Landlock, seccomp (Linux); Seatbelt (macOS) | stdio servers built as cans (Node.js, Python, native binaries) | the can's manifest, approved on first run | host allow list per server | Sigstore, trust policy, required | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 
 ## ToolHive
 
@@ -6078,7 +6080,7 @@ and text it returns can carry prompt injections to the agent. See
 - Wassette: [README](https://github.com/microsoft/wassette),
   [releases](https://github.com/microsoft/wassette/releases) (0.8.1)
 - Docker: [MCP Catalog and Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/)
-- Cantainer: [MCP servers in a can](../mcp/index.md), [recipes](https://github.com/cantainer/cans)
+- Cantainer: [MCP servers in a can](../mcp/index.md), [Can Hub](https://cantainer.github.io/cans/), [recipes](https://github.com/cantainer/cans)
 
 
 ---
@@ -6299,8 +6301,8 @@ URL: https://cantainer.github.io/cantainer/dev/faq/
     downgrade.
 
 **Can it run MCP servers?**
-:   Yes, any stdio MCP server, as a can or with a manifest. Sixteen servers have recipes
-    ([MCP servers in a can](mcp/index.md)).
+:   Yes, any stdio MCP server, as a can or with a manifest. [Can Hub](https://cantainer.github.io/cans/)
+    lists the public ones ([MCP servers in a can](mcp/index.md)).
 
 **Is it an alternative to npx or uvx?**
 :   For programs published as cans, `canx` replaces `npx some-server`: pinned, signed and

@@ -2384,7 +2384,7 @@ programs it declares, pinned to a digest and checked against a signature.</p>
 <tr>
 <td>Platforms</td>
 <td>anywhere Node.js or uv runs</td>
-<td>Linux ≥ 6.2</td>
+<td>Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental)</td>
 </tr>
 <tr>
 <td>Programs available</td>
@@ -2415,8 +2415,8 @@ you have, and connect anywhere.</p>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="gp">$ </span>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>--transport<span class="w"> </span>stdio<span class="w"> </span>memory<span class="w"> </span>--<span class="w"> </span>cant<span class="w"> </span>run<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/server-memory.can"</span>
 </code></pre></div>
 <p>The server can write its own data directory (<code>~/.local/share/mcp-memory</code>), read its own
-files, and nothing else of yours; it has no network. Once the official cans are public,
-<code>canx server-memory:2.2.1</code> pulls the signed can by name.</p>
+files, and nothing else of yours; it has no network. <code>canx server-memory</code> pulls the
+official signed can by name.</p>
 </div>
 </div>
 </div>
@@ -2445,7 +2445,7 @@ itself (<code>npx -y -p @cantainer/canx cant install</code>, <code>uvx --from ca
 <h2 id="differences-and-trade-offs">Differences and trade-offs<a class="headerlink" href="#differences-and-trade-offs" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Reach.</strong> npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
-  as a can: from the <a href="https://github.com/cantainer/cans">recipes</a> (16 MCP servers), or your own
+  as a can: the public cans on <a href="https://cantainer.github.io/cans/">Can Hub</a>, or your own
   Canfile; packaging a server takes a few lines (<a href="../../reference/canfile/">Canfile</a>). The
   official ones are public: <code>canx server-memory</code>.</li>
 <li><strong>What you trust.</strong> With npx, you trust the package, every dependency, their install scripts,

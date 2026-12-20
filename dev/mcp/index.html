@@ -2232,7 +2232,7 @@ dependency of a dependency is enough.</p>
 <tr>
 <td><strong>What runs</strong></td>
 <td>whatever npm resolves at that moment</td>
-<td>Node, 7 npm packages and Debian's libc, each pinned by hash; the same bytes wherever it's built</td>
+<td>Node, the server's npm packages and Debian's libc, each pinned by hash; the same bytes wherever it's built</td>
 </tr>
 <tr>
 <td><strong>Your files</strong></td>
@@ -2251,17 +2251,16 @@ dependency of a dependency is enough.</p>
 </tr>
 </tbody>
 </table>
-<p>Cantainer runs on Linux, so the MCP client must start the server on a Linux machine: a Linux
-desktop, a VM, a dev container, or a remote machine the client runs commands on.</p>
+<p>The server runs where the MCP client starts it: on Linux, or experimentally on a Mac with Apple
+silicon (<a href="../getting-started/macos/">Cantainer on a Mac</a>). A client on another system can start
+it on a Linux machine it runs commands on: a VM, a dev container or a remote host.</p>
 <h2 id="get-a-server-as-a-can">Get a server as a can<a class="headerlink" href="#get-a-server-as-a-can" title="Permanent link">&para;</a></h2>
 <p><strong>Find it on <a href="https://cantainer.github.io/cans/">Can Hub</a>.</strong> The catalog of public cans: search and filter MCP servers by
 what they may access (files, network hosts, credentials), and see each one's versions, signer
 and the commands to approve and run it.</p>
-<p><strong>Build it from a recipe.</strong> <a href="https://github.com/cantainer/cans">cantainer/cans</a> has recipes
-(Canfiles) for sixteen servers: memory, filesystem, sequential-thinking, fetch, time, GitHub,
-Grafana, Terraform, Kubernetes, Context7, Brave Search, Exa, Firecrawl, Notion, Supabase and
-<code>mcp-remote</code>. A recipe pins every source by hash, so the build gives the same can, to the digest,
-as the official one:</p>
+<p><strong>Build it from a recipe.</strong> Every can on Can Hub has its recipe (a Canfile) in
+<a href="https://github.com/cantainer/cans">cantainer/cans</a>. A recipe pins every source by hash, so the
+build gives the same can, to the digest, as the official one:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/cantainer/cans<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>cans
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>cant<span class="w"> </span>build<span class="w"> </span>--explain<span class="w"> </span>recipes/server-memory/Canfile<span class="w">   </span><span class="c1"># its sources and its full label</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>cant<span class="w"> </span>build<span class="w"> </span>recipes/server-memory/Canfile<span class="w">             </span><span class="c1"># writes server-memory.can</span>
@@ -2277,7 +2276,7 @@ manifest; Node and Python servers need a Canfile, which pins their runtime and p
 <code>canx</code>) followed by the can.</p>
 <p><strong>Claude Code:</strong></p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>--transport<span class="w"> </span>stdio<span class="w"> </span>memory<span class="w"> </span>--<span class="w"> </span>cant<span class="w"> </span>run<span class="w"> </span>/home/you/cans/server-memory.can
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>--transport<span class="w"> </span>stdio<span class="w"> </span>memory<span class="w"> </span>--<span class="w"> </span>canx<span class="w"> </span>server-memory:2.2.1<span class="w">   </span><span class="c1"># a pulled, approved can</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>--transport<span class="w"> </span>stdio<span class="w"> </span>memory<span class="w"> </span>--<span class="w"> </span>canx<span class="w"> </span>server-memory:2.2.3<span class="w">   </span><span class="c1"># a pulled, approved can</span>
 </code></pre></div>
 <p>Everything after <code>--</code> is the command Claude Code runs
 (<a href="https://code.claude.com/docs/en/mcp">Claude Code's MCP documentation</a>).</p>
@@ -2286,30 +2285,33 @@ manifest; Node and Python servers need a Canfile, which pins their runtime and p
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">"memory"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"canx"</span><span class="p">,</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"server-memory:2.2.1"</span><span class="p">]</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"server-memory:2.2.3"</span><span class="p">]</span>
 <a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span><span class="p">}</span>
 <a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span><span class="p">}</span>
 <a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="p">}</span>
 </code></pre></div>
-<p><strong>VS Code:</strong> add a server with <strong>Command (stdio)</strong> and enter <code>canx server-memory:2.2.1</code> as its
+<p><strong>VS Code:</strong> add a server with <strong>Command (stdio)</strong> and enter <code>canx server-memory:2.2.3</code> as its
 launch command (<a href="https://code.visualstudio.com/docs/agent-customization/mcp-servers">VS Code's MCP documentation</a>).</p>
-<p>The Claude Code setup is tested; the others follow each client's own documentation. Any client
+<p>The Claude Code setup is tested; the others follow each client's own documentation. Each can's
+page on <a href="https://cantainer.github.io/cans/">Can Hub</a> has its own configuration for each client, with its version and the
+variables it receives. Any client
 that runs a stdio server by command works the same way, because the can is just a command.</p>
 <div class="admonition tip">
 <p class="admonition-title">Approve before the client starts it</p>
 <p>The first run of a registry can asks you to approve its label on the terminal. An MCP
 client starts servers without a terminal, so the run would be refused. Run
-<code>cant approve server-memory:2.2.1</code> once in a terminal, then add the server to the client.
+<code>cant approve server-memory:2.2.3</code> once in a terminal, then add the server to the client.
 Local <code>./x.can</code> cans need no approval (and have no signature).</p>
 </div>
 <h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
 <p>A server receives only the environment variables its manifest passes (<code>[env] pass</code>), and
 <code>cant inspect</code> marks each one with <code>!</code>. Pass a token the way the client passes environment
 variables:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>--transport<span class="w"> </span>stdio<span class="w"> </span>github<span class="w"> </span>-e<span class="w"> </span><span class="nv">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="o">=</span>...<span class="w"> </span>--<span class="w"> </span>canx<span class="w"> </span>github-mcp-server:2.3.0
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>--transport<span class="w"> </span>stdio<span class="w"> </span>github<span class="w"> </span>-e<span class="w"> </span><span class="nv">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="o">=</span>...<span class="w"> </span>--<span class="w"> </span>canx<span class="w"> </span>github-mcp-server
 </code></pre></div>
 <p>A token is only as safe as the hosts the server can reach. That's why servers with network
 access name their hosts:</p>
+<!-- checked against the catalog by scripts/docs/check-claims.py -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">[capabilities]</span><span class="w">          </span><span class="c1"># github-mcp-server's label: no files, and only these hosts</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">network</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">allow</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"api.github.com"</span><span class="p">,</span><span class="w"> </span><span class="s2">"uploads.github.com"</span><span class="p">,</span><span class="w"> </span><span class="s2">"raw.githubusercontent.com"</span><span class="p">,</span><span class="w"> </span><span class="s2">"*.ghe.com"</span><span class="p">],</span><span class="w"> </span><span class="n">allow_env</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"GITHUB_HOST"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
