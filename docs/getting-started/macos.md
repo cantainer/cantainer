@@ -64,7 +64,8 @@ project directory (below), it works the same on a Mac.
 
 ## MCP servers
 
-The public cans in `ghcr.io/cantainer` ([Can Hub](https://cantainer.github.io/cans/) lists them) have a build for macOS,
+The public cans in `ghcr.io/cantainer` (Can Hub lists the
+[MCP servers built for macOS](https://cantainer.github.io/cans/macos-mcp-servers/)) have a build for macOS,
 signed in the same CI as the Linux ones, with their scan reports for macOS:
 
 ```console

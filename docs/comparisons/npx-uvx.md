@@ -100,7 +100,7 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 ## Differences and trade-offs
 
 - **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
-  as a can: the public cans on [Can Hub](https://cantainer.github.io/cans/), or your own
+  as a can: the public cans on Can Hub ([a sandboxed alternative to npx and uvx](https://cantainer.github.io/cans/npx-uvx-alternative/)), or your own
   Canfile; packaging a server takes a few lines ([Canfile](../reference/canfile.md)). The
   official ones are public: `canx server-memory`.
 - **What you trust.** With npx, you trust the package, every dependency, their install scripts,

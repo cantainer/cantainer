@@ -110,6 +110,9 @@ Not run for these pages (it needs Docker Desktop).
 | Catalog | Docker's, including third-party servers | [Can Hub](https://cantainer.github.io/cans/): public, signed cans built from [recipes](https://github.com/cantainer/cans) |
 | Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2, or macOS 14+ on Apple silicon (experimental) |
 
+Can Hub's [Docker MCP Toolkit alternative](https://cantainer.github.io/cans/docker-mcp-toolkit-alternative/) page lists the MCP
+servers you can run this way, with what each may access.
+
 ## Where they overlap
 
 Both distribute through OCI registries, both use seccomp, and both can keep a program away from

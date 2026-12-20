@@ -100,7 +100,10 @@ what each may access, its versions and signer, and the commands to approve and r
 recipes are in [cantainer/cans](https://github.com/cantainer/cans), the published cans are public
 (`canx server-memory`), and `cant build` makes the identical can from a recipe.
 [MCP servers in a can](https://cantainer.github.io/cantainer/latest/mcp/) shows how to use them with Claude Code and other
-clients.
+clients. Can Hub's guides: [sandbox MCP servers without Docker](https://cantainer.github.io/cans/mcp-without-docker/),
+[a Docker MCP Toolkit alternative](https://cantainer.github.io/cans/docker-mcp-toolkit-alternative/),
+[Claude Code MCP security](https://cantainer.github.io/cans/claude-code-mcp-security/),
+[offline MCP servers](https://cantainer.github.io/cans/offline-mcp-servers/) and [MCP servers on macOS](https://cantainer.github.io/cans/macos-mcp-servers/).
 
 ## Documentation
 

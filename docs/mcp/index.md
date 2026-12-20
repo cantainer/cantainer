@@ -27,7 +27,9 @@ it on a Linux machine it runs commands on: a VM, a dev container or a remote hos
 
 **Find it on [Can Hub](https://cantainer.github.io/cans/).** The catalog of public cans: search and filter MCP servers by
 what they may access (files, network hosts, credentials), and see each one's versions, signer
-and the commands to approve and run it.
+and the commands to approve and run it. [Sandboxed MCP servers](https://cantainer.github.io/cans/sandboxed-mcp-servers/) compares
+what each may access; [Claude Code MCP security](https://cantainer.github.io/cans/claude-code-mcp-security/) covers scopes and
+shared `.mcp.json` files.
 
 **Build it from a recipe.** Every can on Can Hub has its recipe (a Canfile) in
 [cantainer/cans](https://github.com/cantainer/cans). A recipe pins every source by hash, so the
