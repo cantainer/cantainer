@@ -4858,7 +4858,7 @@ programs it declares, pinned to a digest and checked against a signature.
 | Signatures | npm provenance and registry signatures, checked with `npm audit signatures`; PyPI attestations | Sigstore bundle verified on every pull, against a trust policy; no skip flag |
 | Permissions shown to the user | none | the can's rights, approved on first run; changes asked again |
 | Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
-| Programs available | every package on npm and PyPI | programs built as cans (16 official MCP cans) |
+| Programs available | every package on npm and PyPI | programs built as cans ([Can Hub](https://cantainer.github.io/cans/) lists the public ones) |
 
 uvx's isolation is of **dependencies**: "Tools are installed into temporary, isolated
 environments" ([uv docs](https://docs.astral.sh/uv/guides/tools/)), so the tool doesn't see
