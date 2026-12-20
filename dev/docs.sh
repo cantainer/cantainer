@@ -5,8 +5,9 @@
 #   dev/docs.sh serve    # generate the reference, preview at http://127.0.0.1:8000
 #   dev/docs.sh build    # generate the reference, strict build into site/ (any warning fails)
 #   dev/docs.sh check    # build, then check the manifest examples, the pages' description
-#                        # lengths and old paths; warn about comparison pages not reviewed
-#                        # for 180 days
+#                        # lengths, old paths, and what the pages say about cans against Can
+#                        # Hub's catalog (scripts/docs/check-claims.py); warn about comparison
+#                        # pages not reviewed for 180 days
 #   dev/docs.sh tutorial # run the getting-started tutorials' commands and Cantainer's side of
 #                        # the comparison examples (Linux with Landlock)
 #
@@ -101,6 +102,7 @@ case "${1:-}" in
     NO_COLOR=1 "$venv/bin/zensical" build --clean --strict
     "$venv/bin/python" scripts/docs/check-examples.py "$cant" docs
     "$venv/bin/python" scripts/docs/check-descriptions.py site
+    "$venv/bin/python" scripts/docs/check-claims.py
     old_paths
     reviewed
     ;;
