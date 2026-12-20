@@ -38,6 +38,10 @@ Documentation of Cantainer dev. The full text of every page: https://cantainer.g
 
 - [MCP servers](https://cantainer.github.io/cantainer/dev/mcp/): Sandbox MCP servers without Docker: run each server as a can with only the files, hosts and secrets it declares. Setup for Claude Code and other clients.
 
+## Can Hub
+
+- [Can Hub](https://cantainer.github.io/cans/): The catalog of public cans: MCP servers and tools, each with its permissions, versions, signature and how to run it
+
 ## AI agents
 
 - [AI agents](https://cantainer.github.io/cantainer/dev/agents/): Restrict AI agents' tools: run them as cants with agent-sh, so git and cargo work in the project but ~/.ssh, credentials and the network stay closed.
