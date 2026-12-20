@@ -1877,6 +1877,18 @@ tested against a private catalog.
     `policy.toml` rule users add.
   - A reusable workflow, or `cant catalog build`, so a publisher can generate the same index.
   - Tested end to end with a second catalog in a test repository; the maintainer chooses where.
+  - **Listing on Can Hub** (maintainer, 2026-12-20: curated by pull request for now, and it must
+    be easy and well documented). A publisher opens a PR to `cantainer/cans` adding its catalog
+    to a sources file (URL, namespace, signer identity); CI checks it (the catalog parses, its
+    cans pull with that signer, no name close to an official one) and shows what would be
+    listed; the maintainer merges. The hub lists those cans in a **Community** section, apart
+    from the official ones: collected and verified like ours (pulled, checked against the
+    publisher's own signer, never the catalog's word), each page showing the real signer, the
+    full reference and the `policy.toml` rule to trust it. Community badges say "community",
+    never anything that reads as Cantainer's endorsement. Short names stay official. Done
+    means: a step-by-step publisher guide (build, push, sign in CI with `setup-cant`, generate
+    the catalog, open the PR), a template repository or reusable workflow that does it in one
+    file, and an end-to-end test with a real second catalog.
 - [ ] 14.7 **Submissions to external directories** chosen in 14.1. Each needs the maintainer's
   OK before any external PR or listing.
 - [ ] 14.8 **Release and migration.** Nothing breaks: `canx NAME` and full references work as
