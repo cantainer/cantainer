@@ -79,6 +79,13 @@ def front_matter(text):
     return desc, body.lstrip("\n")
 
 
+# Descriptions of the nav's links out of the site, for llms.txt.
+EXTERNAL = {
+    "https://cantainer.github.io/cans/": "The catalog of public cans: MCP servers and "
+    "tools, each with its permissions, versions, signature and how to run it",
+}
+
+
 def page_url(base, target):
     stem = target[:-3]
     if stem == "index":
@@ -98,6 +105,10 @@ def main():
 
     pages = []
     for section, title, target in nav:
+        if re.match(r"^https?://", target):
+            # A link out of the site in the nav (Can Hub): listed in llms.txt, not a page here.
+            pages.append((section, title, target, EXTERNAL.get(target, ""), None))
+            continue
         path = docs / target
         desc, body = front_matter(path.read_text(encoding="utf-8"))
         if title is None:
@@ -113,12 +124,13 @@ def main():
              f"Documentation of Cantainer {version}. The full text of every page: "
              f"{base}llms-full.txt", ""]
     current = None
-    for section, title, target, desc, _ in pages:
+    for section, title, target, desc, body in pages:
         heading = section or title
         if heading != current:
             short += ["", f"## {heading}", ""]
             current = heading
-        short.append(f"- [{title}]({page_url(base, target)})" + (f": {desc}" if desc else ""))
+        url = target if body is None else page_url(base, target)
+        short.append(f"- [{title}]({url})" + (f": {desc}" if desc else ""))
     short += ["", "## Optional", "",
               f"- [Command-line reference]({base}reference/cli/): every `cant` and `canx` "
               "command and option, generated from the binary's help",
@@ -127,6 +139,8 @@ def main():
     full = [f"# {top.get('site_name', 'Cantainer')} {version}: full documentation", "",
             f"> {top.get('site_description', '')}", ""]
     for _, title, target, _, body in pages:
+        if body is None:
+            continue
         full += ["", "---", "", f"Page: {title}", f"URL: {page_url(base, target)}", "", body]
     for p in cli:
         _, body = front_matter(p.read_text(encoding="utf-8"))

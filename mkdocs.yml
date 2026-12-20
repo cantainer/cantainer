@@ -127,6 +127,7 @@ nav:
       - Checking a label: guides/lint-a-label.md
       - CI and containers: guides/ci-and-containers.md
   - MCP servers: mcp/index.md
+  - Can Hub: https://cantainer.github.io/cans/
   - AI agents: agents/index.md
   - canx, npm and PyPI: canx.md
   - Reference:

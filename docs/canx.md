@@ -23,7 +23,8 @@ can, checks its signature against your [trust policy](guides/using-cans.md#trust
 you to [approve](guides/using-cans.md#approval) its label; later runs use the pinned digest and
 need no network.
 
-The official cans at `ghcr.io/cantainer` are public: no account or token is needed. Their
+The official cans at `ghcr.io/cantainer` are public: no account or token is needed.
+[Can Hub](https://cantainer.github.io/cans/) lists them with their permissions and versions; their
 recipes are in [cantainer/cans](https://github.com/cantainer/cans); a can of your own runs the
 same way from any registry, `canx ghcr.io/you/server-memory:2.2.1`.
 

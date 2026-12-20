@@ -24,6 +24,10 @@ desktop, a VM, a dev container, or a remote machine the client runs commands on.
 
 ## Get a server as a can
 
+**Find it on [Can Hub](https://cantainer.github.io/cans/).** The catalog of public cans: search and filter MCP servers by
+what they may access (files, network hosts, credentials), and see each one's versions, signer
+and the commands to approve and run it.
+
 **Build it from a recipe.** [cantainer/cans](https://github.com/cantainer/cans) has recipes
 (Canfiles) for sixteen servers: memory, filesystem, sequential-thinking, fetch, time, GitHub,
 Grafana, Terraform, Kubernetes, Context7, Brave Search, Exa, Firecrawl, Notion, Supabase and

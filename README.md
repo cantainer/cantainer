@@ -95,9 +95,10 @@ Details: [Install](https://cantainer.github.io/cantainer/latest/getting-started/
 Most MCP servers start as `npx -y some-server`: whatever npm resolves that day, running with
 all your rights. As a can, a server gets only the files, hosts and variables its label declares,
 and the kernel holds it to that: GitHub's server reaches only `api.github.com` and a few related
-hosts, so your token can't go anywhere else. Recipes for sixteen servers are in
-[cantainer/cans](https://github.com/cantainer/cans); the published cans are public (`canx server-memory`),
-and `cant build` makes the identical can from a recipe.
+hosts, so your token can't go anywhere else. **[Can Hub](https://cantainer.github.io/cans/)** lists the public cans, with
+what each may access, its versions and signer, and the commands to approve and run it; their
+recipes are in [cantainer/cans](https://github.com/cantainer/cans), the published cans are public
+(`canx server-memory`), and `cant build` makes the identical can from a recipe.
 [MCP servers in a can](https://cantainer.github.io/cantainer/latest/mcp/) shows how to use them with Claude Code and other
 clients.
 
@@ -112,6 +113,7 @@ The [documentation](https://cantainer.github.io/cantainer/latest/) covers everyt
   [using cans](https://cantainer.github.io/cantainer/latest/guides/using-cans/), [AI agents](https://cantainer.github.io/cantainer/latest/agents/)
 - Reference: [the manifest](https://cantainer.github.io/cantainer/latest/reference/manifest/), [the Canfile](https://cantainer.github.io/cantainer/latest/reference/canfile/),
   [the can format](spec/can-format.md)
+- [Can Hub](https://cantainer.github.io/cans/), the catalog of public cans
 - [Security](https://cantainer.github.io/cantainer/latest/security/): the threat model and known limitations
 - [Comparisons](https://cantainer.github.io/cantainer/latest/comparisons/) with npx and uvx, Docker and Docker MCP
   Toolkit, Podman, Sandlock, landrun, bubblewrap, Nix, Flatpak and others

@@ -64,8 +64,8 @@ project directory (below), it works the same on a Mac.
 
 ## MCP servers
 
-The public cans in `ghcr.io/cantainer` have a build for macOS, signed in the same CI as the
-Linux ones, with their scan reports for macOS:
+The public cans in `ghcr.io/cantainer` ([Can Hub](https://cantainer.github.io/cans/) lists them) have a build for macOS,
+signed in the same CI as the Linux ones, with their scan reports for macOS:
 
 ```console
 $ cant approve ghcr.io/cantainer/server-memory      # shows what it may do, and asks

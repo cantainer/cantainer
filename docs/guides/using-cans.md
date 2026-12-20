@@ -395,4 +395,5 @@ every host and where it came from, and a refusal says how to allow the host.
 [cantainer/cans](https://github.com/cantainer/cans) builds MCP servers from Canfiles, tests them
 on amd64 and arm64, and publishes them to `ghcr.io/cantainer/<name>`, signed by its build
 workflow ([MCP servers in a can](../mcp/index.md)). The packages are public; the recipes are
-too, and `cant build` makes the identical can from one.
+too, and `cant build` makes the identical can from one. [Can Hub](https://cantainer.github.io/cans/) lists them, each with
+its permissions, versions and platforms, its signer, and the commands to approve and run it.
