@@ -211,7 +211,7 @@ a commit per logical change and a push to main.
 | B1 | cans | `ci/hub.py` (facts + recipes → `index.json` and pages), fixtures and golden page, `hub/` (Zensical, theme, About, `hub.js`) | done, cans#37 |
 | B2 | cans | `ci/hub_csp.py` (CSP with inline-script hashes), `ci/hub_check.py` (links, descriptions, canonical, CSP, no handlers or `javascript:`) | done, cans#37; browser check open |
 | B3 | cans | `hub.yml`: self-tests, build from fixtures, CSP, checks, artifact; `build.yml` ignores the hub's own `ci/` files | done, cans#37 |
-| B4 | cans | `collect` (both architectures: pull, `inspect --json`, `scan --list --json`), the signed `index.json`, the Pages deploy from `build.yml` on main | after A4; Pages to be turned on |
+| B4 | cans | `collect` (linux/amd64, linux/arm64 and macos-15: pull, `inspect --json`, whose `reports` replace `scan --list --json`), the signed `index.json` (keyless, `hub.yml@refs/heads/main`), the Pages deploy from `hub.yml`, called by `build.yml` on main, weekly and by hand | in review, cans#44; Pages on since 2026-12-20 (maintainer's OK) |
 | B5 | both | IndexNow, links from the docs and README, Search Console | after B4 |
 
 Differences from the first sketch, decided while building: tests are `--self-test` in each
