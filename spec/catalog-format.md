@@ -153,6 +153,7 @@ with digests only.
 | `platforms[].platform` | yes | `os/architecture` (`linux/amd64`, `darwin/arm64`) |
 | `platforms[].manifest` | yes | that platform's image manifest digest |
 | `platforms[].built` | no | the SBOM's timestamp |
+| `platforms[].size` | no | bytes a pull of that platform downloads: its manifest's config and layers (added 2026-12-20; a minor addition) |
 | `platforms[].reports` | no | the newest signed report per scanner: `label`, `tool`, `started`, `results`, `levels` (SARIF level → count), `severities` (security severity → count) |
 
 Digests are `sha256:` followed by 64 lowercase hexadecimal digits. Only `latest` needs
