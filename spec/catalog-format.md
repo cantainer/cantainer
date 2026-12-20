@@ -149,6 +149,7 @@ with digests only.
 |---|---|---|
 | `version` | yes | the version tag |
 | `index` | yes | digest of the can's image index (what `NAME:version` resolves to when the catalog was generated) |
+| `released` | no | when the version was released, RFC 3339: for Cantainer's catalog, the commit that first set it in its recipe; a rebuild is no release (added 2026-12-20; a minor addition) |
 | `platforms` | yes | one entry per platform in the index |
 | `platforms[].platform` | yes | `os/architecture` (`linux/amd64`, `darwin/arm64`) |
 | `platforms[].manifest` | yes | that platform's image manifest digest |
