@@ -1867,7 +1867,8 @@ tested against a private catalog.
     Zensical; which MCP clients get snippets; whether the page lists macOS availability once
     Phase 12 ships darwin cans.
 - [ ] 14.4c **Can Hub, permissions first** (maintainer's brief, 2026-12-20: UX, trust, adoption and
-  discoverability). Plan: [CAN-HUB-UX.md](CAN-HUB-UX.md), awaiting approval; cantainer/cans#50. Permissions become
+  discoverability). Plan: [CAN-HUB-UX.md](CAN-HUB-UX.md), approved 2026-12-20, not started (implementation waits
+  for the maintainer's go); cantainer/cans#50. Permissions become
   the way to find and choose a can (summaries, filters, diffs between versions); correct dates
   and commands; client tabs checked against each client's docs; the homepage, search engines
   and badges (absorbs B5); the contribute page (with 14.5 and 14.6); a supply-chain tab.

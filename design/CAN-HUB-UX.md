@@ -1,6 +1,7 @@
 # Step 14.4c: Can Hub, permissions first (UX, trust, adoption, discoverability)
 
-Status: proposed 2026-12-20, awaiting the maintainer's approval. Issue: cantainer/cans#50
+Status: approved by the maintainer 2026-12-20, with its decisions (C1-C4 in 0.0.50, the six
+featured cans); not started: implementation waits for the maintainer's go. Issue: cantainer/cans#50
 (M1-M7: cans#51-#57; C1-C4: cantainer#159-#162), under Phase 14 (#16). Brief: the maintainer's
 "Phase — Can Hub UX, Trust, Adoption and Discoverability" (2026-12-20), reviewed in the
 session that wrote this plan; what's adopted, changed and left out is below. Phase plan:
@@ -164,7 +165,7 @@ M1 → M2 → M3 → M4 → M5 → M6 → M7. M1's `cantainer` changes (C1-C4) r
 "unknown" until a release brings them. Each milestone is a few days of work; M2 and M3 are the
 largest.
 
-## Decisions for the maintainer (at approval)
+## Decisions (approved 2026-12-20)
 
 1. This plan as a whole, with the changes and exclusions above.
 2. C1-C4 in `cantainer`, released together as 0.0.50 when M1-M2 need them.
