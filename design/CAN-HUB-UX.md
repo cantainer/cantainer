@@ -143,6 +143,62 @@ can was built before them.
 - Maintainer: Search Console and Bing; the cans repository's homepage field; an org profile
   README.
 
+**M5 in detail** (planned 2026-12-20; checked: `cantainer.github.io` has no root `robots.txt`,
+since only an org site repository could serve one and none exists; the hub's sitemap has no
+`lastmod`; pages are titled by can name, "server-memory - Can Hub").
+
+- **M5a, search-engine plumbing** (no dependency):
+  - Titles built from the upstream name until C1 brings display names, e.g. "server-memory: the
+    MCP memory server (@modelcontextprotocol/server-memory), sandboxed | Can Hub". At most 60
+    characters before " | Can Hub"; descriptions at most 160 characters (already checked).
+  - JSON-LD in each can page: `SoftwareApplication` (name, description, version,
+    operatingSystem, license, downloadUrl as the `ghcr.io` reference, publisher), and
+    `BreadcrumbList`. It's `application/ld+json`, never executed; `hub_csp.py` and
+    `hub_check.py` learn to tell it from scripts, and a test validates its JSON.
+  - Open Graph and Twitter cards with one preview image: a PNG made once from an HTML card by
+    headless Chrome and committed, so no image library.
+  - IndexNow: a key file under `/cans/` (a key covers only its own directory, so the docs' key
+    under `/cantainer/` can't be used), and after each deploy the URLs whose `lastmod` changed,
+    found by comparing the old live sitemap with the new one. Adapted from
+    `scripts/docs/indexnow.py`, never failing the deploy.
+  - Verification meta tags for Google and Bing in `hub/mkdocs.yml`, as the docs have, with the
+    values from the maintainer.
+  - `llms-full.txt`: every can's label, run command and reference in one file, beside the
+    existing `llms.txt`.
+- **M5b, homepage:** a headline and two sentences; three actions (install, browse MCP servers,
+  publish a can); counts from the catalog (cans, MCP servers, platforms, signed, no network);
+  a first run with a can that needs no credentials. The run uses `cant`'s exact approval text,
+  checked by a test against `cant`'s own messages. Featured cans from `hub/featured.toml`.
+  Collections only where the content differs: no network, no credentials, local AI models,
+  security tools, recently released.
+- **M5c, badges:**
+  - `/cans/NAME/badge.svg` (cantainer · VERSION · signed) and `/cans/NAME/badge-network.svg`
+    (no network / named hosts / any host);
+  - a generic "available on Can Hub" badge;
+  - `/cans/NAME/shields.json` for shields.io's endpoint badge.
+  - Text widths come from a small per-character table, so no font library. Each can page gets
+    Markdown and HTML snippets in a fold-out.
+- **M5d, feeds and machine-readable data:**
+  - per-can JSON at `/cans/NAME/index.json` (the catalog entry);
+  - a JSON Schema for the catalog format, in `cantainer` `spec/`, which the hub validates in CI;
+  - an Atom feed of releases.
+  - The feed and the sitemap's `lastmod` need M1's release dates.
+- **M5e, links in** (a `cantainer` PR): "Can Hub" in the docs nav; the README, `docs/mcp/`,
+  `docs/canx.md`, and the MCP and npx comparisons link to the hub and to can pages; the docs'
+  `llms.txt` names the hub.
+- **M5f, the maintainer:**
+  - Google Search Console and Bing Webmaster: a URL-prefix property for
+    `https://cantainer.github.io/cans/`, verified by the meta tag (M5a), and the sitemap
+    submitted;
+  - the cans repository's homepage field;
+  - an org profile README (a `cantainer/.github` repository).
+  - Not recommended: an org site repository only to serve a root `robots.txt` (both search
+    engines take the sitemap without it).
+- **Measured:** Lighthouse SEO and Search Console coverage a few weeks after launch, reported
+  in the issue.
+- **Order:** M5a, M5c and M5e can go first; M5b and M5d after M1's dates. One cans PR each, plus
+  one `cantainer` PR for M5d's schema and M5e.
+
 **M6 (cans#56). Contributing and community** (with 14.5 and 14.6).
 - A "Publish a can" page: what makes a good can, recipes, declaring permissions, testing, the
   PR, builds, signing and scans, updates, requesting a can; issue templates.
