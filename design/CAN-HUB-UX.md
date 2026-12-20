@@ -150,7 +150,8 @@ cans PR each.
 - **Name** (maintainer, 2026-12-20): "Cantainer Hub" is the site's name for search engines and
   link previews (titles end "| Cantainer Hub", `og:site_name`, JSON-LD `alternateName`), because
   "CAN hub" is also a CAN-bus hardware term; the header and pages say Can Hub.
-- **P0** in cans#58, **P1** in cans#59.
+- **P0** (cans#58), **P1** (cans#59, #60) merged and live 2026-12-20; Search Console and Bing
+  verified by the maintainer, both sitemaps submitted. **P2** in cans#61.
 - **P1.** Titles from upstream names; JSON-LD (`SoftwareApplication`, `BreadcrumbList`); Open
   Graph with one preview image made once with Chrome; Google/Bing verification tags; a sitemap
   with `lastmod` written by `hub.py`; `llms-full.txt`.
