@@ -1,6 +1,7 @@
 # Step 14.4c: Can Hub, permissions first (UX, trust, adoption, discoverability)
 
-Status: proposed 2026-12-20, awaiting the maintainer's approval. Brief: the maintainer's
+Status: proposed 2026-12-20, awaiting the maintainer's approval. Issue: cantainer/cans#50
+(M1-M7: cans#51-#57; C1-C4: cantainer#159-#162), under Phase 14 (#16). Brief: the maintainer's
 "Phase — Can Hub UX, Trust, Adoption and Discoverability" (2026-12-20), reviewed in the
 session that wrote this plan; what's adopted, changed and left out is below. Phase plan:
 [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md), Phase 14. Builds on 14.4 B1-B4b
@@ -76,13 +77,13 @@ stars or any score; analytics.
 
 ## Changes needed in `cantainer` (released as 0.0.50, with the maintainer's OK)
 
-- **C1. A display name**: `[about] title` ("GitHub MCP Server"), checked, never in the label.
-- **C2. Required and optional variables**: a way for the Canfile to say a passed variable is
+- **C1 (#159). A display name**: `[about] title` ("GitHub MCP Server"), checked, never in the label.
+- **C2 (#160). Required and optional variables**: a way for the Canfile to say a passed variable is
   optional or required (and what it's for), carried to `cant inspect --json` and the catalog.
   Design at M1; until then pages say "receives".
-- **C3. Signature evidence**: `cant inspect --json` adds what the Sigstore certificate says
+- **C3 (#161). Signature evidence**: `cant inspect --json` adds what the Sigstore certificate says
   beyond the signer (the workflow ref, the commit, the build run), for the supply-chain tab.
-- **C4. Argument kinds**, if `inspect --json` doesn't already give them: which arguments are
+- **C4 (#162). Argument kinds**, if `inspect --json` doesn't already give them: which arguments are
   file or directory grants (the powerbox), for "paths you name" in the permission component.
 
 Each is a small format or JSON addition with tests and docs. The hub shows "unknown" where a
@@ -90,7 +91,7 @@ can was built before them.
 
 ## Milestones (each a cans PR, unless marked)
 
-**M1. Correctness and metadata.**
+**M1 (cans#51). Correctness and metadata.**
 - Dates: "Released" from the git commit that last changed `version`; "Recipe changed",
   "Scanned" and "Site generated" kept apart; the sitemap's `lastmod` from them, never the build.
 - Run box and Overview: approve first, then run; one pinning mode per page.
@@ -99,7 +100,7 @@ can was built before them.
 - `cantainer`: C1-C4 designed and built (one PR each, docs and tests), then a release when the
   maintainer says.
 
-**M2. Permissions as the way to choose.**
+**M2 (cans#52). Permissions as the way to choose.**
 - A permission summary (rows: files read, files written, network, credentials, programs),
   each with text, an icon and a color (none, scoped, sensitive, broad, unknown; never color
   alone), and a fold-out with the exact paths, hosts, ports, variables and programs.
@@ -111,14 +112,14 @@ can was built before them.
 - Search over permissions, hosts, upstream names and aliases (`k8s`, `local llm`), with
   aliases kept in one data file.
 
-**M3. Versions and permission diffs.**
+**M3 (cans#53). Versions and permission diffs.**
 - Collect pulls every published version (not only the latest) and keeps its label; versions
   pulled once are cached by digest between runs.
 - Per version: "permissions unchanged / expanded / reduced / changed / unknown", and a diff
   page between any two versions (added, removed, unchanged, by kind). Broader or narrower only
   where it's certain; otherwise the change itself, unclassified.
 
-**M4. Running it.**
+**M4 (cans#54). Running it.**
 - Order: install Cantainer, review, approve, set credentials, run or add to a client.
 - Version selector (latest, exact, digest) rewriting every command on the page.
 - Client tabs: Claude Code, Claude Desktop, Cursor, VS Code, Codex CLI, generic MCP JSON,
@@ -127,7 +128,7 @@ can was built before them.
 - Credentials through each client's own environment settings; never in shell history or
   committed files; the site never asks for one.
 
-**M5. Homepage and discoverability (B5).**
+**M5 (cans#55). Homepage and discoverability (B5).**
 - Headline and short introduction, three actions (install, browse MCP servers, publish a can),
   counts from the catalog, a real first run (a can with no credentials) with `cant`'s actual
   approval text, featured cans from a small data file, collections from metadata.
@@ -141,12 +142,12 @@ can was built before them.
 - Maintainer: Search Console and Bing; the cans repository's homepage field; an org profile
   README.
 
-**M6. Contributing and community** (with 14.5 and 14.6).
+**M6 (cans#56). Contributing and community** (with 14.5 and 14.6).
 - A "Publish a can" page: what makes a good can, recipes, declaring permissions, testing, the
   PR, builds, signing and scans, updates, requesting a can; issue templates.
 - 14.6: the Community section (curated by PR, maintainer 2026-12-20) and community badges.
 
-**M7. Supply chain** (after C3).
+**M7 (cans#57). Supply chain** (after C3).
 - Per can: upstream, its release and source artifact (resolved URLs), recipe and commit, build
   workflow and run, references and digests, signer and log entry, SBOM summary and how to
   fetch it, attestations, scans with dates and states (none, outdated, failed, unavailable).
