@@ -1866,6 +1866,13 @@ tested against a private catalog.
     plain generated HTML (no Python dependency, full control of the CSP), recommendation
     Zensical; which MCP clients get snippets; whether the page lists macOS availability once
     Phase 12 ships darwin cans.
+- [ ] 14.4c **Can Hub, permissions first** (maintainer's brief, 2026-12-20: UX, trust, adoption and
+  discoverability). Plan: [CAN-HUB-UX.md](CAN-HUB-UX.md), awaiting approval. Permissions become
+  the way to find and choose a can (summaries, filters, diffs between versions); correct dates
+  and commands; client tabs checked against each client's docs; the homepage, search engines
+  and badges (absorbs B5); the contribute page (with 14.5 and 14.6); a supply-chain tab.
+  Milestones M1-M7, one cans PR each. Needs `cantainer` changes C1-C4 (display name, required
+  and optional variables, signature evidence, argument kinds), released as 0.0.50.
 - [ ] 14.5 **Contributing a can.** In `cantainer/cans`:
   - a PR template, `CONTRIBUTING.md` with acceptance criteria, and example Canfiles;
   - a PR workflow that validates the recipe: the Canfile schema, reserved names and lookalikes,

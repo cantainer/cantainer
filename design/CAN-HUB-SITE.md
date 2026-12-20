@@ -213,7 +213,7 @@ a commit per logical change and a push to main.
 | B3 | cans | `hub.yml`: self-tests, build from fixtures, CSP, checks, artifact; `build.yml` ignores the hub's own `ci/` files | done, cans#37 |
 | B4 | cans | `collect` (linux/amd64, linux/arm64 and macos-15: pull, `inspect --json`, whose `reports` replace `scan --list --json`), the signed `index.json` (keyless, `hub.yml@refs/heads/main`), the Pages deploy from `hub.yml`, called by `build.yml` on main, weekly and by hand | done 2026-12-20, cans#44 (Pages on, maintainer's OK); cans#49: a pull refused for a can being signed is retried |
 | B4b | cans | Navigation like Docker Hub's (maintainer, 2026-12-20: "UX-wise, not design-wise"): filters on the left with counts, result count, sort; can pages with a header, Overview and Tags tabs (own pages) and a Run this can box; a Tags page with every version's platforms, digests and download sizes (`hub_collect.py` reads them from the registry); a can icon per entry; platform tags | done 2026-12-20, cans#45 (escaping, icon), cans#46 (`[about]` in every recipe), cans#47; live |
-| B5 | both | IndexNow, links from the docs and README, Search Console | after B4 |
+| B5 | both | IndexNow, links from the docs and README, Search Console | absorbed into 14.4c, [CAN-HUB-UX.md](CAN-HUB-UX.md) M5 |
 
 A `build.yml` run calls `hub.yml` as it was at that run's commit: a hub change merged while a
 build is publishing is deployed by the hub's own run, then replaced by the build's (older) one;
