@@ -29,7 +29,7 @@ programs it declares, pinned to a digest and checked against a signature.
 | Network | everything you can reach | off, on, or a host allow list |
 | Signatures | npm provenance and registry signatures, checked with `npm audit signatures`; PyPI attestations | Sigstore bundle verified on every pull, against a trust policy; no skip flag |
 | Permissions shown to the user | none | the can's rights, approved on first run; changes asked again |
-| Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2 |
+| Platforms | anywhere Node.js or uv runs | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 | Programs available | every package on npm and PyPI | programs built as cans (16 official MCP cans) |
 
 uvx's isolation is of **dependencies**: "Tools are installed into temporary, isolated
@@ -62,8 +62,8 @@ request on stdio. Tested.
     ```
 
     The server can write its own data directory (`~/.local/share/mcp-memory`), read its own
-    files, and nothing else of yours; it has no network. Once the official cans are public,
-    `canx server-memory:2.2.1` pulls the signed can by name.
+    files, and nothing else of yours; it has no network. `canx server-memory` pulls the
+    official signed can by name.
 
 ### What a package can read
 
@@ -100,7 +100,7 @@ itself (`npx -y -p @cantainer/canx cant install`, `uvx --from canx cant install`
 ## Differences and trade-offs
 
 - **Reach.** npx and uvx run anything on npm and PyPI today. Cantainer runs what has been built
-  as a can: from the [recipes](https://github.com/cantainer/cans) (16 MCP servers), or your own
+  as a can: the public cans on [Can Hub](https://cantainer.github.io/cans/), or your own
   Canfile; packaging a server takes a few lines ([Canfile](../reference/canfile.md)). The
   official ones are public: `canx server-memory`.
 - **What you trust.** With npx, you trust the package, every dependency, their install scripts,

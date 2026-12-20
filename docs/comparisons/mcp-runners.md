@@ -28,7 +28,7 @@ read, not run ([methodology](methodology.md)).*
 | **ToolHive** | a container per server | its registry, or any image or package | JSON permission profiles (`read`, `write`, `network.outbound`) | host and port allow lists through an egress proxy (HTTP and HTTPS), on by default | not documented | Docker, Podman or Colima |
 | **Wassette** | WebAssembly (Wasmtime) | Wasm components, from OCI | a per-component policy; bundled policies need `--trust-bundled-policy` | per-component policy | not documented | Wassette |
 | **Sandlock** | Landlock, seccomp, supervisor | Python tools in its SDK; any command | code, flags or profiles | `host:port`, HTTP rules | | Linux 6.12 |
-| **Cantainer** | Landlock, seccomp | stdio servers built as cans (Node.js, Python, native binaries) | the can's manifest, approved on first run | host allow list per server | Sigstore, trust policy, required | Linux ≥ 6.2 |
+| **Cantainer** | Landlock, seccomp (Linux); Seatbelt (macOS) | stdio servers built as cans (Node.js, Python, native binaries) | the can's manifest, approved on first run | host allow list per server | Sigstore, trust policy, required | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 
 ## ToolHive
 
@@ -91,4 +91,4 @@ and text it returns can carry prompt injections to the agent. See
 - Wassette: [README](https://github.com/microsoft/wassette),
   [releases](https://github.com/microsoft/wassette/releases) (0.8.1)
 - Docker: [MCP Catalog and Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/)
-- Cantainer: [MCP servers in a can](../mcp/index.md), [recipes](https://github.com/cantainer/cans)
+- Cantainer: [MCP servers in a can](../mcp/index.md), [Can Hub](https://cantainer.github.io/cans/), [recipes](https://github.com/cantainer/cans)

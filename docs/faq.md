@@ -75,8 +75,8 @@ description: >-
     downgrade.
 
 **Can it run MCP servers?**
-:   Yes, any stdio MCP server, as a can or with a manifest. Sixteen servers have recipes
-    ([MCP servers in a can](mcp/index.md)).
+:   Yes, any stdio MCP server, as a can or with a manifest. [Can Hub](https://cantainer.github.io/cans/)
+    lists the public ones ([MCP servers in a can](mcp/index.md)).
 
 **Is it an alternative to npx or uvx?**
 :   For programs published as cans, `canx` replaces `npx some-server`: pinned, signed and

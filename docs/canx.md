@@ -26,7 +26,7 @@ need no network.
 The official cans at `ghcr.io/cantainer` are public: no account or token is needed.
 [Can Hub](https://cantainer.github.io/cans/) lists them with their permissions and versions; their
 recipes are in [cantainer/cans](https://github.com/cantainer/cans); a can of your own runs the
-same way from any registry, `canx ghcr.io/you/server-memory:2.2.1`.
+same way from any registry, `canx ghcr.io/you/server-memory:2.2.3`.
 
 ## Compared with `npx` and `uvx`
 
@@ -64,7 +64,7 @@ onto your `PATH`, so later runs don't go through Node or Python. They download n
 | Reference | Meaning |
 |---|---|
 | `canx server-memory` | `:latest`, resolved on the first pull and then pinned locally |
-| `canx server-memory:2.2.1` | a version tag, pinned the same way |
+| `canx server-memory:2.2.3` | a version tag, pinned the same way |
 | `canx ghcr.io/you/x@sha256:…` | exactly this can, never anything else |
 | `canx --refresh server-memory` | look the tag up again; new rights are asked about |
 | `canx --offline server-memory` | never touch the network; run only what's in the store |

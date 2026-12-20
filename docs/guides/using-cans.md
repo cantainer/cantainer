@@ -82,7 +82,7 @@ published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--ex
 `--grant`, `--allow-host`, `--allow-loopback`, `--approve-if-within`, `--offline`, `--refresh`).
 
 - **Short names** are cans in `ghcr.io/cantainer`: `canx server-memory` is
-  `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.1` and
+  `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.3` and
   `canx server-memory@sha256:…` pin a version or a digest. That one namespace is built in; no
   setting points short names elsewhere. Any other registry takes a full reference. A plain name
   is always a short name: `canx cat` means `ghcr.io/cantainer/cat`, never the built-in `cat`

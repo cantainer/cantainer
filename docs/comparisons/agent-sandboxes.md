@@ -32,7 +32,7 @@ documentation read ([methodology](methodology.md)).*
 | Network | `network.allowedDomains` (wildcards, ports), `deniedDomains` checked first; deny by default; resolved addresses checked against private ranges | off, on, or a host allow list; a manifest's hosts never reach private addresses, link-local never |
 | Unix sockets | unrestricted without its seccomp filter | refused by seccomp unless `unix_sockets = true` |
 | Credentials | what `denyRead` lists | protected paths no manifest can grant |
-| Needs | Node.js ≥ 22.12, bubblewrap, socat, ripgrep (Linux) | Linux ≥ 6.2 |
+| Needs | Node.js ≥ 22.12, bubblewrap, socat, ripgrep (Linux) | Linux ≥ 6.2; macOS 14+ on Apple silicon (experimental) |
 | Startup, measured here | 163 ms | 1.5 ms |
 
 **Claude Code's sandbox** confines the Bash tool and its children: writes to the working

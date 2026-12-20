@@ -210,7 +210,7 @@ run `cant approve`, edit the policies and approvals, or point `XDG_CONFIG_HOME` 
 **MCP servers as cans.** The same applies to the MCP servers an agent uses: each runs as a can
 with only the files, hosts and variables its label declares. GitHub's server reaches only
 `api.github.com` and a few related hosts, so the token it holds can't be sent anywhere else. See
-[MCP servers in a can](../mcp/index.md).
+[MCP servers in a can](../mcp/index.md); [Can Hub](https://cantainer.github.io/cans/) lists each public can's permissions.
 
 ## Limits
 

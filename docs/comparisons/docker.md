@@ -107,8 +107,8 @@ Not run for these pages (it needs Docker Desktop).
 | Network | open by default; `--block-network` blocks "forbidden network resources" | off, on, or a per-server host allow list |
 | Secrets | stored by Docker Desktop; secret-carrying requests blocked | environment variables you pass; never `CANT_REGISTRY_*` |
 | Signatures | Docker-signed images, SBOM, verified by default | Sigstore bundles, a trust policy, first-run approval |
-| Catalog | Docker's, including third-party servers | the [cantainer/cans recipes](https://github.com/cantainer/cans) (16 servers, public and signed) |
-| Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2 |
+| Catalog | Docker's, including third-party servers | [Can Hub](https://cantainer.github.io/cans/): public, signed cans built from [recipes](https://github.com/cantainer/cans) |
+| Needs | Docker Desktop (or Engine plus the Gateway) | Linux ≥ 6.2, or macOS 14+ on Apple silicon (experimental) |
 
 ## Where they overlap
 

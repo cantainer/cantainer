@@ -58,7 +58,7 @@ tool, on one machine, measured for these pages; plain `cat` took 0.67 ms
 
 | | Unit | Filesystem | Network | System calls | Needs | Measured here |
 |---|---|---|---|---|---|---|
-| **Cantainer** | one executable | Landlock, per file and directory; files named on the command line are granted | off, on, or a host allow list[^allow] | seccomp deny list | Linux ≥ 6.2; no root, no daemon | 1.5 ms |
+| **Cantainer** | one executable | Landlock, per file and directory; files named on the command line are granted | off, on, or a host allow list[^allow] | seccomp deny list | Linux ≥ 6.2, macOS 14+ on Apple silicon (experimental); no root, no daemon | 1.5 ms |
 | **[npx, uvx](npx-uvx.md)** | a package | | | | Node.js or uv | |
 | **[Docker](docker.md)** | a container | its image; host paths you mount | own network namespace, or none | seccomp profile (blocks ~44 of 300+) | a daemon (root or rootless) | 150 ms[^sudo] |
 | **[Docker MCP Toolkit](docker.md#docker-mcp-toolkit-and-gateway)** | an MCP server's container | no host files unless selected | `--block-network`, off by default | container defaults | Docker Desktop (the Gateway also runs on Engine) | |

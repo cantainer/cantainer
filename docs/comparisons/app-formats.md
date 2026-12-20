@@ -78,7 +78,7 @@ that travel with the package and a sandbox that enforces them.
 ## Limits on each side
 
 - AppImage: no sandbox documented. Flatpak: permissions designed around desktop apps.
-- Cantainer: no desktop integration, Linux ≥ 6.2, experimental; few programs are packaged.
+- Cantainer: no desktop integration, Linux ≥ 6.2 or macOS 14+ on Apple silicon (experimental), experimental; few programs are packaged.
 
 ## References
 

@@ -14,13 +14,14 @@ A **can** gives an MCP server only what it declares, and the kernel holds it to 
 
 | | `npx -y @modelcontextprotocol/server-memory` | the `server-memory` can |
 |---|---|---|
-| **What runs** | whatever npm resolves at that moment | Node, 7 npm packages and Debian's libc, each pinned by hash; the same bytes wherever it's built |
+| **What runs** | whatever npm resolves at that moment | Node, the server's npm packages and Debian's libc, each pinned by hash; the same bytes wherever it's built |
 | **Your files** | everything you can read | one directory, `~/.local/share/mcp-memory` |
 | **Network** | unrestricted | none |
 | **Who enforces it** | nobody | the kernel, with no daemon and no root |
 
-Cantainer runs on Linux, so the MCP client must start the server on a Linux machine: a Linux
-desktop, a VM, a dev container, or a remote machine the client runs commands on.
+The server runs where the MCP client starts it: on Linux, or experimentally on a Mac with Apple
+silicon ([Cantainer on a Mac](../getting-started/macos.md)). A client on another system can start
+it on a Linux machine it runs commands on: a VM, a dev container or a remote host.
 
 ## Get a server as a can
 
@@ -28,11 +29,9 @@ desktop, a VM, a dev container, or a remote machine the client runs commands on.
 what they may access (files, network hosts, credentials), and see each one's versions, signer
 and the commands to approve and run it.
 
-**Build it from a recipe.** [cantainer/cans](https://github.com/cantainer/cans) has recipes
-(Canfiles) for sixteen servers: memory, filesystem, sequential-thinking, fetch, time, GitHub,
-Grafana, Terraform, Kubernetes, Context7, Brave Search, Exa, Firecrawl, Notion, Supabase and
-`mcp-remote`. A recipe pins every source by hash, so the build gives the same can, to the digest,
-as the official one:
+**Build it from a recipe.** Every can on Can Hub has its recipe (a Canfile) in
+[cantainer/cans](https://github.com/cantainer/cans). A recipe pins every source by hash, so the
+build gives the same can, to the digest, as the official one:
 
 ```sh
 git clone https://github.com/cantainer/cans && cd cans
@@ -57,7 +56,7 @@ An MCP client starts a stdio server by running a command. Make that command `can
 
 ```sh
 claude mcp add --transport stdio memory -- cant run /home/you/cans/server-memory.can
-claude mcp add --transport stdio memory -- canx server-memory:2.2.1   # a pulled, approved can
+claude mcp add --transport stdio memory -- canx server-memory:2.2.3   # a pulled, approved can
 ```
 
 Everything after `--` is the command Claude Code runs
@@ -70,22 +69,24 @@ Everything after `--` is the command Claude Code runs
   "mcpServers": {
     "memory": {
       "command": "canx",
-      "args": ["server-memory:2.2.1"]
+      "args": ["server-memory:2.2.3"]
     }
   }
 }
 ```
 
-**VS Code:** add a server with **Command (stdio)** and enter `canx server-memory:2.2.1` as its
+**VS Code:** add a server with **Command (stdio)** and enter `canx server-memory:2.2.3` as its
 launch command ([VS Code's MCP documentation](https://code.visualstudio.com/docs/agent-customization/mcp-servers)).
 
-The Claude Code setup is tested; the others follow each client's own documentation. Any client
+The Claude Code setup is tested; the others follow each client's own documentation. Each can's
+page on [Can Hub](https://cantainer.github.io/cans/) has its own configuration for each client, with its version and the
+variables it receives. Any client
 that runs a stdio server by command works the same way, because the can is just a command.
 
 !!! tip "Approve before the client starts it"
     The first run of a registry can asks you to approve its label on the terminal. An MCP
     client starts servers without a terminal, so the run would be refused. Run
-    `cant approve server-memory:2.2.1` once in a terminal, then add the server to the client.
+    `cant approve server-memory:2.2.3` once in a terminal, then add the server to the client.
     Local `./x.can` cans need no approval (and have no signature).
 
 ## Secrets
@@ -95,12 +96,13 @@ A server receives only the environment variables its manifest passes (`[env] pas
 variables:
 
 ```sh
-claude mcp add --transport stdio github -e GITHUB_PERSONAL_ACCESS_TOKEN=... -- canx github-mcp-server:2.3.0
+claude mcp add --transport stdio github -e GITHUB_PERSONAL_ACCESS_TOKEN=... -- canx github-mcp-server
 ```
 
 A token is only as safe as the hosts the server can reach. That's why servers with network
 access name their hosts:
 
+<!-- checked against the catalog by scripts/docs/check-claims.py -->
 ```toml
 [capabilities]          # github-mcp-server's label: no files, and only these hosts
 network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] }
