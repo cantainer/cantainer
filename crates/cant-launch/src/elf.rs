@@ -645,7 +645,13 @@ mod tests {
     /// script (coreutils-single, as in AlmaLinux 10's image), the multi-call binary it runs.
     #[cfg(target_os = "linux")]
     fn host_program() -> (PathBuf, Resolved) {
-        for name in ["/bin/cat", "/usr/bin/coreutils"] {
+        first_elf(&["/bin/cat", "/usr/bin/coreutils"])
+    }
+
+    /// The first of `names` that exists and is an ELF program, resolved.
+    #[cfg(target_os = "linux")]
+    fn first_elf(names: &[&str]) -> (PathBuf, Resolved) {
+        for name in names {
             let Ok(path) = std::fs::canonicalize(name) else {
                 continue;
             };
@@ -656,6 +662,25 @@ mod tests {
             }
         }
         panic!("no ELF cat on this system");
+    }
+
+    /// The fallbacks of host_program on any system: a missing path and a shebang script are
+    /// passed over for the next name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn host_program_passes_over_missing_paths_and_scripts() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("cat");
+        std::fs::write(&script, "#!/bin/sh\nexec /bin/cat \"$@\"\n").expect("write");
+        let missing = dir.path().join("none");
+        let (path, _) = first_elf(&[
+            missing.to_str().expect("utf-8"),
+            script.to_str().expect("utf-8"),
+            "/bin/cat",
+            "/usr/bin/coreutils",
+        ]);
+        assert_ne!(path, script);
+        assert!(read_dyn_info(&path).is_ok(), "{}", path.display());
     }
 
     /// Linux only: reads this system's own ELF programs.

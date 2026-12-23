@@ -815,6 +815,40 @@ pub(crate) mod tests {
         parse(v.to_string().as_bytes(), Some("ghcr.io/cantainer"))
     }
 
+    #[test]
+    fn fetching_reads_https_or_allowed_files_only_and_a_bundle_must_be_text() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("index.json");
+        std::fs::write(&file, catalog(vec![can("a")]).to_string()).expect("write");
+        let url = format!("file://{}", file.display());
+        // A file:// URL only where allowed (tests and debug builds); never plain http.
+        let e = namespace_of(&url, false).expect_err("file:// not allowed");
+        assert!(e.contains("only https:// is fetched"), "{e}");
+        let e = namespace_of("http://example.com/index.json", true).expect_err("http");
+        assert!(e.contains("only https:// is fetched"), "{e}");
+        assert_eq!(
+            namespace_of(&url, true).expect("namespace"),
+            "ghcr.io/cantainer"
+        );
+        let e = namespace_of(&format!("file://{}/none.json", dir.path().display()), true)
+            .expect_err("missing");
+        assert!(e.contains("none.json"), "{e}");
+        // fetch_signed: the bundle beside it, which must be text.
+        let e = fetch_signed(&url, true).expect_err("no bundle");
+        assert!(e.contains("index.json.sigstore.json"), "{e}");
+        std::fs::write(dir.path().join("index.json.sigstore.json"), [0xff, 0xfe]).expect("write");
+        let e = fetch_signed(&url, true).expect_err("not text");
+        assert!(e.contains("isn't text"), "{e}");
+        std::fs::write(dir.path().join("index.json.sigstore.json"), "{}").expect("write");
+        let (bytes, bundle) = fetch_signed(&url, true).expect("fetched");
+        assert_eq!((bytes.len() > 10, bundle.as_str()), (true, "{}"));
+        // Over the size limit, refused before it's read as a catalog.
+        let big = dir.path().join("big.json");
+        std::fs::write(&big, vec![b' '; MAX_BYTES + 1]).expect("write");
+        let e = namespace_of(&format!("file://{}", big.display()), true).expect_err("too big");
+        assert!(e.contains("is over 5 MiB"), "{e}");
+    }
+
     fn refused(v: &Value) -> String {
         read(v).expect_err("refused")
     }
