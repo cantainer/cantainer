@@ -1717,7 +1717,13 @@ can pull, so it goes live with or after 10.3. Steps 14.1-14.3 can be built befor
 tested against a private catalog.
 
 **Steps** (propose each before building it; each with tests, `dev/check.sh`, CI green and docs):
-- [ ] 14.1 **Research and design** → `design/CAN-HUB.md`, the format in `spec/catalog-format.md`.
+- [x] 14.1 **Research and design.** *Done (status checked 2026-12-23).* No single
+  `design/CAN-HUB.md` was written; the parts landed where they are used: the format in
+  `spec/catalog-format.md` v1 (A1, §6 reading a catalog safely), `[about]` in the Canfile (A2),
+  the index on Pages over HTTPS, signed as an attestation (CAN-HUB-SITE.md, CAN-HUB-CLI.md),
+  reserved names (`cant_registry::catalog::RESERVED`, `canx -- NAME`, refused by the cans CI
+  since cans#76), the external directories (CAN-HUB-DISTRIBUTION.md, 17.8), the threat-model
+  rows on the security page and in CAN-HUB-CLI.md and CAN-HUB-SOURCES.md. The original list:
   - **Catalog format v1** (`catalog_version = 1`): the publisher's name and its registry
     namespace, then one entry per can with:
     - name, description, version and tags;
@@ -1772,7 +1778,11 @@ tested against a private catalog.
     - the MCP clients' own directories.
 
     Record what is eligible and what each would need.
-- [ ] 14.2 **The official catalog in `cantainer/cans`.**
+- [x] 14.2 **The official catalog in `cantainer/cans`.** *Done (status checked 2026-12-23).*
+  `cant inspect --json` (A3); `ci/hub_collect.py` and `ci/hub.py` build the signed
+  `index.json` from the pulled cans in `hub.yml` on main (B4, cans#44); a Canfile whose label
+  differs from its published can's is refused (`label_differences`); the README table is
+  generated (17.3, cans#67). The original list:
   - `cant inspect --json` (and `--json` where 14.3 needs it): the verified facts about a can, in
     a stable, documented shape.
   - After a successful push, a CI job:
@@ -1808,7 +1818,8 @@ tested against a private catalog.
   - tests: the parser, with hostile input (size, escapes, versions), the cache, offline mode,
     the filters, names that clash, and a poisoned entry detected on `--verify`;
   - coverage reported before and after.
-- [ ] 14.4 **Can Hub, the catalog site** (maintainer, 2026-12-16: a Pages site of its own on
+- [x] 14.4 **Can Hub, the catalog site** *Done (status checked 2026-12-23): B1-B4b, cans#37,
+  #44-#47; B5 went into 14.4c's M5.* (maintainer, 2026-12-16: a Pages site of its own on
   `cantainer/cans`, where people search for cans and each can has its page). Lives in
   `cantainer/cans` (cantainer/cans#36, moved from cantainer#47); serves `https://cantainer.github.io/cans/`.
   **Detailed plan: [CAN-HUB-SITE.md](CAN-HUB-SITE.md)** (steps 14.4a-e, decisions).
@@ -1872,14 +1883,24 @@ tested against a private catalog.
     Zensical; which MCP clients get snippets; whether the page lists macOS availability once
     Phase 12 ships darwin cans.
 - [ ] 14.4c **Can Hub, permissions first** (maintainer's brief, 2026-12-20: UX, trust, adoption and
-  discoverability). Plan: [CAN-HUB-UX.md](CAN-HUB-UX.md), approved 2026-12-20, not started (implementation waits
-  for the maintainer's go); cantainer/cans#50. Permissions become
+  discoverability). Plan: [CAN-HUB-UX.md](CAN-HUB-UX.md), approved 2026-12-20; cantainer/cans#50.
+  **Status (checked 2026-12-23): in progress.** Done: M5's P0-P3 (cans#58-#62) and, through
+  Phase 17, its homepage, Atom feed, topic pages and links (P4, P6); M1's release dates and
+  approve-before-run; M2's access summary on can pages and M4's checked client tabs (17.6).
+  Open: C1-C4 (cantainer#159-#162, not built: they missed 0.0.50 and 0.0.51); the rest of
+  M1 (unknowns marked in the catalog, a test for unresolved `{version}`/`{arch}`), M2's filters
+  beyond network and writes, aliases; M3; M4's version selector; M5's per-can JSON and JSON
+  Schema; M6; M7. Permissions become
   the way to find and choose a can (summaries, filters, diffs between versions); correct dates
   and commands; client tabs checked against each client's docs; the homepage, search engines
   and badges (absorbs B5); the contribute page (with 14.5 and 14.6); a supply-chain tab.
   Milestones M1-M7, one cans PR each. Needs `cantainer` changes C1-C4 (display name, required
   and optional variables, signature evidence, argument kinds), released as 0.0.50.
-- [ ] 14.5 **Contributing a can.** In `cantainer/cans`:
+- [ ] 14.5 **Contributing a can.** In `cantainer/cans`. *Status (checked 2026-12-23): partly
+  there.* PRs already build and test the recipes they touch (`build.yml`, `ci/test-can.sh`),
+  check licenses (`ci/licenses.py`), the README table and canx's reserved names, and gate on
+  scan findings (`ci/gate.py`). Missing: the PR template, `CONTRIBUTING.md`, example
+  Canfiles, a lookalike check, the rights diff in the PR. The step:
   - a PR template, `CONTRIBUTING.md` with acceptance criteria, and example Canfiles;
   - a PR workflow that validates the recipe: the Canfile schema, reserved names and lookalikes,
     the license, a build without secrets, the `[test]` checks, and the rights diff shown in the
@@ -1925,17 +1946,20 @@ tested against a private catalog.
   are updated, plus a migration note for anyone whose can uses a reserved name.
 
 **Decisions for the maintainer (at 14.1's review).**
-1. Where the index lives: HTTPS on Pages, or an OCI artifact, or both. With the hub on
-   `cantainer/cans`'s Pages (14.4), the HTTPS option is `https://cantainer.github.io/cans/index.json`.
-2. Reserved names, or a different way to tell commands apart from cans.
-3. `[about]` in the Canfile, or a separate catalog file.
+1. ~~Where the index lives: HTTPS on Pages, or an OCI artifact, or both.~~ Decided: HTTPS
+   on Pages, `https://cantainer.github.io/cans/index.json`, signed (CAN-HUB-SITE.md, 14.3).
+2. ~~Reserved names, or a different way to tell commands apart from cans.~~ Decided: reserved
+   names, and `canx -- NAME` (14.3).
+3. ~~`[about]` in the Canfile, or a separate catalog file.~~ Decided 2026-12-16: `[about]` in
+   the Canfile (CAN-HUB-SITE.md).
 4. ~~Can pages unversioned under `/cantainer/cans/`, or inside the versioned docs.~~ Decided
    2026-12-16: a site of their own on `cantainer/cans`'s Pages (14.4).
 5. ~~How third-party cans are named on the command line: a full reference only, or
    `SOURCE/NAME`.~~ Decided 2026-12-23: both; `SOURCE/NAME` only through a source the user
    added, by the namespace recorded then (CAN-HUB-SOURCES.md).
-6. Where Phase 14 sits relative to Phases 7, 8, 12 and 13, given that it waits on 10.3 to go
-   public.
+6. ~~Where Phase 14 sits relative to Phases 7, 8, 12 and 13, given that it waits on 10.3 to go
+   public.~~ Settled in practice: Phase 14 went public after 10.3 and runs after Phases 12
+   and 13.
 
 **Rejected up front (brief).**
 - Any hosted backend, database, search service or self-hosted registry.

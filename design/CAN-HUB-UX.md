@@ -1,7 +1,8 @@
 # Step 14.4c: Can Hub, permissions first (UX, trust, adoption, discoverability)
 
 Status: approved by the maintainer 2026-12-20, with its decisions (C1-C4 in 0.0.50, the six
-featured cans); not started: implementation waits for the maintainer's go. Issue: cantainer/cans#50
+featured cans); in progress (checked 2026-12-23: what's done and open is in PLAN-MCP-CANS.md
+14.4c). Issue: cantainer/cans#50
 (M1-M7: cans#51-#57; C1-C4: cantainer#159-#162), under Phase 14 (#16). Brief: the maintainer's
 "Phase — Can Hub UX, Trust, Adoption and Discoverability" (2026-12-20), reviewed in the
 session that wrote this plan; what's adopted, changed and left out is below. Phase plan:
@@ -73,7 +74,8 @@ Changed:
   CI on the runner's Chrome. Playwright only if that proves insufficient.
 - **One social preview image** at first; per-can images need an image library (later).
 
-Left out: device or hardware access (no such right in the label format); popularity, downloads,
+Left out (downloads: changed by the maintainer 2026-12-23, step 14.6c, cans#78): device or
+hardware access (no such right in the label format); popularity, downloads,
 stars or any score; analytics.
 
 ## Changes needed in `cantainer` (released as 0.0.50, with the maintainer's OK)
