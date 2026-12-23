@@ -2,7 +2,7 @@
 
 > Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 
-Documentation of Cantainer 0.0.50. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
+Documentation of Cantainer 0.0.51. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
 
 
 ## Home
@@ -30,6 +30,7 @@ Documentation of Cantainer 0.0.50. The full text of every page: https://cantaine
 - [Sandboxing a command-line tool](https://cantainer.github.io/cantainer/latest/guides/write-a-manifest/): How to sandbox a Linux command-line tool: write its manifest, declare which arguments are files, add the paths it always needs, and debug what it's refused.
 - [Pipes, exit codes and the terminal](https://cantainer.github.io/cantainer/latest/guides/pipelines/): Cants in shell pipelines: standard input, output and error, exit codes, signals and the terminal behave as without cant.
 - [Using cans](https://cantainer.github.io/cantainer/latest/guides/using-cans/): Pack, push, pull and run cans: executables shipped as OCI artifacts with their libraries and permissions, signed, checked and approved before they run.
+- [Publishing cans](https://cantainer.github.io/cantainer/latest/guides/publishing-cans/): Publish your own cans and a signed catalog of them: Canfiles, a workflow that builds, pushes and signs, and cant catalog build and check.
 - [Scanning a can](https://cantainer.github.io/cantainer/latest/guides/scan-a-can/): Run any security scanner on a can's exact files with cant scan: the scanner is sandboxed too, and its SARIF report is kept with the can.
 - [Checking a label](https://cantainer.github.io/cantainer/latest/guides/lint-a-label/): Check a cant's label against a real run with cant lint: what the sandbox refused, and what the label grants that the run never used.
 - [CI and containers](https://cantainer.github.io/cantainer/latest/guides/ci-and-containers/): Running Cantainer in CI (GitHub Actions) and in Docker containers: installing cant, approving cans without a terminal, and enabling host allow lists.
@@ -58,6 +59,7 @@ Documentation of Cantainer 0.0.50. The full text of every page: https://cantaine
 - [Can format](https://cantainer.github.io/cantainer/latest/reference/can-format/): The can format: an open specification for executables packed with their libraries, permissions and SBOM as OCI artifacts.
 - [Catalog format](https://cantainer.github.io/cantainer/latest/reference/catalog-format/): The catalog format: a JSON file listing a publisher's cans, their versions, digests and labels, for search. Untrusted metadata; trust comes from the can.
 - [Inspect JSON](https://cantainer.github.io/cantainer/latest/reference/inspect-json/): cant inspect --json: a cant's label, pin, signature, SBOM summary and newest reports as one JSON object, schema 1, for scripts and catalog generators.
+- [Discovery JSON](https://cantainer.github.io/cantainer/latest/reference/discovery-json/): cant search --json and cant info --json: catalog entries from Can Hub and your sources, and after --verify what the can itself asks for.
 - [Scanner definitions](https://cantainer.github.io/cantainer/latest/reference/scanners/): Reference for cant scan's scanner definitions: the scanner, its arguments and placeholders, finished exit codes, converters, and the report record.
 - [Environment, files, exit codes](https://cantainer.github.io/cantainer/latest/reference/environment/): Reference: cant's exit statuses, the environment variables it reads and sets, and the files and directories it uses.
 

@@ -100,6 +100,9 @@
         <loc>https://cantainer.github.io/cantainer/latest/guides/pipelines/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/guides/publishing-cans/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/guides/scan-a-can/</loc>
       </url>
       <url>
@@ -130,6 +133,15 @@
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-build/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-catalog-build/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-catalog-check/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-catalog/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-check/</loc>
       </url>
       <url>
@@ -140,6 +152,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-gc/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-info/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-inspect/</loc>
@@ -193,6 +208,9 @@
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-scan/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-search/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-setup-apparmor/</loc>
       </url>
       <url>
@@ -202,6 +220,18 @@
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-show/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-source-add/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-source-list/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-source-remove/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-source/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-verify/</loc>
       </url>
       <url>
@@ -209,6 +239,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/canx/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/discovery-json/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/environment/</loc>
