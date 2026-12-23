@@ -316,6 +316,7 @@ dependencies = [
  "clap_mangen",
  "crc32fast",
  "flate2",
+ "jiff",
  "libc",
  "lzma-rust2",
  "nix",

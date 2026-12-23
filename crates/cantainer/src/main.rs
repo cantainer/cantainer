@@ -11,6 +11,8 @@ mod build;
 mod canx;
 mod catalog;
 mod compose;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod discover;
 mod install;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod lint;
@@ -266,6 +268,40 @@ enum Command {
     },
     /// List the cants that `cant run NAME` can find, and where each comes from
     List,
+    /// Find cans in Can Hub's catalog (https://cantainer.github.io/cans/), best match first:
+    /// every word must be in a can's name, keywords, upstream package, hosts or description;
+    /// no words lists them all. What the catalog says about a can is a claim (`cant info
+    /// --verify NAME` checks it). Exits 1 when nothing matches
+    Search {
+        /// Words to look for
+        words: Vec<String>,
+        /// Only cans of this category (mcp-server, ai-model, security, ...)
+        #[arg(long)]
+        category: Option<String>,
+        /// Only cans that claim this network access
+        #[arg(long, value_enum)]
+        network: Option<Network>,
+        /// Only cans built for this platform (linux/amd64, linux/arm64, darwin/arm64)
+        #[arg(long, value_name = "OS/ARCH", conflicts_with = "here")]
+        platform: Option<String>,
+        /// Only cans built for this machine
+        #[arg(long)]
+        here: bool,
+        #[command(flatten)]
+        catalog: CatalogArgs,
+    },
+    /// Show what Can Hub's catalog says about a can, labelled as claims, and compare them with
+    /// the can itself when it is in the store. Exits 1 when they differ
+    Info {
+        /// The can's short name, as `cant search` lists it (server-memory)
+        name: String,
+        /// Pull the can (checking its signature, as `cant pull` does; nothing runs) and compare
+        /// its label with the catalog's claims
+        #[arg(long)]
+        verify: bool,
+        #[command(flatten)]
+        catalog: CatalogArgs,
+    },
     /// Write a starting manifest for a program to ~/.config/cantainer/cants/, denying everything
     New {
         /// Program name (looked up in the system bin directories) or absolute path
@@ -499,6 +535,68 @@ struct XArgs {
     command: Vec<OsString>,
 }
 
+/// How `cant search` and `cant info` get the catalog.
+#[derive(Debug, Clone, Copy, clap::Args)]
+struct CatalogArgs {
+    /// Print one JSON object instead (docs/reference/discovery-json.md): where the catalog
+    /// came from, and the entries as it has them
+    #[arg(long)]
+    json: bool,
+    /// Use only the copy of the catalog fetched before
+    #[arg(long, conflicts_with = "refresh")]
+    offline: bool,
+    /// Fetch the catalog again, although the copy is less than an hour old
+    #[arg(long)]
+    refresh: bool,
+}
+
+/// `cant search --network`: what a can claims it may reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Network {
+    /// No network at all
+    None,
+    /// Only the hosts of an allow list
+    Hosts,
+    /// Any host
+    Any,
+}
+
+/// `canx search ...` and `canx info ...` are `cant search` and `cant info`; the other reserved
+/// words are refused, so they can become commands later (`canx -- NAME` runs a can of any name).
+fn canx_command(args: &[OsString]) -> Option<Result<Command, Failure>> {
+    let word = args.get(1)?.to_str()?;
+    if !cant_registry_reserved(word) {
+        return None;
+    }
+    Some(match word {
+        "search" | "info" => {
+            let mut argv: Vec<OsString> = vec!["canx".into()];
+            argv.extend(args[1..].iter().cloned());
+            Ok(Cli::parse_from(argv).command)
+        }
+        "help" => {
+            let _ = CanxCli::command().print_help();
+            std::process::exit(0);
+        }
+        other => Err(Failure::new(format!(
+            "`canx {other}` isn't a command yet, and no can may be named {other}; to run a can \
+             of that name anyway: canx -- {other}"
+        ))),
+    })
+}
+
+/// Whether `word` is one of the names reserved for `canx`'s commands
+/// (`cant_registry::catalog::RESERVED`).
+fn cant_registry_reserved(word: &str) -> bool {
+    RESERVED.contains(&word)
+}
+
+/// The same list as `cant_registry::catalog::RESERVED`, which exists only where cans do; a
+/// test checks they agree.
+const RESERVED: &[&str] = &[
+    "help", "info", "list", "run", "search", "source", "update", "x",
+];
+
 /// `canx`: the same binary started under that name.
 #[derive(Debug, Parser)]
 #[command(
@@ -561,13 +659,39 @@ fn main() -> ExitCode {
     let canx = std::env::args_os()
         .next()
         .is_some_and(|a| canx::invoked_as_canx(&a));
-    let command = if canx {
-        Command::X(CanxCli::parse().x)
-    } else {
-        Cli::parse().command
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let command = match canx.then(|| canx_command(&args)).flatten() {
+        Some(Ok(c)) => c,
+        Some(Err(f)) => {
+            eprintln!("canx: {}", f.message);
+            return ExitCode::from(f.code);
+        }
+        None if canx => Command::X(CanxCli::parse().x),
+        None => Cli::parse().command,
     };
     let mut out = String::new();
     let result = match command {
+        Command::Search {
+            words,
+            category,
+            network,
+            platform,
+            here,
+            catalog,
+        } => {
+            let platform = if here {
+                let p = cant_pack::layout::this_platform();
+                Some(format!("{}/{}", p.os, p.architecture))
+            } else {
+                platform
+            };
+            search_command(&words, category, network, platform, catalog, &mut out)
+        }
+        Command::Info {
+            name,
+            verify,
+            catalog,
+        } => info_command(&name, verify, catalog, &mut out),
         Command::Run(c) => split_command(c.command).and_then(|(cant, args)| {
             let run_args = RunArgs {
                 opts: c.opts,
@@ -3353,6 +3477,182 @@ fn show(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Can Hub's catalog, from the cache or fetched (cant_registry::catalog::load); a debug build
+/// reads it from `CANT_CATALOG_URL` when set (tests).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn load_catalog(args: CatalogArgs, home: &Path) -> Result<cant_registry::catalog::Loaded, Failure> {
+    let mut source = cant_registry::catalog::official();
+    source.url = build::service_base("CANT_CATALOG_URL", &source.url);
+    let opts = cant_registry::catalog::Options {
+        offline: args.offline,
+        refresh: args.refresh,
+        allow_file_urls: cfg!(debug_assertions) && source.url.starts_with("file://"),
+        ..Default::default()
+    };
+    let loaded = cant_registry::catalog::load(
+        &source,
+        &cache_dir(home).join("catalogs"),
+        &data_dir(home),
+        opts,
+    )
+    .map_err(|e| Failure::new(e.to_string()))?;
+    if let Some(w) = &loaded.warning {
+        eprintln!("cant: {w}");
+    }
+    Ok(loaded)
+}
+
+/// The columns a table may use: the terminal's (`COLUMNS`, else 100), or no limit when
+/// stdout isn't a terminal.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn table_width() -> usize {
+    use std::io::IsTerminal as _;
+    if !std::io::stdout().is_terminal() {
+        return usize::MAX / 2;
+    }
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(100)
+}
+
+/// `cant search WORDS` (`canx search`).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn search_command(
+    words: &[String],
+    category: Option<String>,
+    network: Option<Network>,
+    platform: Option<String>,
+    args: CatalogArgs,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let home = home_dir()?;
+    let loaded = load_catalog(args, &home)?;
+    let filter = discover::Filter {
+        words: words
+            .iter()
+            .flat_map(|w| w.split_whitespace())
+            .map(str::to_lowercase)
+            .collect(),
+        category,
+        network,
+        platform,
+    };
+    let shown = discover::select(&loaded.catalog, &filter);
+    if args.json {
+        let doc = discover::json(&loaded, &shown, None);
+        outln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&doc).map_err(|e| Failure::new(e.to_string()))?
+        );
+    } else if !shown.is_empty() {
+        out.push_str(&discover::table(&shown, table_width()));
+    }
+    if !args.json {
+        let n = shown.len();
+        eprintln!(
+            "cant: {n} {} of {}; {}",
+            if n == 1 { "can" } else { "cans" },
+            loaded.catalog.cans.len(),
+            discover::age(&loaded, std::time::SystemTime::now())
+        );
+    }
+    Ok(if shown.is_empty() {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+/// `cant info NAME [--verify]` (`canx info`).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn info_command(
+    name: &str,
+    verify: bool,
+    args: CatalogArgs,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let home = home_dir()?;
+    let loaded = load_catalog(args, &home)?;
+    let Some(entry) = loaded.catalog.cans.iter().find(|e| e.name == name) else {
+        return Err(Failure::new(format!(
+            "no can {} in the catalog; look for one with: cant search {}",
+            discover::safe(name),
+            discover::safe(name)
+        )));
+    };
+    let reference = entry.reference(&loaded.catalog, &entry.latest);
+    let parsed = cant_registry::parse(&reference).map_err(|e| Failure::new(e.to_string()))?;
+    let policy = cant_registry::trust::Policy::load(&home).map_err(Failure::new)?;
+    let data = data_dir(&home);
+    let can = match cant_registry::installed(&data, &parsed, &policy) {
+        Ok(Some(can)) => Some(("in the store", can)),
+        _ if verify => {
+            let can = installed_or_pulled(&reference, &home, Fetch::Missing)?;
+            Some(("just pulled", can))
+        }
+        _ => None,
+    };
+    let checked = can.map(|(from, can)| {
+        let rights = cant_policy::Rights::of(&can.manifest);
+        (
+            from,
+            discover::compare(entry.rights.as_ref(), &rights),
+            rights,
+        )
+    });
+    if args.json {
+        let verified = checked.as_ref().map(|(from, diffs, rights)| {
+            serde_json::json!({"from": from, "reference": reference, "rights": rights, "differences": diffs})
+        });
+        let doc = discover::json(&loaded, &[entry], verified);
+        outln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&doc).map_err(|e| Failure::new(e.to_string()))?
+        );
+    } else {
+        let facts = checked
+            .as_ref()
+            .map(|(from, diffs, _)| (*from, diffs.as_slice()));
+        out.push_str(&discover::info(
+            &loaded,
+            entry,
+            facts,
+            std::time::SystemTime::now(),
+        ));
+    }
+    let differ = checked.as_ref().is_some_and(|(_, d, _)| !d.is_empty());
+    Ok(if differ {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn search_command(
+    _words: &[String],
+    _category: Option<String>,
+    _network: Option<Network>,
+    _platform: Option<String>,
+    _args: CatalogArgs,
+    _out: &mut String,
+) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans can be found on Linux and macOS only"))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn info_command(
+    _name: &str,
+    _verify: bool,
+    _args: CatalogArgs,
+    _out: &mut String,
+) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans can be found on Linux and macOS only"))
+}
+
 fn list(out: &mut String) -> Result<ExitCode, Failure> {
     for entry in Catalog::standard(&home_dir()?).list() {
         let description = entry
@@ -3626,6 +3926,23 @@ fn verdict_line(out: &mut String, ok: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn canx_and_the_catalog_agree_on_reserved_words_and_the_namespace() {
+        assert_eq!(RESERVED, cant_registry::catalog::RESERVED);
+        assert_eq!(
+            cant_registry::catalog::official().namespace,
+            canx::DEFAULT_NAMESPACE
+        );
+        let words = |w: &[&str]| w.iter().map(OsString::from).collect::<Vec<_>>();
+        assert!(canx_command(&words(&["canx", "server-memory"])).is_none());
+        assert!(canx_command(&words(&["canx"])).is_none());
+        assert!(matches!(
+            canx_command(&words(&["canx", "update"])),
+            Some(Err(f)) if f.message.contains("canx -- update")
+        ));
+    }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
