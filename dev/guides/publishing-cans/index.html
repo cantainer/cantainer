@@ -2493,10 +2493,30 @@ catalog itself:</p>
 Then <code>canx OWNER/NAME</code> pulls the can, checks its signature, asks them to approve what it may do,
 and runs it.</p>
 <h2 id="being-listed-on-can-hub">Being listed on Can Hub<a class="headerlink" href="#being-listed-on-can-hub" title="Permanent link">&para;</a></h2>
-<p><a href="https://cantainer.github.io/cans/">Can Hub</a> will list other publishers' catalogs in a
-Community section, apart from Cantainer's own cans: you open a pull request adding your
-catalog, and its CI runs <code>cant catalog check --pull</code> on it. That's Phase 14's step 14.6b, not
-open yet.</p>
+<p><a href="https://cantainer.github.io/cans/">Can Hub</a> lists other publishers' catalogs in its
+<a href="https://cantainer.github.io/cans/community/">Community</a> section, apart from Cantainer's own
+cans. Each of your cans gets a page under your source's name (<code>OWNER/NAME</code>), with a
+"community" badge, your signer, the full reference and the commands and trust rule above;
+Can Hub's search finds them after Cantainer's own. Short names stay Cantainer's.</p>
+<ol>
+<li>Publish and check the catalog (steps 1-6).</li>
+<li>Open a pull request to <a href="https://github.com/cantainer/cans">cantainer/cans</a> adding one
+   <code>[[source]]</code> table to <code>hub/community.toml</code>:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="k">[[source]]</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"OWNER"</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">catalog</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://OWNER.github.io/REPO/index.json"</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">namespace</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"ghcr.io/OWNER"</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">identity</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/OWNER/REPO/.github/workflows/publish.yml@refs/heads/main"</span>
+</code></pre></div>
+<ol>
+<li>Its <code>community</code> check adds the catalog as <code>cant source add</code> would and runs
+   <code>cant catalog check --pull</code> with that identity and namespace. The job summary shows what
+   would be listed; a maintainer merges.</li>
+</ol>
+<p>Can Hub never takes the catalog's word for what a can does: each deploy pulls every listed can
+against your signer, and its page shows what the pulled can's label says. A catalog or can that
+doesn't check out then is left out of that deploy, never shown wrong.</p>
 
 
 
