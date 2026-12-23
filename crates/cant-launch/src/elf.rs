@@ -641,12 +641,28 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
 mod tests {
     use super::*;
 
+    /// This system's `cat` as an ELF program, resolved: `/bin/cat`, or where it is a shebang
+    /// script (coreutils-single, as in AlmaLinux 10's image), the multi-call binary it runs.
+    #[cfg(target_os = "linux")]
+    fn host_program() -> (PathBuf, Resolved) {
+        for name in ["/bin/cat", "/usr/bin/coreutils"] {
+            let Ok(path) = std::fs::canonicalize(name) else {
+                continue;
+            };
+            match resolve(&path) {
+                Ok(r) => return (path, r),
+                Err(ElfError::Script(_)) => continue,
+                Err(e) => panic!("resolve {}: {e:?}", path.display()),
+            }
+        }
+        panic!("no ELF cat on this system");
+    }
+
     /// Linux only: reads this system's own ELF programs.
     #[cfg(target_os = "linux")]
     #[test]
     fn resolves_inside_a_sysroot_only() {
-        let cat = std::fs::canonicalize("/bin/cat").expect("cat exists");
-        let host = resolve(&cat).expect("resolve");
+        let (cat, host) = host_program();
         let (Some(literal), Some(interp)) = (&host.interpreter_literal, &host.interpreter) else {
             return; // a static cat: nothing to resolve
         };
@@ -732,8 +748,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn resolves_cat_like_ldd() {
-        let cat = std::fs::canonicalize("/bin/cat").expect("cat exists");
-        let r = resolve(&cat).expect("resolve");
+        let (cat, r) = host_program();
         let libc = r.libs.iter().any(|p| {
             p.file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with("libc.so"))

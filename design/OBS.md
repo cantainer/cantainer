@@ -1,6 +1,6 @@
 # Phase 18: the openSUSE Build Service (OBS) as a distribution channel
 
-Status: plan approved by the maintainer 2026-12-23, with their decisions. In progress: #172,
+Status: plan approved by the maintainer 2026-12-23, with their decisions, then extended to Debian, Ubuntu and AlmaLinux 10 (16 builds) the same day. In progress: #172,
 steps #168-#171. How a release goes there day to day: [RELEASING.md](RELEASING.md),
 "openSUSE Build Service".
 
@@ -27,7 +27,9 @@ steps #168-#171. How a release goes there day to day: [RELEASING.md](RELEASING.m
 
   The maintainer's correction asks for exactly this anyway: "the release workflow must
   generate reproducible RPM packaging inputs from an immutable stable release commit".
-  - `packaging/obs/sources.sh` makes both inputs from the tag's commit;
+  - `packaging/obs/sources.sh` makes the input from the tag's commit: at first two zst
+    tarballs, source and vendored crates, then (with Debian, below) one `.tar.xz` holding
+    both;
   - `publish` signs them in `SHA256SUMS` and attaches them to the release;
   - OBS's `download_files` fetches them by the spec's Source URLs;
   - `obs.yml` compares OBS's stored copies with them.
@@ -53,6 +55,9 @@ steps #168-#171. How a release goes there day to day: [RELEASING.md](RELEASING.m
 - Only `ring` needs a C compiler.
 
 ## The plan as approved
+
+(As first approved, for RPM only. The sections above and the extension at the end replace its
+`_service` and its source and vendor tarballs.)
 
 ### Design
 
@@ -216,3 +221,80 @@ and the same sources on OBS, so OBS doesn't rebuild.
   - 18.4 docs and badges.
 - Design notes in `design/OBS.md`; this plan, and the decisions as made.
 
+
+## Extension (maintainer, 2026-12-23): DEB and AlmaLinux 10, 16 builds
+
+The repositories are configured; I don't recreate them.
+- **RPM:** `openSUSE_Tumbleweed` (x86_64), `openSUSE_Factory_ARM` (aarch64), and these on
+  x86_64 and aarch64: `16.0`, `Fedora_44`, `Fedora_45`, `AlmaLinux_10`.
+- **DEB:** `Debian_13`, `xUbuntu_24.04`, `xUbuntu_26.04`, each on amd64 and arm64.
+
+**One shared input for both formats:** `cantainer-X.Y.Z.tar.xz`, the tag's source with
+`vendor/` (`cargo vendor --locked`) inside, made by `sources.sh` and signed in `SHA256SUMS`.
+OBS's `debtransform` takes exactly one upstream tarball (read in obs-build's source), so
+there's no separate vendor tarball. I use xz, which `debtransform` and `dpkg-source` 3.0
+handle; zst isn't certain for Debian sources.
+
+**How OBS picks the build description:** it builds a repository by its type, the `.spec` for
+RPM repositories and the `.dsc` for Debian ones. One package therefore holds both:
+- `cantainer.spec`;
+- `cantainer.dsc`, a template: `Format: 3.0 (quilt)`, `DEBTRANSFORM-TAR:
+  cantainer-X.Y.Z.tar.xz`;
+- `debian.control`, `debian.rules`, `debian.changelog`, `debian.copyright`, `debian.postinst`
+  and `debian.postrm`. `debtransform` turns these into `debian/`.
+
+`obs_scm` extracts all of them from `obs-release`, and `download_files` fetches the spec's
+Source0 for both formats. `dev/release.sh` sets the versions in the spec and the `.dsc`.
+
+**Rust per target** (checked in OBS's own copies of each distribution):
+
+| Target | Toolchain |
+|---|---|
+| Debian 13 | `rustc` is 1.85, too old; uses `rustc-web`/`cargo-web` (1.96, trixie main) |
+| Ubuntu 26.04 | `cargo-1.92`/`rustc-1.92` |
+| Ubuntu 24.04 | OBS's `Ubuntu:24.04/universe` has only 1.74; `rustc-1.97` is in `Ubuntu:24.04/universe-update`, which `xUbuntu_24.04` doesn't use (fix below) |
+| AlmaLinux 10 | `rust` 1.97 in appstream |
+
+`Build-Depends: cargo-web | cargo-1.97 | cargo-1.92` (OBS takes the first a repository has).
+`debian/rules` uses the matching `rustc` and refuses anything below 1.88, never a
+silently older one.
+
+**Debian package contents:** the same as the RPM's. The postinst and postrm are the current
+`.deb`'s (load the AppArmor profile on AppArmor 4 systems, where Ubuntu restricts user
+namespaces). They move to `packaging/obs/debian.postinst`/`.postrm`, and `packages.sh` reads
+them from there, so both `.deb`s behave the same.
+
+**Tests:**
+- `obs-spec.yml` adds `debian:13` and `ubuntu:26.04` builds. They follow OBS's own steps:
+  obs-build's `debtransform`, then `dpkg-source -x`, then `dpkg-buildpackage`, offline.
+- The install matrix covers all 9 distributions × 2 architectures:
+  - install, check the files and `cant --version`, a real `cant run`, and removal;
+  - an upgrade from the release's own channel package (our APT/RPM repositories) to the OBS
+    build, as an existing user would make it.
+- **EL10:** a job boots an AlmaLinux 10 cloud image under KVM on the runner, so with its own
+  kernel and SELinux enforcing. It installs from OBS and checks:
+  - `cant check`: Landlock ABI and seccomp;
+  - a cant that reads only what it's granted;
+  - that a denied read is denied;
+  - `getenforce`, and no SELinux AVC denials for `cant` (`ausearch`).
+
+**`obs.py watch`** already reads every repository and arch from the project meta, which now
+gives 16.
+
+**Your one-time steps, added:**
+- the extended `_service` (below);
+- **`xUbuntu_24.04` needs the path `Ubuntu:24.04/universe-update` added** (in addition to
+  `universe`). It's an OBS repository setting, so it's yours to change. Until then that
+  target is unresolvable, and is reported as the documented blocker.
+
+**Done by the maintainer, 2026-12-23:** `xUbuntu_24.04` builds against
+`Ubuntu:24.04/universe-update` first, then `universe`.
+
+## Tests by environment
+
+| What | Where | Kernel |
+|---|---|---|
+| Unit tests (`%check`, `dh_auto_test`) | OBS's build VM, and `obs-spec.yml`'s containers | the builder's: no sandbox tests |
+| The sandbox: Landlock, seccomp, namespaces | `ci.yml` (unchanged) | GitHub's Ubuntu, and the VM |
+| Install, upgrade from the channel, a cant, removal | `obs.yml` install: 8 distributions × 2 architectures, in containers | the runner's Ubuntu kernel |
+| Landlock and seccomp on EL10's own kernel, under SELinux enforcing | `obs.yml` el10: AlmaLinux 10 in KVM | AlmaLinux 10's (x86-64; the arm64 runners have no KVM) |

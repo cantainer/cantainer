@@ -23,7 +23,9 @@ engine=$(command -v docker || command -v podman)
 # openSUSE's obs-build, for debtransform (the commit read for design/OBS.md, 2026-12-23).
 obs_build=https://raw.githubusercontent.com/openSUSE/obs-build/a774ddb03e60a1bdb7c6562433bad423bee60bf7
 case "$image" in
-  fedora:* | almalinux:*) kind=rpm; install='dnf -y -q install rpm-build rpmlint cargo rust gcc tar xz shadow-utils' ;;
+  fedora:*) kind=rpm; install='dnf -y -q install rpm-build rpmlint cargo rust gcc tar xz shadow-utils' ;;
+  # rpmlint is in EPEL, not in AlmaLinux 10 itself.
+  almalinux:*) kind=rpm; install='dnf -y -q install rpm-build cargo rust gcc tar xz shadow-utils' ;;
   opensuse/*) kind=rpm; install='zypper -n -q install rpm-build rpmlint cargo rust gcc tar xz gzip shadow' ;;
   # The toolchain debian.control picks on each distribution (its first alternative there).
   debian:13) kind=deb; toolchain='cargo-web rustc-web' ;;
@@ -34,7 +36,7 @@ esac
 if [ "$kind" = deb ]; then
   install="apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     build-essential debhelper dpkg-dev fakeroot lintian perl curl ca-certificates xz-utils $toolchain >/dev/null \
-    && curl -fsSL -o /usr/local/bin/debtransform $obs_build/debtransform && chmod 755 /usr/local/bin/debtransform"
+    && for t in debtransform debtransformarchive; do curl -fsSL -o /usr/local/bin/\$t $obs_build/\$t && chmod 755 /usr/local/bin/\$t; done"
 fi
 # The build descriptions beside the tarball, as obs_scm extracts them into the OBS package.
 cp "$root"/packaging/obs/cantainer.spec "$root"/packaging/obs/cantainer.dsc "$root"/packaging/obs/debian.* "$src/"
@@ -50,7 +52,7 @@ if [ "$kind" = rpm ]; then
   "$engine" run --rm --network none --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
     rpmbuild -ba --define "_topdir /tmp/rpm" --define "_sourcedir /src" /src/cantainer.spec
     find /tmp/rpm/RPMS /tmp/rpm/SRPMS -name "*.rpm" -exec cp {} /out/ \;
-    rpmlint /out/*.rpm /src/cantainer.spec || true
+    if command -v rpmlint >/dev/null; then rpmlint /out/*.rpm /src/cantainer.spec || true; fi
   '
 else
   "$engine" run --rm --network none --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '

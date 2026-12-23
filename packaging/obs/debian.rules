@@ -56,5 +56,9 @@ override_dh_auto_install:
 	install -Dm644 dist/cant-seccomp.json $(OUT)/usr/share/cantainer/cant-seccomp.json
 	install -Dm644 -t $(OUT)/usr/share/doc/cantainer README.md CHANGELOG.md SECURITY.md
 
+# dh_clean deletes *.orig files: the vendored crates' Cargo.toml.orig is in their checksums.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig
+
 override_dh_auto_clean:
 	rm -rf target generated .cargo debian/cargo-home
