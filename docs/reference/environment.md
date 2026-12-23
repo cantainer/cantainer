@@ -54,11 +54,12 @@ everything else is removed, and `LD_*` never passes. A few other `CANT_*` variab
 | `~/.config/cantainer/approvals/` | approved labels, per registry repository and signer | no |
 | `~/.config/cantainer/approve/NAME.toml`, `/etc/cantainer/approve/NAME.toml` | approval policies for `--approve-if-within NAME` | no |
 | `~/.config/cantainer/scanners/NAME.toml`, `/etc/cantainer/scanners/NAME.toml` | scanner definitions for `cant scan CAN NAME` | no |
+| `~/.config/cantainer/sources.toml` | catalogs added with `cant source add`: each one's URL, namespace and signer, and so what `SOURCE/NAME` means | no |
 | `~/.local/share/cantainer/` | the store: installed cans and their files, pins, Sigstore's trust root, scan reports (`cans/DIGEST/reports/`) | no (read-only) |
 | `~/.local/share/cantainer/profiles/` | macOS: compiled sandbox profiles, one per macOS build and profile, so a cant run again the same way starts faster; `cant gc` removes those of other macOS versions or unused for 30 days | no (nor read) |
 | `~/.local/state/cantainer/sessions/` | changes watched cants made to the project (`cant log`, `cant diff`) | no (read-only) |
 | `~/.cache/cantainer/build/` | sources and tools downloaded by `cant build` | not protected |
-| `~/.cache/cantainer/catalogs/` | the copy of Can Hub's catalog `cant search` and `cant info` use, its signature, and when it was fetched | not protected |
+| `~/.cache/cantainer/catalogs/NAME/` | the copy of each catalog `cant search` and `cant info` use (Can Hub's is `cantainer`), its signature, and when it was fetched | not protected |
 | `/etc/apparmor.d/cant` | the AppArmor profile (Ubuntu, from the `.deb` or `cant setup apparmor`) | no |
 
 `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache` move with the XDG variables.

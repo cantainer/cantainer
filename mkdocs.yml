@@ -123,6 +123,7 @@ nav:
       - Sandboxing a command-line tool: guides/write-a-manifest.md
       - Pipes, exit codes and the terminal: guides/pipelines.md
       - Using cans: guides/using-cans.md
+      - Publishing cans: guides/publishing-cans.md
       - Scanning a can: guides/scan-a-can.md
       - Checking a label: guides/lint-a-label.md
       - CI and containers: guides/ci-and-containers.md

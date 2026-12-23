@@ -1885,11 +1885,18 @@ tested against a private catalog.
     the license, a build without secrets, the `[test]` checks, and the rights diff shown in the
     PR;
   - merging is the maintainer's review, and publishing happens on main.
-- [ ] 14.6 **Third-party catalogs.**
+- [ ] 14.6 **Third-party catalogs.** Plan approved 2026-12-23:
+  [CAN-HUB-SOURCES.md](CAN-HUB-SOURCES.md) (cantainer#48, unreleased, 0.0.51): `cant source
+  add|list|remove`, `SOURCE/NAME` through the user's recorded namespace, `cant catalog
+  build|check`, the publisher guide (docs/guides/publishing-cans.md) and the template and real
+  second catalog `arieradle/cans-template` (the maintainer's choice of place). The listing on
+  Can Hub moved to 14.6b. The original list:
   - A publisher guide: a static `index.json`, cans in any OCI registry, signing, and the
     `policy.toml` rule users add.
   - A reusable workflow, or `cant catalog build`, so a publisher can generate the same index.
   - Tested end to end with a second catalog in a test repository; the maintainer chooses where.
+- [ ] 14.6b **Community catalogs on Can Hub** (moved out of 14.6, maintainer 2026-12-23; after
+  0.0.51, whose `cant catalog check` its CI runs). In `cantainer/cans`.
   - **Listing on Can Hub** (maintainer, 2026-12-20: curated by pull request for now, and it must
     be easy and well documented). A publisher opens a PR to `cantainer/cans` adding its catalog
     to a sources file (URL, namespace, signer identity); CI checks it (the catalog parses, its
@@ -1915,7 +1922,9 @@ tested against a private catalog.
 3. `[about]` in the Canfile, or a separate catalog file.
 4. ~~Can pages unversioned under `/cantainer/cans/`, or inside the versioned docs.~~ Decided
    2026-12-16: a site of their own on `cantainer/cans`'s Pages (14.4).
-5. How third-party cans are named on the command line: a full reference only, or `SOURCE/NAME`.
+5. ~~How third-party cans are named on the command line: a full reference only, or
+   `SOURCE/NAME`.~~ Decided 2026-12-23: both; `SOURCE/NAME` only through a source the user
+   added, by the namespace recorded then (CAN-HUB-SOURCES.md).
 6. Where Phase 14 sits relative to Phases 7, 8, 12 and 13, given that it waits on 10.3 to go
    public.
 

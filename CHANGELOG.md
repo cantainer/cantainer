@@ -19,6 +19,18 @@ Security-relevant changes are listed under **Security**.
   The catalog copy is used only when its signature checks out, cached for an hour
   (`--refresh`, `--offline`). `canx` reserves `search`, `info`, `list`, `source`, `help`,
   `update`, `run` and `x`; `canx -- NAME` runs a can of any name.
+- Other publishers' catalogs: `cant source add NAME URL --identity ID` adds one only when its
+  signature names that identity and its cans live outside `ghcr.io/cantainer`; `cant source
+  list` and `remove`. `cant search` and `cant info` read them too (`--source NAME`), list their
+  cans as `NAME/CAN`, and flag one named like an official can. `SOURCE/NAME` works wherever a
+  short name does (`canx acme/jq`), through the namespace recorded when the source was added.
+  A source trusts nothing: its cans still need a `policy.toml` rule, which `cant source add`
+  prints and never writes
+  ([Other catalogs](https://cantainer.github.io/cantainer/latest/guides/using-cans/#other-catalogs)).
+- `cant catalog build` makes a catalog of your own cans from their Canfiles and the cans
+  themselves, pulled and checked, and `cant catalog check [--pull]` checks one as a reader
+  would ([Publishing cans](https://cantainer.github.io/cantainer/latest/guides/publishing-cans/);
+  a template: [arieradle/cans-template](https://github.com/arieradle/cans-template)).
 
 ## [0.0.50] - 2026-12-23
 

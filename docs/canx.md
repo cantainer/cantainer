@@ -35,8 +35,14 @@ catalog without leaving the terminal: `canx search github`, `canx info github-mc
 are `cant search` and `cant info` ([Finding cans](guides/using-cans.md#finding-cans)). What the
 catalog says is a claim; `canx NAME` still runs only the can it names, checked as above.
 
+Other publishers' catalogs are added with `canx source add` (`cant source add`), and their
+cans are then run as `canx SOURCE/NAME`: `canx arieradle/jq` is `ghcr.io/arieradle/jq:latest`,
+through the namespace recorded when the source was added
+([Other catalogs](guides/using-cans.md#other-catalogs)). A plain name is always Cantainer's.
+
 `search`, `info`, `list`, `source`, `help`, `update`, `run` and `x` are reserved: no official
-can is named so, and `canx list` is refused rather than run as a can. `canx -- NAME` runs a can
+can is named so, and `canx list` is refused rather than run as a can (`search`, `info` and
+`source` are commands). `canx -- NAME` runs a can
 whatever its name.
 
 ## Compared with `npx` and `uvx`

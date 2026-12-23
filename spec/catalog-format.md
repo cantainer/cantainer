@@ -198,7 +198,14 @@ A reader:
 - MUST refuse a catalog that breaks §2 or §3;
 - MUST refuse an entry whose reference leaves `publisher.namespace`;
 - MUST NOT let a catalog change what a short name resolves to (in `canx`, a short name always
-  means `ghcr.io/cantainer/NAME`);
+  means `ghcr.io/cantainer/NAME`). A name a reader gives another publisher's cans
+  (`SOURCE/NAME` in `cant`) MUST resolve through what the *user* recorded for that source (its
+  namespace), never through what its catalog says; a catalog whose namespace differs from the
+  recorded one MUST be refused;
+- MUST refuse a catalog from a source other than the official one whose namespace is, or lies
+  under, the official namespace (`ghcr.io/cantainer`);
+- SHOULD flag another publisher's can whose name equals an official one or is one edit away
+  from it;
 - MUST escape catalog text for where it prints it: terminal control sequences in a terminal,
   HTML in a page;
 - SHOULD cache the file and show how old the copy is.

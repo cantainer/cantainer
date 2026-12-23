@@ -67,7 +67,9 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it, without running it, and keeps the scan reports attached to it by the same signer ([Reports from the publisher](scan-a-can.md#reports-from-the-publisher)): to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. With `--sources`, it also downloads the sources the can's SBOM points to (the Debian source packages of its libraries, its runtime's sources, copyleft Go modules and npm or PyPI packages), each checked against its SHA-256, into `./NAME-VERSION-sources`. |
 | `cant approve REF` / `cant revoke REF` | Approves what a can asks for (pulling it first if needed), or forgets the approval for its repository. |
 | `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time), which of its packages are under a copyleft license and the newest report of each scanner run on it ([`cant scan`](scan-a-can.md)), then the manifest, the program, the bundled loader and the capabilities. Never downloads: `cant pull` first. |
-| `cant search [WORDS]` / `cant info NAME` | Finds cans in [Can Hub](https://cantainer.github.io/cans/)'s catalog, and shows what it says about one; see [Finding cans](#finding-cans). |
+| `cant search [WORDS]` / `cant info NAME` | Finds cans in [Can Hub](https://cantainer.github.io/cans/)'s catalog and the [other catalogs](#other-catalogs) you added, and shows what one says about a can; see [Finding cans](#finding-cans). |
+| `cant source add NAME URL --identity ID` / `list` / `remove NAME` | Adds, lists or removes [another catalog](#other-catalogs); its cans are then named `NAME/CAN`. |
+| `cant catalog build` / `cant catalog check` | Makes or checks a catalog of your own cans: [Publishing cans](publishing-cans.md). |
 | `cant gc [--dry-run] [--now]` | Removes what the store no longer needs; see [Cleaning up](#cleaning-up). |
 | `cant rm REF` | Forgets a pulled can (its pin), so `cant gc` removes it. Its approval stays (`cant revoke`). |
 
@@ -85,7 +87,9 @@ published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--ex
 - **Short names** are cans in `ghcr.io/cantainer`: `canx server-memory` is
   `ghcr.io/cantainer/server-memory:latest`, `canx server-memory:2.2.3` and
   `canx server-memory@sha256:…` pin a version or a digest. That one namespace is built in; no
-  setting points short names elsewhere. Any other registry takes a full reference. A plain name
+  setting points short names elsewhere. Any other registry takes a full reference, or
+  `SOURCE/NAME` for a catalog you [added](#other-catalogs) (`canx acme/jq` is
+  `ghcr.io/acme/jq:latest`, through the namespace recorded when you added it). A plain name
   is always a short name: `canx cat` means `ghcr.io/cantainer/cat`, never the built-in `cat`
   cant (that's `cant run cat`), and local `./x.can` cans are `cant run`'s too.
 - **Pulled on first use, then pinned.** The first run of a reference pulls it (verified, as
@@ -132,6 +136,40 @@ signature shows who made the file, not that it's right. The copy is kept in
 fetches it now, `--offline` uses only the copy. Every result says how old the copy is.
 
 `--json` prints one object for scripts and agents: [Discovery JSON](../reference/discovery-json.md).
+
+## Other catalogs
+
+Anyone can publish cans in their own registry, with a catalog of them
+([Publishing cans](publishing-cans.md)). Add one, and `cant search` and `cant info` read it
+too:
+
+```sh
+cant source add arieradle https://arieradle.github.io/cans-template/index.json \
+  --identity https://github.com/arieradle/cans-template/.github/workflows/publish.yml@refs/heads/main
+cant search --source arieradle      # only its cans
+cant info arieradle/jq              # SOURCE/NAME, or the full reference
+cant source list                    # Can Hub's (built in) and yours
+cant source remove arieradle
+```
+
+- **It must be signed.** `cant source add` fetches the catalog and adds it only if its
+  signature names `--identity` (a keyless signer: the publisher's workflow; `--issuer` defaults
+  to GitHub Actions). Every later copy is checked the same way. Ask the publisher for the
+  identity; don't copy it from the catalog.
+- **Its cans are named `SOURCE/NAME`.** `arieradle/jq` means the namespace recorded when you
+  added the source (`ghcr.io/arieradle/jq`), whatever the catalog says later: a catalog that
+  moves to another namespace is refused, never followed. Short names stay Cantainer's. `canx`,
+  `cant pull`, `cant approve` and the other commands that take short names take `SOURCE/NAME`
+  too.
+- **Adding a source trusts nothing.** Its cans run only once your [trust policy](#trust-policy)
+  accepts their signer, and you [approve](#approval) what each asks for. `cant source add`
+  prints the `[[trust]]` rule to add, filled in with what the catalog claims; `cant` never
+  writes it for you.
+- **Lookalikes are flagged.** Another source's can whose name is Cantainer's, or one letter away
+  from it (`server-memorry`), is marked `!` in `cant search` and named in `cant info`.
+- A source's name is 1 to 32 of `a-z`, `0-9` and `-`, and its namespace can't be (or lie under)
+  `ghcr.io/cantainer`, or overlap another source's. Sources live in
+  `~/.config/cantainer/sources.toml`, which no cant can write.
 
 ## Trust policy
 
@@ -324,8 +362,9 @@ hash (an npm package on the official Node build, or a release archive) and the l
 | `~/.local/share/cantainer/cans/<digest>/` | An installed can: its manifest, tree, SBOM, and `root/` (hard links into the store) |
 | `~/.local/share/cantainer/refs/` | Which installed can each pulled reference points at, and who signed it (`*.signature.json`) |
 | `~/.local/share/cantainer/sigstore/` | Sigstore's trust root, from its TUF repository |
-| `~/.cache/cantainer/catalogs/` | The copy of Can Hub's catalog `cant search` uses, with its signature |
+| `~/.cache/cantainer/catalogs/NAME/` | The copy of each catalog `cant search` uses (Can Hub's is `cantainer`), with its signature |
 | `~/.config/cantainer/policy.toml` | Your [trust policy](#trust-policy) |
+| `~/.config/cantainer/sources.toml` | The [other catalogs](#other-catalogs) you added |
 
 `$XDG_DATA_HOME` moves all of it. No cant can write there (it's a protected path). An installed
 can whose program or loader changed is refused when it's opened.

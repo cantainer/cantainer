@@ -224,3 +224,20 @@ push. I'll ask before releasing 0.0.51.
   - `cant source remove arieradle`, after which `arieradle/jq` no longer resolves;
   - `cant catalog check --pull` on the live catalog.
 - The VM is stopped at the end.
+
+## Built (2026-12-23): what differs from the plan
+
+- **`cant inspect` doesn't take `SOURCE/NAME`.** It takes cants' names and full references, not
+  short names either (`cant inspect server-memory` is the cant of that name), so it stays as it
+  is. Every command that takes short names (`canx`, `cant x`, `pull`, `approve`, `revoke`, `rm`,
+  `scan`) takes `SOURCE/NAME` too.
+- **Discovery JSON nests the entry:** `cans[]` is `{name, source, reference, lookalike, entry}`,
+  `entry` the catalog's as published, rather than members added beside the entry's own. A
+  catalog could otherwise publish a member named `source` and have it read as ours.
+- **`cant source add` without `--namespace`** reads the namespace from the catalog (unsigned,
+  only to know it), then loads it with that namespace and checks the signature before anything
+  is written. `--namespace` requires one.
+- **The cached copy isn't checked again on read** (as in 14.3): `state.json`'s SHA-256 guards
+  against a torn write, not against software running as the user, which can edit both files.
+  It can only change what `cant search` describes; names resolve through `sources.toml`, a
+  protected path. Recorded on the security page.

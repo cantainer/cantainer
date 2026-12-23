@@ -15,19 +15,25 @@ pages are rendered from it.
 **A catalog only helps you find cans.** It can't grant a right, make a publisher trusted or
 change what a name runs:
 
-- `canx NAME` always means `ghcr.io/cantainer/NAME`, whatever any catalog says;
+- `canx NAME` always means `ghcr.io/cantainer/NAME`, whatever any catalog says, and
+  `canx SOURCE/NAME` the namespace you recorded when you added that source;
 - `cant pull` checks the can's signature against your [trust policy](../guides/using-cans.md#trust-policy),
   not the catalog's;
 - you approve the label the can carries, not the one the catalog shows.
 
 What a catalog says about a can's rights, digests or signer is the publisher's claim until the
 can is pulled. [`cant search` and `cant info`](../guides/using-cans.md#finding-cans) read
-Cantainer's catalog, show those claims as claims, and `cant info --verify` checks them against
-the can.
+Cantainer's catalog and the [ones you added](../guides/using-cans.md#other-catalogs), show
+those claims as claims, and `cant info --verify` checks them against the can.
+
+Anyone can publish a catalog of their own cans: `cant catalog build` makes one from Canfiles
+and the pushed cans, and `cant catalog check` checks it as a reader would
+([Publishing cans](../guides/publishing-cans.md)).
 
 The catalog is signed with a cosign keyless attestation, `index.json.sigstore.json` beside it
 (predicate type `https://cantainer.github.io/cantainer/spec/catalog/v1`), by the cans workflow
-that publishes it; `cant` uses a new copy only when it checks out. The names `search`, `info`,
+that publishes it; `cant` uses a new copy only when it checks out. Another publisher's catalog
+is signed the same way, by the identity given to `cant source add`. The names `search`, `info`,
 `list`, `source`, `help`, `update`, `run` and `x` are reserved for `canx`'s commands.
 
 Limits a reader enforces:

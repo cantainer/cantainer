@@ -217,7 +217,10 @@ with only the files, hosts and variables its label declares. GitHub's server rea
 `cant info --verify --json NAME` adds what the can itself asks for and any difference from the
 catalog ([Discovery JSON](../reference/discovery-json.md)). Treat the entries as the publisher's
 claims, which they are: a catalog can't make a can run, and the can still needs your approval,
-or a policy of yours (`--approve-if-within`), before it does.
+or a policy of yours (`--approve-if-within`), before it does. Results from
+[other catalogs](../guides/using-cans.md#other-catalogs) you added carry their `source`, and
+`lookalike` names an official can one of theirs is named like: an agent should prefer the
+official one, or ask.
 
 ## Limits
 

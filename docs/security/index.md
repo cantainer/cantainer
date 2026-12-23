@@ -116,6 +116,17 @@ design does about each, are in its section 10. In short:
   `--approve-if-within` policies so that agents and CI don't depend on clicking.
 - **Local store tampering:** cants can't write the store, and files are verified when written.
   Software running as you can still edit it until the store moves to fs-verity or composefs.
+- **Catalogs (`cant search`, `cant source`) are claims, never trust.** No catalog changes what
+  a name runs: short names are always `ghcr.io/cantainer`, and `SOURCE/NAME` goes through the
+  namespace you recorded in `sources.toml` (which no cant can write) when you added the source,
+  so a compromised catalog can't point a name elsewhere. A source's catalog must be signed by
+  the identity you gave, and can't claim Cantainer's namespace; adding one trusts none of its
+  cans (that still takes a `policy.toml` rule and your approval). A can named like an official
+  one (one letter off) is flagged. What a compromised catalog can still do is describe cans
+  wrongly, to people and to agents that read `cant search --json`: `cant info --verify` checks
+  the claims against the can. The cached copy in `~/.cache/cantainer/catalogs/` is checked when
+  fetched, not on every read, so software running as you can edit it; it can only change what
+  `cant search` describes, not what runs.
 - **Network host limits need user namespaces.** Landlock filters ports, not addresses, so a
   `network = { allow = [...] }` cant runs in its own user + network namespace with only
   loopback, behind a filtering `CONNECT` proxy run by `cant` outside it (`cant-proxy`). Where
