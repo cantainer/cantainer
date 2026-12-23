@@ -606,11 +606,11 @@ mod tests {
         assert!(text.contains("a claim until the can is checked"));
         assert!(text.contains("  network: api.github.com:443"));
         assert!(text.contains("! receive the variable GITHUB_PERSONAL_ACCESS_TOKEN"));
-        assert!(
-            text.contains("platform:    linux/amd64, 2.5 MB")
-                || text.contains("platform:    linux/amd64, 2."),
-            "{text}"
+        let size = format!(
+            "platform:    linux/amd64, {}",
+            crate::progress::size(2_500_000)
         );
+        assert!(text.contains(&size), "{text}");
         assert!(text.contains("cant info --verify github-mcp-server"));
         assert!(text.contains("fetched 1 min ago; signed by https://github.com/cantainer/cans"));
         let ok = info(&l, e, Some(("in the store", &[])), now);
@@ -627,6 +627,57 @@ mod tests {
         assert!(wrong.contains("THE CATALOG IS WRONG") && wrong.contains("  - the can asks"));
         let unknown = info(&l, &l.catalog.cans[4], None, now);
         assert!(unknown.contains("rights this cant can't read"));
+    }
+
+    #[test]
+    fn info_says_only_what_the_catalog_has() {
+        // Optional members: an upstream version and homepage, a key signer; no publisher page,
+        // no tags at the latest version, no sizes.
+        let mut c = can("plain", "Plain", &["kw"], json!({}), &["linux/amd64"]);
+        c["upstream"]["version"] = json!("3.1");
+        c["homepage"] = json!("https://example.com/plain");
+        c["signer"] = json!({"key": "sha256:abc"});
+        c["tags"] = json!({});
+        c["versions"][0]["platforms"][0]
+            .as_object_mut()
+            .expect("object")
+            .remove("size");
+        let doc = json!({
+            "catalog_version": 1,
+            "publisher": {"name": "Someone", "namespace": "ghcr.io/someone"},
+            "generated": "2026-12-21T13:34:23Z",
+            "cans": [c],
+        });
+        let cat = cant_registry::catalog::parse(doc.to_string().as_bytes(), None).expect("reads");
+        let l = loaded(cat);
+        let text = info(&l, &l.catalog.cans[0], None, l.fetched);
+        assert!(
+            text.contains("built from:  npm @modelcontextprotocol/plain 3.1"),
+            "{text}"
+        );
+        assert!(text.contains("homepage:    https://example.com/plain"));
+        assert!(!text.contains("\n  page:"));
+        assert!(text.contains("version:     1.0.0\n"), "{text}");
+        assert!(text.contains("platform:    linux/amd64\n"), "{text}");
+        assert!(text.contains("signed by (claimed): sha256:abc"));
+        // A keyword match scores 20.
+        assert_eq!(score(&l.catalog.cans[0], &["kw".into()]), 20);
+    }
+
+    #[test]
+    fn an_allow_list_of_nothing_is_still_not_no_network() {
+        let none = Rights::default();
+        let empty = Rights {
+            network: Net::Hosts {
+                hosts: Default::default(),
+                from_env: Default::default(),
+            },
+            ..Rights::default()
+        };
+        assert_eq!(
+            compare(Some(&none), &empty),
+            ["the catalog and the can differ on the network"]
+        );
     }
 
     #[test]

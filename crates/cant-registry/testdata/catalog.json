@@ -1,0 +1,3542 @@
+{
+ "catalog_version": 1,
+ "publisher": {
+  "name": "Cantainer",
+  "namespace": "ghcr.io/cantainer",
+  "url": "https://cantainer.github.io/cans/"
+ },
+ "generated": "2026-12-23T08:04:01Z",
+ "cans": [
+  {
+   "name": "brave-search-mcp-server",
+   "description": "Brave Search's MCP server (stdio): Brave Search's API only, with your API key; no files",
+   "category": "mcp-server",
+   "keywords": [
+    "search",
+    "web-search",
+    "brave"
+   ],
+   "homepage": "https://github.com/brave/brave-search-mcp-server",
+   "upstream": {
+    "type": "npm",
+    "name": "@brave/brave-search-mcp-server",
+    "version": "2.2.0"
+   },
+   "latest": "2.2.0",
+   "tags": {
+    "2": "2.2.0",
+    "2.2": "2.2.0",
+    "latest": "2.2.0"
+   },
+   "versions": [
+    {
+     "version": "2.2.0",
+     "index": "sha256:cc34c87ded13611f3be9c6d02e2cdb0b82e653f8622b3722ff611e8907d597ec",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:234b573ab7296e8dbf66418d12740425513c4e6d239e4ebcacd13a29f3deaf71",
+       "size": 27559779,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:17Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:16Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:c39c2e9f3378b73fc941b0df612b1cf979c51ab148d9cb99bc32d4ac34fce9a0",
+       "size": 31559188,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:04:28Z",
+         "results": 12,
+         "levels": {
+          "note": 8,
+          "warning": 4
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:25Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:25Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:594e6d31edf8aaac92500fa22aa096ed001ea59fc629680cfe2a76a1bd1163d0",
+       "size": 30054238,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:04:21Z",
+         "results": 12,
+         "levels": {
+          "note": 8,
+          "warning": 4
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:18Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:18Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T15:31:29Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "BRAVE_API_KEY",
+     "BRAVE_MCP_DISABLED_TOOLS",
+     "BRAVE_MCP_ENABLED_TOOLS",
+     "BRAVE_MCP_LOG_LEVEL",
+     "HOME"
+    ],
+    "network": {
+     "hosts": {
+      "hosts": [
+       "api.search.brave.com:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: api.search.brave.com:443",
+     "notable": false
+    },
+    {
+     "text": "receive the variable BRAVE_API_KEY",
+     "notable": true
+    },
+    {
+     "text": "receive the variable BRAVE_MCP_DISABLED_TOOLS",
+     "notable": true
+    },
+    {
+     "text": "receive the variable BRAVE_MCP_ENABLED_TOOLS",
+     "notable": true
+    },
+    {
+     "text": "receive the variable BRAVE_MCP_LOG_LEVEL",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 1759,
+    "bytes": 123377515,
+    "packages": 100,
+    "licensed": 100,
+    "licenses": {
+     "BSD-2-Clause": 2,
+     "BSD-3-Clause": 2,
+     "ISC": 7,
+     "MIT": 85,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/brave-search-mcp-server/Canfile"
+   }
+  },
+  {
+   "name": "context7",
+   "description": "Context7's MCP server (stdio): current library docs for coding agents. Context7's API only; no files",
+   "category": "mcp-server",
+   "keywords": [
+    "documentation",
+    "libraries",
+    "coding",
+    "upstash"
+   ],
+   "homepage": "https://github.com/upstash/context7",
+   "upstream": {
+    "type": "npm",
+    "name": "@upstash/context7-mcp",
+    "version": "4.9.1"
+   },
+   "latest": "4.9.1",
+   "tags": {
+    "4": "4.9.1",
+    "4.9": "4.9.1",
+    "latest": "4.9.1"
+   },
+   "versions": [
+    {
+     "version": "4.9.1",
+     "index": "sha256:7b334d08f69bc675e7dae031e8278a122c767c6b326215c1a4fc0748885a93b3",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:8a9462f40736d071dab4873a25961a74ea2da77c830554087337c0a4ce19f174",
+       "size": 29318973,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:18Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:17Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:fe33962882a711848c04148e9d663611670192c398973bf6a2a85c5dcc915fdf",
+       "size": 33318367,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:04:24Z",
+         "results": 9,
+         "levels": {
+          "note": 6,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:21Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:21Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:e35529033b3e1c70e0524c938ad6efc9a5417fa62ebdf0e756232262daa79f81",
+       "size": 31813417,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:04:20Z",
+         "results": 9,
+         "levels": {
+          "note": 6,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:17Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:17Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T15:31:29Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "CONTEXT7_API_KEY",
+     "CONTEXT7_API_URL",
+     "HOME"
+    ],
+    "network": {
+     "hosts": {
+      "from_env": [
+       "CONTEXT7_API_URL"
+      ],
+      "hosts": [
+       "context7.com:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: context7.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: the host in $CONTEXT7_API_URL",
+     "notable": false
+    },
+    {
+     "text": "receive the variable CONTEXT7_API_KEY",
+     "notable": true
+    },
+    {
+     "text": "receive the variable CONTEXT7_API_URL",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2674,
+    "bytes": 130594893,
+    "packages": 108,
+    "licensed": 108,
+    "licenses": {
+     "Apache-2.0": 16,
+     "BSD-3-Clause": 1,
+     "ISC": 4,
+     "MIT": 83,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/context7/Canfile"
+   }
+  },
+  {
+   "name": "exa-mcp-server",
+   "description": "Exa's MCP server (stdio): web search through Exa's API. Exa's API only, with your API key; no files",
+   "category": "mcp-server",
+   "keywords": [
+    "search",
+    "web-search",
+    "exa"
+   ],
+   "homepage": "https://github.com/exa-labs/exa-mcp-server",
+   "upstream": {
+    "type": "npm",
+    "name": "exa-mcp-server",
+    "version": "3.5.1"
+   },
+   "latest": "3.5.1",
+   "tags": {
+    "3": "3.5.1",
+    "3.5": "3.5.1",
+    "latest": "3.5.1"
+   },
+   "versions": [
+    {
+     "version": "3.5.1",
+     "index": "sha256:7960d2bcdb21a72f493fd34748163fd3be49a5a344f00942cbbb8769afd714a1",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:b0eb94fcb4042ea6d1e937eed2cedee650f1dc671f3d7a389dc79d0d7e8020e3",
+       "size": 29124478,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:19Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:19Z",
+         "results": 8,
+         "levels": {
+          "warning": 8
+         },
+         "severities": {
+          "high": 5,
+          "medium": 3
+         }
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:c74093b2515a10ebc246f821497268d101ae7340154ce5d8669631ffbaede224",
+       "size": 33123878,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:04:29Z",
+         "results": 16,
+         "levels": {
+          "note": 8,
+          "warning": 8
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:25Z",
+         "results": 40,
+         "levels": {
+          "warning": 40
+         },
+         "severities": {
+          "high": 5,
+          "medium": 3
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:24Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:ba87252879139f28467fb800cd1ecbdd1381a064b7ff6e47b0080095e4dd261c",
+       "size": 31618928,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:04:25Z",
+         "results": 16,
+         "levels": {
+          "note": 8,
+          "warning": 8
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:19Z",
+         "results": 40,
+         "levels": {
+          "warning": 40
+         },
+         "severities": {
+          "high": 5,
+          "medium": 3
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:19Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T15:31:29Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "EXA_API_KEY",
+     "HOME"
+    ],
+    "network": {
+     "hosts": {
+      "hosts": [
+       "api.exa.ai:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: api.exa.ai:443",
+     "notable": false
+    },
+    {
+     "text": "receive the variable EXA_API_KEY",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2701,
+    "bytes": 129457791,
+    "packages": 133,
+    "licensed": 133,
+    "licenses": {
+     "Apache-2.0": 2,
+     "BSD-2-Clause": 3,
+     "BSD-3-Clause": 2,
+     "ISC": 8,
+     "MIT": 114,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/exa-mcp-server/Canfile"
+   }
+  },
+  {
+   "name": "firecrawl-mcp",
+   "description": "Firecrawl's MCP server (stdio): web scraping through Firecrawl's API. Firecrawl's API (or yours) only, with your API key; no files",
+   "category": "mcp-server",
+   "keywords": [
+    "web",
+    "scraping",
+    "crawling",
+    "firecrawl"
+   ],
+   "homepage": "https://github.com/firecrawl/firecrawl-mcp-server",
+   "upstream": {
+    "type": "npm",
+    "name": "firecrawl-mcp",
+    "version": "3.42.0"
+   },
+   "latest": "3.42.0",
+   "tags": {
+    "3": "3.42.0",
+    "3.42": "3.42.0",
+    "latest": "3.42.0"
+   },
+   "versions": [
+    {
+     "version": "3.42.0",
+     "index": "sha256:d35b0accf944f745c857b79d7c2540229aad995c9b93115383e6392ab937e4db",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:229839e9abd9675be1da84cd2896b1c815012905e753e90f90e221aa12be1e63",
+       "size": 27400373,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:16Z",
+         "results": 1,
+         "levels": {
+          "warning": 1
+         },
+         "severities": {
+          "high": 1
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:15Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:738be32eeb605b24bedd92bf05b8cbcca6c0a9657a2804f1dd7eae79d088bebe",
+       "size": 31399772,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:05:42Z",
+         "results": 9,
+         "levels": {
+          "note": 6,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:40Z",
+         "results": 33,
+         "levels": {
+          "warning": 33
+         },
+         "severities": {
+          "high": 1
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:39Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:a5a8e056510f48a2de4648146c1fe13c08c090e6a95d2086b5f4d1778ca898f9",
+       "size": 29894822,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:05:39Z",
+         "results": 9,
+         "levels": {
+          "note": 6,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:35Z",
+         "results": 33,
+         "levels": {
+          "warning": 33
+         },
+         "severities": {
+          "high": 1
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:34Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T15:31:29Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "FIRECRAWL_API_KEY",
+     "FIRECRAWL_API_URL",
+     "HOME"
+    ],
+    "network": {
+     "hosts": {
+      "from_env": [
+       "FIRECRAWL_API_URL"
+      ],
+      "hosts": [
+       "api.firecrawl.dev:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: api.firecrawl.dev:443",
+     "notable": false
+    },
+    {
+     "text": "network: the host in $FIRECRAWL_API_URL",
+     "notable": false
+    },
+    {
+     "text": "receive the variable FIRECRAWL_API_KEY",
+     "notable": true
+    },
+    {
+     "text": "receive the variable FIRECRAWL_API_URL",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 1294,
+    "bytes": 124676004,
+    "packages": 42,
+    "licensed": 42,
+    "licenses": {
+     "Apache-2.0": 2,
+     "ISC": 1,
+     "MIT": 35,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/firecrawl-mcp/Canfile"
+   }
+  },
+  {
+   "name": "github-mcp-server",
+   "description": "GitHub's MCP server (stdio): GitHub's API (or your GitHub Enterprise) only, and none of your files",
+   "category": "mcp-server",
+   "keywords": [
+    "github",
+    "git",
+    "issues",
+    "pull-requests"
+   ],
+   "homepage": "https://github.com/github/github-mcp-server",
+   "upstream": {
+    "type": "url",
+    "name": "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"
+   },
+   "latest": "2.3.0",
+   "tags": {
+    "2": "2.3.0",
+    "2.3": "2.3.0",
+    "latest": "2.3.0"
+   },
+   "versions": [
+    {
+     "version": "2.3.0",
+     "index": "sha256:0cf8f78c638f4856bc7dc0b64e69cfd72d242f1702e44461f9e1a92dd00a15f8",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:6979fd78eb994f0f83b4d74e0c817369ae4cbc9ac989842d7b1775d81b1ee1f1",
+       "size": 5930103,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:09Z",
+         "results": 4,
+         "levels": {
+          "warning": 4
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:08Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:ef1287444b14dd56c3b1510ef0cb041678fc80d99153bfe731922ab25b193b72",
+       "size": 6501965,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:34Z",
+         "results": 4,
+         "levels": {
+          "warning": 4
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:33Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:b0c29503895a080e558ebb3834dd079473cb356b004a29a7f3caab1232965b21",
+       "size": 5565393,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:34Z",
+         "results": 4,
+         "levels": {
+          "warning": 4
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:34Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T07:23:09Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "GITHUB_HOST",
+     "GITHUB_MCP_*",
+     "GITHUB_PERSONAL_ACCESS_TOKEN",
+     "GITHUB_TOOLSETS"
+    ],
+    "network": {
+     "hosts": {
+      "from_env": [
+       "GITHUB_HOST"
+      ],
+      "hosts": [
+       "*.ghe.com:443",
+       "api.github.com:443",
+       "raw.githubusercontent.com:443",
+       "uploads.github.com:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: *.ghe.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: api.github.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: raw.githubusercontent.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: uploads.github.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: the host in $GITHUB_HOST",
+     "notable": false
+    },
+    {
+     "text": "receive the variable GITHUB_HOST",
+     "notable": true
+    },
+    {
+     "text": "receive the variable GITHUB_MCP_*",
+     "notable": true
+    },
+    {
+     "text": "receive the variable GITHUB_PERSONAL_ACCESS_TOKEN",
+     "notable": true
+    },
+    {
+     "text": "receive the variable GITHUB_TOOLSETS",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2,
+    "bytes": 30250183,
+    "packages": 34,
+    "licensed": 34,
+    "licenses": {
+     "Apache-2.0": 2,
+     "Apache-2.0 AND MIT AND CC-BY-4.0": 1,
+     "BSD-3-Clause": 14,
+     "MIT": 14,
+     "MIT AND Apache-2.0": 2,
+     "MIT AND BSD-3-Clause AND Apache-2.0 AND CC-BY-4.0": 1
+    }
+   },
+   "copyleft": [],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/github-mcp-server/Canfile"
+   }
+  },
+  {
+   "name": "gitleaks",
+   "description": "Finds secrets (keys, tokens, passwords) in files and git history: reads only what it is given, no network",
+   "category": "security",
+   "keywords": [
+    "secrets",
+    "scanner",
+    "git",
+    "credentials"
+   ],
+   "homepage": "https://github.com/gitleaks/gitleaks",
+   "upstream": {
+    "type": "url",
+    "name": "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_linux_{arch}.tar.gz"
+   },
+   "latest": "8.30.1",
+   "tags": {
+    "8": "8.30.1",
+    "8.30": "8.30.1",
+    "latest": "8.30.1"
+   },
+   "versions": [
+    {
+     "version": "8.30.1",
+     "index": "sha256:f3666a9432fcaa3ac222ec9fb28ad90a537d922e2e8b2517f08aa5aa5b61fb08",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:5749e8342182c6cd7a66f5215c6415d9d3c4502230de27456803be1dac4a7918",
+       "size": 5579212,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:08Z",
+         "results": 46,
+         "levels": {
+          "warning": 46
+         },
+         "severities": {
+          "critical": 7,
+          "high": 4,
+          "medium": 8
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:07Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:a60b43bd8fddf08f466d69850034faf18986dc1c8a9144dc013e25f6db818033",
+       "size": 6179802,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:32Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:32Z",
+         "results": 46,
+         "levels": {
+          "warning": 46
+         },
+         "severities": {
+          "critical": 7,
+          "high": 4,
+          "medium": 8
+         }
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:a3fecc7384e426fc414e1377b0a1fffdf50d3888afe9158eb25ab9a40ee7fbed",
+       "size": 5338054,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:42Z",
+         "results": 46,
+         "levels": {
+          "warning": 46
+         },
+         "severities": {
+          "critical": 7,
+          "high": 4,
+          "medium": 8
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:42Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-15T18:53:40Z"
+    }
+   ],
+   "rights": {},
+   "label": [
+    {
+     "text": "no network",
+     "notable": false
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2,
+    "bytes": 21959909,
+    "packages": 67,
+    "licensed": 65,
+    "licenses": {
+     "Apache-2.0": 6,
+     "Apache-2.0 AND MIT": 1,
+     "Apache-2.0 AND MIT AND BSD-3-Clause": 1,
+     "BSD-2-Clause": 2,
+     "BSD-3-Clause": 17,
+     "BSD-3-Clause AND Apache-2.0 AND MIT": 1,
+     "CC0-1.0": 1,
+     "MIT": 30,
+     "MIT AND Apache-2.0": 1,
+     "MPL-2.0": 5
+    }
+   },
+   "copyleft": [
+    "github.com/hashicorp/errwrap v1.1.0",
+    "github.com/hashicorp/go-multierror v1.1.1",
+    "github.com/hashicorp/go-version v1.7.0",
+    "github.com/hashicorp/golang-lru/v2 v2.0.7",
+    "github.com/hashicorp/hcl v1.0.0"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/gitleaks/Canfile"
+   }
+  },
+  {
+   "name": "guarddog",
+   "description": "Finds malicious code in npm, PyPI and Go packages (Datadog's GuardDog): reads only the directory it is given, no network",
+   "category": "security",
+   "keywords": [
+    "malware",
+    "supply-chain",
+    "npm",
+    "pypi",
+    "go",
+    "scanner"
+   ],
+   "homepage": "https://github.com/DataDog/guarddog",
+   "upstream": {
+    "type": "pypi",
+    "name": "guarddog",
+    "version": "3.2.0"
+   },
+   "latest": "3.2.0",
+   "tags": {
+    "3": "3.2.0",
+    "3.2": "3.2.0",
+    "latest": "3.2.0"
+   },
+   "versions": [
+    {
+     "version": "3.2.0",
+     "index": "sha256:482529a5b335c79667d9d22589e7062259cb6d9f99e791af70cd28aa05bcfd76",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:6d4cd7f7797ad46ae1e926d44732a8cd4dc02f8a419fda33f5ca2651e36e7be9",
+       "size": 51622939,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:17:42Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:17:42Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:a0fccaaa2f33abbac19ee8be126defe572b99299d27b8262797a65a9546aab8b",
+       "size": 55580874,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog-pypi",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T09:18:25Z",
+         "results": 23,
+         "levels": {
+          "note": 7,
+          "warning": 16
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:18:22Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:18:22Z",
+         "results": 25,
+         "levels": {
+          "warning": 25
+         },
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:a6e5bbb39694b9bfd0e5df90aa6b9975f2d51aa337e2e0c208e90bc4fcc2ec4e",
+       "size": 52361305,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog-pypi",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T09:18:26Z",
+         "results": 23,
+         "levels": {
+          "note": 7,
+          "warning": 16
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:18:23Z",
+         "results": 25,
+         "levels": {
+          "warning": 25
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:18:22Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-15T20:33:24Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME"
+    ],
+    "write": [
+     "~/.cache/guarddog"
+    ]
+   },
+   "label": [
+    {
+     "text": "read and write ~/.cache/guarddog",
+     "notable": true
+    },
+    {
+     "text": "no network",
+     "notable": false
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 4952,
+    "bytes": 159625660,
+    "packages": 57,
+    "licensed": 56,
+    "licenses": {
+     "0BSD": 1,
+     "Apache-2.0": 6,
+     "Apache-2.0 OR BSD-2-Clause": 1,
+     "Apache-2.0 OR BSD-3-Clause": 1,
+     "BSD": 1,
+     "BSD-2-Clause": 1,
+     "BSD-3-Clause": 6,
+     "MIT": 17,
+     "MIT AND X11": 1,
+     "MIT-0": 1,
+     "MPL-2.0": 1,
+     "PSF-2.0": 1,
+     "Python-2.0": 1,
+     "Sleepycat": 1,
+     "TCL": 1,
+     "X11": 1,
+     "Zlib": 2,
+     "bzip2-1.0.6": 1,
+     "see opt/can/guarddog/python/lib/python3.12/site-packages/pygit2-1.18.2.dist-info/licenses/COPYING": 1,
+     "see opt/can/guarddog/python/lib/python3.12/site-packages/python_dateutil-2.9.0.post0.dist-info/LICENSE": 1,
+     "see opt/can/guarddog/python/lib/python3.12/site-packages/s3transfer-0.19.4.dist-info/LICENSE.txt": 1,
+     "see opt/can/guarddog/python/lib/python3.12/site-packages/tarsafe-0.0.5.dist-info/LICENSE": 1,
+     "see opt/can/guarddog/python/lib/python3.12/site-packages/wcwidth-0.9.6.dist-info/licenses/LICENSE": 1,
+     "see opt/can/guarddog/python/lib/python3.12/site-packages/yara_python-4.5.4.dist-info/licenses/LICENSE": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 2,
+     "see usr/share/doc/libc6/copyright": 1,
+     "see usr/share/doc/libcrypt1/copyright": 1,
+     "see usr/share/doc/zlib1g/copyright": 1
+    }
+   },
+   "copyleft": [
+    "bdb 6.0.19",
+    "certifi 2026.11.20",
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "pygit2 1.18.2"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/guarddog/Canfile"
+   }
+  },
+  {
+   "name": "kubernetes-mcp-server",
+   "description": "Kubernetes MCP server (stdio): the network and your kubeconfig, read-only; no other files",
+   "category": "mcp-server",
+   "keywords": [
+    "kubernetes",
+    "k8s",
+    "cloud",
+    "containers"
+   ],
+   "homepage": "https://github.com/containers/kubernetes-mcp-server",
+   "upstream": {
+    "type": "url",
+    "name": "https://github.com/containers/kubernetes-mcp-server/releases/download/v{version}/kubernetes-mcp-server-linux-{arch}"
+   },
+   "latest": "0.1.3",
+   "tags": {
+    "0": "0.1.3",
+    "0.1": "0.1.3",
+    "latest": "0.1.3"
+   },
+   "versions": [
+    {
+     "version": "0.1.3",
+     "index": "sha256:8ff0f4622a97e43ba5a5029fdc049c99a1adc2ef2590317f2f0bf084cb62028c",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:9f815a2d60a384d094491240193e5beac67ef171ffac6a3b2b787db54fff9790",
+       "size": 15488189,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:46Z",
+         "results": 4,
+         "levels": {
+          "warning": 4
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:45Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:c19ddcfe0933e93a391fac4b88411c5bc11c9ec8080ba645c88a1bc96e208874",
+       "size": 17143238,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:28Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:28Z",
+         "results": 4,
+         "levels": {
+          "warning": 4
+         },
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:72a8df19b8f0b9c4b3cfb4792c7ae6f1acb9d123fb9135041fd05f6e52322f89",
+       "size": 14548502,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:37Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:37Z",
+         "results": 4,
+         "levels": {
+          "warning": 4
+         },
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-01T18:47:45Z"
+    }
+   ],
+   "rights": {
+    "network": {
+     "hosts": {}
+    },
+    "read": [
+     "~/.kube/config"
+    ]
+   },
+   "label": [
+    {
+     "text": "read ~/.kube/config",
+     "notable": false
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2,
+    "bytes": 87297279,
+    "packages": 189,
+    "licensed": 189,
+    "licenses": {
+     "Apache-2.0": 73,
+     "Apache-2.0 AND BSD-3-Clause": 24,
+     "Apache-2.0 AND BSD-3-Clause AND MIT": 2,
+     "Apache-2.0 AND CC-BY-SA-4.0": 1,
+     "Apache-2.0 AND MIT": 1,
+     "Apache-2.0 AND MIT AND CC-BY-4.0": 1,
+     "BSD-2-Clause": 3,
+     "BSD-3-Clause": 29,
+     "BSD-3-Clause AND MPL-2.0": 1,
+     "ISC": 1,
+     "MIT": 46,
+     "MIT AND Apache-2.0": 3,
+     "MIT AND BSD-3-Clause AND Apache-2.0": 1,
+     "MPL-2.0": 3
+    }
+   },
+   "copyleft": [
+    "github.com/cyphar/filepath-securejoin v0.7.0",
+    "github.com/hashicorp/errwrap v1.1.0",
+    "github.com/hashicorp/go-multierror v1.1.1",
+    "github.com/opencontainers/go-digest v1.0.0",
+    "github.com/philippgille/chromem-go v0.7.0"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/kubernetes-mcp-server/Canfile"
+   }
+  },
+  {
+   "name": "mcp-grafana",
+   "description": "Grafana's MCP server (stdio): your Grafana only, with your Grafana token; none of your files",
+   "category": "mcp-server",
+   "keywords": [
+    "grafana",
+    "observability",
+    "dashboards",
+    "monitoring"
+   ],
+   "homepage": "https://github.com/grafana/mcp-grafana",
+   "upstream": {
+    "type": "url",
+    "name": "https://github.com/grafana/mcp-grafana/releases/download/v{version}/mcp-grafana_Linux_{arch}.tar.gz"
+   },
+   "latest": "2.4.0",
+   "tags": {
+    "2": "2.4.0",
+    "2.4": "2.4.0",
+    "latest": "2.4.0"
+   },
+   "versions": [
+    {
+     "version": "2.4.0",
+     "index": "sha256:869d889b4bae95f1e20d45519dd9b78b75b90ed3847cede0b502a0360a661b93",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:aa23c9bbe22c74b47e64fd1f3193cee4de19c7c5b8be5bc69ba028e891461d01",
+       "size": 12669765,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:04:53Z",
+         "results": 2,
+         "levels": {
+          "warning": 2
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:04:52Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:8202b9244fb9b80442a6b2ceb06136f11a2e2ada60ff012667bf6afe76b810e0",
+       "size": 13872113,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:45Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:45Z",
+         "results": 2,
+         "levels": {
+          "warning": 2
+         },
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:4dbc9a78a25673a10ff320da0da590d776693674a375624ec8bf514d0747034b",
+       "size": 11921605,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:45Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:45Z",
+         "results": 2,
+         "levels": {
+          "warning": 2
+         },
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-01T18:47:45Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "DO_NOT_TRACK",
+     "GRAFANA_*"
+    ],
+    "network": {
+     "hosts": {
+      "from_env": [
+       "GRAFANA_URL"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: the host in $GRAFANA_URL",
+     "notable": false
+    },
+    {
+     "text": "receive the variable DO_NOT_TRACK",
+     "notable": true
+    },
+    {
+     "text": "receive the variable GRAFANA_*",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2,
+    "bytes": 66129136,
+    "packages": 194,
+    "licensed": 193,
+    "licenses": {
+     "Apache-2.0": 78,
+     "Apache-2.0 AND BSD-3-Clause": 26,
+     "Apache-2.0 AND MIT": 1,
+     "Apache-2.0 AND MIT AND CC-BY-4.0": 1,
+     "BSD-2-Clause": 1,
+     "BSD-3-Clause": 28,
+     "BSD-3-Clause AND Apache-2.0 AND MIT": 1,
+     "BSD-3-Clause AND MIT": 1,
+     "ISC": 1,
+     "MIT": 38,
+     "MIT AND Apache-2.0": 3,
+     "MIT AND BSD-3-Clause": 2,
+     "MIT-0": 1,
+     "MPL-2.0": 11
+    }
+   },
+   "copyleft": [
+    "github.com/hashicorp/errwrap v1.1.0",
+    "github.com/hashicorp/go-cleanhttp v0.5.2",
+    "github.com/hashicorp/go-immutable-radix v1.3.1",
+    "github.com/hashicorp/go-multierror v1.1.1",
+    "github.com/hashicorp/go-plugin v1.8.0",
+    "github.com/hashicorp/go-retryablehttp v0.7.8",
+    "github.com/hashicorp/go-sockaddr v1.0.7",
+    "github.com/hashicorp/golang-lru v1.0.2",
+    "github.com/hashicorp/golang-lru/v2 v2.0.7",
+    "github.com/hashicorp/memberlist v0.7.0",
+    "github.com/hashicorp/yamux v0.1.2"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/mcp-grafana/Canfile"
+   }
+  },
+  {
+   "name": "mcp-remote",
+   "description": "Bridges stdio to a hosted MCP server: only the server you name, and its own token cache; none of your files",
+   "category": "mcp-server",
+   "keywords": [
+    "proxy",
+    "remote",
+    "oauth",
+    "stdio"
+   ],
+   "homepage": "https://github.com/punkpeye/mcp-remote",
+   "upstream": {
+    "type": "npm",
+    "name": "mcp-remote",
+    "version": "0.17.2"
+   },
+   "latest": "0.17.2",
+   "tags": {
+    "0": "0.17.2",
+    "0.17": "0.17.2",
+    "latest": "0.17.2"
+   },
+   "versions": [
+    {
+     "version": "0.17.2",
+     "index": "sha256:73a12f9c906e8a16e4fe4bf2d202f64c07f1149137b8cd306716873dc5f227e0",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:abaf93d76ea0435663fac680fa803274548d9cbfad0b0a9b315e2765c2f7eb7a",
+       "size": 26469065,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:01Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:00Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:c20efd250b5b9d3211569cb923231cbe292492b9f32f27b739b7600999d0ff25",
+       "size": 30468461,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:07:32Z",
+         "results": 11,
+         "levels": {
+          "note": 6,
+          "warning": 5
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:07:29Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:07:28Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:dfbd14def3cda5e207e0d00918e5cad245b2fad45dac59e082fcc9eea2d05d09",
+       "size": 28963511,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:07:45Z",
+         "results": 11,
+         "levels": {
+          "note": 6,
+          "warning": 5
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:07:42Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:07:41Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-01T18:47:45Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME"
+    ],
+    "network": {
+     "hosts": {}
+    },
+    "write": [
+     "~/.local/state/mcp-remote"
+    ]
+   },
+   "label": [
+    {
+     "text": "read and write ~/.local/state/mcp-remote",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 583,
+    "bytes": 120494906,
+    "packages": 86,
+    "licensed": 86,
+    "licenses": {
+     "BSD-3-Clause": 1,
+     "ISC": 2,
+     "MIT": 79,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/mcp-remote/Canfile"
+   }
+  },
+  {
+   "name": "mcp-server-fetch",
+   "description": "MCP fetch server (stdio): fetches web pages as markdown, with none of your files",
+   "category": "mcp-server",
+   "keywords": [
+    "web",
+    "fetch",
+    "markdown",
+    "reference-server"
+   ],
+   "homepage": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+   "upstream": {
+    "type": "pypi",
+    "name": "mcp-server-fetch",
+    "version": "2026.11.27"
+   },
+   "latest": "2026.11.27",
+   "tags": {
+    "2026": "2026.11.27",
+    "2026.11": "2026.11.27",
+    "latest": "2026.11.27"
+   },
+   "versions": [
+    {
+     "version": "2026.11.27",
+     "index": "sha256:21596f08ff93bfdc243e89ea11e3a01645244e29c55debd0074f6da3fd70dac5",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:4456208261fa68a4a25bb1df245cb5c08de96f85cd45bbdf3e8044314e4bce87",
+       "size": 29481786,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:17:54Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:17:53Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:74594131cd400b381dc9496f9dc6a3de43e35c12bb7d38ec22dc10f8c7e919e7",
+       "size": 32669212,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog-pypi",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T09:19:10Z",
+         "results": 17,
+         "levels": {
+          "note": 7,
+          "warning": 10
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:19:06Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:19:06Z",
+         "results": 25,
+         "levels": {
+          "warning": 25
+         },
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:c3cd438f4a14d62fb225c226bd09f616c311a903e4627b4e95c45ccc3a5e3b53",
+       "size": 29695042,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog-pypi",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T09:19:13Z",
+         "results": 17,
+         "levels": {
+          "note": 7,
+          "warning": 10
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:19:09Z",
+         "results": 25,
+         "levels": {
+          "warning": 25
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:19:08Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T07:23:09Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME"
+    ],
+    "network": "any"
+   },
+   "label": [
+    {
+     "text": "network: any host",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 3637,
+    "bytes": 112701601,
+    "packages": 68,
+    "licensed": 67,
+    "licenses": {
+     "0BSD": 1,
+     "Apache-2.0": 4,
+     "Apache-2.0 AND CNRI-Python": 1,
+     "Apache-2.0 OR BSD-3-Clause": 1,
+     "BSD-2-Clause": 1,
+     "BSD-3-Clause": 14,
+     "MIT": 25,
+     "MIT AND X11": 1,
+     "MIT-0": 1,
+     "MPL-2.0": 1,
+     "PSF-2.0": 1,
+     "Python-2.0": 1,
+     "Sleepycat": 1,
+     "TCL": 1,
+     "UNKNOWN": 1,
+     "X11": 1,
+     "Zlib": 2,
+     "bzip2-1.0.6": 1,
+     "see opt/can/mcp-server-fetch/python/lib/python3.12/site-packages/beautifulsoup4-4.15.0.dist-info/licenses/LICENSE": 1,
+     "see opt/can/mcp-server-fetch/python/lib/python3.12/site-packages/html5lib-1.1.dist-info/LICENSE": 1,
+     "see opt/can/mcp-server-fetch/python/lib/python3.12/site-packages/markdownify-1.2.4.dist-info/licenses/LICENSE": 1,
+     "see opt/can/mcp-server-fetch/python/lib/python3.12/site-packages/webencodings-0.6.1.dist-info/licenses/LICENSE": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 2,
+     "see usr/share/doc/libc6/copyright": 1,
+     "see usr/share/doc/libcrypt1/copyright": 1
+    }
+   },
+   "copyleft": [
+    "bdb 6.0.19",
+    "certifi 2026.11.20",
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19"
+   ],
+   "tests": [
+    "fetch"
+   ],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/mcp-server-fetch/Canfile"
+   }
+  },
+  {
+   "name": "mcp-server-time",
+   "description": "MCP time server (stdio): times and time-zone conversions, no network and none of your files",
+   "category": "mcp-server",
+   "keywords": [
+    "time",
+    "time-zones",
+    "reference-server"
+   ],
+   "homepage": "https://github.com/modelcontextprotocol/servers/tree/main/src/time",
+   "upstream": {
+    "type": "pypi",
+    "name": "mcp-server-time",
+    "version": "2026.11.27"
+   },
+   "latest": "2026.11.27",
+   "tags": {
+    "2026": "2026.11.27",
+    "2026.11": "2026.11.27",
+    "latest": "2026.11.27"
+   },
+   "versions": [
+    {
+     "version": "2026.11.27",
+     "index": "sha256:8d35dd2b21860f3673629e631476bcdf0fbcd8bda841ea2002797dd56efdd44d",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:2d97c7575e2f1e2dffd20f086c98581f7910a6431f4e053059982dec958db819",
+       "size": 21887439,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:18:01Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:18:00Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:4fc98aa6750bd444294acaa7572a66dd54a67c92bc4856d79a73a50c64766a6e",
+       "size": 26589302,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog-pypi",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T09:19:45Z",
+         "results": 13,
+         "levels": {
+          "note": 7,
+          "warning": 6
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:19:42Z",
+         "results": 25,
+         "levels": {
+          "warning": 25
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:19:42Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:861be559f231910d8c6eac73c215234b3fceace6d7a347865953a6acbe0affad",
+       "size": 23952927,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog-pypi",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T09:19:44Z",
+         "results": 13,
+         "levels": {
+          "note": 7,
+          "warning": 6
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T09:19:41Z",
+         "results": 25,
+         "levels": {
+          "warning": 25
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T09:19:40Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-01T18:47:45Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME"
+    ],
+    "read": [
+     "/etc/timezone"
+    ]
+   },
+   "label": [
+    {
+     "text": "read /etc/timezone",
+     "notable": false
+    },
+    {
+     "text": "no network",
+     "notable": false
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 3518,
+    "bytes": 92906780,
+    "packages": 53,
+    "licensed": 52,
+    "licenses": {
+     "0BSD": 1,
+     "Apache-2.0": 4,
+     "Apache-2.0 OR BSD-3-Clause": 1,
+     "BSD-2-Clause": 1,
+     "BSD-3-Clause": 10,
+     "MIT": 21,
+     "MIT AND X11": 1,
+     "MIT-0": 1,
+     "PSF-2.0": 1,
+     "Python-2.0": 1,
+     "Sleepycat": 1,
+     "TCL": 1,
+     "X11": 1,
+     "Zlib": 2,
+     "bzip2-1.0.6": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 2,
+     "see usr/share/doc/libc6/copyright": 1,
+     "see usr/share/doc/libcrypt1/copyright": 1
+    }
+   },
+   "copyleft": [
+    "bdb 6.0.19",
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19"
+   ],
+   "tests": [
+    "get_current_time"
+   ],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/mcp-server-time/Canfile"
+   }
+  },
+  {
+   "name": "notion-mcp-server",
+   "description": "Notion's MCP server (stdio): Notion's API only, with your integration token; no files",
+   "category": "mcp-server",
+   "keywords": [
+    "notion",
+    "notes",
+    "productivity",
+    "docs"
+   ],
+   "homepage": "https://github.com/makenotion/notion-mcp-server",
+   "upstream": {
+    "type": "npm",
+    "name": "@notionhq/notion-mcp-server",
+    "version": "2.6.1"
+   },
+   "latest": "2.6.1",
+   "tags": {
+    "2": "2.6.1",
+    "2.6": "2.6.1",
+    "latest": "2.6.1"
+   },
+   "versions": [
+    {
+     "version": "2.6.1",
+     "index": "sha256:751a4c3a69d1fcde66778cf12666ed9ccce329d0876faa524bdb1401e3b650de",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:205e7fd86fa37946f550bb3355c2a8d57e541ae24dbce808be0383e361663a94",
+       "size": 30735056,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:29Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:28Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:f661a261ac91d151695c334076200c0aa3049873acebd641768f96d0b91d9943",
+       "size": 34734459,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:08:53Z",
+         "results": 23,
+         "levels": {
+          "note": 8,
+          "warning": 15
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:08:49Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:08:49Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:da918bf7d86e244971d81c80d3849a83fc7581b184f334c71b61aa13a854dfc9",
+       "size": 33229509,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:09:09Z",
+         "results": 23,
+         "levels": {
+          "note": 8,
+          "warning": 15
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:09:06Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:09:05Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T15:31:29Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME",
+     "NOTION_TOKEN",
+     "OPENAPI_MCP_HEADERS"
+    ],
+    "network": {
+     "hosts": {
+      "hosts": [
+       "api.notion.com:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: api.notion.com:443",
+     "notable": false
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    },
+    {
+     "text": "receive the variable NOTION_TOKEN",
+     "notable": true
+    },
+    {
+     "text": "receive the variable OPENAPI_MCP_HEADERS",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2399,
+    "bytes": 133070791,
+    "packages": 168,
+    "licensed": 168,
+    "licenses": {
+     "BSD-2-Clause": 1,
+     "BSD-3-Clause": 2,
+     "BlueOak-1.0.0": 1,
+     "ISC": 12,
+     "MIT": 147,
+     "Python-2.0": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/notion-mcp-server/Canfile"
+   }
+  },
+  {
+   "name": "qwen3-0.6b",
+   "description": "Qwen3 0.6B (Q8_0) on llama.cpp: text in, text out; no network, files only when named",
+   "category": "ai-model",
+   "keywords": [
+    "llm",
+    "qwen",
+    "llama-cpp",
+    "local",
+    "offline",
+    "gguf"
+   ],
+   "homepage": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF",
+   "upstream": {
+    "type": "url",
+    "name": "https://github.com/ggml-org/llama.cpp/releases/download/b{version}/llama-b{version}-bin-ubuntu-{arch}.tar.gz"
+   },
+   "latest": "13171",
+   "tags": {
+    "latest": "13171"
+   },
+   "versions": [
+    {
+     "version": "13171",
+     "index": "sha256:f0f660251d2b83bd7eb68569631e592ef31520426d241db383b09a5e99fe9966",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:a55277bdef01c820c254e86757677d48612beeea5ee03436547d86663634ea19",
+       "size": 643386467,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:13Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:31Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:851ed2fad40eaa13bc0a1b741dc5d63ababff898a06f77cda7732b9ec1ef68ad",
+       "size": 652780234,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:09:48Z",
+         "results": 41,
+         "levels": {
+          "warning": 41
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:09:24Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:007281b659a83cfa268f594548cb5f1da1ac860224dae047df4da05b4c86940f",
+       "size": 649608921,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:09:30Z",
+         "results": 41,
+         "levels": {
+          "warning": 41
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:09:07Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-14T06:58:18Z"
+    }
+   ],
+   "rights": {},
+   "label": [
+    {
+     "text": "no network",
+     "notable": false
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 53,
+    "bytes": 706406852,
+    "packages": 10,
+    "licensed": 10,
+    "licenses": {
+     "Apache-2.0": 1,
+     "MIT": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 4,
+     "see usr/share/doc/libc6/copyright": 1,
+     "see usr/share/doc/libssl3t64/copyright": 1,
+     "see usr/share/doc/libzstd1/copyright": 1,
+     "see usr/share/doc/zlib1g/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libgomp1 14.2.0-19",
+    "libssl3t64 3.5.10-1~deb13u1",
+    "libstdc++6 14.2.0-19",
+    "libzstd1 1.5.7+dfsg-1+deb13u1"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/qwen3-0.6b/Canfile"
+   }
+  },
+  {
+   "name": "server-filesystem",
+   "description": "MCP filesystem server (stdio): only the directories named on its command line",
+   "category": "mcp-server",
+   "keywords": [
+    "files",
+    "filesystem",
+    "reference-server"
+   ],
+   "homepage": "https://github.com/modelcontextprotocol/servers",
+   "upstream": {
+    "type": "npm",
+    "name": "@modelcontextprotocol/server-filesystem",
+    "version": "2.4.1"
+   },
+   "latest": "2.4.1",
+   "tags": {
+    "2": "2.4.1",
+    "2.4": "2.4.1",
+    "latest": "2.4.1"
+   },
+   "versions": [
+    {
+     "version": "2.4.1",
+     "index": "sha256:2f787df738ad8afc69f85afeb8f364eb5fda133b183ad65eb36131260727d0de",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:b1a5f9cd16b6b6f1f2e32fc03472f8345caa75643486ed1c5e7562cfb5044ca7",
+       "size": 26689379,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:05:46Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:05:45Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:4ad876c27e73a24243dd994ac11c99366df7cba0cf1b848fff635efd0a8c5124",
+       "size": 30688782,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:09:24Z",
+         "results": 7,
+         "levels": {
+          "note": 7
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:09:18Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:09:18Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:f44aa1387b4facacb556f3d215bc495a824e6989d2d22e439cecef34823a3b50",
+       "size": 29183832,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:09:14Z",
+         "results": 7,
+         "levels": {
+          "note": 7
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:09:12Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:09:12Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-29T19:03:59Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME"
+    ]
+   },
+   "label": [
+    {
+     "text": "no network",
+     "notable": false
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 1021,
+    "bytes": 121744969,
+    "packages": 18,
+    "licensed": 18,
+    "licenses": {
+     "Apache-2.0": 4,
+     "BSD-3-Clause": 1,
+     "BlueOak-1.0.0": 2,
+     "MIT": 6,
+     "SEE LICENSE IN LICENSE": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [
+    "write_file",
+    "read_text_file"
+   ],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/server-filesystem/Canfile"
+   }
+  },
+  {
+   "name": "server-memory",
+   "description": "MCP knowledge-graph memory server (stdio)",
+   "category": "mcp-server",
+   "keywords": [
+    "memory",
+    "knowledge-graph",
+    "reference-server"
+   ],
+   "homepage": "https://github.com/modelcontextprotocol/servers",
+   "upstream": {
+    "type": "npm",
+    "name": "@modelcontextprotocol/server-memory",
+    "version": "2.2.3"
+   },
+   "latest": "2.2.3",
+   "tags": {
+    "2": "2.2.3",
+    "2.2": "2.2.3",
+    "latest": "2.2.3"
+   },
+   "versions": [
+    {
+     "version": "2.2.3",
+     "index": "sha256:90d69e5ef608836a857507dd0e135cb0e196615a518648b9ddee0be7a96b765a",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:e715a7da25d04caa914a1756e2e683341d570fbbfd667bebe2641a876387d4b3",
+       "size": 26465158,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:05Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:04Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:972a7c3bf16aa5d89b030214f8afd825b5cece8172a0dc452356e1502a00edf2",
+       "size": 30464557,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:10:28Z",
+         "results": 11,
+         "levels": {
+          "note": 8,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:10:25Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:10:24Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:a09c6595267516ba4ebf01ff8e7b6d5124df3ef7e28b5865fc6f9c4cf3702834",
+       "size": 28959607,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:10:36Z",
+         "results": 11,
+         "levels": {
+          "note": 8,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:10:32Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:10:32Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-16T18:11:24Z"
+    },
+    {
+     "version": "2.2.1",
+     "index": "sha256:c28219449a71767ff6a0e5195cc8b2e0a34d75a7d67ed0f74b19472d41f7c0fe",
+     "platforms": [
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:9b7476078332964081078930abee2defa8a87cb3b283b1b4598030a5777b5e4d",
+       "size": 30455986
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:78db7a084b5634e7b1530c270acf96e5ed598a27d54a14e697f877137c6b037c",
+       "size": 28951036
+      }
+     ],
+     "released": "2026-11-28T23:29:39Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME"
+    ],
+    "write": [
+     "~/.local/share/mcp-memory"
+    ]
+   },
+   "label": [
+    {
+     "text": "read and write ~/.local/share/mcp-memory",
+     "notable": true
+    },
+    {
+     "text": "no network",
+     "notable": false
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 927,
+    "bytes": 121006227,
+    "packages": 13,
+    "licensed": 13,
+    "licenses": {
+     "Apache-2.0": 4,
+     "MIT": 4,
+     "SEE LICENSE IN LICENSE": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [
+    "create_entities",
+    "add_observations",
+    "search_nodes"
+   ],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/server-memory/Canfile"
+   }
+  },
+  {
+   "name": "server-sequential-thinking",
+   "description": "MCP sequential-thinking server (stdio): no network, no files",
+   "category": "mcp-server",
+   "keywords": [
+    "reasoning",
+    "thinking",
+    "reference-server"
+   ],
+   "homepage": "https://github.com/modelcontextprotocol/servers",
+   "upstream": {
+    "type": "npm",
+    "name": "@modelcontextprotocol/server-sequential-thinking",
+    "version": "2.2.0"
+   },
+   "latest": "2.2.0",
+   "tags": {
+    "2": "2.2.0",
+    "2.2": "2.2.0",
+    "latest": "2.2.0"
+   },
+   "versions": [
+    {
+     "version": "2.2.0",
+     "index": "sha256:cb3bf353b9690aebb1e689467b80d0d472bf1eb98b2e8c34b52392807ff2d8cc",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:8f36b0119508356f81ad83c57db804506f8bd0bba74799ddc549ac3cb33088a1",
+       "size": 26494756,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:05Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:05Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:a873524652aff609a9c2e45fe0dbab34f7fd320dec3503cf100c4a4ef6708052",
+       "size": 30494168,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:10:31Z",
+         "results": 6,
+         "levels": {
+          "note": 6
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:10:29Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:10:28Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:835acc8dff93ed5665fdb57be4c1cdef2b60553ac8dd7936122184155da31f4a",
+       "size": 28989218,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:10:31Z",
+         "results": 6,
+         "levels": {
+          "note": 6
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:10:28Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:10:28Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T08:24:37Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "DISABLE_THOUGHT_LOGGING",
+     "HOME",
+     "MAX_THOUGHT_HISTORY"
+    ]
+   },
+   "label": [
+    {
+     "text": "no network",
+     "notable": false
+    },
+    {
+     "text": "receive the variable DISABLE_THOUGHT_LOGGING",
+     "notable": true
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    },
+    {
+     "text": "receive the variable MAX_THOUGHT_HISTORY",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 935,
+    "bytes": 120932907,
+    "packages": 14,
+    "licensed": 14,
+    "licenses": {
+     "Apache-2.0": 4,
+     "MIT": 5,
+     "SEE LICENSE IN LICENSE": 1,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [
+    "sequentialthinking"
+   ],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/server-sequential-thinking/Canfile"
+   }
+  },
+  {
+   "name": "supabase-mcp-server",
+   "description": "Supabase's MCP server (stdio): Supabase's API only, with your access token; no files",
+   "category": "mcp-server",
+   "keywords": [
+    "supabase",
+    "postgres",
+    "database",
+    "data"
+   ],
+   "homepage": "https://github.com/supabase/mcp",
+   "upstream": {
+    "type": "npm",
+    "name": "@supabase/mcp-server-supabase",
+    "version": "0.21.0"
+   },
+   "latest": "0.21.0",
+   "tags": {
+    "0": "0.21.0",
+    "0.21": "0.21.0",
+    "latest": "0.21.0"
+   },
+   "versions": [
+    {
+     "version": "0.21.0",
+     "index": "sha256:51d1b6fdc4c8f004faf290287cf576d34a8c0521d0cdac6066de127f09833eec",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:1f82285ef033f2ba57843ce3eecefa81db1f72f31118ddc732ef5f51bb432ce0",
+       "size": 27327786,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:08Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:07Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:0a44f95510c83182f6053a92de9623abd779f7e133f6bb055c8e98d17f96d587",
+       "size": 31327191,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:10:58Z",
+         "results": 8,
+         "levels": {
+          "note": 5,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:10:55Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:10:54Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:edf112c3066d53212a9ac0f7d6fc99d8cc237e1804678b219a172568ecb3af72",
+       "size": 29822241,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "guarddog",
+         "tool": "guarddog 3.2.0, converted by jq 0.1.0",
+         "started": "2026-12-20T06:11:15Z",
+         "results": 8,
+         "levels": {
+          "note": 5,
+          "warning": 3
+         },
+         "severities": {}
+        },
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:11:12Z",
+         "results": 32,
+         "levels": {
+          "warning": 32
+         },
+         "severities": {}
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:11:11Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-11-30T15:31:29Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "HOME",
+     "SUPABASE_ACCESS_TOKEN"
+    ],
+    "network": {
+     "hosts": {
+      "hosts": [
+       "api.supabase.com:443",
+       "supabase.com:443",
+       "xguihxuzqibwxjnimxev.supabase.co:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: api.supabase.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: supabase.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: xguihxuzqibwxjnimxev.supabase.co:443",
+     "notable": false
+    },
+    {
+     "text": "receive the variable HOME",
+     "notable": true
+    },
+    {
+     "text": "receive the variable SUPABASE_ACCESS_TOKEN",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 1361,
+    "bytes": 125601738,
+    "packages": 23,
+    "licensed": 23,
+    "licenses": {
+     "Apache-2.0": 6,
+     "BSD-3-Clause": 1,
+     "MIT": 12,
+     "see usr/share/doc/gcc-14-base/copyright": 3,
+     "see usr/share/doc/libc6/copyright": 1
+    }
+   },
+   "copyleft": [
+    "gcc-14-base 14.2.0-19",
+    "libc6 2.41-12+deb13u6",
+    "libgcc-s1 14.2.0-19",
+    "libstdc++6 14.2.0-19"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/supabase-mcp-server/Canfile"
+   }
+  },
+  {
+   "name": "terraform-mcp-server",
+   "description": "HashiCorp's Terraform MCP server (stdio): the Terraform Registry and HCP Terraform (or your Terraform Enterprise) only, with your token; none of your files",
+   "category": "mcp-server",
+   "keywords": [
+    "terraform",
+    "hashicorp",
+    "infrastructure",
+    "cloud"
+   ],
+   "homepage": "https://github.com/hashicorp/terraform-mcp-server",
+   "upstream": {
+    "type": "url",
+    "name": "https://releases.hashicorp.com/terraform-mcp-server/{version}/terraform-mcp-server_{version}_linux_{arch}.zip"
+   },
+   "latest": "1.4.1",
+   "tags": {
+    "1": "1.4.1",
+    "1.4": "1.4.1",
+    "latest": "1.4.1"
+   },
+   "versions": [
+    {
+     "version": "1.4.1",
+     "index": "sha256:e03f1b6d12e720cbfe42e245ee04179febb1ff357390b848b669bf22c490ba02",
+     "platforms": [
+      {
+       "platform": "darwin/arm64",
+       "manifest": "sha256:2d75c0de4c17bd265fecd5484d34399b75fa9d99e74af5066740244d42befa1c",
+       "size": 6304090,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:06:11Z",
+         "results": 10,
+         "levels": {
+          "warning": 10
+         },
+         "severities": {
+          "medium": 2
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:06:11Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/amd64",
+       "manifest": "sha256:eb8cbb89374d210b4b916631c6b966302a1c38254061285c543300307d99cba5",
+       "size": 6892192,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:11:22Z",
+         "results": 10,
+         "levels": {
+          "warning": 10
+         },
+         "severities": {
+          "medium": 2
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:11:21Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      },
+      {
+       "platform": "linux/arm64",
+       "manifest": "sha256:119f0ab1d9f01da6b869678c2d5226e06b04c45356728c5ad9af9e357bd78cfc",
+       "size": 5877472,
+       "built": "2026-12-20T05:12:20Z",
+       "reports": [
+        {
+         "label": "osv",
+         "tool": "cans-osv 0.0.0",
+         "started": "2026-12-20T06:11:33Z",
+         "results": 10,
+         "levels": {
+          "warning": 10
+         },
+         "severities": {
+          "medium": 2
+         }
+        },
+        {
+         "label": "gitleaks",
+         "tool": "gitleaks 8.30.1",
+         "started": "2026-12-20T06:11:32Z",
+         "results": 0,
+         "levels": {},
+         "severities": {}
+        }
+       ]
+      }
+     ],
+     "released": "2026-12-01T19:23:08Z"
+    }
+   ],
+   "rights": {
+    "env": [
+     "TFE_*"
+    ],
+    "network": {
+     "hosts": {
+      "from_env": [
+       "TFE_ADDRESS"
+      ],
+      "hosts": [
+       "app.terraform.io:443",
+       "raw.githubusercontent.com:443",
+       "registry.terraform.io:443"
+      ]
+     }
+    }
+   },
+   "label": [
+    {
+     "text": "network: app.terraform.io:443",
+     "notable": false
+    },
+    {
+     "text": "network: raw.githubusercontent.com:443",
+     "notable": false
+    },
+    {
+     "text": "network: registry.terraform.io:443",
+     "notable": false
+    },
+    {
+     "text": "network: the host in $TFE_ADDRESS",
+     "notable": false
+    },
+    {
+     "text": "receive the variable TFE_*",
+     "notable": true
+    }
+   ],
+   "signer": {
+    "identity": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+    "issuer": "https://token.actions.githubusercontent.com"
+   },
+   "sbom": {
+    "files": 2,
+    "bytes": 27333147,
+    "packages": 58,
+    "licensed": 58,
+    "licenses": {
+     "Apache-2.0": 12,
+     "Apache-2.0 AND BSD-3-Clause": 8,
+     "Apache-2.0 AND MIT AND CC-BY-4.0": 1,
+     "BSD-3-Clause": 13,
+     "MIT": 15,
+     "MIT AND Apache-2.0": 3,
+     "MPL-2.0": 6
+    }
+   },
+   "copyleft": [
+    "github.com/hashicorp/go-cleanhttp v0.5.2",
+    "github.com/hashicorp/go-retryablehttp v0.7.8",
+    "github.com/hashicorp/go-slug v0.16.8",
+    "github.com/hashicorp/go-tfe v1.111.2",
+    "github.com/hashicorp/go-version v1.9.0",
+    "terraform-mcp-server 1.4.1"
+   ],
+   "tests": [],
+   "recipe": {
+    "url": "https://github.com/cantainer/cans/blob/74fc27cac7f0/recipes/terraform-mcp-server/Canfile"
+   }
+  }
+ ]
+}

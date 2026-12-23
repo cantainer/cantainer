@@ -56,13 +56,22 @@ fn entry(name: &str, description: &str, rights: serde_json::Value) -> serde_json
 
 /// Writes a catalog copy into `home`'s cache, fetched `age` seconds ago.
 fn seed(home: &Path, age: u64) -> Vec<u8> {
+    seed_with(
+        home,
+        age,
+        serde_json::json!({"write": ["~/.local/share/mcp-memory"]}),
+    )
+}
+
+/// The same, with server-memory claiming `rights`.
+fn seed_with(home: &Path, age: u64, rights: serde_json::Value) -> Vec<u8> {
     let doc = serde_json::json!({
         "catalog_version": 1,
         "publisher": {"name": "Cantainer", "namespace": "ghcr.io/cantainer", "url": "https://cantainer.github.io/cans/"},
         "generated": "2026-12-21T13:34:23Z",
         "cans": [
             entry("mcp-server-fetch", "Fetches web pages", serde_json::json!({"network": "any"})),
-            entry("server-memory", "Knowledge-graph memory", serde_json::json!({"write": ["~/.local/share/mcp-memory"]})),
+            entry("server-memory", "Knowledge-graph memory", rights),
         ],
     });
     let bytes = doc.to_string().into_bytes();
@@ -210,4 +219,41 @@ fn the_cached_copy_is_used_offline_and_when_a_refresh_fails() {
     let o = cant(home.path(), &["search", "--offline", "memory"]);
     assert_eq!(o.status.code(), Some(0));
     assert!(!text(&o.stderr).contains("couldn't refresh"));
+}
+
+/// A catalog that understates what a can asks for is caught: `--verify` pulls the real
+/// server-memory 2.2.3 from ghcr.io (network: run with --include-ignored), which also writes
+/// ~/.local/share/mcp-memory and receives HOME, and `cant info` lists both and exits 1. Run
+/// again, the can is in the store and nothing is downloaded.
+#[test]
+#[ignore = "pulls ghcr.io/cantainer/server-memory:2.2.3"]
+fn verify_catches_a_catalog_that_understates_a_can() {
+    let home = tempfile::tempdir().expect("tempdir");
+    seed_with(home.path(), 0, serde_json::json!({}));
+    let o = cant(home.path(), &["info", "--verify", "server-memory"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(
+        out.contains("Checked against the can just pulled: THE CATALOG IS WRONG"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "the can asks to read and write ~/.local/share/mcp-memory; the catalog doesn't say so"
+        ),
+        "{out}"
+    );
+    let o = cant(home.path(), &["info", "--json", "server-memory"]);
+    assert_eq!(o.status.code(), Some(1));
+    let doc: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(doc["verified"]["from"], "in the store");
+    assert!(
+        doc["verified"]["differences"]
+            .as_array()
+            .is_some_and(|d| !d.is_empty())
+    );
+    assert_eq!(
+        doc["verified"]["reference"],
+        "ghcr.io/cantainer/server-memory:2.2.3"
+    );
 }

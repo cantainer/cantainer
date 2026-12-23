@@ -1091,6 +1091,78 @@ pub(crate) mod tests {
         assert!(get("file:///nonexistent/x", None, true).is_err());
     }
 
+    /// Can Hub's index.json as published on 2026-12-23, and its attestation by the cans hub
+    /// workflow (cosign attest-blob, cantainer/cans#75).
+    const LIVE: &[u8] = include_bytes!("../testdata/catalog.json");
+    const LIVE_BUNDLE: &str = include_str!("../testdata/catalog.sigstore.json");
+
+    #[test]
+    fn the_published_catalog_reads_and_its_signature_checks_out() {
+        use sigstore_verify::trust_root::{SIGSTORE_PRODUCTION_TRUSTED_ROOT, TrustedRoot};
+        let c = parse(LIVE, Some("ghcr.io/cantainer")).expect("the live catalog reads");
+        assert!(c.cans.len() >= 19, "{}", c.cans.len());
+        // Every right it claims is one this cant can read.
+        for e in &c.cans {
+            assert!(e.rights.is_some(), "{}", e.name);
+            assert!(!RESERVED.contains(&e.name.as_str()), "{}", e.name);
+        }
+        let root = TrustedRoot::from_json(SIGSTORE_PRODUCTION_TRUSTED_ROOT).expect("root");
+        let digest = format!("sha256:{}", cant_store::Digest::of_bytes(LIVE).hex());
+        let source = official();
+        let signer = verify(LIVE_BUNDLE, &digest, &source.signer, &root).expect("verifies");
+        assert_eq!(
+            signer,
+            "https://github.com/cantainer/cans/.github/workflows/hub.yml@refs/heads/main"
+        );
+        // Another file, or another signer, is refused.
+        let other = format!("sha256:{}", "0".repeat(64));
+        assert!(verify(LIVE_BUNDLE, &other, &source.signer, &root).is_err());
+        let someone = crate::sigstore::Signer::Identity {
+            identity:
+                "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main"
+                    .into(),
+            issuer: "https://token.actions.githubusercontent.com".into(),
+        };
+        let e = verify(LIVE_BUNDLE, &digest, &someone, &root).expect_err("another signer");
+        assert!(e.starts_with("its signature doesn't check out"), "{e}");
+    }
+
+    /// The real thing, over HTTPS: fetched, its signature checked against Sigstore's trust
+    /// root (TUF), cached; asked again with its ETag, which GitHub Pages answers with 304.
+    #[test]
+    #[ignore = "fetches https://cantainer.github.io/cans/index.json"]
+    fn the_live_catalog_loads_over_https() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (cache, data) = (tmp.path().join("cache"), tmp.path().join("data"));
+        let got = load(&official(), &cache, &data, Options::default()).expect("loads");
+        assert!(got.catalog.cans.len() >= 19);
+        assert!(got.warning.is_none());
+        let state: State = serde_json::from_slice(
+            &std::fs::read(cache.join("cantainer/state.json")).expect("state"),
+        )
+        .expect("state");
+        assert!(state.etag.is_some(), "GitHub Pages sends an ETag");
+        let refresh = Options {
+            refresh: true,
+            ..Options::default()
+        };
+        let again = load(&official(), &cache, &data, refresh).expect("again");
+        assert!(again.warning.is_none());
+        assert_eq!(again.catalog.cans.len(), got.catalog.cans.len());
+        // A URL that doesn't exist: an error, the copy used.
+        let mut gone = official();
+        gone.url = "https://cantainer.github.io/cans/no-such-index.json".into();
+        let fallback = load(&gone, &cache, &data, refresh).expect("fallback");
+        assert!(
+            fallback
+                .warning
+                .as_deref()
+                .is_some_and(|w| w.contains("404")),
+            "{:?}",
+            fallback.warning
+        );
+    }
+
     #[test]
     fn reserved_names_include_canx_commands() {
         for w in ["search", "list", "info", "source", "x"] {
