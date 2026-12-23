@@ -1931,7 +1931,19 @@ tested against a private catalog.
     means: a step-by-step publisher guide (build, push, sign in CI with `setup-cant`, generate
     the catalog, open the PR), a template repository or reusable workflow that does it in one
     file, and an end-to-end test with a real second catalog.
-- [ ] 14.6c **Downloads on Can Hub** (maintainer, 2026-12-23; cantainer/cans#78). In `cantainer/cans`: a scheduled
+- [ ] 14.6c **Downloads on Can Hub** (maintainer, 2026-12-23; cantainer/cans#78). **Deferred
+  by the maintainer, 2026-12-23**: built in cantainer/cans#79 (now a draft: `ci/hub_downloads.py`,
+  `downloads.yml`, counts on cards and pages, a "Most downloaded" sort), then held because
+  GitHub's count isn't downloads. Measured on `terraform-mcp-server`:
+  - every manifest GET counts, and HEAD requests don't;
+  - one `cant pull` added 13, for the index, the platform manifest and each signature and
+    report attestation;
+  - so the CI's own pulls dominate: each hub deploy pulls every can on 3 platforms, and every
+    scan job pulls the scanner cans.
+
+  Before going on: cut the CI's pulls (cache the scanner cans between jobs; the collect job
+  checks the published digest with HEAD and reuses unchanged facts), then choose what to
+  show: the raw count, estimated pulls, or the order only. The original step: In `cantainer/cans`: a scheduled
   workflow collects each can's download count from its GHCR package and commits it as JSON in
   the repository (one file, per can, with the date collected); Can Hub shows the count on each
   can's card and page. To check first (plan before building): where the count comes from. The
