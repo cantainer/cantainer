@@ -6,7 +6,6 @@ name: release
 #   build   ─┴─> publish (environment `release`: waits for approval)
 #                  crates.io -> GitHub release -> image -> APT/RPM repos -> Homebrew tap -> AUR
 #                  -> npm -> PyPI
-#                ─> obs (obs.yml: the openSUSE Build Service, stable releases; its own approval)
 #                ─> docs (docs-publish.yml: this version's documentation site)
 #
 # Every publish step can be re-run: anything already published is skipped or replaced. A re-run
@@ -153,9 +152,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     permissions:
-      contents: write   # GitHub release
+      contents: write   # GitHub release; the obs-release branch
       id-token: write   # crates.io, npm and PyPI Trusted Publishing; keyless signing of the image
       packages: write   # ghcr.io/cantainer/cant
+      actions: write    # starts obs-watch.yml
     env:
       VERSION: ${{ needs.verify.outputs.version }}
       PRERELEASE: ${{ needs.verify.outputs.prerelease }}
@@ -294,17 +294,39 @@ jobs:
           packages-dir: ${{ runner.temp }}/pypi/
           skip-existing: true
 
-  # The openSUSE Build Service (obs.yml): stable releases only. Its own job, with its own
-  # approval (environment `release`): a failure there is re-run alone and blocks no channel.
-  obs:
-    needs: [verify, publish]
-    if: needs.verify.outputs.prerelease != 'true'
-    permissions:
-      contents: write # the obs-release branch
-    uses: ./.github/workflows/obs.yml
-    with:
-      version: ${{ needs.verify.outputs.version }}
-    secrets: inherit
+      # --- openSUSE Build Service: fire and forget (design/OBS.md) ---------------------------
+      # After every channel above, stable releases only. Nothing here can fail the release:
+      # each step continues on error, and a failure is a warning naming obs.yml, which does the
+      # same by hand. `fire` retries each request on network errors and 5xx answers (15 s up to
+      # 240 s apart), and runs OBS's source service again while it fails or doesn't deliver
+      # (4 runs, 1, 3 and 7 min apart); usually done in a few minutes. The builds (hours) are
+      # watched in their own run, obs-watch.yml, with no secret and nothing to approve.
+      - name: OBS - obs-release and the source service
+        id: obs
+        if: env.PRERELEASE == 'false'
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          OBS_SERVICE_TOKEN: ${{ secrets.OBS_SERVICE_TOKEN }}
+        run: python3 -I packaging/obs.py fire "$VERSION" "$GITHUB_SHA" "dist/cantainer-$VERSION.tar.xz"
+      - name: OBS - watch the builds, in their own run (obs-watch.yml)
+        id: obs-watch
+        if: env.PRERELEASE == 'false' && steps.obs.outcome == 'success'
+        continue-on-error: true
+        run: |
+          for delay in 0 15 60 240; do
+            sleep "$delay"
+            gh workflow run obs-watch.yml --ref main -f version="$VERSION" && exit 0
+          done
+          exit 1
+      - name: OBS - not done (the release is)
+        if: env.PRERELEASE == 'false' && (steps.obs.outcome != 'success' || steps.obs-watch.outcome != 'success')
+        run: |
+          if [ "${{ steps.obs.outcome }}" != success ]; then
+            echo "::warning::OBS didn't get $VERSION (see the step above); every other channel is published. Run obs.yml by hand with version $VERSION."
+          else
+            echo "::warning::OBS has $VERSION but its watch didn't start; run obs-watch.yml by hand with version $VERSION."
+          fi
 
   # The documentation of this release (docs-publish.yml), after everything else is published.
   # Called directly: a release made with GITHUB_TOKEN starts no other workflow by itself. A

@@ -1,0 +1,107 @@
+name: obs-watch
+
+# Watches a stable release build on the openSUSE Build Service, home:arieradle:cantainer/
+# cantainer, after packaging/obs.py `fire` started it (design/OBS.md, Phase 18):
+#
+#   1. OBS's sources are this version, and its input is the release's own tarball byte for
+#      byte (that tarball checked against the release's signed SHA256SUMS);
+#   2. every repository and architecture builds and publishes; fails on any that doesn't;
+#   3. a user's install, upgrade, a cant and removal on each distribution and architecture,
+#      from the OBS repositories; AlmaLinux 10 also on its own kernel, SELinux enforcing.
+#
+# Started by release.yml's publish job (gh workflow run, after its `fire` step) and by obs.yml;
+# or by hand, to watch again. It needs no secret and no approval, and touches nothing: a red run
+# here is a report about OBS, never about the release's other channels.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version, without the v (e.g. 0.0.52)"
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obs-watch-${{ inputs.version }}
+  cancel-in-progress: true
+
+env:
+  VERSION: ${{ inputs.version }}
+  # Fingerprint of packaging/signing-key.asc, which signs SHA256SUMS.
+  SIGNING_KEY_FPR: 93B111A25A4873A32AFAEF6DDEC03DB83F0D540B
+
+jobs:
+  builds:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The release's OBS input, signed in its SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::'$VERSION' isn't a stable release version (X.Y.Z)"; exit 1; }
+          mkdir inputs && cd inputs
+          gh release download "v$VERSION" --pattern "cantainer-$VERSION.tar.xz" --pattern 'SHA256SUMS*'
+          gpg --batch --quiet --import ../packaging/signing-key.asc
+          grep -q "VALIDSIG $SIGNING_KEY_FPR " <<<"$(gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS)" \
+            || { echo "::error::SHA256SUMS isn't signed by $SIGNING_KEY_FPR"; exit 1; }
+          grep -E " cantainer-$VERSION\.tar\.xz\$" SHA256SUMS > obs.sums \
+            || { echo "::error::SHA256SUMS doesn't list cantainer-$VERSION.tar.xz"; exit 1; }
+          sha256sum --check obs.sums
+      - name: OBS's sources are this version, the input byte for byte
+        run: python3 -I packaging/obs.py sources "$VERSION" "inputs/cantainer-$VERSION.tar.xz"
+      - name: Every repository and architecture builds and publishes
+        run: python3 -I packaging/obs.py watch --timeout 14400
+
+  install:
+    needs: builds
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["opensuse/tumbleweed", "opensuse/leap:16.0", "fedora:44", "fedora:45", "almalinux:10", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    # cant installs its own seccomp filter and Landlock rules inside: the container's default
+    # seccomp profile would refuse that nesting (as in ci.yml's container jobs).
+    container:
+      image: ${{ matrix.image }}
+      options: --security-opt seccomp=unconfined
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Upgrade from this release's own channel package to the OBS build, run, remove
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: packaging/obs/install-test.sh "$VERSION"
+        shell: sh
+
+  # Enterprise Linux 10's own kernel and SELinux, which a container can't show: AlmaLinux 10 in
+  # a KVM virtual machine (x86-64; GitHub's arm64 runners have no KVM).
+  el10:
+    needs: builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: KVM and QEMU
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
+      - name: AlmaLinux 10, SELinux enforcing - install, Landlock and seccomp, a cant, remove
+        run: packaging/obs/el10-test.sh "$VERSION"

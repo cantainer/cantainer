@@ -1,36 +1,28 @@
 name: obs
 
-# Publishes a stable release on the openSUSE Build Service, home:arieradle:cantainer/cantainer,
-# and watches it build (design/OBS.md, Phase 18):
+# Publishes an existing stable release on the openSUSE Build Service by hand (design/OBS.md,
+# Phase 18): what release.yml's publish job does by itself for every stable release, for when
+# that didn't happen (its OBS steps never fail the release; their warning names this workflow),
+# or to go back to an older release (older: true).
 #
-#   1. checks the release: a stable version, its tag on main, its spec saying that version, and
-#      its OBS inputs (packaging/obs/sources.sh: source and vendored crates) signed in the
-#      release's SHA256SUMS;
-#   2. points the branch obs-release at the tag's commit (GITHUB_TOKEN; that push starts no
-#      workflow). The branch only ever holds release commits;
-#   3. runs the package's source service (OBS_SERVICE_TOKEN, a runservice token for this one
-#      package, an environment secret of `release`). The _service (packaging/obs/_service)
-#      takes the spec from obs-release and downloads the inputs from the GitHub release;
-#   4. checks that OBS fetched the spec from that commit and stores the inputs byte for byte;
-#   5. waits for every repository/arch to build and publish, and fails on any that doesn't;
-#   6. installs the package from the OBS repositories on each distribution and architecture.
+#   1. checks the release: a stable version, its tag on main, and its OBS input (the tarball
+#      packaging/obs/sources.sh made) signed in the release's SHA256SUMS;
+#   2. packaging/obs.py fire: the live _service, a commit on obs-release holding exactly the
+#      tag's packaging/obs/ (GITHUB_TOKEN, through GitHub's API), the source service
+#      (OBS_SERVICE_TOKEN, environment `release`), retried until OBS has that version and that
+#      tarball byte for byte;
+#   3. obs-watch.yml: the builds, then installs on every distribution and architecture.
 #
-# Called by release.yml after publish (stable releases only), or run by hand for an existing
-# release. Runs are serialized; a re-run of the same version is a no-op up to step 5.
+# Runs are serialized; a re-run of the same version adds no commit and changes nothing on OBS.
 
 on:
-  workflow_call:
-    inputs:
-      version:
-        type: string
-        required: true
   workflow_dispatch:
     inputs:
       version:
         description: "Released version, without the v (e.g. 0.0.52)"
         required: true
       older:
-        description: "Allow moving obs-release back to an older release"
+        description: "Allow going back to a release older than obs-release's"
         type: boolean
         default: false
 
@@ -52,12 +44,13 @@ jobs:
     environment: release
     permissions:
       contents: write # the obs-release branch, nothing else
-    timeout-minutes: 300
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tags, and main's history to check the tag is on it
-      - name: A stable release, its tag on main, its spec at that version
+          persist-credentials: false
+      - name: A stable release, its tag on main
         id: release
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
@@ -66,92 +59,33 @@ jobs:
             || { echo "::error::no tag v$VERSION"; exit 1; }
           git merge-base --is-ancestor "$commit" origin/main \
             || { echo "::error::v$VERSION ($commit) isn't on main"; exit 1; }
-          spec=$(git show "$commit:packaging/obs/cantainer.spec" 2>/dev/null | sed -n 's/^Version:[[:space:]]*//p') \
-            || { echo "::error::v$VERSION has no packaging/obs/cantainer.spec (OBS starts with 0.0.52)"; exit 1; }
-          [ "$spec" = "$VERSION" ] \
-            || { echo "::error::the spec at v$VERSION says Version: $spec"; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "v$VERSION is $commit"
-      - name: Its OBS inputs, signed in the release's SHA256SUMS
+      - name: Its OBS input, signed in the release's SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir inputs && cd inputs
           gh release download "v$VERSION" --pattern "cantainer-$VERSION.tar.xz" --pattern 'SHA256SUMS*'
           gpg --batch --quiet --import ../packaging/signing-key.asc
-          gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | grep -q "VALIDSIG $SIGNING_KEY_FPR " \
+          grep -q "VALIDSIG $SIGNING_KEY_FPR " <<<"$(gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS)" \
             || { echo "::error::SHA256SUMS isn't signed by $SIGNING_KEY_FPR"; exit 1; }
           grep -E " cantainer-$VERSION\.tar\.xz\$" SHA256SUMS > obs.sums \
-            || { echo "::error::SHA256SUMS doesn't list cantainer-$VERSION.tar.xz"; exit 1; }
+            || { echo "::error::SHA256SUMS doesn't list cantainer-$VERSION.tar.xz (OBS starts with 0.0.52)"; exit 1; }
           sha256sum --check obs.sums
-      - name: The OBS package's _service is packaging/obs/_service
-        run: python3 -I packaging/obs.py service packaging/obs/_service
-      - name: Point obs-release at the release commit
+      - name: obs-release and OBS's source service
         env:
           COMMIT: ${{ steps.release.outputs.commit }}
-          OLDER: ${{ inputs.older || false }}
-        run: |
-          current=$(git ls-remote origin refs/heads/obs-release | cut -f1)
-          if [ "$current" = "$COMMIT" ]; then
-            echo "obs-release is already v$VERSION"
-          elif [ -z "$current" ] || git merge-base --is-ancestor "$current" "$COMMIT"; then
-            git push origin "$COMMIT:refs/heads/obs-release"
-          elif [ "$OLDER" = true ]; then
-            echo "obs-release moves back from $current to v$VERSION (older: true)"
-            git push --force origin "$COMMIT:refs/heads/obs-release"
-          else
-            echo "::error::obs-release ($current) is newer than v$VERSION; run by hand with older: true to go back"
-            exit 1
-          fi
-      - name: Run the OBS package's source service
-        env:
+          OLDER: ${{ inputs.older }}
+          GH_TOKEN: ${{ github.token }}
           OBS_SERVICE_TOKEN: ${{ secrets.OBS_SERVICE_TOKEN }}
-        run: python3 -I packaging/obs.py trigger
-      - name: OBS has the spec from that commit, and the release's inputs byte for byte
-        env:
-          COMMIT: ${{ steps.release.outputs.commit }}
-        run: python3 -I packaging/obs.py sources "$COMMIT" "$VERSION" "inputs/cantainer-$VERSION.tar.xz"
-      - name: Every repository and architecture builds and publishes
-        run: python3 -I packaging/obs.py watch --timeout 14400
-
-  install:
-    needs: publish
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["opensuse/tumbleweed", "opensuse/leap:16.0", "fedora:44", "fedora:45", "almalinux:10", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    # cant installs its own seccomp filter and Landlock rules inside: the container's default
-    # seccomp profile would refuse that nesting (as in ci.yml's container jobs).
-    container:
-      image: ${{ matrix.image }}
-      options: --security-opt seccomp=unconfined
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Upgrade from this release's own channel package to the OBS build, run, remove
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: packaging/obs/install-test.sh "$VERSION"
-        shell: sh
-
-  # Enterprise Linux 10's own kernel and SELinux, which a container can't show: AlmaLinux 10 in
-  # a KVM virtual machine (x86-64; GitHub's arm64 runners have no KVM).
-  el10:
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: KVM and QEMU
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
-      - name: AlmaLinux 10, SELinux enforcing - install, Landlock and seccomp, a cant, remove
-        run: packaging/obs/el10-test.sh "$VERSION"
+          flags=()
+          [ "$OLDER" = true ] && flags+=(--older)
+          python3 -I packaging/obs.py fire "$VERSION" "$COMMIT" "inputs/cantainer-$VERSION.tar.xz" "${flags[@]}"
+
+  watch:
+    needs: publish
+    uses: ./.github/workflows/obs-watch.yml
+    with:
+      version: ${{ inputs.version }}

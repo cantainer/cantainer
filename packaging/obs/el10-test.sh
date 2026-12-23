@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks OBS's AlmaLinux 10 package on Enterprise Linux 10's own kernel and SELinux, in a
-# virtual machine (design/OBS.md; obs.yml's el10 job, an x86-64 runner with KVM):
+# virtual machine (design/OBS.md; obs-watch.yml's el10 job, an x86-64 runner with KVM):
 #
 #   packaging/obs/el10-test.sh VERSION
 #

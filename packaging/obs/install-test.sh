@@ -1,6 +1,6 @@
 #!/bin/sh
 # What a user of one OBS target does with cantainer VERSION (design/OBS.md), in a container of
-# that distribution, as root (obs.yml's install job):
+# that distribution, as root (obs-watch.yml's install job):
 #
 #   IMAGE=fedora:44 packaging/obs/install-test.sh VERSION
 #

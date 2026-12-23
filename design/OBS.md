@@ -6,8 +6,8 @@ steps #168-#171. How a release goes there day to day: [RELEASING.md](RELEASING.m
 
 ## Decisions (maintainer, 2026-12-23)
 
-- A dedicated `obs-release` branch, kept by GitHub Actions. It holds only stable release
-  commits and is never synchronized with `main`.
+- A dedicated `obs-release` branch, kept by GitHub Actions. It holds only stable releases
+  (their `packaging/obs/`, below) and is never synchronized with `main`.
 - The built-in `GITHUB_TOKEN` with the least permission needed (`contents: write` on that one
   job), and the existing package-scoped `OBS_SERVICE_TOKEN`, a `release` environment secret.
 - No bot account, no personal access token, no other permanent credential.
@@ -35,6 +35,19 @@ steps #168-#171. How a release goes there day to day: [RELEASING.md](RELEASING.m
   - `obs.yml` compares OBS's stored copies with them.
 
   `obs_scm` still takes the spec from `obs-release`, so OBS's `.obsinfo` names the commit.
+- **`obs-release` holds packaging-only commits, not the release commits** (maintainer's
+  choice, 2026-12-23). `GITHUB_TOKEN` can't move a branch from one release commit to the next:
+  every release changes some `.github/workflows` file, and GitHub refuses such ref updates
+  without the `workflows` permission, which `GITHUB_TOKEN` can't have. So each release adds one
+  commit to `obs-release` whose tree is exactly the tag's `packaging/obs/` (the same git tree
+  object), subject the version (`obs_scm`'s `versionformat` is `%s`), body the tag's commit.
+  The sources stay pinned to the release commit: the tarball is made from it and signed, and
+  the build descriptions are its own tree.
+- **Fire and forget** (maintainer, 2026-12-23: "don't block or fail the main release
+  channels"). Instead of an `obs` job with its own approval, the last steps of `publish`
+  (already approved, holding `OBS_SERVICE_TOKEN`) run `obs.py fire`, continuing on error, with
+  retries; the watch and the install tests are `obs-watch.yml`, a run of their own with no
+  secret. `obs.yml` is the manual path. Details: RELEASING.md.
 - **0.0.51 can't go to OBS.** Its tag has no spec, and the branch may only point at release
   commits. The first OBS release is 0.0.52.
 - **Not checked.** The release tags aren't GPG-signed; the sources are trusted through the tag
@@ -296,5 +309,5 @@ gives 16.
 |---|---|---|
 | Unit tests (`%check`, `dh_auto_test`) | OBS's build VM, and `obs-spec.yml`'s containers | the builder's: no sandbox tests |
 | The sandbox: Landlock, seccomp, namespaces | `ci.yml` (unchanged) | GitHub's Ubuntu, and the VM |
-| Install, upgrade from the channel, a cant, removal | `obs.yml` install: 8 distributions × 2 architectures, in containers | the runner's Ubuntu kernel |
-| Landlock and seccomp on EL10's own kernel, under SELinux enforcing | `obs.yml` el10: AlmaLinux 10 in KVM | AlmaLinux 10's (x86-64; the arm64 runners have no KVM) |
+| Install, upgrade from the channel, a cant, removal | `obs-watch.yml` install: 8 distributions × 2 architectures, in containers | the runner's Ubuntu kernel |
+| Landlock and seccomp on EL10's own kernel, under SELinux enforcing | `obs-watch.yml` el10: AlmaLinux 10 in KVM | AlmaLinux 10's (x86-64; the arm64 runners have no KVM) |

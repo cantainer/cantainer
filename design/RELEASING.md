@@ -186,45 +186,64 @@ both skip files already on PyPI. PyPI never accepts a file name twice, even afte
 
 ## openSUSE Build Service (OBS)
 
-`release.yml`'s `obs` job (`obs.yml`, stable releases only, after `publish`, with its own
-approval in the `release` environment) publishes each release on
-[home:arieradle:cantainer/cantainer](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer):
+Every stable release goes to
+[home:arieradle:cantainer/cantainer](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer)
+**fire and forget**: the last steps of `release.yml`'s `publish` job, after every other channel,
+start OBS's build; a separate run, `obs-watch.yml`, watches it. Nothing about OBS can fail the
+release or hold back a channel: the steps continue on error, and a failure is a warning on the
+release run naming what to run by hand. OBS needs no approval of its own (it runs in the
+already-approved `publish` job).
 
-1. `publish` already attached the input to the GitHub release, signed in `SHA256SUMS`:
+1. `publish` attaches the input to the GitHub release, signed in `SHA256SUMS`:
    `cantainer-X.Y.Z.tar.xz`, the tag's files (`git archive`) with `vendor/` (`cargo vendor
    --locked`), one tarball for the RPM and Debian packages alike. `packaging/obs/sources.sh`
    makes it, reproducibly from the commit.
-2. `obs.yml` checks:
-   - the version is stable (`X.Y.Z`);
-   - its tag is on `main`;
-   - its spec and `.dsc` say that version (`dev/release.sh` sets them, and `ci.yml` checks
-     them);
-   - the inputs' signatures;
-   - that the OBS package's `_service` equals `packaging/obs/_service`.
-3. It points `obs-release` at the tag's commit, using `GITHUB_TOKEN`. That push starts no
-   workflow, and the branch never holds anything but release commits. Moving it back to an
-   older release needs a manual run with `older: true`.
-4. It runs the package's source service (`POST /trigger/runservice`, with `OBS_SERVICE_TOKEN`,
-   a runservice token bound to this package). The `_service` takes the build descriptions from
-   `obs-release` (`obs_scm`): the spec for the RPM repositories, and the `.dsc` and `debian.*`
-   files for the Debian and Ubuntu ones, which OBS's `debtransform` turns into `debian/`.
-   `download_files` fetches the spec's Source0 from the GitHub release.
-5. It checks that OBS's `.obsinfo` names the tag's commit and version, and that OBS stores the
-   input byte for byte (md5).
-6. It waits for every repository and architecture to build and publish. Any target that fails
-   or is excluded, or that hasn't finished after 4 hours, fails the job, with the log's tail.
-7. It installs from the OBS repositories in containers on each distribution and architecture,
-   as the install page says, checks `cant --version`, then removes the package.
+2. **Fire** (`packaging/obs.py fire`, step "OBS - obs-release and the source service"):
+   - the version is stable (`X.Y.Z`) and the spec at the tag's commit says it (`dev/release.sh`
+     sets the spec and `.dsc`, `ci.yml` checks them);
+   - the OBS package's `_service` equals `packaging/obs/_service`;
+   - `obs-release` gets a commit holding exactly the tag's `packaging/obs/` (the same git tree
+     object, so the same bytes; subject the version, body the tag's commit), through GitHub's
+     API with `GITHUB_TOKEN`, fast-forward only. Those commits have no `.github/`, which is what
+     lets `GITHUB_TOKEN` move the branch at all (GitHub refuses it any ref update that brings in
+     workflow changes). A re-run finds the tip already there and adds nothing; going back to an
+     older version needs `obs.yml` with `older: true`;
+   - the package's source service runs (`POST /trigger/runservice`, `OBS_SERVICE_TOKEN`, a
+     runservice token bound to this package): `obs_scm` takes the spec, `.dsc` and `debian.*`
+     files from `obs-release` (its version is the commit's subject), `download_files` the
+     spec's Source0 from the GitHub release;
+   - until OBS's `.obsinfo` names that commit and version and OBS stores the tarball byte for
+     byte (md5).
 
-**A re-run is a no-op up to step 6:** the branch is already in place, and OBS gets the same
-sources. To publish or rebuild an existing release, run `obs.yml` by hand with its version.
-It works for releases from 0.0.52 on, the first with a spec. `obs-spec.yml` builds the spec in
-containers on every change to it or to `Cargo.lock`, and weekly.
+   **Retries:** each request (OBS and GitHub) again on network errors, timeouts, 429 and 5xx,
+   15, 30, 60, 120 and 240 s apart; the source service again while a run fails or hasn't
+   delivered after 5 minutes, 4 runs, 1, 3 and 7 minutes apart. Usually a few minutes; at most
+   40 (the step's timeout), which only delays the `docs` job.
+3. **Forget:** `gh workflow run obs-watch.yml` (retried 4 times) starts the watch in its own run,
+   without secrets or approval:
+   - OBS's sources are the version, the input byte for byte (checked again against the signed
+     `SHA256SUMS`);
+   - every repository and architecture builds and publishes (16); any target that fails or is
+     excluded, or that hasn't finished after 4 hours, fails the run, with the log's tail;
+   - on each distribution and architecture, in containers: install from Cantainer's own
+     repository, upgrade to OBS's build, a cant, removal; AlmaLinux 10 also in KVM, SELinux
+     enforcing.
+
+   A red `obs-watch` run is a report about OBS only. Run it again by hand (version) to watch
+   again; OBS rebuilds on its own when a distribution changes.
+
+**When `fire` didn't get through** (the release run's warning says so), or the `publish` job
+stopped before it: once the GitHub release has the tarball (`channels.yml` re-publishes what's
+missing), run `obs.yml` by hand **from the release's tag** (Use workflow from: `vX.Y.Z`: the
+`release` environment allows only `v*`), with the version. It asks for the `release` approval,
+does the same `fire`, then calls `obs-watch.yml`. It works for releases from 0.0.52 on, the
+first with a spec. `obs-spec.yml` builds the packages in containers on every change to
+`packaging/obs/` or `Cargo.lock`, and weekly.
 
 **One-time setup:**
 - `OBS_SERVICE_TOKEN` in the `release` environment (done by the maintainer);
-- `packaging/obs/_service` uploaded to the OBS package. `obs.yml` refuses to publish until the
-  live copy equals it.
+- `packaging/obs/_service` uploaded to the OBS package. `fire` refuses to start until the live
+  copy equals it.
 
 Design and decisions: [OBS.md](OBS.md).
 
