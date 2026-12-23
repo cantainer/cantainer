@@ -1228,6 +1228,31 @@ fn a_binary_programs_own_license_and_source_are_in_the_sbom() {
     ]);
     assert_eq!(o.status.code(), Some(125));
     assert!(out(&o).contains("index.json.sigstore.json"), "{}", out(&o));
+    // Without -o the catalog goes to stdout; an -o that can't be written is refused.
+    let build = |output: Option<&str>| {
+        let mut args = vec![
+            "catalog",
+            "build",
+            "--name",
+            "Test",
+            "--namespace",
+            &namespace,
+            "--url",
+            "https://example.com/cans/",
+        ];
+        if let Some(o) = output {
+            args.extend(["-o", o]);
+        }
+        args.push(canfile);
+        f.cant(&args)
+    };
+    let o = build(None);
+    assert!(o.status.success(), "catalog build: {}", out(&o));
+    let printed: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(printed["cans"][0]["name"], "tool");
+    let o = build(Some("missing/index.json"));
+    assert_eq!(o.status.code(), Some(125), "{}", out(&o));
+    assert!(out(&o).contains("missing/index.json"), "{}", out(&o));
     // A Canfile whose version isn't published.
     let text = std::fs::read_to_string(canfile).expect("read");
     std::fs::write(

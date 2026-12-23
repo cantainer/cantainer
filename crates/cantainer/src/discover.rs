@@ -824,6 +824,27 @@ mod tests {
         assert!(text.contains("signed by (claimed): sha256:abc"));
         // A keyword match scores 20.
         assert_eq!(score(&l.catalog.cans[0], &["kw".into()]), 20);
+
+        // No upstream and no category: neither line. A `generated` that isn't a time (only a
+        // hand-made Loaded has one) is shown as written.
+        let mut bare = can("bare", "Bare", &["kw"], json!({}), &["linux/amd64"]);
+        let o = bare.as_object_mut().expect("object");
+        o.remove("upstream");
+        o.remove("category");
+        let doc = json!({
+            "catalog_version": 1,
+            "publisher": {"name": "Someone", "namespace": "ghcr.io/someone"},
+            "generated": "2026-12-21T13:34:23Z",
+            "cans": [bare],
+        });
+        let mut cat =
+            cant_registry::catalog::parse(doc.to_string().as_bytes(), None).expect("reads");
+        cat.generated = "yesterday".into();
+        let all = [loaded(cat)];
+        let text = info(&hits(&all)[0], None, all[0].fetched);
+        assert!(!text.contains("built from:"), "{text}");
+        assert!(!text.contains("category:"), "{text}");
+        assert!(text.contains("yesterday"), "{text}");
     }
 
     #[test]

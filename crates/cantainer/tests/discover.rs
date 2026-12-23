@@ -369,6 +369,54 @@ fn a_source_is_added_only_when_its_catalog_checks_out() {
     assert!(text(&o.stderr).contains("built in"));
     let o = cant(h, &["source", "remove", "nope"]);
     assert!(text(&o.stderr).contains("no source named nope"));
+    // A catalog that can't be read: no namespace to record.
+    let o = add("gone", &format!("file://{}", h.join("gone.json").display()));
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("gone.json"), "{}", text(&o.stderr));
+
+    // A source in the file is listed with the built-in one; removing it removes its cached
+    // copy, and a copy that can't be removed is only a warning.
+    add_acme(h, "https://acme.example/index.json");
+    let out = text(&cant(h, &["source", "list"]).stdout);
+    assert!(
+        out.contains("acme       ghcr.io/acme       https://acme.example/index.json\n"),
+        "{out}"
+    );
+    let cache = h.join(".cache/cantainer/catalogs");
+    std::fs::create_dir_all(&cache).expect("mkdir");
+    std::fs::write(cache.join("acme"), "not a directory").expect("write");
+    let o = cant(h, &["source", "remove", "acme"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stderr).contains("catalogs/acme"),
+        "{}",
+        text(&o.stderr)
+    );
+    assert!(!text(&cant(h, &["source", "list"]).stdout).contains("acme"));
+}
+
+#[test]
+fn catalog_build_refuses_a_canfile_it_cant_read() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let h = home.path();
+    let bad = h.join("Canfile");
+    std::fs::write(&bad, "canfile_version = 0\nname = \"x\"\n").expect("write");
+    let o = cant(
+        h,
+        &[
+            "catalog",
+            "build",
+            "--name",
+            "Acme",
+            "--namespace",
+            "ghcr.io/acme",
+            "--url",
+            "https://acme.example/",
+            bad.to_str().expect("utf-8"),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("Canfile: "), "{}", text(&o.stderr));
 }
 
 #[test]
@@ -567,6 +615,14 @@ fn a_real_second_catalog_end_to_end() {
     // Not trusted yet: --verify can't pull it.
     let o = cant(h, &["info", "--verify", "arieradle/jq"]);
     assert_eq!(o.status.code(), Some(125), "{}", text(&o.stdout));
+    // Nor can `catalog check --pull`: each can it can't pull is a problem.
+    let o = cant(h, &["catalog", "check", URL, "--identity", ID, "--pull"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stdout).contains("wrong: ghcr.io/arieradle/jq:"),
+        "{}",
+        text(&o.stdout)
+    );
     // Trusted by the rule the user writes.
     std::fs::write(
         h.join(".config/cantainer/policy.toml"),
