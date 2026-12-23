@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.52] - 2026-12-23
+
 ### Added
 
 - Native packages built from each stable release's source by the
@@ -1111,7 +1113,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.51...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.52...HEAD
+[0.0.52]: https://github.com/cantainer/cantainer/compare/v0.0.51...v0.0.52
 [0.0.51]: https://github.com/cantainer/cantainer/compare/v0.0.50...v0.0.51
 [0.0.50]: https://github.com/cantainer/cantainer/compare/v0.0.49...v0.0.50
 [0.0.49]: https://github.com/cantainer/cantainer/compare/v0.0.48...v0.0.49
