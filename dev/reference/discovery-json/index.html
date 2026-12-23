@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="cant search --json and cant info --json: Can Hub&#x27;s catalog entries for scripts and agents, and, after --verify, what the can itself asks for.">
+    <meta name="description" content="cant search --json and cant info --json: catalog entries from Can Hub and your sources, and after --verify what the can itself asks for.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="Discovery JSON - Cantainer">
-  <meta property="og:description" content="cant search --json and cant info --json: Can Hub&#x27;s catalog entries for scripts and agents, and, after --verify, what the can itself asks for.">
+  <meta property="og:description" content="cant search --json and cant info --json: catalog entries from Can Hub and your sources, and after --verify what the can itself asks for.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/reference/discovery-json/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -728,6 +728,8 @@
       
         
       
+        
+      
     
     
     
@@ -841,6 +843,33 @@
     
   
   Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/publishing-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Publishing cans
 
     
   </span>
@@ -2088,30 +2117,40 @@
 
 <h1 id="cant-search-json-and-cant-info-json"><code>cant search --json</code> and <code>cant info --json</code><a class="headerlink" href="#cant-search-json-and-cant-info-json" title="Permanent link">&para;</a></h1>
 <p><a href="../../guides/using-cans/#finding-cans"><code>cant search</code></a> and <code>cant info</code> print one JSON object with
-<code>--json</code>, for scripts and agents. The entries are the catalog's, as published: what they say is
+<code>--json</code>, for scripts and agents. The entries are the catalogs', as published: what they say is
 the publisher's <strong>claim</strong>. Only <code>verified</code>, from <code>cant info --verify</code> or a can already in the
 store, comes from the can itself.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>cant<span class="w"> </span>search<span class="w"> </span>--json<span class="w"> </span>--network<span class="w"> </span>none<span class="w"> </span>memory
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>cant<span class="w"> </span>info<span class="w"> </span>--json<span class="w"> </span>--verify<span class="w"> </span>server-memory
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"catalog"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://cantainer.github.io/cans/index.json"</span><span class="p">,</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="nt">"generated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-12-21T13:34:23Z"</span><span class="p">,</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="nt">"fetched"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-12-23T09:12:40Z"</span><span class="p">,</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="nt">"signer"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://github.com/cantainer/cans/.github/workflows/hub.yml@refs/heads/main"</span><span class="p">,</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="nt">"warning"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">  </span><span class="p">},</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">"cans"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"server-memory"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span><span class="w"> </span><span class="nt">"latest"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2.2.3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"rights"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
-<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">  </span><span class="p">],</span>
-<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">  </span><span class="nt">"verified"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">    </span><span class="nt">"from"</span><span class="p">:</span><span class="w"> </span><span class="s2">"just pulled"</span><span class="p">,</span>
-<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="nt">"reference"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ghcr.io/cantainer/server-memory:2.2.3"</span><span class="p">,</span>
-<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="nt">"rights"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"write"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"~/.local/share/mcp-memory"</span><span class="p">]</span><span class="w"> </span><span class="p">},</span>
-<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">    </span><span class="nt">"differences"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
-<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">  </span><span class="p">}</span>
-<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="p">}</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"catalogs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">      </span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cantainer"</span><span class="p">,</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">      </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://cantainer.github.io/cans/index.json"</span><span class="p">,</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">      </span><span class="nt">"namespace"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ghcr.io/cantainer"</span><span class="p">,</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">      </span><span class="nt">"generated"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-12-21T13:34:23Z"</span><span class="p">,</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">      </span><span class="nt">"fetched"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-12-23T09:12:40Z"</span><span class="p">,</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">      </span><span class="nt">"signer"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://github.com/cantainer/cans/.github/workflows/hub.yml@refs/heads/main"</span><span class="p">,</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">      </span><span class="nt">"warning"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">  </span><span class="p">],</span>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">  </span><span class="nt">"cans"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="p">{</span>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"server-memory"</span><span class="p">,</span>
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">      </span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"cantainer"</span><span class="p">,</span>
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">      </span><span class="nt">"reference"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ghcr.io/cantainer/server-memory:2.2.3"</span><span class="p">,</span>
+<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">      </span><span class="nt">"lookalike"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+<a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">      </span><span class="nt">"entry"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"server-memory"</span><span class="p">,</span><span class="w"> </span><span class="nt">"description"</span><span class="p">:</span><span class="w"> </span><span class="s2">"…"</span><span class="p">,</span><span class="w"> </span><span class="nt">"latest"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2.2.3"</span><span class="p">,</span><span class="w"> </span><span class="nt">"rights"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="err">…</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="w">    </span><span class="p">}</span>
+<a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="w">  </span><span class="p">],</span>
+<a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">  </span><span class="nt">"verified"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">    </span><span class="nt">"from"</span><span class="p">:</span><span class="w"> </span><span class="s2">"just pulled"</span><span class="p">,</span>
+<a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="w">    </span><span class="nt">"reference"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ghcr.io/cantainer/server-memory:2.2.3"</span><span class="p">,</span>
+<a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">    </span><span class="nt">"rights"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"write"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"~/.local/share/mcp-memory"</span><span class="p">]</span><span class="w"> </span><span class="p">},</span>
+<a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">    </span><span class="nt">"differences"</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span>
+<a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a><span class="w">  </span><span class="p">}</span>
+<a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a><span class="p">}</span>
 </code></pre></div>
 <table>
 <thead>
@@ -2122,28 +2161,60 @@ store, comes from the can itself.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>catalog.url</code></td>
+<td><code>catalogs</code></td>
+<td>every catalog read: Can Hub's (<code>cantainer</code>) and the <a href="../../guides/using-cans/#other-catalogs">sources</a> you added (only <code>--source</code>'s, with Can Hub's, when given). A source that couldn't be read is left out, with a warning on stderr</td>
+</tr>
+<tr>
+<td><code>catalogs[].source</code></td>
+<td>the source's name: <code>cantainer</code>, or the name given to <code>cant source add</code></td>
+</tr>
+<tr>
+<td><code>catalogs[].url</code></td>
 <td>where the catalog was fetched from</td>
 </tr>
 <tr>
-<td><code>catalog.generated</code></td>
+<td><code>catalogs[].namespace</code></td>
+<td>the registry namespace its cans are in</td>
+</tr>
+<tr>
+<td><code>catalogs[].generated</code></td>
 <td>when the publisher made it (RFC 3339)</td>
 </tr>
 <tr>
-<td><code>catalog.fetched</code></td>
+<td><code>catalogs[].fetched</code></td>
 <td>when this copy was fetched, or last confirmed unchanged</td>
 </tr>
 <tr>
-<td><code>catalog.signer</code></td>
+<td><code>catalogs[].signer</code></td>
 <td>who signed this copy, checked when it was fetched: it says who made the file, never that it's right</td>
 </tr>
 <tr>
-<td><code>catalog.warning</code></td>
+<td><code>catalogs[].warning</code></td>
 <td>why an older copy is used (a refresh failed, or its signature didn't check out), or <code>null</code></td>
 </tr>
 <tr>
 <td><code>cans</code></td>
-<td>the matching entries, best match first, each exactly as the <a href="../catalog-format/">catalog format</a> (§4) has it, members this <code>cant</code> doesn't know included</td>
+<td>the matching cans, best match first (Can Hub's first on equal scores)</td>
+</tr>
+<tr>
+<td><code>cans[].name</code></td>
+<td>how the command line names it: <code>server-memory</code> for Can Hub's, <code>SOURCE/NAME</code> for another source's</td>
+</tr>
+<tr>
+<td><code>cans[].source</code></td>
+<td>the source it's listed in</td>
+</tr>
+<tr>
+<td><code>cans[].reference</code></td>
+<td>its full reference, at the newest version</td>
+</tr>
+<tr>
+<td><code>cans[].lookalike</code></td>
+<td>for another source's can, the official can its name equals or is one letter away from; otherwise <code>null</code></td>
+</tr>
+<tr>
+<td><code>cans[].entry</code></td>
+<td>the entry exactly as the <a href="../catalog-format/">catalog format</a> (§4) has it, members this <code>cant</code> doesn't know included</td>
 </tr>
 <tr>
 <td><code>verified</code></td>

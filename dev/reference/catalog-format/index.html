@@ -728,6 +728,8 @@
       
         
       
+        
+      
     
     
     
@@ -841,6 +843,33 @@
     
   
   Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/publishing-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Publishing cans
 
     
   </span>
@@ -2095,18 +2124,23 @@ pages are rendered from it.</p>
 <p><strong>A catalog only helps you find cans.</strong> It can't grant a right, make a publisher trusted or
 change what a name runs:</p>
 <ul>
-<li><code>canx NAME</code> always means <code>ghcr.io/cantainer/NAME</code>, whatever any catalog says;</li>
+<li><code>canx NAME</code> always means <code>ghcr.io/cantainer/NAME</code>, whatever any catalog says, and
+  <code>canx SOURCE/NAME</code> the namespace you recorded when you added that source;</li>
 <li><code>cant pull</code> checks the can's signature against your <a href="../../guides/using-cans/#trust-policy">trust policy</a>,
   not the catalog's;</li>
 <li>you approve the label the can carries, not the one the catalog shows.</li>
 </ul>
 <p>What a catalog says about a can's rights, digests or signer is the publisher's claim until the
 can is pulled. <a href="../../guides/using-cans/#finding-cans"><code>cant search</code> and <code>cant info</code></a> read
-Cantainer's catalog, show those claims as claims, and <code>cant info --verify</code> checks them against
-the can.</p>
+Cantainer's catalog and the <a href="../../guides/using-cans/#other-catalogs">ones you added</a>, show
+those claims as claims, and <code>cant info --verify</code> checks them against the can.</p>
+<p>Anyone can publish a catalog of their own cans: <code>cant catalog build</code> makes one from Canfiles
+and the pushed cans, and <code>cant catalog check</code> checks it as a reader would
+(<a href="../../guides/publishing-cans/">Publishing cans</a>).</p>
 <p>The catalog is signed with a cosign keyless attestation, <code>index.json.sigstore.json</code> beside it
 (predicate type <code>https://cantainer.github.io/cantainer/spec/catalog/v1</code>), by the cans workflow
-that publishes it; <code>cant</code> uses a new copy only when it checks out. The names <code>search</code>, <code>info</code>,
+that publishes it; <code>cant</code> uses a new copy only when it checks out. Another publisher's catalog
+is signed the same way, by the identity given to <code>cant source add</code>. The names <code>search</code>, <code>info</code>,
 <code>list</code>, <code>source</code>, <code>help</code>, <code>update</code>, <code>run</code> and <code>x</code> are reserved for <code>canx</code>'s commands.</p>
 <p>Limits a reader enforces:
 - 5 MiB and 1,000 cans at most;

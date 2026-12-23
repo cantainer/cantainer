@@ -728,6 +728,8 @@
       
         
       
+        
+      
     
     
     
@@ -841,6 +843,33 @@
     
   
   Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/publishing-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Publishing cans
 
     
   </span>
@@ -2444,7 +2473,10 @@ with only the files, hosts and variables its label declares. GitHub's server rea
 <code>cant info --verify --json NAME</code> adds what the can itself asks for and any difference from the
 catalog (<a href="../reference/discovery-json/">Discovery JSON</a>). Treat the entries as the publisher's
 claims, which they are: a catalog can't make a can run, and the can still needs your approval,
-or a policy of yours (<code>--approve-if-within</code>), before it does.</p>
+or a policy of yours (<code>--approve-if-within</code>), before it does. Results from
+<a href="../guides/using-cans/#other-catalogs">other catalogs</a> you added carry their <code>source</code>, and
+<code>lookalike</code> names an official can one of theirs is named like: an agent should prefer the
+official one, or ask.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <p>agent-sh inherits Cantainer's limits (<a href="../security/">Security</a>): the kernel is trusted,
 file metadata (names, sizes) outside the grants can still be seen with <code>stat</code>, inherited file

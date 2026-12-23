@@ -728,6 +728,8 @@
       
         
       
+        
+      
     
     
     
@@ -841,6 +843,33 @@
     
   
   Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/publishing-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Publishing cans
 
     
   </span>
@@ -2384,6 +2413,11 @@ everything else is removed, and <code>LD_*</code> never passes. A few other <cod
 <td>no</td>
 </tr>
 <tr>
+<td><code>~/.config/cantainer/sources.toml</code></td>
+<td>catalogs added with <code>cant source add</code>: each one's URL, namespace and signer, and so what <code>SOURCE/NAME</code> means</td>
+<td>no</td>
+</tr>
+<tr>
 <td><code>~/.local/share/cantainer/</code></td>
 <td>the store: installed cans and their files, pins, Sigstore's trust root, scan reports (<code>cans/DIGEST/reports/</code>)</td>
 <td>no (read-only)</td>
@@ -2404,8 +2438,8 @@ everything else is removed, and <code>LD_*</code> never passes. A few other <cod
 <td>not protected</td>
 </tr>
 <tr>
-<td><code>~/.cache/cantainer/catalogs/</code></td>
-<td>the copy of Can Hub's catalog <code>cant search</code> and <code>cant info</code> use, its signature, and when it was fetched</td>
+<td><code>~/.cache/cantainer/catalogs/NAME/</code></td>
+<td>the copy of each catalog <code>cant search</code> and <code>cant info</code> use (Can Hub's is <code>cantainer</code>), its signature, and when it was fetched</td>
 <td>not protected</td>
 </tr>
 <tr>

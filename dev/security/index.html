@@ -728,6 +728,8 @@
       
         
       
+        
+      
     
     
     
@@ -841,6 +843,33 @@
     
   
   Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/publishing-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Publishing cans
 
     
   </span>
@@ -2420,6 +2449,17 @@ design does about each, are in its section 10. In short:</p>
   <code>--approve-if-within</code> policies so that agents and CI don't depend on clicking.</li>
 <li><strong>Local store tampering:</strong> cants can't write the store, and files are verified when written.
   Software running as you can still edit it until the store moves to fs-verity or composefs.</li>
+<li><strong>Catalogs (<code>cant search</code>, <code>cant source</code>) are claims, never trust.</strong> No catalog changes what
+  a name runs: short names are always <code>ghcr.io/cantainer</code>, and <code>SOURCE/NAME</code> goes through the
+  namespace you recorded in <code>sources.toml</code> (which no cant can write) when you added the source,
+  so a compromised catalog can't point a name elsewhere. A source's catalog must be signed by
+  the identity you gave, and can't claim Cantainer's namespace; adding one trusts none of its
+  cans (that still takes a <code>policy.toml</code> rule and your approval). A can named like an official
+  one (one letter off) is flagged. What a compromised catalog can still do is describe cans
+  wrongly, to people and to agents that read <code>cant search --json</code>: <code>cant info --verify</code> checks
+  the claims against the can. The cached copy in <code>~/.cache/cantainer/catalogs/</code> is checked when
+  fetched, not on every read, so software running as you can edit it; it can only change what
+  <code>cant search</code> describes, not what runs.</li>
 <li><strong>Network host limits need user namespaces.</strong> Landlock filters ports, not addresses, so a
   <code>network = { allow = [...] }</code> cant runs in its own user + network namespace with only
   loopback, behind a filtering <code>CONNECT</code> proxy run by <code>cant</code> outside it (<code>cant-proxy</code>). Where

@@ -728,6 +728,8 @@
       
         
       
+        
+      
     
     
     
@@ -841,6 +843,33 @@
     
   
   Using cans
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/publishing-cans/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Publishing cans
 
     
   </span>
@@ -2226,8 +2255,13 @@ same way from any registry, <code>canx ghcr.io/you/server-memory:2.2.3</code>.</
 catalog without leaving the terminal: <code>canx search github</code>, <code>canx info github-mcp-server</code>. They
 are <code>cant search</code> and <code>cant info</code> (<a href="../guides/using-cans/#finding-cans">Finding cans</a>). What the
 catalog says is a claim; <code>canx NAME</code> still runs only the can it names, checked as above.</p>
+<p>Other publishers' catalogs are added with <code>canx source add</code> (<code>cant source add</code>), and their
+cans are then run as <code>canx SOURCE/NAME</code>: <code>canx arieradle/jq</code> is <code>ghcr.io/arieradle/jq:latest</code>,
+through the namespace recorded when the source was added
+(<a href="../guides/using-cans/#other-catalogs">Other catalogs</a>). A plain name is always Cantainer's.</p>
 <p><code>search</code>, <code>info</code>, <code>list</code>, <code>source</code>, <code>help</code>, <code>update</code>, <code>run</code> and <code>x</code> are reserved: no official
-can is named so, and <code>canx list</code> is refused rather than run as a can. <code>canx -- NAME</code> runs a can
+can is named so, and <code>canx list</code> is refused rather than run as a can (<code>search</code>, <code>info</code> and
+<code>source</code> are commands). <code>canx -- NAME</code> runs a can
 whatever its name.</p>
 <h2 id="compared-with-npx-and-uvx">Compared with <code>npx</code> and <code>uvx</code><a class="headerlink" href="#compared-with-npx-and-uvx" title="Permanent link">&para;</a></h2>
 <p><code>npx some-server</code> and <code>uvx some-server</code> download a package and run it with all your rights.
