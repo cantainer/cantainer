@@ -1963,16 +1963,21 @@ distribution: [CAN-HUB-DISTRIBUTION.md](CAN-HUB-DISTRIBUTION.md), nothing sent w
 maintainer's OK.
 
 - [x] 17.2 cans description, homepage, topics (2026-12-20).
-- [ ] 17.1 Cross-links: docs, README, org profile (`cantainer/.github`, org description and
-  URL) done 2026-12-20; npm/PyPI READMEs and metadata go out with 0.0.50.
+- [x] 17.1 Cross-links: docs, README, org profile (`cantainer/.github`, org description and
+  URL) done 2026-12-20; npm/PyPI READMEs and metadata released in 0.0.50 (2026-12-23).
 - [x] 17.3 Stale claims: docs, and the cans README table generated (cans#67, merged 2026-12-20).
 - [x] 17.4 Hub homepage and Atom feed (cans#68, merged).
 - [x] 17.5 Seven topic pages (cans#69, merged).
 - [x] 17.6 Can pages: upstream names, access summary, client tabs checked by the collect job
   (cans#70, merged; first run: 13 of 16 MCP servers answered from their page's configuration,
   3 need credentials to start). Cursor left out: its documentation couldn't be read.
-- [ ] 17.7 Validation: docs `scripts/docs/check-claims.py`, hub checks (cans#71, merged);
-  IndexNow by content hash, every page once (cans#72, in review; maintainer 2026-12-20).
+- [x] 17.7 Validation: docs `scripts/docs/check-claims.py`, hub checks (cans#71, merged);
+  IndexNow by content hash, every page once (cans#72, merged; maintainer 2026-12-20). The
+  weekly link checks' first runs (2026-12-21) found no broken link: they skip the private
+  project board (c7f852f) and npmjs.com, which answers 403 to automated clients (cans#74).
+- Phase 17 closed 2026-12-23 with 0.0.50. Left, each the maintainer's: the listings and
+  announcements in CAN-HUB-DISTRIBUTION.md; making the project board public (the README
+  links to it, and it answers 404 to anyone signed out).
 - [x] 17.8 Distribution checklist (design/CAN-HUB-DISTRIBUTION.md) and the upstream README
   section on each can page (cans#70). Nothing external sent.
 

@@ -68,18 +68,19 @@ installation sections. Some projects refuse them.
 
 - [x] Search Console and Bing verified for `/cans/`; sitemap submitted (maintainer, 2026-12-20).
 - [x] IndexNow after each hub deploy for new and changed pages (cans#61).
-- [ ] After the Phase 17 topic pages deploy: check that the sitemap lists them, and
-      request indexing of the home page and the topic pages in Search Console (maintainer).
+- [x] After the Phase 17 topic pages deploy: check that the sitemap lists them, and
+      request indexing of the home page and the topic pages in Search Console (maintainer,
+      2026-12-23).
 - [x] cans repository description, homepage and topics (17.2, cans#63).
-- [ ] Org profile README and org URL (17.1).
+- [x] Org profile README and org URL (17.1, 2026-12-20).
 - [ ] Check Google's Rich Results Test on a can page and a topic page after deploy.
 
-## 4. Package registries (with the next release, 0.0.50)
+## 4. Package registries (released in 0.0.50, 2026-12-23)
 
-- [ ] npm `@cantainer/canx`: homepage → the docs; keywords `mcp-server` and
+- [x] npm `@cantainer/canx`: homepage → the docs; keywords `mcp-server` and
       `model-context-protocol`; README links to Can Hub.
-- [ ] PyPI `canx`: `Project-URL: Can Hub`, the same keywords, the README link.
-- [ ] crates.io and docs.rs: the crate README is the repository README, which links to Can Hub.
+- [x] PyPI `canx`: `Project-URL: Can Hub`, the same keywords, the README link.
+- [x] crates.io and docs.rs: the crate README is the repository README, which links to Can Hub.
 
 ## 5. Announcements (the maintainer decides each)
 
