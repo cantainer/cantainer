@@ -1885,12 +1885,13 @@ tested against a private catalog.
     the license, a build without secrets, the `[test]` checks, and the rights diff shown in the
     PR;
   - merging is the maintainer's review, and publishing happens on main.
-- [ ] 14.6 **Third-party catalogs.** Plan approved 2026-12-23:
+- [x] 14.6 **Third-party catalogs.** *Done 2026-12-23.* Plan approved 2026-12-23:
   [CAN-HUB-SOURCES.md](CAN-HUB-SOURCES.md) (cantainer#48, unreleased, 0.0.51): `cant source
   add|list|remove`, `SOURCE/NAME` through the user's recorded namespace, `cant catalog
   build|check`, the publisher guide (docs/guides/publishing-cans.md) and the template and real
-  second catalog `arieradle/cans-template` (the maintainer's choice of place). The listing on
-  Can Hub moved to 14.6b. The original list:
+  second catalog `arieradle/cans-template` (the maintainer's choice of place; tested end to end,
+  `a_real_second_catalog_end_to_end`). Coverage 97.33% -> 97.28%. The listing on Can Hub moved
+  to 14.6b (cantainer/cans#77). The original list:
   - A publisher guide: a static `index.json`, cans in any OCI registry, signing, and the
     `policy.toml` rule users add.
   - A reusable workflow, or `cant catalog build`, so a publisher can generate the same index.

@@ -1,6 +1,6 @@
 # Third-party catalogs: `cant source`, `SOURCE/NAME`, `cant catalog` (14.6)
 
-Status: plan approved by the maintainer 2026-12-23; in progress (unreleased, 0.0.51). Issue cantainer#48. Format: [spec/catalog-format.md](../spec/catalog-format.md); the reader: [CAN-HUB-CLI.md](CAN-HUB-CLI.md).
+Status: plan approved by the maintainer 2026-12-23; **done 2026-12-23** (unreleased, 0.0.51): the real second catalog `arieradle/cans-template` added, searched, verified, checked with `--pull` and its `jq` run through `canx arieradle/jq` on this Mac (`a_real_second_catalog_end_to_end`); coverage 97.33% -> 97.28%. Issue cantainer#48. Format: [spec/catalog-format.md](../spec/catalog-format.md); the reader: [CAN-HUB-CLI.md](CAN-HUB-CLI.md).
 
 ## Context
 
