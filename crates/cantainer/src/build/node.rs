@@ -573,6 +573,36 @@ mod tests {
         assert!(prune(&nm.join("missing"), "x").is_err());
     }
 
+    #[test]
+    fn staging_needs_node_pinned_for_the_target_and_for_this_machine() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let env = Env {
+            cache: home.path().join("cache"),
+        };
+        let staged = Staged::new(&env, "node-test").expect("staged");
+        let r = super::super::canfile::parse(
+            super::super::canfile::tests::GITHUB,
+            super::super::canfile::Options::default(),
+        )
+        .expect("recipe");
+        let pinned = Pinned {
+            url: "https://example.com/node.tar.xz".into(),
+            sha256: "0".repeat(64),
+        };
+        let mut lock = Lock::default();
+        let e = stage(&r, &lock, "p", "24.0.0", "target", &env, &staged).expect_err("no target");
+        assert_eq!(e, "the lock has no Node for target; remake it with --lock");
+        lock.runtime.insert("target".into(), pinned);
+        let e = stage(&r, &lock, "p", "24.0.0", "target", &env, &staged).expect_err("no host");
+        assert_eq!(
+            e,
+            format!(
+                "the lock has no Node for {}; remake it with --lock",
+                super::super::make::tools_key()
+            )
+        );
+    }
+
     const LOCK: &str = r#"{
       "name": "can", "lockfileVersion": 3, "requires": true,
       "packages": {

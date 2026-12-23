@@ -3629,6 +3629,35 @@ mod tests {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
+    fn push_refuses_what_isnt_a_can_and_cans_never_pulled_have_no_record() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("missing.can");
+        let e = check_sources(&missing).expect_err("missing");
+        assert!(
+            e.message.starts_with(&missing.display().to_string()),
+            "{}",
+            e.message
+        );
+        std::fs::create_dir(&missing).expect("mkdir");
+        std::fs::write(missing.join("oci-layout"), "{\"imageLayoutVersion\":\"9\"}")
+            .expect("write");
+        let e = check_sources(&missing).expect_err("not a layout");
+        assert!(
+            e.message.contains("unsupported OCI layout version"),
+            "{}",
+            e.message
+        );
+
+        let reference = cant_registry::parse("ghcr.io/cantainer/server-memory:2").expect("ref");
+        let e = signature_record("server-memory", &reference, dir.path()).expect_err("no record");
+        assert_eq!(
+            e.message,
+            "server-memory has no signature record; pull it again: cant pull server-memory"
+        );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
     fn sources_are_downloaded_checked_and_named_by_their_url() {
         assert_eq!(
             super::sources_refusal(

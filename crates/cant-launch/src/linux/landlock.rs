@@ -210,6 +210,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_kernel_without_landlock_has_no_abi() {
+        assert_eq!(abi_number(LandlockStatus::NotEnabled), None);
+        assert_eq!(abi_number(LandlockStatus::NotImplemented), None);
+    }
+
+    #[test]
     fn which_tcp_ports_a_cant_may_connect_to() {
         let entry = |e: &str| cant_manifest::net::HostPort::parse(e).expect("entry");
         let list = Policy {
