@@ -1,0 +1,6 @@
+cantainer (0.0.51-1) unstable; urgency=medium
+
+  * Built from the upstream release by the openSUSE Build Service; the
+    changes are in /usr/share/doc/cantainer/CHANGELOG.md.
+
+ -- Arie Radle <arie.radle@gmail.com>  Wed, 23 Dec 2026 00:00:00 +0000

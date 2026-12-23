@@ -2,9 +2,10 @@
 # spec file for package cantainer, built by the openSUSE Build Service
 # (home:arieradle:cantainer) for openSUSE and Fedora. design/OBS.md explains how it gets there.
 #
-# Built from the release's own source and its vendored crates, both attached to the GitHub
-# release (packaging/obs/sources.sh), offline and --frozen to Cargo.lock. dev/release.sh sets
-# Version; OBS counts its rebuilds in Release.
+# Built from the release's own source with its vendored crates (vendor/), one tarball attached
+# to the GitHub release (packaging/obs/sources.sh) and shared with the Debian packages,
+# offline and --frozen to Cargo.lock. dev/release.sh sets Version; OBS counts its rebuilds in
+# Release.
 #
 
 Name:           cantainer
@@ -13,15 +14,13 @@ Release:        0
 Summary:        Run every executable as a least-privilege capsule
 License:        MIT OR Apache-2.0
 URL:            https://cantainer.github.io/cantainer/
-Source0:        https://github.com/cantainer/cantainer/releases/download/v%{version}/cantainer-%{version}.tar.zst
-Source1:        https://github.com/cantainer/cantainer/releases/download/v%{version}/cantainer-%{version}-vendor.tar.zst
+Source0:        https://github.com/cantainer/cantainer/releases/download/v%{version}/cantainer-%{version}.tar.xz
 # The architectures cant's sandbox is built and tested for (riscv64 builds upstream, but isn't
 # one of this project's OBS targets).
 ExclusiveArch:  x86_64 aarch64
 BuildRequires:  cargo >= 1.88
 BuildRequires:  gcc
 BuildRequires:  rust >= 1.88
-BuildRequires:  zstd
 
 %description
 Cantainer runs a program as a "cant": it can touch only what its label
@@ -33,7 +32,6 @@ network hosts and programs they need. Installs the cant and canx commands.
 
 %prep
 %autosetup -p1
-tar --zstd -xf %{SOURCE1}
 mkdir -p .cargo
 cat > .cargo/config.toml <<'EOF'
 [source.crates-io]
@@ -105,3 +103,6 @@ target/release/cant check || :
 %{_mandir}/man1/canx.1*
 
 %changelog
+* Wed Dec 23 2026 Arie Radle <arie.radle@gmail.com>
+- Built from the upstream release by the openSUSE Build Service; the changes
+  are in %{_docdir}/cantainer/CHANGELOG.md.

@@ -35,6 +35,9 @@ jobs:
           workspace=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)
           spec=$(sed -n 's/^Version:[[:space:]]*//p' packaging/obs/cantainer.spec)
           [ "$spec" = "${workspace//-/\~}" ] || { echo "::error::packaging/obs/cantainer.spec says Version: $spec, the workspace $workspace"; exit 1; }
+          grep -qx "Version: ${workspace//-/\~}-1" packaging/obs/cantainer.dsc \
+            && grep -qx "DEBTRANSFORM-TAR: cantainer-$workspace.tar.xz" packaging/obs/cantainer.dsc \
+            || { echo "::error::packaging/obs/cantainer.dsc doesn't build $workspace"; exit 1; }
           python3 -I packaging/obs.py --self-test
 
   test:

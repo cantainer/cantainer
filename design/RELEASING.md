@@ -190,25 +190,27 @@ both skip files already on PyPI. PyPI never accepts a file name twice, even afte
 approval in the `release` environment) publishes each release on
 [home:arieradle:cantainer/cantainer](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer):
 
-1. `publish` already attached the inputs to the GitHub release, signed in `SHA256SUMS`:
-   `cantainer-X.Y.Z.tar.zst` (`git archive` of the tag) and `cantainer-X.Y.Z-vendor.tar.zst`
-   (`cargo vendor --locked`). `packaging/obs/sources.sh` makes them, reproducibly from the
-   commit.
+1. `publish` already attached the input to the GitHub release, signed in `SHA256SUMS`:
+   `cantainer-X.Y.Z.tar.xz`, the tag's files (`git archive`) with `vendor/` (`cargo vendor
+   --locked`), one tarball for the RPM and Debian packages alike. `packaging/obs/sources.sh`
+   makes it, reproducibly from the commit.
 2. `obs.yml` checks:
    - the version is stable (`X.Y.Z`);
    - its tag is on `main`;
-   - its spec says that version (`dev/release.sh` sets it, and `ci.yml` checks it);
+   - its spec and `.dsc` say that version (`dev/release.sh` sets them, and `ci.yml` checks
+     them);
    - the inputs' signatures;
    - that the OBS package's `_service` equals `packaging/obs/_service`.
 3. It points `obs-release` at the tag's commit, using `GITHUB_TOKEN`. That push starts no
    workflow, and the branch never holds anything but release commits. Moving it back to an
    older release needs a manual run with `older: true`.
 4. It runs the package's source service (`POST /trigger/runservice`, with `OBS_SERVICE_TOKEN`,
-   a runservice token bound to this package). The `_service` takes the spec from
-   `obs-release` (`obs_scm`), and `download_files` fetches the spec's two Sources from the
-   GitHub release.
+   a runservice token bound to this package). The `_service` takes the build descriptions from
+   `obs-release` (`obs_scm`): the spec for the RPM repositories, and the `.dsc` and `debian.*`
+   files for the Debian and Ubuntu ones, which OBS's `debtransform` turns into `debian/`.
+   `download_files` fetches the spec's Source0 from the GitHub release.
 5. It checks that OBS's `.obsinfo` names the tag's commit and version, and that OBS stores the
-   two inputs byte for byte (md5).
+   input byte for byte (md5).
 6. It waits for every repository and architecture to build and publish. Any target that fails
    or is excluded, or that hasn't finished after 4 hours, fails the job, with the log's tail.
 7. It installs from the OBS repositories in containers on each distribution and architecture,

@@ -77,13 +77,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir inputs && cd inputs
-          gh release download "v$VERSION" --pattern "cantainer-$VERSION.tar.zst" \
-            --pattern "cantainer-$VERSION-vendor.tar.zst" --pattern 'SHA256SUMS*'
+          gh release download "v$VERSION" --pattern "cantainer-$VERSION.tar.xz" --pattern 'SHA256SUMS*'
           gpg --batch --quiet --import ../packaging/signing-key.asc
           gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS | grep -q "VALIDSIG $SIGNING_KEY_FPR " \
             || { echo "::error::SHA256SUMS isn't signed by $SIGNING_KEY_FPR"; exit 1; }
-          grep -E " (cantainer-$VERSION\.tar\.zst|cantainer-$VERSION-vendor\.tar\.zst)\$" SHA256SUMS > obs.sums
-          [ "$(wc -l < obs.sums)" = 2 ] || { echo "::error::SHA256SUMS doesn't list both OBS inputs"; exit 1; }
+          grep -E " cantainer-$VERSION\.tar\.xz\$" SHA256SUMS > obs.sums \
+            || { echo "::error::SHA256SUMS doesn't list cantainer-$VERSION.tar.xz"; exit 1; }
           sha256sum --check obs.sums
       - name: The OBS package's _service is packaging/obs/_service
         run: python3 -I packaging/obs.py service packaging/obs/_service
@@ -111,7 +110,7 @@ jobs:
       - name: OBS has the spec from that commit, and the release's inputs byte for byte
         env:
           COMMIT: ${{ steps.release.outputs.commit }}
-        run: python3 -I packaging/obs.py sources "$COMMIT" "$VERSION" inputs/cantainer-$VERSION.tar.zst inputs/cantainer-$VERSION-vendor.tar.zst
+        run: python3 -I packaging/obs.py sources "$COMMIT" "$VERSION" "inputs/cantainer-$VERSION.tar.xz"
       - name: Every repository and architecture builds and publishes
         run: python3 -I packaging/obs.py watch --timeout 14400
 
@@ -120,50 +119,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [opensuse/tumbleweed, opensuse/leap:16.0, fedora:44, fedora:45]
+        image: [opensuse/tumbleweed, opensuse/leap:16.0, fedora:44, fedora:45, almalinux:10, debian:13, ubuntu:24.04, ubuntu:26.04]
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.image }}
+    # cant installs its own seccomp filter and Landlock rules inside: the container's default
+    # seccomp profile would refuse that nesting (as in ci.yml's container jobs).
+    container:
+      image: ${{ matrix.image }}
+      options: --security-opt seccomp=unconfined
     timeout-minutes: 90
     steps:
-      - name: Install from the OBS repository, as docs/getting-started/install.md says
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Upgrade from this release's own channel package to the OBS build, run, remove
         env:
           IMAGE: ${{ matrix.image }}
-        run: |
-          set -eu
-          base=https://download.opensuse.org/repositories/home:/arieradle:/cantainer
-          arch=$(uname -m)
-          case "$IMAGE" in
-            opensuse/tumbleweed) [ "$arch" = aarch64 ] && repo=openSUSE_Factory_ARM || repo=openSUSE_Tumbleweed ;;
-            opensuse/leap:16.0) repo=16.0 ;;
-            fedora:*) repo=Fedora_${IMAGE#fedora:} ;;
-          esac
-          url="$base/$repo/home:arieradle:cantainer.repo"
-          case "$IMAGE" in
-            opensuse/*)
-              zypper -n --gpg-auto-import-keys addrepo "$url"
-              have() { zypper -n --gpg-auto-import-keys refresh >/dev/null && zypper -n info cantainer | grep -q "^Version *: $VERSION-"; }
-              install() { zypper -n --gpg-auto-import-keys install cantainer; }
-              remove() { zypper -n remove cantainer; } ;;
-            fedora:*)
-              dnf -y -q install dnf-plugins-core >/dev/null
-              dnf -y config-manager addrepo --from-repofile="$url"
-              have() { dnf -y -q --refresh info cantainer 2>/dev/null | grep -q "^Version *: $VERSION\$"; }
-              install() { dnf -y install cantainer; }
-              remove() { dnf -y remove cantainer; } ;;
-          esac
-          # Mirrors take a while to carry what OBS published.
-          for i in $(seq 1 60); do have && break; [ "$i" = 60 ] && { echo "::error::$VERSION isn't in $repo after an hour"; exit 1; }; sleep 60; done
-          install
-          test "$(cant --version)" = "cant $VERSION"
-          test "$(readlink /usr/bin/canx)" = cant
-          ls /usr/share/man/man1/cant.1* /usr/share/man/man1/canx.1*
-          ls /usr/share/bash-completion/completions/cant /usr/share/zsh/site-functions/_canx \
-            /usr/share/fish/vendor_completions.d/cant.fish
-          test -f /usr/share/cantainer/cant-seccomp.json && test -d /etc/cantainer/cants
-          canx --help >/dev/null
-          # A container's kernel isn't where the package runs: printed, never gating.
-          cant check || true
-          remove
-          ! command -v cant
-          echo "$IMAGE $arch: cantainer $VERSION installs, runs and removes" >> "$GITHUB_STEP_SUMMARY"
+        run: packaging/obs/install-test.sh "$VERSION"
+        shell: sh

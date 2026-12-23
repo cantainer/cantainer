@@ -2,10 +2,13 @@
   The source service of home:arieradle:cantainer/cantainer (design/OBS.md). Uploaded to the OBS
   package once, by hand; this is the reference copy, and obs.yml checks the live one equals it.
 
-  obs_scm takes only the spec, from the branch obs-release, which the release workflow points
-  at a stable release's tag commit and nothing else; download_files then fetches the spec's
-  Source0 and Source1 (that release's source and vendored crates, attached to its GitHub
-  release). The workflow compares what OBS stored with the release's own files.
+  obs_scm takes the build descriptions from the branch obs-release, which the release workflow
+  points at a stable release's tag commit and nothing else: cantainer.spec for the RPM
+  repositories, cantainer.dsc and the debian.* files (which OBS's debtransform turns into
+  debian/) for the Debian and Ubuntu ones; OBS picks by the repository's type. download_files
+  then fetches the spec's Source0, the release's source with its vendored crates, attached to
+  its GitHub release; both formats build from it. The workflow compares what OBS stored with
+  the release's own file.
 -->
 <services>
   <service name="obs_scm">
@@ -14,6 +17,13 @@
     <param name="revision">obs-release</param>
     <param name="subdir">packaging/obs</param>
     <param name="extract">cantainer.spec</param>
+    <param name="extract">cantainer.dsc</param>
+    <param name="extract">debian.control</param>
+    <param name="extract">debian.rules</param>
+    <param name="extract">debian.changelog</param>
+    <param name="extract">debian.copyright</param>
+    <param name="extract">debian.postinst</param>
+    <param name="extract">debian.postrm</param>
     <param name="filename">cantainer-spec</param>
     <param name="versionformat">@PARENT_TAG@</param>
     <param name="versionrewrite-pattern">v(.*)</param>

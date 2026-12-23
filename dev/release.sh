@@ -59,6 +59,8 @@ perl -pi -e "s/version = \"=\Q$current\E\"/version = \"=$new\"/g" Cargo.toml
 # The OBS spec builds this release (design/OBS.md); rpm wants `~` for a pre-release's `-`.
 perl -pi -e "s/^Version:(\s+).*\$/Version:\${1}${new//-/\~}/" packaging/obs/cantainer.spec
 grep -qx "Version: *${new//-/\~}" packaging/obs/cantainer.spec || die "couldn't set the spec's Version"
+perl -pi -e "s/^Version: .*\$/Version: ${new//-/\~}-1/; s/^DEBTRANSFORM-TAR: .*\$/DEBTRANSFORM-TAR: cantainer-$new.tar.xz/" packaging/obs/cantainer.dsc
+grep -qx "Version: ${new//-/\~}-1" packaging/obs/cantainer.dsc || die "couldn't set the .dsc's Version"
 cargo update --workspace --quiet
 
 # Changelog: new section under Unreleased, and comparison links.
@@ -80,7 +82,7 @@ fi
 cargo publish --dry-run --workspace --quiet --allow-dirty   # the bump is committed below
 
 # --- Commit and tag --------------------------------------------------------------------------
-git add Cargo.toml Cargo.lock CHANGELOG.md packaging/obs/cantainer.spec
+git add Cargo.toml Cargo.lock CHANGELOG.md packaging/obs/cantainer.spec packaging/obs/cantainer.dsc
 git commit --quiet -m "Release $new"
 git tag -a "v$new" -m "cantainer $new"
 

@@ -1,18 +1,18 @@
 name: obs-spec
 
-# Builds packaging/obs/cantainer.spec as the openSUSE Build Service would (design/OBS.md), in
-# containers of its target distributions, from inputs packaging/obs/sources.sh makes from this
-# commit: no network during the build, offline and --frozen to Cargo.lock. Catches a spec or
-# lock change that wouldn't build on OBS before a release does. rpmlint's findings are printed.
-# Both architectures run, as on OBS; Fedora 45 and the other architectures' Leap and Fedora get
-# their real builds on OBS itself, at each release.
+# Builds cantainer as the openSUSE Build Service would (design/OBS.md), in containers of each
+# of its target distributions, from the tarball packaging/obs/sources.sh makes from this commit:
+# the spec with rpmbuild, the .dsc through obs-build's debtransform and dpkg-buildpackage; no
+# network during the build, offline and --frozen to Cargo.lock. Catches a packaging or lock
+# change that wouldn't build on OBS before a release does. rpmlint's and lintian's findings
+# are printed. Both architectures, as on OBS.
 
 on:
   pull_request:
-    paths: [packaging/obs/**, Cargo.lock, .github/workflows/obs-spec.yml]
+    paths: [packaging/obs/**, packaging/apparmor/**, dist/**, Cargo.lock, .github/workflows/obs-spec.yml]
   push:
     branches: [main]
-    paths: [packaging/obs/**, Cargo.lock, .github/workflows/obs-spec.yml]
+    paths: [packaging/obs/**, packaging/apparmor/**, dist/**, Cargo.lock, .github/workflows/obs-spec.yml]
   schedule:
     - cron: "37 3 * * 2" # Tuesdays: the distributions' Rust moves on
   workflow_dispatch:
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [opensuse/tumbleweed, opensuse/leap:16.0, fedora:44]
+        image: [opensuse/tumbleweed, opensuse/leap:16.0, fedora:44, fedora:45, almalinux:10, debian:13, ubuntu:24.04, ubuntu:26.04]
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -40,6 +40,7 @@ jobs:
       - name: The inputs, from this commit
         run: |
           version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/obs/cantainer.spec)
+          sudo apt-get install -y -qq xz-utils >/dev/null
           packaging/obs/sources.sh "$version" "$RUNNER_TEMP/src" HEAD
-      - name: rpmbuild in ${{ matrix.image }}, without network
-        run: packaging/obs/local.sh "${{ matrix.image }}" "$RUNNER_TEMP/src" "$RUNNER_TEMP/rpms"
+      - name: Build in ${{ matrix.image }}, without network
+        run: packaging/obs/local.sh "${{ matrix.image }}" "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"

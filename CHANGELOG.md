@@ -10,13 +10,14 @@ Security-relevant changes are listed under **Security**.
 
 ### Added
 
-- Native RPMs for openSUSE Tumbleweed and Leap 16.0 and Fedora 44 and 45, on x86-64 and arm64,
-  built from each stable release's source by the
-  [openSUSE Build Service](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer):
-  offline, from vendored crates locked to `Cargo.lock`. Install with `zypper` or `dnf`
-  ([Open Build Service](https://cantainer.github.io/cantainer/latest/getting-started/install/#opensuse-and-fedora-open-build-service)).
-  Each release also carries the source and vendored-crate tarballs those builds use, signed in
-  `SHA256SUMS`.
+- Native packages built from each stable release's source by the
+  [openSUSE Build Service](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer),
+  offline from vendored crates locked to `Cargo.lock`, on x86-64 and arm64: RPMs for openSUSE
+  Tumbleweed and Leap 16.0, Fedora 44 and 45 and AlmaLinux 10, and `.deb`s for Debian 13 and
+  Ubuntu 24.04 and 26.04. Install with `zypper`, `dnf` or `apt`
+  ([Open Build Service](https://cantainer.github.io/cantainer/latest/getting-started/install/#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service)).
+  Each release also carries the source tarball those builds use, with its vendored crates,
+  signed in `SHA256SUMS`.
 
 ## [0.0.51] - 2026-12-23
 

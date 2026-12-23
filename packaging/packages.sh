@@ -93,39 +93,9 @@ Description: $summary
  with Landlock and seccomp. No daemon, no root. Installs the \`cant\` and
  \`canx\` commands.
 EOF
-  cat > "$pkg/DEBIAN/postinst" <<'EOF'
-#!/bin/sh
-# Network allow lists need user namespaces; Ubuntu 24.04+ allows them only to programs with an
-# AppArmor profile. Load cant's where AppArmor 4 is in use (an ABI 4.0 profile doesn't parse on
-# AppArmor 3, which doesn't restrict user namespaces anyway). Never fail the install over it:
-# without the profile, cant warns and limits allow lists to their ports.
-set -e
-if [ "$1" = configure ] \
-  && [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] \
-  && [ -e /etc/apparmor.d/abi/4.0 ] \
-  && command -v apparmor_parser >/dev/null 2>&1; then
-  if ! { cp /usr/share/cantainer/apparmor/cant /etc/apparmor.d/cant \
-    && apparmor_parser -r -W /etc/apparmor.d/cant; }; then
-    echo "cantainer: couldn't load the AppArmor profile /etc/apparmor.d/cant;" \
-      "cant will warn that network allow lists' hosts aren't enforced" >&2
-  fi
-fi
-exit 0
-EOF
-  cat > "$pkg/DEBIAN/postrm" <<'EOF'
-#!/bin/sh
-# Unload and delete the AppArmor profile postinst installed (kept on upgrade).
-set -e
-if [ "$1" = remove ] || [ "$1" = purge ]; then
-  if [ -e /etc/apparmor.d/cant ]; then
-    if command -v apparmor_parser >/dev/null 2>&1; then
-      apparmor_parser -R /etc/apparmor.d/cant 2>/dev/null || true
-    fi
-    rm -f /etc/apparmor.d/cant
-  fi
-fi
-exit 0
-EOF
+  # The same maintainer scripts as the Open Build Service's .deb (design/OBS.md).
+  install -m755 "$root/packaging/obs/debian.postinst" "$pkg/DEBIAN/postinst"
+  install -m755 "$root/packaging/obs/debian.postrm" "$pkg/DEBIAN/postrm"
   chmod 0755 "$pkg/DEBIAN/postinst" "$pkg/DEBIAN/postrm"
   find "$pkg" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
   dpkg-deb --root-owner-group -Zxz --build "$pkg" "$dist/cantainer_${pkgversion}-${release}_${arch}.deb" >/dev/null
