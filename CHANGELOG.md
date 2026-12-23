@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.51] - 2026-12-23
+
 ### Added
 
 - `cant search [WORDS]` and `cant info NAME` (also `canx search`, `canx info`) find cans in
@@ -1098,7 +1100,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.50...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.51...HEAD
+[0.0.51]: https://github.com/cantainer/cantainer/compare/v0.0.50...v0.0.51
 [0.0.50]: https://github.com/cantainer/cantainer/compare/v0.0.49...v0.0.50
 [0.0.49]: https://github.com/cantainer/cantainer/compare/v0.0.48...v0.0.49
 [0.0.48]: https://github.com/cantainer/cantainer/compare/v0.0.47...v0.0.48
