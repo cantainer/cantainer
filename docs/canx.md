@@ -28,6 +28,17 @@ The official cans at `ghcr.io/cantainer` are public: no account or token is need
 recipes are in [cantainer/cans](https://github.com/cantainer/cans); a can of your own runs the
 same way from any registry, `canx ghcr.io/you/server-memory:2.2.3`.
 
+## Finding a can
+
+`canx search WORDS` and `canx info NAME` look a can up in [Can Hub](https://cantainer.github.io/cans/)'s
+catalog without leaving the terminal: `canx search github`, `canx info github-mcp-server`. They
+are `cant search` and `cant info` ([Finding cans](guides/using-cans.md#finding-cans)). What the
+catalog says is a claim; `canx NAME` still runs only the can it names, checked as above.
+
+`search`, `info`, `list`, `source`, `help`, `update`, `run` and `x` are reserved: no official
+can is named so, and `canx list` is refused rather than run as a can. `canx -- NAME` runs a can
+whatever its name.
+
 ## Compared with `npx` and `uvx`
 
 `npx some-server` and `uvx some-server` download a package and run it with all your rights.

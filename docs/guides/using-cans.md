@@ -67,6 +67,7 @@ grants, protected paths such as `~/.ssh` are refused, and nested cants only lose
 | `cant pull HOST/NAME:TAG` | Checks the can's signature against your [trust policy](#trust-policy), then downloads the can and installs it, without running it, and keeps the scan reports attached to it by the same signer ([Reports from the publisher](scan-a-can.md#reports-from-the-publisher)): to fetch ahead, or to move a tag to what it names now. Only the files missing from your store are downloaded. With `--sources`, it also downloads the sources the can's SBOM points to (the Debian source packages of its libraries, its runtime's sources, copyleft Go modules and npm or PyPI packages), each checked against its SHA-256, into `./NAME-VERSION-sources`. |
 | `cant approve REF` / `cant revoke REF` | Approves what a can asks for (pulling it first if needed), or forgets the approval for its repository. |
 | `cant inspect ./NAME.can` or `cant inspect HOST/NAME:TAG` | Shows what the can may do in plain words (as the approval asks), who signed it, the digest its tag is pinned to, whether this version is approved or what approving it would add, what it holds (files, size, packages, build time), which of its packages are under a copyleft license and the newest report of each scanner run on it ([`cant scan`](scan-a-can.md)), then the manifest, the program, the bundled loader and the capabilities. Never downloads: `cant pull` first. |
+| `cant search [WORDS]` / `cant info NAME` | Finds cans in [Can Hub](https://cantainer.github.io/cans/)'s catalog, and shows what it says about one; see [Finding cans](#finding-cans). |
 | `cant gc [--dry-run] [--now]` | Removes what the store no longer needs; see [Cleaning up](#cleaning-up). |
 | `cant rm REF` | Forgets a pulled can (its pin), so `cant gc` removes it. Its approval stays (`cant revoke`). |
 
@@ -98,6 +99,39 @@ published cans: `canx [OPTIONS] REF [ARGS...]`, with `cant run`'s options (`--ex
 - **Everything `canx` says goes to stderr**, so an MCP server's stdin and stdout carry only the
   protocol. Options go before `REF`; everything after it is the program's. The exit status is
   the program's, or 125 when `canx` refuses.
+
+## Finding cans
+
+`cant search` looks through [Can Hub](https://cantainer.github.io/cans/)'s catalog, the same
+list the site shows, ranked the same way: every word must be in a can's name, keywords,
+upstream package (`@modelcontextprotocol/server-memory`), hosts or description. With no words
+it lists every can.
+
+```sh
+cant search memory                  # best match first
+cant search github --network hosts  # only cans limited to named hosts
+cant search --here                  # only cans built for this machine
+cant info server-memory             # what the catalog says about one
+cant info --verify server-memory    # pull it and check those claims against the can
+```
+
+Filters: `--category` (`mcp-server`, `ai-model`, `security`, …), `--network none|hosts|any`,
+`--platform OS/ARCH` or `--here`. `cant search` exits 1 when nothing matches. `canx search`
+and `canx info` are the same commands.
+
+**What the catalog says is a claim.** It never changes what a name runs or what a can may do:
+`cant pull` checks the can's own signature against your [trust policy](#trust-policy), and you
+[approve](#approval) the label the can carries. `cant info` says so, and when the can is in your
+store it compares the catalog's claims with the can's label; `--verify` pulls it first (its
+signature checked, nothing run). A difference is listed and `cant info` exits 1.
+
+**The catalog itself is signed** by the cans workflow that publishes it, and `cant` uses a new
+copy only when that signature checks out; otherwise it keeps the copy it had, and says so. The
+signature shows who made the file, not that it's right. The copy is kept in
+`~/.cache/cantainer/catalogs/` and fetched again when it is more than an hour old: `--refresh`
+fetches it now, `--offline` uses only the copy. Every result says how old the copy is.
+
+`--json` prints one object for scripts and agents: [Discovery JSON](../reference/discovery-json.md).
 
 ## Trust policy
 
@@ -290,6 +324,7 @@ hash (an npm package on the official Node build, or a release archive) and the l
 | `~/.local/share/cantainer/cans/<digest>/` | An installed can: its manifest, tree, SBOM, and `root/` (hard links into the store) |
 | `~/.local/share/cantainer/refs/` | Which installed can each pulled reference points at, and who signed it (`*.signature.json`) |
 | `~/.local/share/cantainer/sigstore/` | Sigstore's trust root, from its TUF repository |
+| `~/.cache/cantainer/catalogs/` | The copy of Can Hub's catalog `cant search` uses, with its signature |
 | `~/.config/cantainer/policy.toml` | Your [trust policy](#trust-policy) |
 
 `$XDG_DATA_HOME` moves all of it. No cant can write there (it's a protected path). An installed

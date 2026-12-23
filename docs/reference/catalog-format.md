@@ -21,7 +21,14 @@ change what a name runs:
 - you approve the label the can carries, not the one the catalog shows.
 
 What a catalog says about a can's rights, digests or signer is the publisher's claim until the
-can is pulled.
+can is pulled. [`cant search` and `cant info`](../guides/using-cans.md#finding-cans) read
+Cantainer's catalog, show those claims as claims, and `cant info --verify` checks them against
+the can.
+
+The catalog is signed with a cosign keyless attestation, `index.json.sigstore.json` beside it
+(predicate type `https://cantainer.github.io/cantainer/spec/catalog/v1`), by the cans workflow
+that publishes it; `cant` uses a new copy only when it checks out. The names `search`, `info`,
+`list`, `source`, `help`, `update`, `run` and `x` are reserved for `canx`'s commands.
 
 Limits a reader enforces:
 - 5 MiB and 1,000 cans at most;

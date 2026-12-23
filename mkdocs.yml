@@ -137,6 +137,7 @@ nav:
       - Can format: reference/can-format.md
       - Catalog format: reference/catalog-format.md
       - Inspect JSON: reference/inspect-json.md
+      - Discovery JSON: reference/discovery-json.md
       - Scanner definitions: reference/scanners.md
       - Environment, files, exit codes: reference/environment.md
   - Security: security/index.md

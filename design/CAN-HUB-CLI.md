@@ -27,6 +27,10 @@ Ground rules carried over from the plan (PLAN-MCP-CANS.md Phase 14):
    - `canx search|list|info …` does the same: when `canx`'s first argument is one of these
      words, it's the command.
    - `canx -- NAME` runs a can whatever its name.
+   - *Changed while building (2026-12-23):* `cant list` already lists the local cants, and
+     stays. Listing the catalog is `cant search` with no words, and `canx list` is refused as
+     not a command yet, like the other reserved words that aren't commands (`source`,
+     `update`, `run`, `x`). `canx help` prints canx's help.
    - Reserved names: `search`, `list`, `info`, `source`, `help`, `update`, `run`, `x`. No
      recipe uses them today. A small cans PR makes `ci/recipes.py` refuse them, and the catalog
      spec lists them.

@@ -212,6 +212,13 @@ with only the files, hosts and variables its label declares. GitHub's server rea
 `api.github.com` and a few related hosts, so the token it holds can't be sent anywhere else. See
 [MCP servers in a can](../mcp/index.md); [Can Hub](https://cantainer.github.io/cans/) lists each public can's permissions.
 
+**Finding a tool: `cant search --json`.** An agent can look a can up itself:
+`cant search --json --network none memory` prints the matching catalog entries, and
+`cant info --verify --json NAME` adds what the can itself asks for and any difference from the
+catalog ([Discovery JSON](../reference/discovery-json.md)). Treat the entries as the publisher's
+claims, which they are: a catalog can't make a can run, and the can still needs your approval,
+or a policy of yours (`--approve-if-within`), before it does.
+
 ## Limits
 
 agent-sh inherits Cantainer's limits ([Security](../security/index.md)): the kernel is trusted,

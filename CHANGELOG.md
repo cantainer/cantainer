@@ -8,6 +8,18 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant search [WORDS]` and `cant info NAME` (also `canx search`, `canx info`) find cans in
+  [Can Hub](https://cantainer.github.io/cans/)'s catalog from the terminal, ranked as the site
+  ranks them, with `--category`, `--network none|hosts|any`, `--platform` and `--here`.
+  `cant info` shows what the catalog says as claims, and compares them with the can when it is
+  in the store; `--verify` pulls it to compare. `--json` for scripts and agents
+  ([Discovery JSON](https://cantainer.github.io/cantainer/latest/reference/discovery-json/)).
+  The catalog copy is used only when its signature checks out, cached for an hour
+  (`--refresh`, `--offline`). `canx` reserves `search`, `info`, `list`, `source`, `help`,
+  `update`, `run` and `x`; `canx -- NAME` runs a can of any name.
+
 ## [0.0.50] - 2026-12-23
 
 ### Changed

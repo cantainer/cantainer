@@ -11,7 +11,10 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 A **catalog** is one JSON file that lists the cans a publisher offers: what each can is for,
 where it is, which versions exist and what its label says. People and agents read it to *find*
-cans: a website renders it, and `canx search` (planned) reads it.
+cans: a website renders it, and `cant search` reads it.
+
+The official namespace reserves the names `search`, `info`, `list`, `source`, `help`,
+`update`, `run` and `x` for `canx`'s commands: its catalog MUST NOT list a can of those names.
 
 **A catalog is untrusted metadata.** It never grants a right, never makes a publisher
 trusted and never changes what a reference resolves to. Trust comes only from the can:

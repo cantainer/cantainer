@@ -18,7 +18,9 @@ description: >-
 
 `cant check` exits 0 when cants can run here and 1 when they can't; `cant verify` exits 1 when
 there are unreviewed changes; `cant scan` exits 1 when the scan failed (the scanner didn't
-finish, or its report isn't SARIF), and 0 when the report was stored, whatever it found.
+finish, or its report isn't SARIF), and 0 when the report was stored, whatever it found;
+`cant search` exits 1 when no can matches, and `cant info` exits 1 when the catalog's claims
+differ from the can.
 
 ## Environment variables `cant` reads
 
@@ -56,6 +58,7 @@ everything else is removed, and `LD_*` never passes. A few other `CANT_*` variab
 | `~/.local/share/cantainer/profiles/` | macOS: compiled sandbox profiles, one per macOS build and profile, so a cant run again the same way starts faster; `cant gc` removes those of other macOS versions or unused for 30 days | no (nor read) |
 | `~/.local/state/cantainer/sessions/` | changes watched cants made to the project (`cant log`, `cant diff`) | no (read-only) |
 | `~/.cache/cantainer/build/` | sources and tools downloaded by `cant build` | not protected |
+| `~/.cache/cantainer/catalogs/` | the copy of Can Hub's catalog `cant search` and `cant info` use, its signature, and when it was fetched | not protected |
 | `/etc/apparmor.d/cant` | the AppArmor profile (Ubuntu, from the `.deb` or `cant setup apparmor`) | no |
 
 `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache` move with the XDG variables.

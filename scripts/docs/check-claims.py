@@ -42,8 +42,10 @@ RETIRED = [
 NOT_CANS = {
     "cant": "ghcr.io/cantainer/cant is the container image with the binary",
     "cat": "the example of a plain name that is still a short name (canx cat)",
-    "search": "`canx search`, a planned command, not a can",
 }
+# canx's reserved words (cant_registry::catalog::RESERVED): commands, or refused, never cans.
+NOT_CANS.update({w: "a word canx reserves for its commands, never a can's name"
+                 for w in ("help", "info", "list", "run", "search", "source", "update", "x")})
 
 CAN_REF = re.compile(
     r"(?:\bcanx(?:\s+--?[a-z-]+(?:\s+(?!ghcr\.io)[a-z]+)?)*|\bcant\s+approve(?:\s+--?[a-z-]+)*)"
