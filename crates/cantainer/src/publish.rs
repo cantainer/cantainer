@@ -140,6 +140,51 @@ pub fn document(
     Ok(bytes)
 }
 
+/// `cant catalog check`: each of `catalog`'s cans named like one of `official`'s.
+pub fn lookalikes(catalog: &cant_registry::catalog::Catalog, official: &[&str]) -> Vec<String> {
+    catalog
+        .cans
+        .iter()
+        .filter_map(|e| {
+            let o = cant_registry::catalog::lookalike(&e.name, official.iter().copied())?;
+            Some(format!(
+                "{}: named like Cantainer's {} (people may take one for the other)",
+                crate::discover::safe(&e.name),
+                crate::discover::safe(o)
+            ))
+        })
+        .collect()
+}
+
+/// `cant catalog check --pull`: what the entry `e` claims that the pulled can contradicts:
+/// its label (`rights`), the index its tag was pulled as (`pinned`), and who signed it
+/// (`signer`, as [`signer_of`] says it). Empty: they agree.
+pub fn differences(
+    e: &cant_registry::catalog::Entry,
+    rights: &Rights,
+    pinned: Option<&str>,
+    signer: Option<Value>,
+) -> Vec<String> {
+    let mut diffs = crate::discover::compare(e.rights.as_ref(), rights);
+    if let Some(pinned) = pinned
+        && pinned != e.newest().index
+    {
+        diffs.push(format!(
+            "the catalog says it is {}; the registry has {pinned}",
+            crate::discover::safe(&e.newest().index)
+        ));
+    }
+    let claimed = e.raw.get("signer").cloned();
+    if claimed.is_some() && claimed != signer {
+        diffs.push(format!(
+            "the catalog says it is signed by {}; it is signed by {}",
+            claimed.unwrap_or_default(),
+            signer.unwrap_or_else(|| "no one".into())
+        ));
+    }
+    diffs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,5 +324,53 @@ mod tests {
         let e = entry(&f);
         assert_eq!(e["homepage"], "https://jqlang.org/");
         assert!(e.get("signer").is_none());
+    }
+
+    #[test]
+    fn a_check_lists_lookalikes_and_what_the_can_contradicts() {
+        let mut fake = facts();
+        fake.name = "server-memorry".into();
+        let bytes = document(
+            &publisher(),
+            "2026-12-23T10:00:00Z",
+            vec![entry(&facts()), entry(&fake)],
+        )
+        .expect("document");
+        let cat = cant_registry::catalog::parse(&bytes, None).expect("reads");
+        assert_eq!(
+            lookalikes(&cat, &["server-memory", "git"]),
+            [
+                "server-memorry: named like Cantainer's server-memory (people may take one for the other)"
+            ]
+        );
+        let jq = &cat.cans[0];
+        let f = facts();
+        let index = f.remote.index.clone();
+        assert!(differences(jq, &f.rights, Some(&index), f.signer.clone()).is_empty());
+        let other = format!("sha256:{}", "c".repeat(64));
+        let d = differences(jq, &Rights::default(), Some(&other), None);
+        assert_eq!(d.len(), 3, "{d:?}");
+        assert!(d[0].contains("the catalog says it may"), "{d:?}");
+        assert!(
+            d[1].ends_with(&format!("the registry has {other}")),
+            "{d:?}"
+        );
+        assert!(d[2].ends_with("it is signed by \"no one\""), "{d:?}");
+        // A catalog that claims no signer isn't contradicted by one.
+        let mut unsigned = facts();
+        unsigned.signer = None;
+        let bytes = document(&publisher(), "2026-12-23T10:00:00Z", vec![entry(&unsigned)])
+            .expect("document");
+        let cat = cant_registry::catalog::parse(&bytes, None).expect("reads");
+        assert!(differences(&cat.cans[0], &f.rights, None, f.signer).is_empty());
+    }
+
+    #[test]
+    fn a_publisher_without_a_page_has_none_in_the_catalog() {
+        let mut p = publisher();
+        p.url = None;
+        let bytes = document(&p, "2026-12-23T10:00:00Z", vec![entry(&facts())]).expect("document");
+        let doc: Value = serde_json::from_slice(&bytes).expect("json");
+        assert!(doc["publisher"].get("url").is_none());
     }
 }

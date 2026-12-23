@@ -4137,17 +4137,7 @@ fn catalog_check(
                     .iter()
                     .flat_map(|l| l.catalog.cans.iter().map(|e| e.name.as_str()))
                     .collect();
-                for e in &cat.cans {
-                    if let Some(o) =
-                        cant_registry::catalog::lookalike(&e.name, names.iter().copied())
-                    {
-                        problems.push(format!(
-                            "{}: named like Cantainer's {} (people may take one for the other)",
-                            discover::safe(&e.name),
-                            discover::safe(o)
-                        ));
-                    }
-                }
+                problems.extend(publish::lookalikes(&cat, &names));
             }
             Err(e) => eprintln!("cant: lookalikes not checked: {}", e.message),
         }
@@ -4163,30 +4153,18 @@ fn catalog_check(
                     continue;
                 }
             };
-            let mut diffs =
-                discover::compare(e.rights.as_ref(), &cant_policy::Rights::of(&can.manifest));
             let r = cant_registry::parse(&reference).map_err(|x| Failure::new(x.to_string()))?;
-            if let Some(pin) = cant_registry::pin(&data, &r)
-                && pin.index != e.newest().index
-            {
-                diffs.push(format!(
-                    "the catalog says it is {}; the registry has {}",
-                    discover::safe(&e.newest().index),
-                    pin.index
-                ));
-            }
+            let pinned = cant_registry::pin(&data, &r).map(|p| p.index);
             let actual = cant_registry::signature(&data, &r)
                 .ok()
                 .flatten()
                 .and_then(|rec| publish::signer_of(&rec));
-            let claimed = e.raw.get("signer").cloned();
-            if claimed.is_some() && claimed != actual {
-                diffs.push(format!(
-                    "the catalog says it is signed by {}; it is signed by {}",
-                    claimed.unwrap_or_default(),
-                    actual.unwrap_or_else(|| "no one".into())
-                ));
-            }
+            let diffs = publish::differences(
+                e,
+                &cant_policy::Rights::of(&can.manifest),
+                pinned.as_deref(),
+                actual,
+            );
             if diffs.is_empty() {
                 outln!(
                     out,
