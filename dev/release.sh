@@ -40,6 +40,32 @@ if [ -z "${RELEASE_SKIP_CI_CHECK:-}" ]; then
   ci_passed=1
 fi
 
+# The OBS packages (obs-spec.yml: all 16 distribution/architecture builds, as the openSUSE
+# Build Service makes them) must build from this commit too, stable releases only (the only
+# ones that go to OBS). They run only here, not on every push: started now, waited for before
+# the commit and tag below. A run that already passed on this commit counts.
+obs_run=
+if [ -z "${RELEASE_SKIP_OBS_CHECK:-}" ] && [[ "$new" != *-* ]]; then
+  command -v gh >/dev/null || die "gh is needed for the OBS builds (or set RELEASE_SKIP_OBS_CHECK=1)"
+  head="$(git rev-parse HEAD)"
+  obs_run="$(gh run list --workflow obs-spec.yml --commit "$head" --status success --limit 1 \
+    --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)"
+  if [ -n "$obs_run" ]; then
+    echo "release: the OBS builds passed on this commit (run $obs_run)"
+    obs_run=passed
+  else
+    gh workflow run obs-spec.yml --ref main >/dev/null || die "couldn't start obs-spec.yml"
+    for _ in $(seq 1 30); do
+      obs_run="$(gh run list --workflow obs-spec.yml --commit "$head" --event workflow_dispatch --limit 1 \
+        --json databaseId,status --jq '.[0] | select(.status != "completed") | .databaseId' 2>/dev/null || true)"
+      [ -n "$obs_run" ] && break
+      sleep 5
+    done
+    [ -n "$obs_run" ] || die "obs-spec.yml didn't start; run it by hand (or set RELEASE_SKIP_OBS_CHECK=1)"
+    echo "release: the OBS builds are running ($repo_url/actions/runs/$obs_run); waited for before tagging"
+  fi
+fi
+
 # The workspace version is the first `version = "..."` line, in [workspace.package].
 current="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)"
 [ -n "$current" ] || die "cannot find the workspace version in Cargo.toml"
@@ -80,6 +106,13 @@ else
   cargo test --workspace --quiet
 fi
 cargo publish --dry-run --workspace --quiet --allow-dirty   # the bump is committed below
+
+if [ -n "$obs_run" ] && [ "$obs_run" != passed ]; then
+  echo "release: waiting for the OBS builds ($repo_url/actions/runs/$obs_run), about 20 minutes"
+  gh run watch "$obs_run" --exit-status --interval 60 >/dev/null \
+    || die "the OBS builds failed: $repo_url/actions/runs/$obs_run (the bump is left uncommitted: git checkout -- .)"
+  echo "release: the OBS builds passed"
+fi
 
 # --- Commit and tag --------------------------------------------------------------------------
 git add Cargo.toml Cargo.lock CHANGELOG.md packaging/obs/cantainer.spec packaging/obs/cantainer.dsc

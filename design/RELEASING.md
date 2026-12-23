@@ -20,6 +20,9 @@ builds and publishes everything after a maintainer approves.
    dev/release.sh X.Y.Z` in the dev container or on the Mac); then it doesn't run clippy and
    the tests again, since the bump changes only version numbers and the tag's `verify` job runs
    them. With `RELEASE_SKIP_CI_CHECK=1` (no `gh`) it runs clippy and the tests itself.
+   For a stable release it also starts `obs-spec.yml` on that commit (the 16 OBS package
+   builds, ~20 minutes, which run only before releases: maintainer, 2026-12-23) and tags only
+   when they pass; a passed run on the commit counts. `RELEASE_SKIP_OBS_CHECK=1` skips it.
 3. Review the commit (`git show`), then push both:
 
    ```sh
@@ -237,8 +240,9 @@ stopped before it: once the GitHub release has the tarball (`channels.yml` re-pu
 missing), run `obs.yml` by hand **from the release's tag** (Use workflow from: `vX.Y.Z`: the
 `release` environment allows only `v*`), with the version. It asks for the `release` approval,
 does the same `fire`, then calls `obs-watch.yml`. It works for releases from 0.0.52 on, the
-first with a spec. `obs-spec.yml` builds the packages in containers on every change to
-`packaging/obs/` or `Cargo.lock`, and weekly.
+first with a spec. `obs-spec.yml` builds the packages in containers before each stable
+release (`dev/release.sh` starts it and waits), or by hand; not on pushes, to keep day-to-day
+CI short.
 
 **One-time setup:**
 - `OBS_SERVICE_TOKEN` in the `release` environment (done by the maintainer);

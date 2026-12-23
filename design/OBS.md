@@ -48,6 +48,10 @@ steps #168-#171. How a release goes there day to day: [RELEASING.md](RELEASING.m
   (already approved, holding `OBS_SERVICE_TOKEN`) run `obs.py fire`, continuing on error, with
   retries; the watch and the install tests are `obs-watch.yml`, a run of their own with no
   secret. `obs.yml` is the manual path. Details: RELEASING.md.
+- **The package builds run only before a release** (maintainer, 2026-12-23: day-to-day CI
+  stays as it was). `obs-spec.yml` is started by `dev/release.sh` for each stable release and
+  must pass before the tag; it no longer runs on pushes, pull requests or weekly. `ci.yml`'s
+  lint job keeps the seconds-long checks (the spec and `.dsc` versions, `obs.py --self-test`).
 - **0.0.51 can't go to OBS.** Its tag has no spec, and the branch may only point at release
   commits. The first OBS release is 0.0.52.
 - **Not checked.** The release tags aren't GPG-signed; the sources are trusted through the tag

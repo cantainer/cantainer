@@ -7,14 +7,9 @@ name: obs-spec
 # change that wouldn't build on OBS before a release does. rpmlint's and lintian's findings
 # are printed. Both architectures, as on OBS.
 
+# Run before each stable release, not on every push: dev/release.sh starts it on the commit it
+# releases and tags only when it passed. By hand: gh workflow run obs-spec.yml.
 on:
-  pull_request:
-    paths: [packaging/obs/**, packaging/apparmor/**, dist/**, Cargo.lock, .github/workflows/obs-spec.yml]
-  push:
-    branches: [main]
-    paths: [packaging/obs/**, packaging/apparmor/**, dist/**, Cargo.lock, .github/workflows/obs-spec.yml]
-  schedule:
-    - cron: "37 3 * * 2" # Tuesdays: the distributions' Rust moves on
   workflow_dispatch:
 
 permissions:
@@ -28,9 +23,6 @@ jobs:
   package:
     strategy:
       fail-fast: false
-      # GitHub's Free plan runs 20 jobs at once for the organization: 16 here at a time left ci's
-      # jobs queued behind them (ci 12 min instead of 8 on 2026-12-23). These builds gate nothing.
-      max-parallel: 4
       matrix:
         image: ["opensuse/tumbleweed", "opensuse/leap:16.0", "fedora:44", "fedora:45", "almalinux:10", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
