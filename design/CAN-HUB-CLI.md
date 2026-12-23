@@ -1,6 +1,6 @@
 # Can Hub in the CLI: `cant search`, `list`, `info` (14.3)
 
-Status: plan approved by the maintainer 2026-12-23. Issue cantainer#46. Format: [spec/catalog-format.md](../spec/catalog-format.md).
+Status: plan approved by the maintainer 2026-12-23; **done 2026-12-23** (unreleased, 0.0.51): checked by hand against the live catalog on this Mac (`cant search`, filters, `cant info --verify server-memory`: no differences, `--offline`); coverage 97.32% -> 97.33%. Issue cantainer#46. Format: [spec/catalog-format.md](../spec/catalog-format.md).
 
 ## Context
 

@@ -1787,7 +1787,12 @@ tested against a private catalog.
     permissions.
   - Tests: the generator on fixture cans; a can whose Canfile and pushed rights differ is
     refused.
-- [ ] 14.3 **Discovery in the CLI** (`cant`, and `canx` as the short form):
+- [x] 14.3 **Discovery in the CLI** (`cant`, and `canx` as the short form). *Done 2026-12-23*
+  as `cant search`, `cant info [--verify]` and `canx search|info` (design/CAN-HUB-CLI.md, which
+  records what changed from the list below: `cant list` stays the local cants' list; `source
+  add/list/remove` moved to 14.6; the catalog is signed as an attestation, cantainer/cans#75;
+  reserved names refused by the hub generator, cans#76). Coverage 97.32% -> 97.33%. Unreleased,
+  goes out with 0.0.51. The original list:
   - commands: `canx search QUERY`, `canx list`, `canx info NAME`, `canx source add URL [--name
     N]`, `canx source list`, `canx source remove N`;
   - the official source is built in and can't be removed or replaced;
