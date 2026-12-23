@@ -1,0 +1,22 @@
+<!--
+  The source service of home:arieradle:cantainer/cantainer (design/OBS.md). Uploaded to the OBS
+  package once, by hand; this is the reference copy, and obs.yml checks the live one equals it.
+
+  obs_scm takes only the spec, from the branch obs-release, which the release workflow points
+  at a stable release's tag commit and nothing else; download_files then fetches the spec's
+  Source0 and Source1 (that release's source and vendored crates, attached to its GitHub
+  release). The workflow compares what OBS stored with the release's own files.
+-->
+<services>
+  <service name="obs_scm">
+    <param name="scm">git</param>
+    <param name="url">https://github.com/cantainer/cantainer.git</param>
+    <param name="revision">obs-release</param>
+    <param name="subdir">packaging/obs</param>
+    <param name="extract">cantainer.spec</param>
+    <param name="filename">cantainer-spec</param>
+    <param name="versionformat">@PARENT_TAG@</param>
+    <param name="versionrewrite-pattern">v(.*)</param>
+  </service>
+  <service name="download_files"/>
+</services>
