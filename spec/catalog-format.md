@@ -178,8 +178,14 @@ The can format guarantees that every platform of a can carries the same manifest
 
 ## 5. Signing the catalog
 
-A publisher SHOULD sign the file. Cantainer's catalog is signed with a cosign keyless bundle
-at the same URL plus `.sigstore.json`. A valid signature says only *who generated the file*.
+A publisher SHOULD sign the file. Cantainer's catalog is signed with a cosign keyless
+attestation, its bundle at the same URL plus `.sigstore.json`: a DSSE envelope over an in-toto
+statement whose subject is the file's SHA-256, predicate type
+`https://cantainer.github.io/cantainer/spec/catalog/v1`, and predicate
+`{"catalog_version", "generated"}` copied from the file (`cosign attest-blob`; check it with
+`cosign verify-blob-attestation --type …`). Until 2026-12-23 it was a `sign-blob` message
+signature, which `cant`'s verifier can't check (design/CAN-HUB-CLI.md). A valid signature says
+only *who generated the file*.
 It doesn't make the file's claims true, and a reader MUST NOT treat an entry as verified
 because the catalog is signed.
 
