@@ -48,7 +48,9 @@ NOT_CANS.update({w: "a word canx reserves for its commands, never a can's name"
                  for w in ("help", "info", "list", "run", "search", "source", "update", "x")})
 
 CAN_REF = re.compile(
-    r"(?:\bcanx(?:\s+--?[a-z-]+(?:\s+(?!ghcr\.io)[a-z]+)?)*|\bcant\s+approve(?:\s+--?[a-z-]+)*)"
+    # An option is - or -- and a word that doesn't start with -: one way only to split a run of
+    # them (a [a-z-]+ word could split "-- -" many ways: exponential backtracking, CodeQL py/redos).
+    r"(?:\bcanx(?:\s+--?[a-z][a-z0-9-]*(?:\s+(?!ghcr\.io)[a-z]+)?)*|\bcant\s+approve(?:\s+--?[a-z][a-z0-9-]*)*)"
     r"\s+(?:ghcr\.io/cantainer/)?([a-z0-9][a-z0-9._-]*)(?![a-z0-9._/-])(?::([A-Za-z0-9._+-]+))?"
     r"|\bghcr\.io/cantainer/([a-z0-9][a-z0-9._-]*)(?![a-z0-9._/-])(?::([A-Za-z0-9._+-]+))?"
 )
