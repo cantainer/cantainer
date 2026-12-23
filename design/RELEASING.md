@@ -184,6 +184,48 @@ for only one project. Once:
 If the PyPI step fails, fix the cause and re-run the job, or run **channels** for the version:
 both skip files already on PyPI. PyPI never accepts a file name twice, even after a delete.
 
+## openSUSE Build Service (OBS)
+
+`release.yml`'s `obs` job (`obs.yml`, stable releases only, after `publish`, with its own
+approval in the `release` environment) publishes each release on
+[home:arieradle:cantainer/cantainer](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer):
+
+1. `publish` already attached the inputs to the GitHub release, signed in `SHA256SUMS`:
+   `cantainer-X.Y.Z.tar.zst` (`git archive` of the tag) and `cantainer-X.Y.Z-vendor.tar.zst`
+   (`cargo vendor --locked`). `packaging/obs/sources.sh` makes them, reproducibly from the
+   commit.
+2. `obs.yml` checks:
+   - the version is stable (`X.Y.Z`);
+   - its tag is on `main`;
+   - its spec says that version (`dev/release.sh` sets it, and `ci.yml` checks it);
+   - the inputs' signatures;
+   - that the OBS package's `_service` equals `packaging/obs/_service`.
+3. It points `obs-release` at the tag's commit, using `GITHUB_TOKEN`. That push starts no
+   workflow, and the branch never holds anything but release commits. Moving it back to an
+   older release needs a manual run with `older: true`.
+4. It runs the package's source service (`POST /trigger/runservice`, with `OBS_SERVICE_TOKEN`,
+   a runservice token bound to this package). The `_service` takes the spec from
+   `obs-release` (`obs_scm`), and `download_files` fetches the spec's two Sources from the
+   GitHub release.
+5. It checks that OBS's `.obsinfo` names the tag's commit and version, and that OBS stores the
+   two inputs byte for byte (md5).
+6. It waits for every repository and architecture to build and publish. Any target that fails
+   or is excluded, or that hasn't finished after 4 hours, fails the job, with the log's tail.
+7. It installs from the OBS repositories in containers on each distribution and architecture,
+   as the install page says, checks `cant --version`, then removes the package.
+
+**A re-run is a no-op up to step 6:** the branch is already in place, and OBS gets the same
+sources. To publish or rebuild an existing release, run `obs.yml` by hand with its version.
+It works for releases from 0.0.52 on, the first with a spec. `obs-spec.yml` builds the spec in
+containers on every change to it or to `Cargo.lock`, and weekly.
+
+**One-time setup:**
+- `OBS_SERVICE_TOKEN` in the `release` environment (done by the maintainer);
+- `packaging/obs/_service` uploaded to the OBS package. `obs.yml` refuses to publish until the
+  live copy equals it.
+
+Design and decisions: [OBS.md](OBS.md).
+
 ## One-time setup (done 2026-11-12)
 
 | Where | What |

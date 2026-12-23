@@ -13,6 +13,7 @@ Update `cant` the way you installed it:
 | the install script | run it again: `curl -fsSL https://cantainer.github.io/packages/install.sh \| sh` |
 | APT | `sudo apt-get update && sudo apt-get install --only-upgrade cantainer` |
 | DNF | `sudo dnf upgrade cantainer` |
+| zypper (openSUSE, from the Open Build Service) | `sudo zypper refresh && sudo zypper update cantainer` |
 | Homebrew | `brew upgrade cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` again |
 | npm | `npx -y -p @cantainer/canx@latest cant install` |
@@ -34,7 +35,7 @@ it records changes, and the changelog says so.
 ## Uninstalling
 
 Remove the program the way you installed it (`sudo apt-get remove cantainer`,
-`sudo dnf remove cantainer`, `brew uninstall cantainer`, `cargo uninstall cantainer`), or delete
+`sudo dnf remove cantainer`, `sudo zypper remove cantainer`, `brew uninstall cantainer`, `cargo uninstall cantainer`), or delete
 `~/.local/bin/cant` and `~/.local/bin/canx` after the install script or `cant install` (or the
 `--dir` you gave it; `sudo rm /usr/local/bin/cant /usr/local/bin/canx` after `--system`).
 

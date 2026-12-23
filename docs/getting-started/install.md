@@ -16,6 +16,7 @@ binary under another name for running published cans ([canx](../canx.md)).
 | Any Linux, or a Mac with Apple silicon | [`curl -fsSL https://cantainer.github.io/packages/install.sh \| sh`](#install-script) (0.0.47 and later; `cant` and `canx` in `~/.local/bin`) |
 | Debian, Ubuntu | [APT repository](#debian-and-ubuntu-apt) → `sudo apt-get install cantainer` |
 | Fedora, RHEL, openSUSE | [RPM repository](#fedora-rhel-opensuse-rpm) → `sudo dnf install cantainer` |
+| openSUSE Tumbleweed and Leap 16.0, Fedora 44 and 45, built from source | [Open Build Service](#opensuse-and-fedora-open-build-service) → `sudo zypper install cantainer` or `sudo dnf install cantainer` (0.0.52 and later) |
 | Homebrew (Linux, WSL, Apple silicon Macs) | `brew install cantainer/tap/cantainer` |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
@@ -25,9 +26,10 @@ binary under another name for running published cans ([canx](../canx.md)).
 | GitHub Actions | [`uses: cantainer/setup-cant@v0`](#github-actions) |
 | Anything else | [static binary](#static-binary) |
 
-Every channel installs the same static binary, built and signed by the
+Every channel but one installs the same static binary, built and signed by the
 [release workflow](https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md), with shell completions and man pages (except cargo, npm and
-PyPI). On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
+PyPI). The exception is the [Open Build Service](#opensuse-and-fedora-open-build-service),
+which builds each release from its source for each distribution. On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
 network allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
 
 ## Install script
@@ -111,6 +113,41 @@ sudo dnf install cantainer          # update: sudo dnf upgrade cantainer
 
 openSUSE: `sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantainer.repo`, then
 `sudo zypper install cantainer`. Packages and repository metadata are signed with the same key.
+
+## openSUSE and Fedora (Open Build Service)
+
+From 0.0.52, the [openSUSE Build Service](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer)
+builds each release from its own source and vendored crates, offline, for openSUSE
+Tumbleweed, Leap 16.0, Fedora 44 and Fedora 45, on x86-64 and arm64
+([all download options](https://software.opensuse.org/download.html?project=home%3Aarieradle%3Acantainer&package=cantainer)).
+The packages are built against each distribution's own libraries, where the other channels
+install one static binary; what `cant` enforces is the same.
+
+openSUSE Tumbleweed (on arm64, the repository is `openSUSE_Factory_ARM` instead of
+`openSUSE_Tumbleweed`):
+
+```sh
+sudo zypper addrepo https://download.opensuse.org/repositories/home:/arieradle:/cantainer/openSUSE_Tumbleweed/home:arieradle:cantainer.repo
+sudo zypper refresh && sudo zypper install cantainer   # update: sudo zypper update cantainer
+```
+
+openSUSE Leap 16.0:
+
+```sh
+sudo zypper addrepo https://download.opensuse.org/repositories/home:/arieradle:/cantainer/16.0/home:arieradle:cantainer.repo
+sudo zypper refresh && sudo zypper install cantainer
+```
+
+Fedora 44 (for Fedora 45, `Fedora_45`):
+
+```sh
+sudo dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/arieradle:/cantainer/Fedora_44/home:arieradle:cantainer.repo
+sudo dnf install cantainer                              # update: sudo dnf upgrade cantainer
+```
+
+`zypper` and `dnf` ask you to trust the repository's key the first time: OBS signs this
+project's packages and metadata with its own key, not Cantainer's release key. Use either this
+or the [RPM repository](#fedora-rhel-opensuse-rpm) above, not both: both provide `cantainer`.
 
 ## Homebrew
 

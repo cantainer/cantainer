@@ -30,6 +30,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: No aws-lc (signature checks use ring, cant-registry/src/sigstore.rs)
         run: "! cargo tree --workspace --locked -e normal -i aws-lc-sys"
+      - name: The OBS spec builds this version (dev/release.sh sets both; design/OBS.md)
+        run: |
+          workspace=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)
+          spec=$(sed -n 's/^Version:[[:space:]]*//p' packaging/obs/cantainer.spec)
+          [ "$spec" = "${workspace//-/\~}" ] || { echo "::error::packaging/obs/cantainer.spec says Version: $spec, the workspace $workspace"; exit 1; }
+          python3 -I packaging/obs.py --self-test
 
   test:
     runs-on: ubuntu-latest

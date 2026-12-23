@@ -1,0 +1,45 @@
+name: obs-spec
+
+# Builds packaging/obs/cantainer.spec as the openSUSE Build Service would (design/OBS.md), in
+# containers of its target distributions, from inputs packaging/obs/sources.sh makes from this
+# commit: no network during the build, offline and --frozen to Cargo.lock. Catches a spec or
+# lock change that wouldn't build on OBS before a release does. rpmlint's findings are printed.
+# Both architectures run, as on OBS; Fedora 45 and the other architectures' Leap and Fedora get
+# their real builds on OBS itself, at each release.
+
+on:
+  pull_request:
+    paths: [packaging/obs/**, Cargo.lock, .github/workflows/obs-spec.yml]
+  push:
+    branches: [main]
+    paths: [packaging/obs/**, Cargo.lock, .github/workflows/obs-spec.yml]
+  schedule:
+    - cron: "37 3 * * 2" # Tuesdays: the distributions' Rust moves on
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obs-spec-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rpm:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [opensuse/tumbleweed, opensuse/leap:16.0, fedora:44]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The inputs, from this commit
+        run: |
+          version=$(sed -n 's/^Version:[[:space:]]*//p' packaging/obs/cantainer.spec)
+          packaging/obs/sources.sh "$version" "$RUNNER_TEMP/src" HEAD
+      - name: rpmbuild in ${{ matrix.image }}, without network
+        run: packaging/obs/local.sh "${{ matrix.image }}" "$RUNNER_TEMP/src" "$RUNNER_TEMP/rpms"

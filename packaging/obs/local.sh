@@ -15,10 +15,10 @@ out=${3:-$src/rpms}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
-engine=$(command -v podman || command -v docker)
+engine=$(command -v docker || command -v podman)
 case "$image" in
-  fedora:*) install='dnf -y -q install rpm-build rpmlint cargo rust gcc zstd tar' ;;
-  opensuse/*) install='zypper -n -q install rpm-build rpmlint cargo rust gcc zstd tar gzip' ;;
+  fedora:*) install='dnf -y -q install rpm-build rpmlint cargo rust gcc zstd tar shadow-utils' ;;
+  opensuse/*) install='zypper -n -q install rpm-build rpmlint cargo rust gcc zstd tar gzip shadow' ;;
   *) echo "local: $image isn't one of the OBS targets" >&2; exit 2 ;;
 esac
 cp "$root/packaging/obs/cantainer.spec" "$src/"
@@ -26,11 +26,13 @@ cp "$root/packaging/obs/cantainer.spec" "$src/"
 # The build dependencies, with the network; then the build itself, without.
 name=cantainer-obs-$$
 trap '"$engine" rm -f "$name" >/dev/null 2>&1 || true' EXIT
-"$engine" run --name "$name" "$image" sh -c "$install && rpm -q cargo rust >/dev/null && cargo --version"
+# OBS builds as an unprivileged user (abuild); so does this.
+"$engine" run --name "$name" "$image" sh -c "$install && rpm -q cargo rust >/dev/null && cargo --version && useradd -m abuild"
 "$engine" commit "$name" "$name-image" >/dev/null
 "$engine" rm -f "$name" >/dev/null
 trap '"$engine" rm -f "$name" >/dev/null 2>&1 || true; "$engine" rmi -f "$name-image" >/dev/null 2>&1 || true' EXIT
-"$engine" run --rm --network none -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
+chmod 0777 "$out"
+"$engine" run --rm --network none --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
   rpmbuild -ba --define "_topdir /tmp/rpm" --define "_sourcedir /src" /src/cantainer.spec
   find /tmp/rpm/RPMS /tmp/rpm/SRPMS -name "*.rpm" -exec cp {} /out/ \;
   rpmlint /out/*.rpm /src/cantainer.spec || true

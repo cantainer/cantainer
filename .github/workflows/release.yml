@@ -6,6 +6,7 @@ name: release
 #   build   ─┴─> publish (environment `release`: waits for approval)
 #                  crates.io -> GitHub release -> image -> APT/RPM repos -> Homebrew tap -> AUR
 #                  -> npm -> PyPI
+#                ─> obs (obs.yml: the openSUSE Build Service, stable releases; its own approval)
 #                ─> docs (docs-publish.yml: this version's documentation site)
 #
 # Every publish step can be re-run: anything already published is skipped or replaced. A re-run
@@ -168,7 +169,7 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - run: dev/apt-install.sh rpm createrepo-c apt-utils
+      - run: dev/apt-install.sh rpm createrepo-c apt-utils zstd
       - run: rustup show
 
       - name: Import the signing key
@@ -195,6 +196,13 @@ jobs:
           sed "s/^PUBLISHED_VERSION=@VERSION@\$/PUBLISHED_VERSION=$VERSION/" packaging/install.sh > dist/install.sh
           grep -qx "PUBLISHED_VERSION=$VERSION" dist/install.sh
           sh -n dist/install.sh
+          # The openSUSE Build Service's inputs (design/OBS.md): this tag's source and its
+          # vendored crates, reproducible from the commit, signed here with the rest. Stable
+          # releases only, the only ones that go to OBS.
+          if [ "$PRERELEASE" != true ]; then
+            git fetch --quiet --depth=1 origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+            packaging/obs/sources.sh "$VERSION" dist "$GITHUB_REF_NAME"
+          fi
           cd dist
           sha256sum -- * > SHA256SUMS
           gpg --batch --local-user "$SIGNING_KEY_FPR" --armor --detach-sign SHA256SUMS
@@ -285,6 +293,18 @@ jobs:
         with:
           packages-dir: ${{ runner.temp }}/pypi/
           skip-existing: true
+
+  # The openSUSE Build Service (obs.yml): stable releases only. Its own job, with its own
+  # approval (environment `release`): a failure there is re-run alone and blocks no channel.
+  obs:
+    needs: [verify, publish]
+    if: needs.verify.outputs.prerelease != 'true'
+    permissions:
+      contents: write # the obs-release branch
+    uses: ./.github/workflows/obs.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+    secrets: inherit
 
   # The documentation of this release (docs-publish.yml), after everything else is published.
   # Called directly: a release made with GITHUB_TOKEN starts no other workflow by itself. A

@@ -1149,7 +1149,11 @@ mod tests {
         let file = dir.path().join("file");
         std::fs::write(&file, "").expect("write");
         assert!(store(&file.join("reports"), "x", 0, b"", &record).is_err());
-        // A report that can't be written (a directory that refuses new files).
+        // A report that can't be written (a directory that refuses new files; root may write
+        // anyway, as in a package build's container).
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt as _;
         let locked = dir.path().join("locked");
         std::fs::create_dir(&locked).expect("mkdir");

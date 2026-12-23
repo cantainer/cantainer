@@ -44,7 +44,7 @@ git -C "$root" archive --format=tar --prefix="$name/" "$commit" | zst > "$out/$n
 # local configuration changes what's fetched.
 mkdir -p "$work/src"
 git -C "$root" archive --format=tar "$commit" | "$tar" -x -C "$work/src"
-(cd "$work/src" && CARGO_HOME="$work/cargo-home" cargo vendor --locked --versioned-dirs vendor >/dev/null)
+(cd "$work/src" && CARGO_HOME="$work/cargo-home" cargo vendor --quiet --locked --versioned-dirs vendor >/dev/null)
 "$tar" "${reproducible[@]}" -C "$work/src" -cf - vendor | zst > "$out/$name-vendor.tar.zst"
 
 echo "sources: $name from $commit ($ref)"
