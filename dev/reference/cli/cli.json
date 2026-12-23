@@ -1,5 +1,5 @@
 {
- "version": "0.0.49",
+ "version": "0.0.50",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -69,6 +69,14 @@
      [
       "list",
       "List the cants that `cant run NAME` can find, and where each comes from"
+     ],
+     [
+      "search",
+      "Find cans in Can Hub's catalog (https://cantainer.github.io/cans/), best match first: every word must be in a can's name, keywords, upstream package, hosts or description; no words lists them all. What the catalog says about a can is a claim (`cant info --verify NAME` checks it). Exits 1 when nothing matches"
+     ],
+     [
+      "info",
+      "Show what Can Hub's catalog says about a can, labelled as claims, and compare them with the can itself when it is in the store. Exits 1 when they differ"
      ],
      [
       "new",
@@ -635,6 +643,144 @@
      },
      "footer": "",
      "command": "cant list",
+     "children": []
+    },
+    {
+     "about": "Find cans in Can Hub's catalog (https://cantainer.github.io/cans/), best match first: every word must be in a can's name, keywords, upstream package, hosts or description; no words lists them all. What the catalog says about a can is a claim (`cant info --verify NAME` checks it). Exits 1 when nothing matches",
+     "usage": "cant search [OPTIONS] [WORDS]...",
+     "sections": {
+      "Arguments": [
+       [
+        "[WORDS]...",
+        ""
+       ],
+       [
+        "Words to look for",
+        ""
+       ]
+      ],
+      "Options": [
+       [
+        "--category <CATEGORY>",
+        ""
+       ],
+       [
+        "Only cans of this category (mcp-server, ai-model, security, ...)",
+        ""
+       ],
+       [
+        "--network <NETWORK>",
+        ""
+       ],
+       [
+        "Only cans that claim this network access",
+        ""
+       ],
+       [
+        "Possible values:",
+        ""
+       ],
+       [
+        "- none:",
+        "No network at all"
+       ],
+       [
+        "- hosts: Only the hosts of an allow list",
+        ""
+       ],
+       [
+        "- any:",
+        "Any host"
+       ],
+       [
+        "--platform <OS/ARCH>",
+        ""
+       ],
+       [
+        "Only cans built for this platform (linux/amd64, linux/arm64, darwin/arm64)",
+        ""
+       ],
+       [
+        "--here",
+        ""
+       ],
+       [
+        "Only cans built for this machine",
+        ""
+       ],
+       [
+        "--json",
+        ""
+       ],
+       [
+        "Print one JSON object instead (docs/reference/discovery-json.md): where the catalog came from, and the entries as it has them",
+        ""
+       ],
+       [
+        "--offline",
+        ""
+       ],
+       [
+        "Use only the copy of the catalog fetched before",
+        ""
+       ],
+       [
+        "--refresh",
+        ""
+       ],
+       [
+        "Fetch the catalog again, although the copy is less than an hour old",
+        ""
+       ],
+       [
+        "-h, --help",
+        ""
+       ],
+       [
+        "Print help (see a summary with '-h')",
+        ""
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant search",
+     "children": []
+    },
+    {
+     "about": "Show what Can Hub's catalog says about a can, labelled as claims, and compare them with the can itself when it is in the store. Exits 1 when they differ",
+     "usage": "cant info [OPTIONS] <NAME>",
+     "sections": {
+      "Arguments": [
+       [
+        "<NAME>",
+        "The can's short name, as `cant search` lists it (server-memory)"
+       ]
+      ],
+      "Options": [
+       [
+        "--verify",
+        "Pull the can (checking its signature, as `cant pull` does; nothing runs) and compare its label with the catalog's claims"
+       ],
+       [
+        "--json",
+        "Print one JSON object instead (docs/reference/discovery-json.md): where the catalog came from, and the entries as it has them"
+       ],
+       [
+        "--offline",
+        "Use only the copy of the catalog fetched before"
+       ],
+       [
+        "--refresh",
+        "Fetch the catalog again, although the copy is less than an hour old"
+       ],
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant info",
      "children": []
     },
     {

@@ -142,6 +142,9 @@
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-gc/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-info/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-inspect/</loc>
       </url>
       <url>
@@ -191,6 +194,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-scan/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-search/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-setup-apparmor/</loc>
