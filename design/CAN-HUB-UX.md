@@ -181,7 +181,8 @@ cans PR each.
 - A "Publish a can" page: what makes a good can, recipes, declaring permissions, testing, the
   PR, builds, signing and scans, updates, requesting a can; issue templates.
 - 14.6b (moved out of 14.6 on 2026-12-23): the Community section (curated by PR, maintainer
-  2026-12-20) and community badges.
+  2026-12-20) and community badges. **Done 2026-12-24** (cantainer/cans#81): `community/` and
+  `community/SOURCE/NAME/` pages, in search after Cantainer's cans (maintainer's choice).
 
 **M7 (cans#57). Supply chain** (after C3).
 - Per can: upstream, its release and source artifact (resolved URLs), recipe and commit, build

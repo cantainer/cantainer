@@ -1917,8 +1917,23 @@ tested against a private catalog.
     `policy.toml` rule users add.
   - A reusable workflow, or `cant catalog build`, so a publisher can generate the same index.
   - Tested end to end with a second catalog in a test repository; the maintainer chooses where.
-- [ ] 14.6b **Community catalogs on Can Hub** (moved out of 14.6, maintainer 2026-12-23; after
-  0.0.51, whose `cant catalog check` its CI runs). In `cantainer/cans`.
+- [x] 14.6b **Community catalogs on Can Hub** (moved out of 14.6, maintainer 2026-12-23; after
+  0.0.51, whose `cant catalog check` its CI runs). In `cantainer/cans`. **Done 2026-12-24**
+  (cantainer/cans#81, closes cans#77):
+  - `hub/community.toml` (by PR) and `community.yml`, which runs `cant source add` and
+    `cant catalog check --pull` per source; what would be listed goes to the job summary;
+  - `hub_collect.py --community` pulls each listed can against the publisher's own signer and
+    the catalog's index digest; a failing source or can is left out with a warning, never
+    stopping the hub;
+  - community pages with a "community" badge, the real signer, the reference, `cant source
+    add`, the `policy.toml` rule and `canx SOURCE/NAME`;
+  - search through `community.json`, after Cantainer's cans in every order (maintainer's
+    choice); `index.json` stays Cantainer's only;
+  - the first source is `arieradle/cans-template` (maintainer's choice), and the publisher
+    guide's "Being listed on Can Hub" section.
+
+  Left: argument kinds show as unknown on community pages until `cant inspect --json` carries
+  them (cantainer#162).
   - **Listing on Can Hub** (maintainer, 2026-12-20: curated by pull request for now, and it must
     be easy and well documented). A publisher opens a PR to `cantainer/cans` adding its catalog
     to a sources file (URL, namespace, signer identity); CI checks it (the catalog parses, its
