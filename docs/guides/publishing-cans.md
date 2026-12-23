@@ -155,7 +155,28 @@ and runs it.
 
 ## Being listed on Can Hub
 
-[Can Hub](https://cantainer.github.io/cans/) will list other publishers' catalogs in a
-Community section, apart from Cantainer's own cans: you open a pull request adding your
-catalog, and its CI runs `cant catalog check --pull` on it. That's Phase 14's step 14.6b, not
-open yet.
+[Can Hub](https://cantainer.github.io/cans/) lists other publishers' catalogs in its
+[Community](https://cantainer.github.io/cans/community/) section, apart from Cantainer's own
+cans. Each of your cans gets a page under your source's name (`OWNER/NAME`), with a
+"community" badge, your signer, the full reference and the commands and trust rule above;
+Can Hub's search finds them after Cantainer's own. Short names stay Cantainer's.
+
+1. Publish and check the catalog (steps 1-6).
+2. Open a pull request to [cantainer/cans](https://github.com/cantainer/cans) adding one
+   `[[source]]` table to `hub/community.toml`:
+
+   ```toml
+   [[source]]
+   name = "OWNER"
+   catalog = "https://OWNER.github.io/REPO/index.json"
+   namespace = "ghcr.io/OWNER"
+   identity = "https://github.com/OWNER/REPO/.github/workflows/publish.yml@refs/heads/main"
+   ```
+
+3. Its `community` check adds the catalog as `cant source add` would and runs
+   `cant catalog check --pull` with that identity and namespace. The job summary shows what
+   would be listed; a maintainer merges.
+
+Can Hub never takes the catalog's word for what a can does: each deploy pulls every listed can
+against your signer, and its page shows what the pulled can's label says. A catalog or can that
+doesn't check out then is left out of that deploy, never shown wrong.
