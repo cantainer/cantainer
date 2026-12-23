@@ -37,7 +37,7 @@ pub struct Source {
     pub issuer: String,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     #[serde(default, rename = "source")]
@@ -69,17 +69,23 @@ pub fn read(config: &Path) -> Result<Vec<Source>, String> {
 pub fn write(config: &Path, sources: &[Source]) -> Result<(), String> {
     let file = path(config);
     let fail = |e: std::io::Error| format!("{}: {e}", file.display());
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(fail)?;
-    }
-    let text = toml::to_string(&File {
-        sources: sources.to_vec(),
-    })
-    .map_err(|e| e.to_string())?;
-    let text = format!(
+    std::fs::create_dir_all(config.join("cantainer")).map_err(fail)?;
+    // Each string as a TOML string (quoted and escaped), so the file reads back as written.
+    let q = |s: &str| toml::Value::String(s.to_string()).to_string();
+    let mut text = String::from(
         "# Catalogs besides Cantainer's, written by `cant source add`. A source only helps find\n\
-         # cans: running one still takes a [[trust]] rule in policy.toml.\n\n{text}"
+         # cans: running one still takes a [[trust]] rule in policy.toml.\n",
     );
+    for s in sources {
+        text.push_str(&format!(
+            "\n[[source]]\nname = {}\nurl = {}\nnamespace = {}\nidentity = {}\nissuer = {}\n",
+            q(&s.name),
+            q(&s.url),
+            q(&s.namespace),
+            q(&s.identity),
+            q(&s.issuer)
+        ));
+    }
     let mut tmp = file.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     std::fs::write(&tmp, text).map_err(fail)?;
@@ -264,5 +270,43 @@ mod tests {
         let bad = text.replace("ghcr.io/acme", "ghcr.io/cantainer/acme");
         std::fs::write(path(dir.path()), bad).expect("w");
         assert!(read(dir.path()).is_err_and(|e| e.contains("Cantainer's own")));
+    }
+
+    #[test]
+    fn what_cant_be_read_or_written_is_said_with_its_path() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("tempdir");
+        // The file is a directory: unreadable, and not replaced.
+        std::fs::create_dir_all(path(dir.path()).join("x")).expect("mkdir");
+        assert!(read(dir.path()).is_err_and(|e| e.contains("sources.toml")));
+        assert!(write(dir.path(), &[acme()]).is_err_and(|e| e.contains("sources.toml")));
+        // The config directory can't be made, or written.
+        let file = dir.path().join("plain");
+        std::fs::write(&file, "").expect("write");
+        assert!(write(&file, &[]).is_err());
+        let locked = dir.path().join("locked");
+        std::fs::create_dir_all(locked.join("cantainer")).expect("mkdir");
+        std::fs::set_permissions(
+            locked.join("cantainer"),
+            std::fs::Permissions::from_mode(0o555),
+        )
+        .expect("chmod");
+        let denied = write(&locked, &[acme()]);
+        std::fs::set_permissions(
+            locked.join("cantainer"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .expect("chmod");
+        // Strings with quotes and backslashes read back as written.
+        let mut odd = acme();
+        odd.identity = "a \"quoted\" \\ identity".into();
+        let ok = dir.path().join("ok");
+        write(&ok, std::slice::from_ref(&odd)).expect("write");
+        assert_eq!(read(&ok), Ok(vec![odd]));
+        // (root may write anyway)
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        assert!(denied.is_err());
     }
 }

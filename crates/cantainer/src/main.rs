@@ -4116,9 +4116,10 @@ fn catalog_check(
     let ns = cat.publisher.namespace.clone();
     outln!(
         out,
-        "{}: {} cans in {}, generated {}, signed by {}",
+        "{}: {} {} in {}, generated {}, signed by {}",
         discover::safe(catalog),
         cat.cans.len(),
+        if cat.cans.len() == 1 { "can" } else { "cans" },
         discover::safe(&ns),
         discover::safe(&cat.generated),
         discover::safe(&who)

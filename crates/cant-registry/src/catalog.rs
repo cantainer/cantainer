@@ -485,6 +485,17 @@ enum Got {
     },
 }
 
+impl Got {
+    /// The bytes of an answer to a request sent without an ETag, which a server can't answer
+    /// with 304; a server that does anyway is refused.
+    fn bytes(self, url: &str) -> Result<Vec<u8>, String> {
+        match self {
+            Got::New { bytes, .. } => Ok(bytes),
+            Got::Unchanged => Err(format!("{url}: an unexpected 304")),
+        }
+    }
+}
+
 /// The catalog from `source`, through the cache in `cache/<name>/`: the cached copy while it
 /// is fresh (or with `offline`), otherwise fetched again (with the cached copy's ETag) and its
 /// signature checked against Sigstore's trust root (TUF, cached under `data`). When fetching or
@@ -511,22 +522,16 @@ pub fn load(source: &Source, cache: &Path, data: &Path, opts: Options) -> Result
 /// `cant source add`, which then loads it with that namespace and checks the signature before
 /// recording anything.
 pub fn namespace_of(url: &str, allow_file_urls: bool) -> Result<String, String> {
-    match get(url, None, allow_file_urls)? {
-        Got::New { bytes, .. } => Ok(parse(&bytes, None)?.publisher.namespace),
-        Got::Unchanged => Err("an unexpected 304".into()),
-    }
+    let bytes = get(url, None, allow_file_urls)?.bytes(url)?;
+    Ok(parse(&bytes, None)?.publisher.namespace)
 }
 
 /// The catalog at `url` and its signature (the same URL plus `.sigstore.json`), fetched
 /// without a cache: for `cant catalog check`.
 pub fn fetch_signed(url: &str, allow_file_urls: bool) -> Result<(Vec<u8>, String), String> {
-    let Got::New { bytes, .. } = get(url, None, allow_file_urls)? else {
-        return Err(format!("{url}: an unexpected 304"));
-    };
+    let bytes = get(url, None, allow_file_urls)?.bytes(url)?;
     let bundle_url = format!("{url}.sigstore.json");
-    let Got::New { bytes: bundle, .. } = get(&bundle_url, None, allow_file_urls)? else {
-        return Err(format!("{bundle_url}: an unexpected 304"));
-    };
+    let bundle = get(&bundle_url, None, allow_file_urls)?.bytes(&bundle_url)?;
     let bundle = String::from_utf8(bundle).map_err(|_| format!("{bundle_url} isn't text"))?;
     Ok((bytes, bundle))
 }
@@ -1283,5 +1288,29 @@ pub(crate) mod tests {
         for bad in ["ghcr.io/acme:1", "ghcr.io", "ghcr.io/a@sha256:x"] {
             assert!(parse(doc(bad).as_bytes(), None).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_catalog_and_its_signature_are_fetched_together() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("index.json");
+        let doc = json!({"catalog_version": 1, "publisher": {"name": "T", "namespace": "ghcr.io/t"},
+            "generated": "2026-12-21T13:34:23Z", "cans": []});
+        std::fs::write(&file, doc.to_string()).expect("write");
+        let url = format!("file://{}", file.display());
+        assert_eq!(namespace_of(&url, true).as_deref(), Ok("ghcr.io/t"));
+        assert!(fetch_signed(&url, true).is_err_and(|e| e.contains("index.json.sigstore.json")));
+        std::fs::write(dir.path().join("index.json.sigstore.json"), [0xff, 0xfe]).expect("write");
+        assert!(fetch_signed(&url, true).is_err_and(|e| e.ends_with("isn't text")));
+        std::fs::write(dir.path().join("index.json.sigstore.json"), "{}").expect("write");
+        let (bytes, bundle) = fetch_signed(&url, true).expect("fetched");
+        assert_eq!(bytes, doc.to_string().into_bytes());
+        assert_eq!(bundle, "{}");
+        assert!(fetch_signed(&url, false).is_err());
+        assert!(
+            Got::Unchanged
+                .bytes("u")
+                .is_err_and(|e| e == "u: an unexpected 304")
+        );
     }
 }

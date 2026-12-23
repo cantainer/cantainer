@@ -514,3 +514,96 @@ fn catalog_check_reads_a_catalog_file_and_its_signature() {
         text(&o.stderr)
     );
 }
+
+/// The real second catalog, arieradle/cans-template (the template publishers copy): added only
+/// with its own signer, found and named by its source, its can trusted only once policy.toml
+/// says so, checked against the catalog, and run. Network: GitHub Pages, ghcr.io, Sigstore (run
+/// with --include-ignored).
+#[test]
+#[ignore = "fetches arieradle/cans-template's catalog and pulls its jq"]
+fn a_real_second_catalog_end_to_end() {
+    const URL: &str = "https://arieradle.github.io/cans-template/index.json";
+    const ID: &str =
+        "https://github.com/arieradle/cans-template/.github/workflows/publish.yml@refs/heads/main";
+    let home = tempfile::tempdir().expect("tempdir");
+    let h = home.path();
+    let add = || cant(h, &["source", "add", "arieradle", URL, "--identity", ID]);
+    // Another identity: not added.
+    let o = cant(
+        h,
+        &[
+            "source",
+            "add",
+            "arieradle",
+            URL,
+            "--identity",
+            "https://github.com/acme/x",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("not added"), "{}", text(&o.stderr));
+    let o = add();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains("added source arieradle: "), "{out}");
+    assert!(
+        out.contains(" in ghcr.io/arieradle, catalog signed by "),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!(
+            "match    = \"ghcr.io/arieradle/*\"\nidentity = \"{ID}\""
+        )),
+        "{out}"
+    );
+    let o = add();
+    assert!(text(&o.stderr).contains("already a source named arieradle"));
+    let o = cant(h, &["search", "jq"]);
+    assert!(
+        text(&o.stdout).contains("arieradle/jq"),
+        "{}",
+        text(&o.stdout)
+    );
+    // Not trusted yet: --verify can't pull it.
+    let o = cant(h, &["info", "--verify", "arieradle/jq"]);
+    assert_eq!(o.status.code(), Some(125), "{}", text(&o.stdout));
+    // Trusted by the rule the user writes.
+    std::fs::write(
+        h.join(".config/cantainer/policy.toml"),
+        format!(
+            "[[trust]]\nmatch = \"ghcr.io/arieradle/*\"\nidentity = \"{ID}\"\n\
+             issuer = \"https://token.actions.githubusercontent.com\"\n"
+        ),
+    )
+    .expect("write");
+    let o = cant(h, &["info", "--verify", "arieradle/jq"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stdout).contains("its label is what the catalog claims"),
+        "{}",
+        text(&o.stdout)
+    );
+    let o = cant(h, &["catalog", "check", URL, "--identity", ID, "--pull"]);
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}{}",
+        text(&o.stdout),
+        text(&o.stderr)
+    );
+    assert!(text(&o.stdout).contains("checked, as the catalog says"));
+    let o = cant(h, &["approve", "arieradle/jq"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let o = canx(h, &["arieradle/jq", "--version"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).starts_with("jq-"), "{}", text(&o.stdout));
+    // Added again, with the rule in place: it says what trusts its cans.
+    let o = cant(h, &["source", "remove", "arieradle"]);
+    assert_eq!(o.status.code(), Some(0));
+    let o = add();
+    assert!(
+        text(&o.stdout).contains("they are trusted by entry ghcr.io/arieradle/*"),
+        "{}",
+        text(&o.stdout)
+    );
+}
