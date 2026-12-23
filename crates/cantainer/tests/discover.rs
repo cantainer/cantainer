@@ -473,3 +473,44 @@ fn a_source_that_cant_be_read_doesnt_hide_the_others() {
     assert_eq!(o.status.code(), Some(125));
     assert!(text(&o.stderr).contains("sources.toml"));
 }
+
+/// `cant catalog check` on Can Hub's own published catalog (a copy, with its signature): it
+/// checks out against the hub workflow, and not against another identity. Network: Sigstore's
+/// trust root (run with --include-ignored).
+#[test]
+#[ignore = "fetches Sigstore's trust root"]
+fn catalog_check_reads_a_catalog_file_and_its_signature() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let h = home.path();
+    let testdata = concat!(env!("CARGO_MANIFEST_DIR"), "/../cant-registry/testdata");
+    std::fs::copy(format!("{testdata}/catalog.json"), h.join("index.json")).expect("copy");
+    std::fs::copy(
+        format!("{testdata}/catalog.sigstore.json"),
+        h.join("index.json.sigstore.json"),
+    )
+    .expect("copy");
+    let hub = "https://github.com/cantainer/cans/.github/workflows/hub.yml@refs/heads/main";
+    let o = cant(h, &["catalog", "check", "index.json", "--identity", hub]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stdout).contains("in ghcr.io/cantainer, generated"),
+        "{}",
+        text(&o.stdout)
+    );
+    let o = cant(
+        h,
+        &[
+            "catalog",
+            "check",
+            "index.json",
+            "--identity",
+            "https://github.com/acme/x",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("signature doesn't check out"),
+        "{}",
+        text(&o.stderr)
+    );
+}

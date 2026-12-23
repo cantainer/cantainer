@@ -542,6 +542,9 @@ pub fn checked(
     data: &Path,
 ) -> Result<(Catalog, String), String> {
     let catalog = parse(bytes, namespace)?;
+    // Fetching the trust root may be this process's first HTTPS request (a catalog read from a
+    // file). Errors only if a provider is already installed, which is fine.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let root = crate::runtime()
         .map_err(|e| e.to_string())?
         .block_on(crate::signed::trust_root(data))
