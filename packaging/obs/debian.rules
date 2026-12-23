@@ -13,6 +13,7 @@ CARGO := $(firstword $(wildcard /usr/bin/cargo-1.97 /usr/bin/cargo-1.92) /usr/bi
 RUSTC := $(subst cargo,rustc,$(CARGO))
 export RUSTC
 CANT := target/release/cant
+TEST_UNITS := $(foreach c,cantainer cant-launch cant-manifest cant-pack cant-policy cant-proxy cant-registry cant-store,--config profile.release.package.$(c).codegen-units=16)
 OUT := debian/cantainer
 
 %:
@@ -38,7 +39,8 @@ override_dh_auto_build:
 override_dh_auto_test:
 	# Unit tests only: the sandbox tests (Landlock, seccomp, namespaces) need the kernel the
 	# package runs on, and run in cantainer's CI.
-	$(CARGO) test --release --offline --frozen --workspace --lib --bins
+	# The workspace's own crates in 16 code generation units, as in cantainer.spec's %check.
+	$(CARGO) test --release --offline --frozen --workspace --lib --bins $(TEST_UNITS)
 	$(CANT) --version | grep -qx "cant $(DEB_VERSION_UPSTREAM)"
 	$(CANT) check || true
 

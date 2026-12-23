@@ -22,6 +22,11 @@ BuildRequires:  cargo >= 1.88
 BuildRequires:  gcc
 BuildRequires:  rust >= 1.88
 
+# Line tables are enough for backtraces, and give both distributions' debuginfo split
+# something to keep; the package strips the binary itself.
+%global cargo_env export CARGO_HOME="$PWD/.cargo-home" CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
+%global test_units --config profile.release.package.cantainer.codegen-units=16 --config profile.release.package.cant-launch.codegen-units=16 --config profile.release.package.cant-manifest.codegen-units=16 --config profile.release.package.cant-pack.codegen-units=16 --config profile.release.package.cant-policy.codegen-units=16 --config profile.release.package.cant-proxy.codegen-units=16 --config profile.release.package.cant-registry.codegen-units=16 --config profile.release.package.cant-store.codegen-units=16
+
 %description
 Cantainer runs a program as a "cant": it can touch only what its label
 declares and the files named on its command line. The Linux kernel enforces
@@ -42,11 +47,7 @@ directory = "vendor"
 EOF
 
 %build
-export CARGO_HOME="$PWD/.cargo-home"
-# Line tables are enough for backtraces, and give both distributions' debuginfo split
-# something to keep; the package strips the binary itself.
-export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
-export CARGO_PROFILE_RELEASE_STRIP=none
+%{cargo_env}
 cargo build --release --offline --frozen -p cantainer --bin cant
 mkdir -p generated/completions generated/man
 for shell in bash zsh fish; do
@@ -69,11 +70,14 @@ install -Dm644 packaging/apparmor/cant %{buildroot}%{_datadir}/cantainer/apparmo
 install -Dm644 dist/cant-seccomp.json %{buildroot}%{_datadir}/cantainer/cant-seccomp.json
 
 %check
-export CARGO_HOME="$PWD/.cargo-home"
+# The same profile as %build, so the dependencies it compiled are reused.
+%{cargo_env}
 # What needs no kernel isolation: the libraries' and the CLI's unit tests. The sandbox tests
 # (Landlock, seccomp, namespaces) run in cantainer's CI, on kernels that have them; a build VM
-# isn't the kernel the package runs on.
-cargo test --release --offline --frozen --workspace --lib --bins
+# isn't the kernel the package runs on. The workspace's own crates (rebuilt for the tests in
+# any case) in 16 code generation units: a single one, the release profile's, is for the
+# shipped binary's size and speed, and made these test builds the slowest step.
+cargo test --release --offline --frozen --workspace --lib --bins %{test_units}
 target/release/cant --version | grep -qx "cant %{version}"
 # What this build machine's kernel supports, for the log only.
 target/release/cant check || :
