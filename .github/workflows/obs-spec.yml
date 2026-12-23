@@ -25,9 +25,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rpm:
+  package:
     strategy:
       fail-fast: false
+      # GitHub's Free plan runs 20 jobs at once for the organization: 16 here at a time left ci's
+      # jobs queued behind them (ci 12 min instead of 8 on 2026-12-23). These builds gate nothing.
+      max-parallel: 4
       matrix:
         image: ["opensuse/tumbleweed", "opensuse/leap:16.0", "fedora:44", "fedora:45", "almalinux:10", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
