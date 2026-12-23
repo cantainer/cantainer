@@ -1075,6 +1075,8 @@
       
         
       
+        
+      
     
     
     
@@ -1251,6 +1253,33 @@
     
   
   Inspect JSON
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../discovery-json/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Discovery JSON
 
     
   </span>
@@ -2165,6 +2194,8 @@
       
         
       
+        
+      
     
     
     
@@ -2249,7 +2280,9 @@
 </table>
 <p><code>cant check</code> exits 0 when cants can run here and 1 when they can't; <code>cant verify</code> exits 1 when
 there are unreviewed changes; <code>cant scan</code> exits 1 when the scan failed (the scanner didn't
-finish, or its report isn't SARIF), and 0 when the report was stored, whatever it found.</p>
+finish, or its report isn't SARIF), and 0 when the report was stored, whatever it found;
+<code>cant search</code> exits 1 when no can matches, and <code>cant info</code> exits 1 when the catalog's claims
+differ from the can.</p>
 <h2 id="environment-variables-cant-reads">Environment variables <code>cant</code> reads<a class="headerlink" href="#environment-variables-cant-reads" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2368,6 +2401,11 @@ everything else is removed, and <code>LD_*</code> never passes. A few other <cod
 <tr>
 <td><code>~/.cache/cantainer/build/</code></td>
 <td>sources and tools downloaded by <code>cant build</code></td>
+<td>not protected</td>
+</tr>
+<tr>
+<td><code>~/.cache/cantainer/catalogs/</code></td>
+<td>the copy of Can Hub's catalog <code>cant search</code> and <code>cant info</code> use, its signature, and when it was fetched</td>
 <td>not protected</td>
 </tr>
 <tr>

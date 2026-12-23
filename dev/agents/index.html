@@ -1197,6 +1197,8 @@
       
         
       
+        
+      
     
     
     
@@ -1373,6 +1375,33 @@
     
   
   Inspect JSON
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/discovery-json/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Discovery JSON
 
     
   </span>
@@ -2410,6 +2439,12 @@ run <code>cant approve</code>, edit the policies and approvals, or point <code>X
 with only the files, hosts and variables its label declares. GitHub's server reaches only
 <code>api.github.com</code> and a few related hosts, so the token it holds can't be sent anywhere else. See
 <a href="../mcp/">MCP servers in a can</a>; <a href="https://cantainer.github.io/cans/">Can Hub</a> lists each public can's permissions.</p>
+<p><strong>Finding a tool: <code>cant search --json</code>.</strong> An agent can look a can up itself:
+<code>cant search --json --network none memory</code> prints the matching catalog entries, and
+<code>cant info --verify --json NAME</code> adds what the can itself asks for and any difference from the
+catalog (<a href="../reference/discovery-json/">Discovery JSON</a>). Treat the entries as the publisher's
+claims, which they are: a catalog can't make a can run, and the can still needs your approval,
+or a policy of yours (<code>--approve-if-within</code>), before it does.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <p>agent-sh inherits Cantainer's limits (<a href="../security/">Security</a>): the kernel is trusted,
 file metadata (names, sizes) outside the grants can still be seen with <code>stat</code>, inherited file

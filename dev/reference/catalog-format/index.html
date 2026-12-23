@@ -1075,6 +1075,8 @@
       
         
       
+        
+      
     
     
     
@@ -1261,6 +1263,33 @@
     
   
   Inspect JSON
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../discovery-json/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Discovery JSON
 
     
   </span>
@@ -2005,6 +2034,8 @@
       
         
       
+        
+      
     
     
     
@@ -2070,7 +2101,13 @@ change what a name runs:</p>
 <li>you approve the label the can carries, not the one the catalog shows.</li>
 </ul>
 <p>What a catalog says about a can's rights, digests or signer is the publisher's claim until the
-can is pulled.</p>
+can is pulled. <a href="../../guides/using-cans/#finding-cans"><code>cant search</code> and <code>cant info</code></a> read
+Cantainer's catalog, show those claims as claims, and <code>cant info --verify</code> checks them against
+the can.</p>
+<p>The catalog is signed with a cosign keyless attestation, <code>index.json.sigstore.json</code> beside it
+(predicate type <code>https://cantainer.github.io/cantainer/spec/catalog/v1</code>), by the cans workflow
+that publishes it; <code>cant</code> uses a new copy only when it checks out. The names <code>search</code>, <code>info</code>,
+<code>list</code>, <code>source</code>, <code>help</code>, <code>update</code>, <code>run</code> and <code>x</code> are reserved for <code>canx</code>'s commands.</p>
 <p>Limits a reader enforces:
 - 5 MiB and 1,000 cans at most;
 - HTTPS only;

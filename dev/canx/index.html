@@ -1097,6 +1097,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#finding-a-can" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Finding a can
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#compared-with-npx-and-uvx" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1148,6 +1159,8 @@
       
         
           
+        
+      
         
       
         
@@ -1340,6 +1353,33 @@
     
   
   Inspect JSON
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/discovery-json/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Discovery JSON
 
     
   </span>
@@ -2047,6 +2087,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#finding-a-can" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Finding a can
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#compared-with-npx-and-uvx" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2170,6 +2221,14 @@ need no network.</p>
 <a href="https://cantainer.github.io/cans/">Can Hub</a> lists them with their permissions and versions; their
 recipes are in <a href="https://github.com/cantainer/cans">cantainer/cans</a>; a can of your own runs the
 same way from any registry, <code>canx ghcr.io/you/server-memory:2.2.3</code>.</p>
+<h2 id="finding-a-can">Finding a can<a class="headerlink" href="#finding-a-can" title="Permanent link">&para;</a></h2>
+<p><code>canx search WORDS</code> and <code>canx info NAME</code> look a can up in <a href="https://cantainer.github.io/cans/">Can Hub</a>'s
+catalog without leaving the terminal: <code>canx search github</code>, <code>canx info github-mcp-server</code>. They
+are <code>cant search</code> and <code>cant info</code> (<a href="../guides/using-cans/#finding-cans">Finding cans</a>). What the
+catalog says is a claim; <code>canx NAME</code> still runs only the can it names, checked as above.</p>
+<p><code>search</code>, <code>info</code>, <code>list</code>, <code>source</code>, <code>help</code>, <code>update</code>, <code>run</code> and <code>x</code> are reserved: no official
+can is named so, and <code>canx list</code> is refused rather than run as a can. <code>canx -- NAME</code> runs a can
+whatever its name.</p>
 <h2 id="compared-with-npx-and-uvx">Compared with <code>npx</code> and <code>uvx</code><a class="headerlink" href="#compared-with-npx-and-uvx" title="Permanent link">&para;</a></h2>
 <p><code>npx some-server</code> and <code>uvx some-server</code> download a package and run it with all your rights.
 <code>canx</code> replaces that pattern for programs published as cans:</p>
