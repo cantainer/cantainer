@@ -223,7 +223,7 @@ pub(crate) async fn check(
 /// Sigstore's trust root (Fulcio, Rekor, timestamp authority keys), through TUF, cached in
 /// `data/sigstore`, refreshed when its metadata expires. Key signatures need it too: their
 /// transparency log entry is checked against Rekor's keys.
-async fn trust_root(data: &Path) -> Result<TrustedRoot, Error> {
+pub(crate) async fn trust_root(data: &Path) -> Result<TrustedRoot, Error> {
     use sigstore_verify::trust_root::TufConfig;
     sigstore::install();
     let http = reqwest::Client::builder()

@@ -24,6 +24,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod catalog;
 pub mod fetch;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod signed;

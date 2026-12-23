@@ -233,7 +233,7 @@ const RETRIES: u32 = 4;
 
 /// A failed download attempt.
 #[derive(Debug)]
-enum Failed {
+pub(crate) enum Failed {
     /// Trying again may help (a connection error, 408, 429, 5xx or a non-standard status
     /// such as GitHub's 618). The text has no URL; [`retrying`] adds it.
     Transient(String),
@@ -243,13 +243,13 @@ enum Failed {
 
 /// Whether an HTTP status is worth retrying: a timeout, a rate limit, a server error, or a
 /// status above 599, which no standard defines (GitHub's download servers answer 618).
-fn transient_status(code: u16) -> bool {
+pub(crate) fn transient_status(code: u16) -> bool {
     code == 408 || code == 429 || code >= 500
 }
 
 /// Runs `attempt` until it succeeds, retrying transient failures [`RETRIES`] times with a
 /// doubling wait (1, 2, 4, 8 s). Each retry is reported first.
-fn retrying(
+pub(crate) fn retrying(
     url: &str,
     report: crate::Report<'_>,
     mut sleep: impl FnMut(std::time::Duration),
