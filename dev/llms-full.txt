@@ -199,6 +199,7 @@ binary under another name for running published cans ([canx](../canx.md)).
 | Any Linux, or a Mac with Apple silicon | [`curl -fsSL https://cantainer.github.io/packages/install.sh \| sh`](#install-script) (0.0.47 and later; `cant` and `canx` in `~/.local/bin`) |
 | Debian, Ubuntu | [APT repository](#debian-and-ubuntu-apt) → `sudo apt-get install cantainer` |
 | Fedora, RHEL, openSUSE | [RPM repository](#fedora-rhel-opensuse-rpm) → `sudo dnf install cantainer` |
+| openSUSE, Fedora, AlmaLinux 10, Debian 13, Ubuntu 24.04 and 26.04, built from source | [Open Build Service](#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service) → `zypper`, `dnf` or `apt` (0.0.52 and later) |
 | Homebrew (Linux, WSL, Apple silicon Macs) | `brew install cantainer/tap/cantainer` |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
@@ -208,9 +209,10 @@ binary under another name for running published cans ([canx](../canx.md)).
 | GitHub Actions | [`uses: cantainer/setup-cant@v0`](#github-actions) |
 | Anything else | [static binary](#static-binary) |
 
-Every channel installs the same static binary, built and signed by the
+Every channel but one installs the same static binary, built and signed by the
 [release workflow](https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md), with shell completions and man pages (except cargo, npm and
-PyPI). On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
+PyPI). The exception is the [Open Build Service](#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service),
+which builds each release from its source for each distribution. On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
 network allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
 
 ## Install script
@@ -294,6 +296,58 @@ sudo dnf install cantainer          # update: sudo dnf upgrade cantainer
 
 openSUSE: `sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantainer.repo`, then
 `sudo zypper install cantainer`. Packages and repository metadata are signed with the same key.
+
+## openSUSE, Fedora, AlmaLinux, Debian and Ubuntu (Open Build Service)
+
+From 0.0.52, the [openSUSE Build Service](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer)
+builds each release from its own source and vendored crates, offline, on x86-64 and arm64:
+RPMs for openSUSE Tumbleweed and Leap 16.0, Fedora 44 and 45 and AlmaLinux 10, and `.deb`s
+for Debian 13 and Ubuntu 24.04 and 26.04
+([all download options](https://software.opensuse.org/download.html?project=home%3Aarieradle%3Acantainer&package=cantainer)).
+They're built against each distribution's own libraries, where the other channels install one
+static binary; what `cant` enforces is the same.
+
+The repositories are under
+`https://download.opensuse.org/repositories/home:/arieradle:/cantainer/`, one per
+distribution:
+
+| Distribution | Repository |
+|---|---|
+| openSUSE Tumbleweed | `openSUSE_Tumbleweed` (x86-64), `openSUSE_Factory_ARM` (arm64) |
+| openSUSE Leap 16.0 | `16.0` |
+| Fedora 44, 45 | `Fedora_44`, `Fedora_45` |
+| AlmaLinux 10 (and other Enterprise Linux 10) | `AlmaLinux_10` |
+| Debian 13 | `Debian_13` |
+| Ubuntu 24.04, 26.04 | `xUbuntu_24.04`, `xUbuntu_26.04` |
+
+openSUSE (for Leap 16.0, `16.0` instead of `openSUSE_Tumbleweed`):
+
+```sh
+sudo zypper addrepo https://download.opensuse.org/repositories/home:/arieradle:/cantainer/openSUSE_Tumbleweed/home:arieradle:cantainer.repo
+sudo zypper refresh && sudo zypper install cantainer   # update: sudo zypper update cantainer
+```
+
+Fedora (for 45, `Fedora_45`) and AlmaLinux 10 (`AlmaLinux_10`):
+
+```sh
+sudo dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/arieradle:/cantainer/Fedora_44/home:arieradle:cantainer.repo
+sudo dnf install cantainer                              # update: sudo dnf upgrade cantainer
+```
+
+Debian 13 (for Ubuntu, `xUbuntu_24.04` or `xUbuntu_26.04` instead of `Debian_13`):
+
+```sh
+repo=https://download.opensuse.org/repositories/home:/arieradle:/cantainer/Debian_13
+curl -fsSL "$repo/Release.key" | gpg --dearmor | sudo tee /etc/apt/keyrings/cantainer-obs.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/cantainer-obs.gpg] $repo/ /" | sudo tee /etc/apt/sources.list.d/cantainer-obs.list
+sudo apt-get update && sudo apt-get install cantainer
+```
+
+OBS signs this project's packages and metadata with its own key, not Cantainer's release key:
+`zypper` and `dnf` ask you to trust it the first time, and APT reads it from `Release.key`.
+Use either these or the [APT](#debian-and-ubuntu-apt) and [RPM](#fedora-rhel-opensuse-rpm)
+repositories above, not both: both provide `cantainer`. The `.deb` loads the AppArmor profile
+network allow lists need on Ubuntu, as the other `.deb` does.
 
 ## Homebrew
 
@@ -881,6 +935,7 @@ Update `cant` the way you installed it:
 | the install script | run it again: `curl -fsSL https://cantainer.github.io/packages/install.sh \| sh` |
 | APT | `sudo apt-get update && sudo apt-get install --only-upgrade cantainer` |
 | DNF | `sudo dnf upgrade cantainer` |
+| zypper (openSUSE, from the Open Build Service) | `sudo zypper refresh && sudo zypper update cantainer` |
 | Homebrew | `brew upgrade cantainer` |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` again |
 | npm | `npx -y -p @cantainer/canx@latest cant install` |
@@ -902,7 +957,7 @@ it records changes, and the changelog says so.
 ## Uninstalling
 
 Remove the program the way you installed it (`sudo apt-get remove cantainer`,
-`sudo dnf remove cantainer`, `brew uninstall cantainer`, `cargo uninstall cantainer`), or delete
+`sudo dnf remove cantainer`, `sudo zypper remove cantainer`, `brew uninstall cantainer`, `cargo uninstall cantainer`), or delete
 `~/.local/bin/cant` and `~/.local/bin/canx` after the install script or `cant install` (or the
 `--dir` you gave it; `sudo rm /usr/local/bin/cant /usr/local/bin/canx` after `--system`).
 
@@ -3202,7 +3257,7 @@ cant <COMMAND>
 
 There is no cantainerd. No daemon. You cant.
 
-*Generated from `cant --help`, cant 0.0.50.*
+*Generated from `cant --help`, cant 0.0.51.*
 
 
 ---
@@ -6849,7 +6904,7 @@ cant approve [OPTIONS] <REFERENCE>
 | `--allow-downgrade` | Also approve a can older than the newest one approved (a downgrade) |
 | `-h, --help` | Print help |
 
-*Generated from `cant approve --help`, cant 0.0.50.*
+*Generated from `cant approve --help`, cant 0.0.51.*
 
 
 ---
@@ -6883,7 +6938,7 @@ cant build [OPTIONS] <CANFILE>
 | `--platform <OS/ARCH>` | The platform to build for: on Linux, this machine's architecture (the default) or darwin/arm64 (macOS on Apple silicon) for a Canfile with [build.darwin]; on a Mac, darwin/arm64 only (the default) |
 | `-h, --help` | Print help |
 
-*Generated from `cant build --help`, cant 0.0.50.*
+*Generated from `cant build --help`, cant 0.0.51.*
 
 
 ---
@@ -6917,7 +6972,7 @@ cant catalog build [OPTIONS] --name <NAME> --namespace <REGISTRY/PATH> <CANFILE>
 | `-o, --output <FILE>` | Write it here instead of to stdout |
 | `-h, --help` | Print help |
 
-*Generated from `cant catalog build --help`, cant 0.0.50.*
+*Generated from `cant catalog build --help`, cant 0.0.51.*
 
 
 ---
@@ -6951,7 +7006,7 @@ cant catalog check [OPTIONS] --identity <IDENTITY> <CATALOG>
 | `--pull` | Pull every can (checking its signature against your trust policy; nothing runs) and compare its label, digest and signer with what the catalog says |
 | `-h, --help` | Print help |
 
-*Generated from `cant catalog check --help`, cant 0.0.50.*
+*Generated from `cant catalog check --help`, cant 0.0.51.*
 
 
 ---
@@ -6982,7 +7037,7 @@ cant catalog <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant catalog --help`, cant 0.0.50.*
+*Generated from `cant catalog --help`, cant 0.0.51.*
 
 
 ---
@@ -7006,7 +7061,7 @@ cant check
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant check --help`, cant 0.0.50.*
+*Generated from `cant check --help`, cant 0.0.51.*
 
 
 ---
@@ -7036,7 +7091,7 @@ cant completions <SHELL>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant completions --help`, cant 0.0.50.*
+*Generated from `cant completions --help`, cant 0.0.51.*
 
 
 ---
@@ -7066,7 +7121,7 @@ cant diff <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant diff --help`, cant 0.0.50.*
+*Generated from `cant diff --help`, cant 0.0.51.*
 
 
 ---
@@ -7092,7 +7147,7 @@ cant gc [OPTIONS]
 | `--now` | Don't wait 14 days: also remove unpinned cans used recently (a program still running from one keeps its open files, but may fail to load more), and on macOS every compiled profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant gc --help`, cant 0.0.50.*
+*Generated from `cant gc --help`, cant 0.0.51.*
 
 
 ---
@@ -7126,7 +7181,7 @@ cant info [OPTIONS] <NAME>
 | `--refresh` | Fetch the catalog again, although the copy is less than an hour old |
 | `-h, --help` | Print help |
 
-*Generated from `cant info --help`, cant 0.0.50.*
+*Generated from `cant info --help`, cant 0.0.51.*
 
 
 ---
@@ -7157,7 +7212,7 @@ cant inspect [OPTIONS] <CANT>
 | `--json` | Print one JSON object instead (docs/reference/inspect-json.md): the label, the pin, the signature, the SBOM summary and the newest report of each scanner |
 | `-h, --help` | Print help |
 
-*Generated from `cant inspect --help`, cant 0.0.50.*
+*Generated from `cant inspect --help`, cant 0.0.51.*
 
 
 ---
@@ -7184,7 +7239,7 @@ cant install [OPTIONS]
 | `--force` | Replace an older or a newer cant, or another program called cant or canx |
 | `-h, --help` | Print help |
 
-*Generated from `cant install --help`, cant 0.0.50.*
+*Generated from `cant install --help`, cant 0.0.51.*
 
 
 ---
@@ -7214,7 +7269,7 @@ cant keep <SESSION>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant keep --help`, cant 0.0.50.*
+*Generated from `cant keep --help`, cant 0.0.51.*
 
 
 ---
@@ -7251,7 +7306,7 @@ cant lint [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant lint --help`, cant 0.0.50.*
+*Generated from `cant lint --help`, cant 0.0.51.*
 
 
 ---
@@ -7275,7 +7330,7 @@ cant list
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant list --help`, cant 0.0.50.*
+*Generated from `cant list --help`, cant 0.0.51.*
 
 
 ---
@@ -7305,7 +7360,7 @@ cant log [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant log --help`, cant 0.0.50.*
+*Generated from `cant log --help`, cant 0.0.51.*
 
 
 ---
@@ -7336,7 +7391,7 @@ cant merge --output <OUTPUT> <CANS> <CANS>...
 | `-o, --output <OUTPUT>` | Where to write the merged can |
 | `-h, --help` | Print help |
 
-*Generated from `cant merge --help`, cant 0.0.50.*
+*Generated from `cant merge --help`, cant 0.0.51.*
 
 
 ---
@@ -7367,7 +7422,7 @@ cant new [OPTIONS] <PROGRAM>
 | `--force` | Overwrite an existing manifest, or shadow a built-in one |
 | `-h, --help` | Print help |
 
-*Generated from `cant new --help`, cant 0.0.50.*
+*Generated from `cant new --help`, cant 0.0.51.*
 
 
 ---
@@ -7398,7 +7453,7 @@ cant pack [OPTIONS] <CANT>
 | `-o, --output <OUTPUT>` | Where to write the can (default: ./NAME.can) |
 | `-h, --help` | Print help |
 
-*Generated from `cant pack --help`, cant 0.0.50.*
+*Generated from `cant pack --help`, cant 0.0.51.*
 
 
 ---
@@ -7426,7 +7481,7 @@ cant proxy [OPTIONS] --allow <ALLOW>
 | `--no-upstream <NO_UPSTREAM>` | Hosts to reach directly, not through --upstream (NO_PROXY syntax: names, .suffixes, IPs, CIDRs, optional :port; `*` for all) |
 | `-h, --help` | Print help |
 
-*Generated from `cant proxy --help`, cant 0.0.50.*
+*Generated from `cant proxy --help`, cant 0.0.51.*
 
 
 ---
@@ -7458,7 +7513,7 @@ cant pull [OPTIONS] <REFERENCE>
 | `--sources` | Also download the sources its SBOM points to (each checked against its SHA-256), into ./NAME-VERSION-sources |
 | `-h, --help` | Print help |
 
-*Generated from `cant pull --help`, cant 0.0.50.*
+*Generated from `cant pull --help`, cant 0.0.51.*
 
 
 ---
@@ -7491,7 +7546,7 @@ cant push [OPTIONS] <CAN> <REFERENCE>
 | `-q, --quiet` | No progress output, only the result (and retries, errors) |
 | `-h, --help` | Print help |
 
-*Generated from `cant push --help`, cant 0.0.50.*
+*Generated from `cant push --help`, cant 0.0.51.*
 
 
 ---
@@ -7522,7 +7577,7 @@ cant revert [OPTIONS] <SESSION>
 | `--force` | Overwrite files that changed again after the session |
 | `-h, --help` | Print help |
 
-*Generated from `cant revert --help`, cant 0.0.50.*
+*Generated from `cant revert --help`, cant 0.0.51.*
 
 
 ---
@@ -7552,7 +7607,7 @@ cant revoke <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant revoke --help`, cant 0.0.50.*
+*Generated from `cant revoke --help`, cant 0.0.51.*
 
 
 ---
@@ -7582,7 +7637,7 @@ cant rm <REFERENCE>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant rm --help`, cant 0.0.50.*
+*Generated from `cant rm --help`, cant 0.0.51.*
 
 
 ---
@@ -7619,7 +7674,7 @@ cant run [OPTIONS] <CANT> [ARGS]...
 | `--refresh` | For a can from a registry named by tag: look the tag up again and pull what it names now (otherwise the digest pulled first is used). New rights are asked about again |
 | `-h, --help` | Print help |
 
-*Generated from `cant run --help`, cant 0.0.50.*
+*Generated from `cant run --help`, cant 0.0.51.*
 
 
 ---
@@ -7659,7 +7714,7 @@ cant scan [OPTIONS] <CAN> <SCANNER>
 
 cant scan [OPTIONS] <CAN> -- <CANT> [ARGS]... cant scan --list [--json] <CAN>
 
-*Generated from `cant scan --help`, cant 0.0.50.*
+*Generated from `cant scan --help`, cant 0.0.51.*
 
 
 ---
@@ -7711,7 +7766,7 @@ cant search [OPTIONS] [WORDS]...
 | `-h, --help` |  |
 | `Print help (see a summary with '-h')` |  |
 
-*Generated from `cant search --help`, cant 0.0.50.*
+*Generated from `cant search --help`, cant 0.0.51.*
 
 
 ---
@@ -7737,7 +7792,7 @@ cant setup apparmor [OPTIONS]
 | `--remove` | Unload and delete the profile |
 | `-h, --help` | Print help |
 
-*Generated from `cant setup apparmor --help`, cant 0.0.50.*
+*Generated from `cant setup apparmor --help`, cant 0.0.51.*
 
 
 ---
@@ -7767,7 +7822,7 @@ cant setup <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant setup --help`, cant 0.0.50.*
+*Generated from `cant setup --help`, cant 0.0.51.*
 
 
 ---
@@ -7797,7 +7852,7 @@ cant show <CANT>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant show --help`, cant 0.0.50.*
+*Generated from `cant show --help`, cant 0.0.51.*
 
 
 ---
@@ -7831,7 +7886,7 @@ cant source add [OPTIONS] --identity <IDENTITY> <NAME> <URL>
 | `--namespace <REGISTRY/PATH>` | The namespace its cans must be in (ghcr.io/acme); by default the catalog's own, recorded now and never changed by the catalog later |
 | `-h, --help` | Print help |
 
-*Generated from `cant source add --help`, cant 0.0.50.*
+*Generated from `cant source add --help`, cant 0.0.51.*
 
 
 ---
@@ -7856,7 +7911,7 @@ cant source list [OPTIONS]
 | `--json` | Print JSON instead |
 | `-h, --help` | Print help |
 
-*Generated from `cant source list --help`, cant 0.0.50.*
+*Generated from `cant source list --help`, cant 0.0.51.*
 
 
 ---
@@ -7886,7 +7941,7 @@ cant source remove <NAME>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant source remove --help`, cant 0.0.50.*
+*Generated from `cant source remove --help`, cant 0.0.51.*
 
 
 ---
@@ -7918,7 +7973,7 @@ cant source <COMMAND>
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant source --help`, cant 0.0.50.*
+*Generated from `cant source --help`, cant 0.0.51.*
 
 
 ---
@@ -7948,7 +8003,7 @@ cant verify [DIR]
 |---|---|
 | `-h, --help` | Print help |
 
-*Generated from `cant verify --help`, cant 0.0.50.*
+*Generated from `cant verify --help`, cant 0.0.51.*
 
 
 ---
@@ -7986,7 +8041,7 @@ cant x [OPTIONS] <REF> [ARGS]...
 | `--allow-ports-only` | Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing |
 | `-h, --help` | Print help |
 
-*Generated from `cant x --help`, cant 0.0.50.*
+*Generated from `cant x --help`, cant 0.0.51.*
 
 
 ---
@@ -8027,4 +8082,4 @@ canx [OPTIONS] <REF> [ARGS]...
 
 canx REF is cant x REF. Everything canx says goes to stderr; stdin and stdout belong to the program.
 
-*Generated from `canx --help`, cant 0.0.50.*
+*Generated from `canx --help`, cant 0.0.51.*

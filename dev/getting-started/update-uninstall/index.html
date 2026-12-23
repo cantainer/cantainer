@@ -2227,6 +2227,10 @@
 <td><code>sudo dnf upgrade cantainer</code></td>
 </tr>
 <tr>
+<td>zypper (openSUSE, from the Open Build Service)</td>
+<td><code>sudo zypper refresh &amp;&amp; sudo zypper update cantainer</code></td>
+</tr>
+<tr>
 <td>Homebrew</td>
 <td><code>brew upgrade cantainer</code></td>
 </tr>
@@ -2263,7 +2267,7 @@ working across updates; a newer <code>cant</code> may ask you to pull a can agai
 it records changes, and the changelog says so.</p>
 <h2 id="uninstalling">Uninstalling<a class="headerlink" href="#uninstalling" title="Permanent link">&para;</a></h2>
 <p>Remove the program the way you installed it (<code>sudo apt-get remove cantainer</code>,
-<code>sudo dnf remove cantainer</code>, <code>brew uninstall cantainer</code>, <code>cargo uninstall cantainer</code>), or delete
+<code>sudo dnf remove cantainer</code>, <code>sudo zypper remove cantainer</code>, <code>brew uninstall cantainer</code>, <code>cargo uninstall cantainer</code>), or delete
 <code>~/.local/bin/cant</code> and <code>~/.local/bin/canx</code> after the install script or <code>cant install</code> (or the
 <code>--dir</code> you gave it; <code>sudo rm /usr/local/bin/cant /usr/local/bin/canx</code> after <code>--system</code>).</p>
 <p><code>cant</code> keeps its data in your home directory, and removing the program leaves it there:</p>

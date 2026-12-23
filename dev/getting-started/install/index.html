@@ -506,6 +506,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        openSUSE, Fedora, AlmaLinux, Debian and Ubuntu (Open Build Service)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#homebrew" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2206,6 +2217,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        openSUSE, Fedora, AlmaLinux, Debian and Ubuntu (Open Build Service)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#homebrew" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2428,6 +2450,10 @@ binary under another name for running published cans (<a href="../../canx/">canx
 <td><a href="#fedora-rhel-opensuse-rpm">RPM repository</a> → <code>sudo dnf install cantainer</code></td>
 </tr>
 <tr>
+<td>openSUSE, Fedora, AlmaLinux 10, Debian 13, Ubuntu 24.04 and 26.04, built from source</td>
+<td><a href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service">Open Build Service</a> → <code>zypper</code>, <code>dnf</code> or <code>apt</code> (0.0.52 and later)</td>
+</tr>
+<tr>
 <td>Homebrew (Linux, WSL, Apple silicon Macs)</td>
 <td><code>brew install cantainer/tap/cantainer</code></td>
 </tr>
@@ -2461,9 +2487,10 @@ binary under another name for running published cans (<a href="../../canx/">canx
 </tr>
 </tbody>
 </table>
-<p>Every channel installs the same static binary, built and signed by the
+<p>Every channel but one installs the same static binary, built and signed by the
 <a href="https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md">release workflow</a>, with shell completions and man pages (except cargo, npm and
-PyPI). On Ubuntu 24.04 and later, prefer the <code>.deb</code>: it also loads the AppArmor profile that
+PyPI). The exception is the <a href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service">Open Build Service</a>,
+which builds each release from its source for each distribution. On Ubuntu 24.04 and later, prefer the <code>.deb</code>: it also loads the AppArmor profile that
 network allow lists need (<a href="#network-allow-lists-apparmor-and-docker">below</a>).</p>
 <h2 id="install-script">Install script<a class="headerlink" href="#install-script" title="Permanent link">&para;</a></h2>
 <p>One command, on any Linux (x86_64, aarch64) or a Mac with Apple silicon, with nothing but a
@@ -2546,12 +2573,76 @@ SHA256SUMS</code> in the directory you downloaded them to (<code>shasum -a 256 -
 </code></pre></div>
 <p>openSUSE: <code>sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantainer.repo</code>, then
 <code>sudo zypper install cantainer</code>. Packages and repository metadata are signed with the same key.</p>
+<h2 id="opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service">openSUSE, Fedora, AlmaLinux, Debian and Ubuntu (Open Build Service)<a class="headerlink" href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service" title="Permanent link">&para;</a></h2>
+<p>From 0.0.52, the <a href="https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer">openSUSE Build Service</a>
+builds each release from its own source and vendored crates, offline, on x86-64 and arm64:
+RPMs for openSUSE Tumbleweed and Leap 16.0, Fedora 44 and 45 and AlmaLinux 10, and <code>.deb</code>s
+for Debian 13 and Ubuntu 24.04 and 26.04
+(<a href="https://software.opensuse.org/download.html?project=home%3Aarieradle%3Acantainer&amp;package=cantainer">all download options</a>).
+They're built against each distribution's own libraries, where the other channels install one
+static binary; what <code>cant</code> enforces is the same.</p>
+<p>The repositories are under
+<code>https://download.opensuse.org/repositories/home:/arieradle:/cantainer/</code>, one per
+distribution:</p>
+<table>
+<thead>
+<tr>
+<th>Distribution</th>
+<th>Repository</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>openSUSE Tumbleweed</td>
+<td><code>openSUSE_Tumbleweed</code> (x86-64), <code>openSUSE_Factory_ARM</code> (arm64)</td>
+</tr>
+<tr>
+<td>openSUSE Leap 16.0</td>
+<td><code>16.0</code></td>
+</tr>
+<tr>
+<td>Fedora 44, 45</td>
+<td><code>Fedora_44</code>, <code>Fedora_45</code></td>
+</tr>
+<tr>
+<td>AlmaLinux 10 (and other Enterprise Linux 10)</td>
+<td><code>AlmaLinux_10</code></td>
+</tr>
+<tr>
+<td>Debian 13</td>
+<td><code>Debian_13</code></td>
+</tr>
+<tr>
+<td>Ubuntu 24.04, 26.04</td>
+<td><code>xUbuntu_24.04</code>, <code>xUbuntu_26.04</code></td>
+</tr>
+</tbody>
+</table>
+<p>openSUSE (for Leap 16.0, <code>16.0</code> instead of <code>openSUSE_Tumbleweed</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>sudo<span class="w"> </span>zypper<span class="w"> </span>addrepo<span class="w"> </span>https://download.opensuse.org/repositories/home:/arieradle:/cantainer/openSUSE_Tumbleweed/home:arieradle:cantainer.repo
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>sudo<span class="w"> </span>zypper<span class="w"> </span>refresh<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>zypper<span class="w"> </span>install<span class="w"> </span>cantainer<span class="w">   </span><span class="c1"># update: sudo zypper update cantainer</span>
+</code></pre></div>
+<p>Fedora (for 45, <code>Fedora_45</code>) and AlmaLinux 10 (<code>AlmaLinux_10</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>sudo<span class="w"> </span>dnf<span class="w"> </span>config-manager<span class="w"> </span>addrepo<span class="w"> </span>--from-repofile<span class="o">=</span>https://download.opensuse.org/repositories/home:/arieradle:/cantainer/Fedora_44/home:arieradle:cantainer.repo
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>sudo<span class="w"> </span>dnf<span class="w"> </span>install<span class="w"> </span>cantainer<span class="w">                              </span><span class="c1"># update: sudo dnf upgrade cantainer</span>
+</code></pre></div>
+<p>Debian 13 (for Ubuntu, <code>xUbuntu_24.04</code> or <code>xUbuntu_26.04</code> instead of <code>Debian_13</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nv">repo</span><span class="o">=</span>https://download.opensuse.org/repositories/home:/arieradle:/cantainer/Debian_13
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span><span class="s2">"</span><span class="nv">$repo</span><span class="s2">/Release.key"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--dearmor<span class="w"> </span><span class="p">|</span><span class="w"> </span>sudo<span class="w"> </span>tee<span class="w"> </span>/etc/apt/keyrings/cantainer-obs.gpg<span class="w"> </span>&gt;<span class="w"> </span>/dev/null
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nb">echo</span><span class="w"> </span><span class="s2">"deb [signed-by=/etc/apt/keyrings/cantainer-obs.gpg] </span><span class="nv">$repo</span><span class="s2">/ /"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sudo<span class="w"> </span>tee<span class="w"> </span>/etc/apt/sources.list.d/cantainer-obs.list
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>sudo<span class="w"> </span>apt-get<span class="w"> </span>update<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>apt-get<span class="w"> </span>install<span class="w"> </span>cantainer
+</code></pre></div>
+<p>OBS signs this project's packages and metadata with its own key, not Cantainer's release key:
+<code>zypper</code> and <code>dnf</code> ask you to trust it the first time, and APT reads it from <code>Release.key</code>.
+Use either these or the <a href="#debian-and-ubuntu-apt">APT</a> and <a href="#fedora-rhel-opensuse-rpm">RPM</a>
+repositories above, not both: both provide <code>cantainer</code>. The <code>.deb</code> loads the AppArmor profile
+network allow lists need on Ubuntu, as the other <code>.deb</code> does.</p>
 <h2 id="homebrew">Homebrew<a class="headerlink" href="#homebrew" title="Permanent link">&para;</a></h2>
 <p>On Linux (including WSL), and on macOS 14 or later on Apple silicon (<code>cant</code> 0.0.46 and later),
 with <a href="https://brew.sh">Homebrew</a>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>brew<span class="w"> </span>install<span class="w"> </span>cantainer/tap/cantainer<span class="w">    </span><span class="c1"># install (adds the cantainer/tap tap)</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>brew<span class="w"> </span>upgrade<span class="w"> </span>cantainer<span class="w">                  </span><span class="c1"># update</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>brew<span class="w"> </span>uninstall<span class="w"> </span>cantainer<span class="w">                </span><span class="c1"># remove</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>brew<span class="w"> </span>install<span class="w"> </span>cantainer/tap/cantainer<span class="w">    </span><span class="c1"># install (adds the cantainer/tap tap)</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>brew<span class="w"> </span>upgrade<span class="w"> </span>cantainer<span class="w">                  </span><span class="c1"># update</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>brew<span class="w"> </span>uninstall<span class="w"> </span>cantainer<span class="w">                </span><span class="c1"># remove</span>
 </code></pre></div>
 <p>Homebrew 7 trusts a formula you name in full on <code>brew install</code>; to have a plain <code>brew upgrade</code>
 update it too, trust it once: <code>brew trust --formula cantainer/tap/cantainer</code>.</p>
@@ -2563,8 +2654,8 @@ with <a href="#npm">npm</a>, <a href="#pypi">PyPI</a> or the <a href="#static-bi
 <p>For MCP clients and anyone who has Node.js (18 or newer) on Linux, or on macOS 14 or later on
 Apple silicon (experimental, <code>cant</code> 0.0.45 and later). npm fetches the binary; <code>cant install</code>
 then copies it onto your <code>PATH</code>, so later runs don't go through Node:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">     </span><span class="c1"># cant and canx in ~/.local/bin</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">     </span><span class="c1"># cant and canx in ~/.local/bin</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
 </code></pre></div>
 <p>An MCP client's configuration then names the command: <code>{"command": "canx", "args":
 ["server-memory"]}</code>. To update, run the first line again with <code>@cantainer/canx@latest</code>; <code>cant
@@ -2596,8 +2687,8 @@ binary. (macOS doesn't run such cants yet.)</p>
 <p>For MCP clients and anyone who has Python (3.8 or newer) on Linux, or on macOS 14 or later on
 Apple silicon (experimental, <code>cant</code> 0.0.45 and later, an arm64 Python). The <code>canx</code> wheel holds
 the binary as the <code>canx</code> command itself; <code>cant install</code> copies it onto your <code>PATH</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">               </span><span class="c1"># cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">               </span><span class="c1"># cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
 </code></pre></div>
 <p>An MCP client's configuration then names the command: <code>{"command": "canx", "args":
 ["server-memory"]}</code>. <strong>Try it without installing:</strong> <code>uvx canx server-memory</code> (or <code>pipx run canx
@@ -2629,27 +2720,27 @@ doesn't yet: <a href="../requirements/">Requirements</a>.</p>
 <h2 id="container-image">Container image<a class="headerlink" href="#container-image" title="Permanent link">&para;</a></h2>
 <p><code>ghcr.io/cantainer/cant:VERSION</code> (and <code>:latest</code>) holds only the static binary, for amd64 and
 arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless image:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">debian:trixie</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx<span class="w">    </span>#<span class="w"> </span>optional:<span class="w"> </span>COPY<span class="w"> </span>--from<span class="w"> </span>of<span class="w"> </span>/usr/bin/canx<span class="w"> </span>would<span class="w"> </span>copy<span class="w"> </span>the<span class="w"> </span>binary<span class="w"> </span>again
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">debian:trixie</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx<span class="w">    </span>#<span class="w"> </span>optional:<span class="w"> </span>COPY<span class="w"> </span>--from<span class="w"> </span>of<span class="w"> </span>/usr/bin/canx<span class="w"> </span>would<span class="w"> </span>copy<span class="w"> </span>the<span class="w"> </span>binary<span class="w"> </span>again
 </code></pre></div>
 <p>The image also has <code>/usr/share/cantainer/cant-seccomp.json</code>; run the container with it to
 enforce network allow lists (<a href="#network-allow-lists-apparmor-and-docker">below</a>). Each image is
 signed by the release workflow with Sigstore (keyless). To check one with
 <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a> 3 or later (cosign 2
 doesn't read the newer signature format and says "no signatures found"):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com
 </code></pre></div>
 <h2 id="github-actions">GitHub Actions<a class="headerlink" href="#github-actions" title="Permanent link">&para;</a></h2>
 <p>The <a href="https://github.com/marketplace/actions/setup-cantainer">Setup Cantainer</a> action
 (<a href="https://github.com/cantainer/setup-cant">cantainer/setup-cant</a>) puts <code>cant</code> and <code>canx</code> on the
 job's <code>PATH</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nt">steps</span><span class="p">:</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.37 stays on one</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nt">steps</span><span class="p">:</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.37 stays on one</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
 </code></pre></div>
 <p>It checks <code>SHA256SUMS</code> against the package key and the download against it, installs the
 <code>.deb</code> where it can and otherwise the static binary (with root through <code>cant install --system</code>),
@@ -2663,8 +2754,8 @@ and host allow lists are always enforced.</p>
 on: run <code>cant approve REF</code> first (it prints what it approved), or use
 <code>canx --approve-if-within NAME</code> (<a href="../../guides/using-cans/#approval">approval</a>).</p>
 <h2 id="check-it-works">Check it works<a class="headerlink" href="#check-it-works" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>cant<span class="w"> </span>check<span class="w">      </span><span class="c1"># can this kernel sandbox cants? are network allow lists enforced?</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>cant<span class="w"> </span>list<span class="w">       </span><span class="c1"># the cants you can run by name</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>cant<span class="w"> </span>check<span class="w">      </span><span class="c1"># can this kernel sandbox cants? are network allow lists enforced?</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>cant<span class="w"> </span>list<span class="w">       </span><span class="c1"># the cants you can run by name</span>
 </code></pre></div>
 <h2 id="network-allow-lists-apparmor-and-docker">Network allow lists: AppArmor and Docker<a class="headerlink" href="#network-allow-lists-apparmor-and-docker" title="Permanent link">&para;</a></h2>
 <p>A can whose label lists hosts (<code>network = { allow = ["api.github.com"] }</code>) runs in its own
