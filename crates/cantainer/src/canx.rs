@@ -15,31 +15,37 @@ pub fn invoked_as_canx(argv0: &std::ffi::OsStr) -> bool {
 }
 
 /// The full registry reference for `r`: a registry reference as it is, a short name (`NAME`,
-/// `NAME:TAG`, `NAME@sha256:...`) in [`DEFAULT_NAMESPACE`], `:latest` when it names neither a
-/// tag nor a digest. Anything else (a path, a cant's name with a `/`) is refused: `canx` runs
-/// published cans; `cant run` runs local ones.
-pub fn resolve(r: &str) -> Result<String, String> {
+/// `NAME:TAG`, `NAME@sha256:...`) in [`DEFAULT_NAMESPACE`], or `SOURCE/NAME[:TAG|@DIGEST]` in
+/// the namespace the user recorded for that source (`cant source add`); `:latest` when it
+/// names neither a tag nor a digest. Anything else (a path, a cant's name with a `/`) is
+/// refused: `canx` runs published cans; `cant run` runs local ones.
+pub fn resolve(r: &str, sources: &[crate::sources::Source]) -> Result<String, String> {
     if cant_registry::is_reference(r) {
         return Ok(r.to_string());
     }
     let refuse = || {
         format!(
-            "`{r}` isn't a published can (canx takes HOST/NAME:TAG or a short name such as \
-             server-memory; for a local can or a cant, use cant run)"
+            "`{r}` isn't a published can (canx takes HOST/NAME:TAG, a short name such as \
+             server-memory, or SOURCE/NAME for a source in cant source list; for a local can or \
+             a cant, use cant run)"
         )
     };
-    if r.contains('/') {
-        return Err(refuse());
-    }
+    let (namespace, r) = match r.split_once('/') {
+        Some((source, rest)) => match sources.iter().find(|s| s.name == source) {
+            Some(s) if !rest.contains('/') => (s.namespace.as_str(), rest),
+            _ => return Err(refuse()),
+        },
+        None => (DEFAULT_NAMESPACE, r),
+    };
     let split = r.find([':', '@']).unwrap_or(r.len());
     let (name, rest) = r.split_at(split);
     if !short_name(name) {
         return Err(refuse());
     }
     let full = if rest.is_empty() {
-        format!("{DEFAULT_NAMESPACE}/{name}:latest")
+        format!("{namespace}/{name}:latest")
     } else {
-        format!("{DEFAULT_NAMESPACE}/{name}{rest}")
+        format!("{namespace}/{name}{rest}")
     };
     cant_registry::parse(&full)
         .map(|_| full)
@@ -69,20 +75,20 @@ mod tests {
     #[test]
     fn short_names_live_in_one_namespace() {
         assert_eq!(
-            resolve("server-memory").as_deref(),
+            resolve("server-memory", &[]).as_deref(),
             Ok("ghcr.io/cantainer/server-memory:latest")
         );
         assert_eq!(
-            resolve("server-memory:2.2.1").as_deref(),
+            resolve("server-memory:2.2.1", &[]).as_deref(),
             Ok("ghcr.io/cantainer/server-memory:2.2.1")
         );
         let digest = format!("sha256:{}", "a".repeat(64));
         assert_eq!(
-            resolve(&format!("mcp-server-time@{digest}")),
+            resolve(&format!("mcp-server-time@{digest}"), &[]),
             Ok(format!("ghcr.io/cantainer/mcp-server-time@{digest}"))
         );
         assert_eq!(
-            resolve("context7").as_deref(),
+            resolve("context7", &[]).as_deref(),
             Ok("ghcr.io/cantainer/context7:latest")
         );
     }
@@ -94,7 +100,7 @@ mod tests {
             "localhost:5000/x/y:2",
             "registry.example.com/a@sha256:0123",
         ] {
-            assert_eq!(resolve(r).as_deref(), Ok(r));
+            assert_eq!(resolve(r, &[]).as_deref(), Ok(r));
         }
     }
 
@@ -115,12 +121,38 @@ mod tests {
             "über",
             &"a".repeat(129),
         ] {
-            let e = resolve(r).expect_err(r);
+            let e = resolve(r, &[]).expect_err(r);
             assert!(e.contains("isn't a published can"), "{r}: {e}");
         }
         // A short name with a tag the registry rules refuse.
-        assert!(resolve("x:bad tag").is_err());
-        assert!(resolve("x@nope").is_err());
+        assert!(resolve("x:bad tag", &[]).is_err());
+        assert!(resolve("x@nope", &[]).is_err());
+    }
+
+    #[test]
+    fn a_source_name_resolves_only_through_the_users_sources() {
+        let acme = crate::sources::Source {
+            name: "acme".into(),
+            url: "https://acme.example/index.json".into(),
+            namespace: "ghcr.io/acme/cans".into(),
+            identity: "id".into(),
+            issuer: "iss".into(),
+        };
+        let s = [acme];
+        assert_eq!(
+            resolve("acme/jq", &s).as_deref(),
+            Ok("ghcr.io/acme/cans/jq:latest")
+        );
+        assert_eq!(
+            resolve("acme/jq:1.8", &s).as_deref(),
+            Ok("ghcr.io/acme/cans/jq:1.8")
+        );
+        for bad in ["acme/a/b", "acme/Jq", "acme/", "other/jq"] {
+            let e = resolve(bad, &s).expect_err(bad);
+            assert!(e.contains("cant source list"), "{bad}: {e}");
+        }
+        // Without that source, it's not a can.
+        assert!(resolve("acme/jq", &[]).is_err());
     }
 
     #[test]

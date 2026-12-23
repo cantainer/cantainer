@@ -1,7 +1,10 @@
 //! `cant search` and `cant info` (also `canx search`, `canx info`): finding cans in Can Hub's
-//! catalog (design/CAN-HUB-CLI.md, spec/catalog-format.md).
+//! catalog and the user's other sources (design/CAN-HUB-CLI.md, design/CAN-HUB-SOURCES.md,
+//! spec/catalog-format.md).
 //!
-//! Everything the catalog says is a claim. Search ranks the way Can Hub's own search does
+//! Everything a catalog says is a claim. Cantainer's cans are named by their short names,
+//! another source's as `SOURCE/NAME`; one whose name is close to an official can's is flagged
+//! as a lookalike. Search ranks the way Can Hub's own search does
 //! (cans `hub/src/assets/hub.js`), so the site and the terminal list the same cans in the
 //! same order. `info` compares the claims with the can itself when it is in the store, or
 //! after `--verify` pulls it.
@@ -9,7 +12,7 @@
 use std::time::SystemTime;
 
 use cant_policy::{Net, Rights};
-use cant_registry::catalog::{Catalog, Entry, Loaded};
+use cant_registry::catalog::{Entry, Loaded};
 use serde_json::{Value, json};
 
 pub(crate) use crate::Network;
@@ -22,6 +25,83 @@ pub struct Filter {
     pub category: Option<String>,
     pub network: Option<Network>,
     pub platform: Option<String>,
+    /// Only this source's cans.
+    pub source: Option<String>,
+}
+
+/// A can as one catalog lists it.
+#[derive(Debug, Clone, Copy)]
+pub struct Hit<'a> {
+    pub loaded: &'a Loaded,
+    pub entry: &'a Entry,
+    /// The official can whose name this one's is, or is one edit from, when it is another
+    /// source's.
+    pub lookalike: Option<&'a str>,
+}
+
+impl Hit<'_> {
+    /// Whether it is in Cantainer's own catalog.
+    pub fn official(&self) -> bool {
+        self.loaded.source == crate::sources::OFFICIAL
+    }
+
+    /// How the command line names it: `foo` for Cantainer's, `SOURCE/foo` for another's.
+    pub fn shown(&self) -> String {
+        if self.official() {
+            self.entry.name.clone()
+        } else {
+            format!("{}/{}", self.loaded.source, self.entry.name)
+        }
+    }
+
+    /// Its full reference at its newest version.
+    pub fn reference(&self) -> String {
+        self.entry
+            .reference(&self.loaded.catalog, &self.entry.latest)
+    }
+}
+
+/// Every can of every catalog in `all`, another source's checked against the official names.
+pub fn hits(all: &[Loaded]) -> Vec<Hit<'_>> {
+    let official: Vec<&str> = all
+        .iter()
+        .filter(|l| l.source == crate::sources::OFFICIAL)
+        .flat_map(|l| l.catalog.cans.iter().map(|e| e.name.as_str()))
+        .collect();
+    all.iter()
+        .flat_map(|loaded| {
+            let mine = loaded.source == crate::sources::OFFICIAL;
+            let official = &official;
+            loaded.catalog.cans.iter().map(move |entry| Hit {
+                loaded,
+                entry,
+                lookalike: (!mine)
+                    .then(|| {
+                        cant_registry::catalog::lookalike(&entry.name, official.iter().copied())
+                    })
+                    .flatten(),
+            })
+        })
+        .collect()
+}
+
+/// The can `name` names: `NAME` (Cantainer's), `SOURCE/NAME`, or a full reference in a
+/// catalog's namespace (any tag or digest).
+pub fn find<'a>(all: &'a [Loaded], name: &str) -> Option<Hit<'a>> {
+    let repo = cant_registry::is_reference(name).then(|| repository(name));
+    hits(all).into_iter().find(|h| match repo {
+        Some(r) => format!("{}/{}", h.loaded.catalog.publisher.namespace, h.entry.name) == r,
+        None => h.shown() == name,
+    })
+}
+
+/// A reference without its tag or digest.
+fn repository(r: &str) -> &str {
+    let r = r.split_once('@').map_or(r, |(x, _)| x);
+    match r.rfind(':') {
+        Some(i) if !r[i..].contains('/') => &r[..i],
+        _ => r,
+    }
 }
 
 /// The network a can claims: `none`, `hosts`, `any`, or `unknown` when its rights can't be read.
@@ -80,12 +160,13 @@ pub fn score(e: &Entry, words: &[String]) -> u32 {
     total
 }
 
-/// The cans that pass `f`, best match first, then by name.
-pub fn select<'a>(catalog: &'a Catalog, f: &Filter) -> Vec<&'a Entry> {
-    let mut shown: Vec<(u32, &Entry)> = catalog
-        .cans
-        .iter()
-        .filter_map(|e| {
+/// The cans that pass `f`, best match first, then Cantainer's before another source's, then
+/// by name.
+pub fn select<'a>(all: &'a [Loaded], f: &Filter) -> Vec<Hit<'a>> {
+    let mut shown: Vec<(u32, Hit)> = hits(all)
+        .into_iter()
+        .filter_map(|h| {
+            let e = h.entry;
             let s = if f.words.is_empty() {
                 1
             } else {
@@ -105,12 +186,17 @@ pub fn select<'a>(catalog: &'a Catalog, f: &Filter) -> Vec<&'a Entry> {
                 })
                 && f.platform
                     .as_ref()
-                    .is_none_or(|p| e.newest().platforms.iter().any(|x| &x.platform == p));
-            ok.then_some((s, e))
+                    .is_none_or(|p| e.newest().platforms.iter().any(|x| &x.platform == p))
+                && f.source.as_ref().is_none_or(|s| *s == h.loaded.source);
+            ok.then_some((s, h))
         })
         .collect();
-    shown.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-    shown.into_iter().map(|(_, e)| e).collect()
+    shown.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.official().cmp(&a.1.official()))
+            .then_with(|| a.1.shown().cmp(&b.1.shown()))
+    });
+    shown.into_iter().map(|(_, h)| h).collect()
 }
 
 /// Catalog text for a terminal: anything that could move the cursor or change colours is
@@ -131,17 +217,29 @@ fn platforms(e: &Entry) -> String {
         .join(", ")
 }
 
-/// The search results as a table, cut to `width` columns (the description is shortened).
-pub fn table(entries: &[&Entry], width: usize) -> String {
-    let name_w = entries
+/// The search results as a table, cut to `width` columns (the description is shortened). A
+/// lookalike's name ends in ` !`.
+pub fn table(hits: &[Hit], width: usize) -> String {
+    let names: Vec<String> = hits
         .iter()
-        .map(|e| e.name.chars().count())
+        .map(|h| {
+            let n = safe(&h.shown());
+            if h.lookalike.is_some() {
+                format!("{n} !")
+            } else {
+                n
+            }
+        })
+        .collect();
+    let name_w = names
+        .iter()
+        .map(|n| n.chars().count())
         .max()
         .unwrap_or(4)
         .max(4);
-    let plat: Vec<String> = entries
+    let plat: Vec<String> = hits
         .iter()
-        .map(|e| short_platforms(&platforms(e)))
+        .map(|h| short_platforms(&platforms(h.entry)))
         .collect();
     let plat_w = plat
         .iter()
@@ -155,13 +253,12 @@ pub fn table(entries: &[&Entry], width: usize) -> String {
     );
     let used = name_w + 2 + 7 + 2 + plat_w + 2;
     let room = width.saturating_sub(used).max(20);
-    for (e, p) in entries.iter().zip(&plat) {
+    for ((h, n), p) in hits.iter().zip(&names).zip(&plat) {
         out.push_str(&format!(
-            "{:<name_w$}  {:<7}  {:<plat_w$}  {}\n",
-            safe(&e.name),
-            network_of(e),
+            "{n:<name_w$}  {:<7}  {:<plat_w$}  {}\n",
+            network_of(h.entry),
             p,
-            cut(&safe(&e.description), room)
+            cut(&safe(&h.entry.description), room)
         ));
     }
     out
@@ -243,19 +340,24 @@ pub fn compare(claimed: Option<&Rights>, actual: &Rights) -> Vec<String> {
 
 /// What `info` prints about `e`. `facts` are the differences from the can itself, when it was
 /// compared (`Some(empty)`: it matches), and where the can came from.
-pub fn info(
-    loaded: &Loaded,
-    e: &Entry,
-    facts: Option<(&str, &[String])>,
-    now: SystemTime,
-) -> String {
+pub fn info(hit: &Hit, facts: Option<(&str, &[String])>, now: SystemTime) -> String {
+    let (loaded, e) = (hit.loaded, hit.entry);
     let c = &loaded.catalog;
+    let shown = safe(&hit.shown());
     let mut out = String::new();
     let mut line = |s: String| {
         out.push_str(&s);
         out.push('\n');
     };
-    line(format!("{}: {}", safe(&e.name), safe(&e.description)));
+    line(format!("{shown}: {}", safe(&e.description)));
+    if let Some(o) = hit.lookalike {
+        line(format!(
+            "! looks like Cantainer's {}, but it is {}, from source {}: another publisher's can",
+            safe(o),
+            safe(&hit.reference()),
+            safe(&loaded.source)
+        ));
+    }
     if let Some(u) = &e.upstream {
         let version = u
             .version
@@ -271,8 +373,22 @@ pub fn info(
     if let Some(h) = &e.homepage {
         line(format!("  homepage:    {}", safe(h)));
     }
-    if let Some(url) = &c.publisher.url {
-        line(format!("  page:        {}{}/", safe(url), safe(&e.name)));
+    if hit.official() {
+        if let Some(url) = &c.publisher.url {
+            line(format!("  page:        {}{}/", safe(url), safe(&e.name)));
+        }
+    } else {
+        let url = c
+            .publisher
+            .url
+            .as_deref()
+            .map(|u| format!(" ({})", safe(u)))
+            .unwrap_or_default();
+        line(format!(
+            "  publisher:   {}{url}, source {}",
+            safe(&c.publisher.name),
+            safe(&loaded.source)
+        ));
     }
     if let Some(cat) = &e.category {
         line(format!("  category:    {}", safe(cat)));
@@ -300,10 +416,7 @@ pub fn info(
             .unwrap_or_default();
         line(format!("  platform:    {}{size}", safe(&p.platform)));
     }
-    line(format!(
-        "  reference:   {}",
-        safe(&e.reference(c, &e.latest))
-    ));
+    line(format!("  reference:   {}", safe(&hit.reference())));
     line(String::new());
     line("What the catalog claims it may do (a claim until the can is checked):".into());
     match &e.rights {
@@ -325,8 +438,7 @@ pub fn info(
     line(String::new());
     match facts {
         None => line(format!(
-            "Not checked: pull it to compare the claims with the can itself (cant info --verify {}).",
-            safe(&e.name)
+            "Not checked: pull it to compare the claims with the can itself (cant info --verify {shown})."
         )),
         Some((from, [])) => line(format!(
             "Checked against the can {from}: its label is what the catalog claims."
@@ -341,32 +453,78 @@ pub fn info(
         }
     }
     line(String::new());
-    line(format!("  approve:     cant approve {}", safe(&e.name)));
-    line(format!("  run:         canx {}", safe(&e.name)));
+    line(format!("  approve:     cant approve {shown}"));
+    line(format!("  run:         canx {shown}"));
+    let from = if hit.official() {
+        String::new()
+    } else {
+        format!("{} ", safe(&loaded.source))
+    };
     line(format!(
-        "{}; signed by {}",
+        "{from}{}; signed by {}",
         age(loaded, now),
         safe(&loaded.signer)
     ));
     out
 }
 
-/// The `--json` document (docs/reference/discovery-json.md): where the catalog came from, and
-/// the entries as the catalog has them.
-pub fn json(loaded: &Loaded, entries: &[&Entry], verified: Option<Value>) -> Value {
-    let fetched = jiff::Timestamp::try_from(loaded.fetched)
-        .map(|t| t.to_string())
-        .unwrap_or_default();
-    let mut doc = json!({
-        "catalog": {
-            "url": loaded.url,
-            "generated": loaded.catalog.generated,
-            "fetched": fetched,
-            "signer": loaded.signer,
-            "warning": loaded.warning,
-        },
-        "cans": entries.iter().map(|e| e.raw.clone()).collect::<Vec<_>>(),
-    });
+/// What `cant source add` prints when no trust rule covers `namespace`: the rule to add to
+/// `policy`, with the signer the catalog's entries claim when they all agree (a claim, said as
+/// one), else a placeholder.
+pub fn trust_rule(namespace: &str, cans: &[Entry], policy: &std::path::Path) -> String {
+    let claimed: std::collections::BTreeSet<(&str, &str)> = cans
+        .iter()
+        .filter_map(|e| e.signer.as_ref())
+        .filter_map(|s| Some((s.identity.as_deref()?, s.issuer.as_deref()?)))
+        .collect();
+    let (identity, issuer) = match claimed.len() {
+        1 => claimed.into_iter().next().unwrap_or_default(),
+        _ => ("IDENTITY", crate::sources::GITHUB_ISSUER),
+    };
+    format!(
+        "\nNothing trusts its cans yet, so they won't run. To trust them, add a rule to {} \
+         (cant never writes one; check who signs them first, since what follows is the \
+         catalog's claim):\n\n[[trust]]\nmatch    = \"{}/*\"\nidentity = \"{}\"\nissuer   = \"{}\"\n",
+        policy.display(),
+        safe(namespace),
+        safe(identity),
+        safe(issuer)
+    )
+}
+
+/// The `--json` document (docs/reference/discovery-json.md): where each catalog came from,
+/// and the cans: how they are named, and each entry as its catalog has it.
+pub fn json(all: &[Loaded], hits: &[Hit], verified: Option<Value>) -> Value {
+    let catalogs: Vec<Value> = all
+        .iter()
+        .map(|l| {
+            let fetched = jiff::Timestamp::try_from(l.fetched)
+                .map(|t| t.to_string())
+                .unwrap_or_default();
+            json!({
+                "source": l.source,
+                "url": l.url,
+                "namespace": l.catalog.publisher.namespace,
+                "generated": l.catalog.generated,
+                "fetched": fetched,
+                "signer": l.signer,
+                "warning": l.warning,
+            })
+        })
+        .collect();
+    let cans: Vec<Value> = hits
+        .iter()
+        .map(|h| {
+            json!({
+                "name": h.shown(),
+                "source": h.loaded.source,
+                "reference": h.reference(),
+                "lookalike": h.lookalike,
+                "entry": h.entry.raw,
+            })
+        })
+        .collect();
+    let mut doc = json!({"catalogs": catalogs, "cans": cans});
     if let Some(v) = verified {
         doc["verified"] = v;
     }
@@ -376,6 +534,7 @@ pub fn json(loaded: &Loaded, entries: &[&Entry], verified: Option<Value>) -> Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cant_registry::catalog::Catalog;
     use std::time::Duration;
 
     fn catalog(cans: Value) -> Catalog {
@@ -448,7 +607,8 @@ mod tests {
     }
 
     fn names(c: &Catalog, f: &Filter) -> Vec<String> {
-        select(c, f).iter().map(|e| e.name.clone()).collect()
+        let all = [loaded(c.clone())];
+        select(&all, f).iter().map(|h| h.shown()).collect()
     }
 
     fn words(q: &str) -> Filter {
@@ -516,9 +676,8 @@ mod tests {
 
     #[test]
     fn the_table_fits_and_shortens_platforms() {
-        let c = sample();
-        let all: Vec<&Entry> = c.cans.iter().collect();
-        let t = table(&all, 80);
+        let all = [loaded(sample())];
+        let t = table(&hits(&all), 80);
         let mut lines = t.lines();
         assert!(lines.next().expect("header").starts_with("NAME"));
         for l in lines {
@@ -543,6 +702,7 @@ mod tests {
 
     fn loaded(c: Catalog) -> Loaded {
         Loaded {
+            source: "cantainer".into(),
             catalog: c,
             url: "https://cantainer.github.io/cans/index.json".into(),
             fetched: SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_000_000),
@@ -594,10 +754,12 @@ mod tests {
 
     #[test]
     fn info_labels_claims_and_reports_differences() {
-        let l = loaded(sample());
+        let all = [loaded(sample())];
+        let l = &all[0];
         let now = l.fetched + Duration::from_secs(60);
-        let e = &l.catalog.cans[0];
-        let text = info(&l, e, None, now);
+        let h = hits(&all);
+        let e = &h[0];
+        let text = info(e, None, now);
         assert!(
             text.starts_with("github-mcp-server: GitHub's MCP server\n"),
             "{text}"
@@ -613,10 +775,9 @@ mod tests {
         assert!(text.contains(&size), "{text}");
         assert!(text.contains("cant info --verify github-mcp-server"));
         assert!(text.contains("fetched 1 min ago; signed by https://github.com/cantainer/cans"));
-        let ok = info(&l, e, Some(("in the store", &[])), now);
+        let ok = info(e, Some(("in the store", &[])), now);
         assert!(ok.contains("its label is what the catalog claims"));
         let wrong = info(
-            &l,
             e,
             Some((
                 "pulled now",
@@ -625,7 +786,7 @@ mod tests {
             now,
         );
         assert!(wrong.contains("THE CATALOG IS WRONG") && wrong.contains("  - the can asks"));
-        let unknown = info(&l, &l.catalog.cans[4], None, now);
+        let unknown = info(&h[4], None, now);
         assert!(unknown.contains("rights this cant can't read"));
     }
 
@@ -649,8 +810,9 @@ mod tests {
             "cans": [c],
         });
         let cat = cant_registry::catalog::parse(doc.to_string().as_bytes(), None).expect("reads");
-        let l = loaded(cat);
-        let text = info(&l, &l.catalog.cans[0], None, l.fetched);
+        let all = [loaded(cat)];
+        let l = &all[0];
+        let text = info(&hits(&all)[0], None, l.fetched);
         assert!(
             text.contains("built from:  npm @modelcontextprotocol/plain 3.1"),
             "{text}"
@@ -682,21 +844,136 @@ mod tests {
 
     #[test]
     fn json_has_the_entries_as_published() {
-        let l = loaded(sample());
-        let shown: Vec<&Entry> = l.catalog.cans.iter().take(2).collect();
-        let doc = json(&l, &shown, Some(json!({"differences": []})));
+        let all = [loaded(sample())];
+        let shown: Vec<Hit> = hits(&all).into_iter().take(2).collect();
+        let doc = json(&all, &shown, Some(json!({"differences": []})));
         assert_eq!(doc["cans"].as_array().map(Vec::len), Some(2));
         assert_eq!(
-            doc["cans"][0]["upstream"]["name"],
+            doc["cans"][0]["entry"]["upstream"]["name"],
             "@modelcontextprotocol/github-mcp-server"
         );
-        assert_eq!(doc["catalog"]["generated"], "2026-12-21T13:34:23Z");
+        assert_eq!(doc["cans"][0]["name"], "github-mcp-server");
+        assert_eq!(doc["cans"][0]["source"], "cantainer");
+        assert_eq!(
+            doc["cans"][0]["reference"],
+            "ghcr.io/cantainer/github-mcp-server:1.0.0"
+        );
+        assert!(doc["cans"][0]["lookalike"].is_null());
+        let c = &doc["catalogs"][0];
+        assert_eq!(c["generated"], "2026-12-21T13:34:23Z");
+        assert_eq!(c["namespace"], "ghcr.io/cantainer");
         assert!(
-            doc["catalog"]["fetched"]
+            c["fetched"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("2026-"))
         );
         assert_eq!(doc["verified"]["differences"], json!([]));
-        assert!(doc["catalog"]["warning"].is_null());
+        assert!(c["warning"].is_null());
+    }
+
+    /// Cantainer's sample catalog and source acme's, with a lookalike of server-memory.
+    fn two() -> [Loaded; 2] {
+        let acme = json!({
+            "catalog_version": 1,
+            "publisher": {"name": "Acme", "namespace": "ghcr.io/acme", "url": "https://acme.example/"},
+            "generated": "2026-12-22T10:00:00Z",
+            "cans": [
+                can("jq", "Memory-free JSON tool", &["json"], json!({}), &["linux/amd64"]),
+                can("server-memorry", "Knowledge-graph memory", &["memory"], json!({}), &["linux/amd64"]),
+            ],
+        });
+        let mut l =
+            loaded(cant_registry::catalog::parse(acme.to_string().as_bytes(), None).expect("acme"));
+        l.source = "acme".into();
+        [loaded(sample()), l]
+    }
+
+    #[test]
+    fn several_catalogs_are_searched_and_named_apart() {
+        let all = two();
+        let shown =
+            |f: &Filter| -> Vec<String> { select(&all, f).iter().map(|h| h.shown()).collect() };
+        // On equal scores, Cantainer's first.
+        assert_eq!(
+            shown(&words("memory")),
+            [
+                "server-memory",
+                "acme/server-memorry",
+                "qwen3-0.6b",
+                "acme/jq"
+            ]
+        );
+        let only = Filter {
+            source: Some("acme".into()),
+            ..Filter::default()
+        };
+        assert_eq!(shown(&only), ["acme/jq", "acme/server-memorry"]);
+        let h = hits(&all);
+        let fake = h
+            .iter()
+            .find(|h| h.entry.name == "server-memorry")
+            .expect("fake");
+        assert_eq!(fake.lookalike, Some("server-memory"));
+        assert!(
+            h.iter()
+                .filter(|h| h.official())
+                .all(|h| h.lookalike.is_none())
+        );
+        let t = table(&select(&all, &words("memory")), 100);
+        assert!(t.contains("acme/server-memorry !"), "{t}");
+        let text = info(fake, None, all[1].fetched);
+        assert!(text.starts_with("acme/server-memorry: "), "{text}");
+        assert!(
+            text.contains("! looks like Cantainer's server-memory, but it is ghcr.io/acme/server-memorry:1.0.0, from source acme"),
+            "{text}"
+        );
+        assert!(text.contains("publisher:   Acme (https://acme.example/), source acme"));
+        assert!(!text.contains("page:"));
+        assert!(text.contains("run:         canx acme/server-memorry"));
+        assert!(
+            text.contains("\nacme catalog generated 2026-12-22 10:00 UTC"),
+            "{text}"
+        );
+        let doc = json(&all, &[*fake], None);
+        assert_eq!(doc["cans"][0]["lookalike"], "server-memory");
+        assert_eq!(doc["catalogs"][1]["source"], "acme");
+    }
+
+    #[test]
+    fn a_can_is_found_by_any_of_its_names() {
+        let all = two();
+        let name = |n: &str| find(&all, n).map(|h| h.shown());
+        assert_eq!(name("server-memory").as_deref(), Some("server-memory"));
+        assert_eq!(name("acme/jq").as_deref(), Some("acme/jq"));
+        assert_eq!(name("ghcr.io/acme/jq").as_deref(), Some("acme/jq"));
+        assert_eq!(name("ghcr.io/acme/jq:1.0.0").as_deref(), Some("acme/jq"));
+        let digest = format!("ghcr.io/cantainer/server-memory@sha256:{}", "a".repeat(64));
+        assert_eq!(name(&digest).as_deref(), Some("server-memory"));
+        assert_eq!(name("jq"), None);
+        assert_eq!(name("other/jq"), None);
+        assert_eq!(repository("localhost:5000/a/b"), "localhost:5000/a/b");
+        assert_eq!(repository("localhost:5000/a/b:1"), "localhost:5000/a/b");
+    }
+
+    #[test]
+    fn the_trust_rule_offered_is_the_catalogs_claim() {
+        let all = two();
+        let file = std::path::Path::new("/home/u/.config/cantainer/policy.toml");
+        // No entry claims a signer: a placeholder.
+        let r = trust_rule("ghcr.io/acme", &all[1].catalog.cans, file);
+        assert!(
+            r.contains("match    = \"ghcr.io/acme/*\"\nidentity = \"IDENTITY\""),
+            "{r}"
+        );
+        assert!(r.contains("/home/u/.config/cantainer/policy.toml"));
+        let mut c = can("jq", "j", &[], json!({}), &["linux/amd64"]);
+        c["signer"] = json!({"identity": "https://github.com/acme/cans/.github/workflows/publish.yml@refs/heads/main",
+            "issuer": "https://token.actions.githubusercontent.com"});
+        let doc = json!({"catalog_version": 1, "publisher": {"name": "A", "namespace": "ghcr.io/acme"},
+            "generated": "2026-12-21T13:34:23Z", "cans": [c]});
+        let cat = cant_registry::catalog::parse(doc.to_string().as_bytes(), None).expect("reads");
+        let r = trust_rule("ghcr.io/acme", &cat.cans, file);
+        assert!(r.contains("identity = \"https://github.com/acme/cans/.github/workflows/publish.yml@refs/heads/main\""), "{r}");
+        assert!(r.contains("the catalog's claim"));
     }
 }

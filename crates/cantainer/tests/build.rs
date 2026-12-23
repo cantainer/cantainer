@@ -1173,6 +1173,78 @@ fn a_binary_programs_own_license_and_source_are_in_the_sbom() {
         "{}",
         out(&o)
     );
+
+    // A catalog of it (cant catalog build, 14.6): pulled again at the Canfile's version, and
+    // what it claims read from the can and the registry.
+    let namespace = format!("{registry}/sources-{unique}");
+    let at_version = format!("{namespace}/tool:1.0.0");
+    let o = f.cant(&["push", "-q", "tool.can", &at_version, "--tag", "latest"]);
+    assert!(o.status.success(), "push: {}", out(&o));
+    let o = f.cant(&[
+        "catalog",
+        "build",
+        "--name",
+        "Test",
+        "--namespace",
+        &namespace,
+        "--url",
+        "https://example.com/cans/",
+        "-o",
+        "index.json",
+        canfile,
+    ]);
+    assert!(o.status.success(), "catalog build: {}", out(&o));
+    let doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(f.root.join("index.json")).expect("read"))
+            .expect("json");
+    let e = &doc["cans"][0];
+    assert_eq!(e["name"], "tool");
+    assert_eq!(e["latest"], "1.0.0");
+    // `tool:1`, pushed above, is the same can.
+    assert_eq!(
+        e["tags"],
+        serde_json::json!({"1": "1.0.0", "latest": "1.0.0"})
+    );
+    assert!(e.get("signer").is_none(), "accepted unsigned: {e}");
+    assert!(
+        e["copyleft"].as_array().is_some_and(|c| !c.is_empty()),
+        "{e}"
+    );
+    let platforms = e["versions"][0]["platforms"].as_array().expect("platforms");
+    assert!(
+        platforms
+            .iter()
+            .all(|p| p["size"].as_u64().is_some_and(|s| s > 0)),
+        "{e}"
+    );
+    assert_eq!(doc["publisher"]["namespace"], namespace.as_str());
+    // A catalog without its signature isn't checked further.
+    let o = f.cant(&[
+        "catalog",
+        "check",
+        "index.json",
+        "--identity",
+        "https://example.com/x",
+    ]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(out(&o).contains("index.json.sigstore.json"), "{}", out(&o));
+    // A Canfile whose version isn't published.
+    let text = std::fs::read_to_string(canfile).expect("read");
+    std::fs::write(
+        canfile,
+        text.replacen("version = \"1.0.0\"", "version = \"9.9.9\"", 1),
+    )
+    .expect("write");
+    let o = f.cant(&[
+        "catalog",
+        "build",
+        "--name",
+        "T",
+        "--namespace",
+        &namespace,
+        canfile,
+    ]);
+    assert_eq!(o.status.code(), Some(125), "{}", out(&o));
 }
 
 /// A package's small files travel as one bundle, and a pull doesn't download a bundle whose

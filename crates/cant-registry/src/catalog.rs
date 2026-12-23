@@ -178,7 +178,12 @@ pub fn parse(bytes: &[u8], namespace: Option<&str>) -> Result<Catalog, String> {
     {
         return Err(format!("the catalog's namespace is {ns}, not {want}"));
     }
-    if crate::parse(&format!("{ns}/x:latest")).is_err() || ns.contains([':', '@']) {
+    let path = ns.split_once('/').map_or("", |(_, p)| p);
+    if crate::parse(&format!("{ns}/x:latest")).is_err()
+        || ns.contains('@')
+        || path.is_empty()
+        || path.contains(':')
+    {
         return Err(format!("the catalog's namespace {ns} isn't REGISTRY/PATH"));
     }
     timestamp("generated", &raw.generated)?;
@@ -360,6 +365,37 @@ fn timestamp(what: &str, s: &str) -> Result<(), String> {
         .map_err(|_| format!("{what} {s:?} isn't an RFC 3339 time"))
 }
 
+/// The official name `name` could be taken for: the same name, or one edit away (a letter
+/// added, dropped or changed). For flagging another publisher's cans (typosquatting).
+pub fn lookalike<'a>(name: &str, official: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    official.into_iter().find(|o| within_one_edit(name, o))
+}
+
+fn within_one_edit(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (short, long) = if a.len() <= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    if long.len() - short.len() > 1 {
+        return false;
+    }
+    let prefix = short
+        .iter()
+        .zip(long.iter())
+        .take_while(|(x, y)| x == y)
+        .count();
+    if short.len() == long.len() {
+        short[prefix..]
+            .iter()
+            .skip(1)
+            .eq(long[prefix..].iter().skip(1))
+    } else {
+        short[prefix..] == long[prefix + 1..]
+    }
+}
+
 /// Where a catalog comes from, and who must have signed it.
 #[derive(Debug, Clone)]
 pub struct Source {
@@ -415,6 +451,8 @@ impl Default for Options {
 /// A catalog whose signature checked out, and where this copy came from.
 #[derive(Debug, Clone)]
 pub struct Loaded {
+    /// The source's name ([`Source::name`]).
+    pub source: String,
     pub catalog: Catalog,
     pub url: String,
     /// When this copy was fetched, or last confirmed unchanged.
@@ -469,6 +507,50 @@ pub fn load(source: &Source, cache: &Path, data: &Path, opts: Options) -> Result
     )
 }
 
+/// The namespace the catalog at `url` states, read without checking its signature: for
+/// `cant source add`, which then loads it with that namespace and checks the signature before
+/// recording anything.
+pub fn namespace_of(url: &str, allow_file_urls: bool) -> Result<String, String> {
+    match get(url, None, allow_file_urls)? {
+        Got::New { bytes, .. } => Ok(parse(&bytes, None)?.publisher.namespace),
+        Got::Unchanged => Err("an unexpected 304".into()),
+    }
+}
+
+/// The catalog at `url` and its signature (the same URL plus `.sigstore.json`), fetched
+/// without a cache: for `cant catalog check`.
+pub fn fetch_signed(url: &str, allow_file_urls: bool) -> Result<(Vec<u8>, String), String> {
+    let Got::New { bytes, .. } = get(url, None, allow_file_urls)? else {
+        return Err(format!("{url}: an unexpected 304"));
+    };
+    let bundle_url = format!("{url}.sigstore.json");
+    let Got::New { bytes: bundle, .. } = get(&bundle_url, None, allow_file_urls)? else {
+        return Err(format!("{bundle_url}: an unexpected 304"));
+    };
+    let bundle = String::from_utf8(bundle).map_err(|_| format!("{bundle_url} isn't text"))?;
+    Ok((bytes, bundle))
+}
+
+/// `bytes` read as a catalog (in `namespace`, when given) whose attestation `bundle` names
+/// `signer`, checked against Sigstore's trust root (cached under `data`): the catalog and who
+/// signed it.
+pub fn checked(
+    bytes: &[u8],
+    bundle: &str,
+    namespace: Option<&str>,
+    signer: &crate::sigstore::Signer,
+    data: &Path,
+) -> Result<(Catalog, String), String> {
+    let catalog = parse(bytes, namespace)?;
+    let root = crate::runtime()
+        .map_err(|e| e.to_string())?
+        .block_on(crate::signed::trust_root(data))
+        .map_err(|e| e.to_string())?;
+    let digest = format!("sha256:{}", cant_store::Digest::of_bytes(bytes).hex());
+    let who = verify(bundle, &digest, signer, &root)?;
+    Ok((catalog, who))
+}
+
 /// Checks `bundle` as the catalog attestation (§5) of the file with SHA-256 `digest`
 /// (`sha256:…`), by `signer`; the signer it names.
 pub fn verify(
@@ -496,6 +578,7 @@ fn load_with(
 ) -> Result<Loaded, Error> {
     let cached = read_cache(dir, source);
     let loaded = |c: &(Catalog, State), warning| Loaded {
+        source: source.name.clone(),
         catalog: c.0.clone(),
         url: source.url.clone(),
         fetched: SystemTime::UNIX_EPOCH + Duration::from_secs(c.1.fetched),
@@ -1167,6 +1250,35 @@ pub(crate) mod tests {
     fn reserved_names_include_canx_commands() {
         for w in ["search", "list", "info", "source", "x"] {
             assert!(RESERVED.contains(&w));
+        }
+    }
+
+    #[test]
+    fn lookalikes_are_one_edit_from_an_official_name() {
+        let official = ["server-memory", "git", "mcp-server-fetch"];
+        let near = |n| lookalike(n, official);
+        assert_eq!(near("server-memory"), Some("server-memory"));
+        assert_eq!(near("server-memorry"), Some("server-memory"));
+        assert_eq!(near("server-memry"), Some("server-memory"));
+        assert_eq!(near("server-nemory"), Some("server-memory"));
+        assert_eq!(near("gitt"), Some("git"));
+        assert_eq!(near("it"), Some("git"));
+        assert_eq!(near("server-mem"), None);
+        assert_eq!(near("jq"), None);
+        assert_eq!(near("mcp-server-fetch2"), Some("mcp-server-fetch"));
+        assert_eq!(near("server-meomry"), None);
+    }
+
+    #[test]
+    fn a_namespace_may_have_a_port_but_not_a_tag() {
+        let doc = |ns: &str| {
+            json!({"catalog_version": 1, "publisher": {"name": "T", "namespace": ns},
+                "generated": "2026-12-21T13:34:23Z", "cans": []})
+            .to_string()
+        };
+        assert!(parse(doc("127.0.0.1:5000/team").as_bytes(), None).is_ok());
+        for bad in ["ghcr.io/acme:1", "ghcr.io", "ghcr.io/a@sha256:x"] {
+            assert!(parse(doc(bad).as_bytes(), None).is_err(), "{bad}");
         }
     }
 }

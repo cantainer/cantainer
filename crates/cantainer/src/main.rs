@@ -20,10 +20,13 @@ mod netinfo;
 mod netjoin;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod progress;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod publish;
 mod scaffold;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod scan;
 mod session;
+mod sources;
 mod supervise;
 mod watch;
 
@@ -157,7 +160,7 @@ enum Command {
     /// Download a can from a registry, check its signature and install it (`cant run REFERENCE`
     /// and `canx` do this on first use; pull to fetch ahead, or to update a tag)
     Pull {
-        /// HOST/NAME:TAG or HOST/NAME@sha256:...
+        /// HOST/NAME:TAG, HOST/NAME@sha256:..., a short name (server-memory) or SOURCE/NAME
         reference: String,
         /// No progress output, only the result (and retries, errors)
         #[arg(short, long)]
@@ -287,13 +290,17 @@ enum Command {
         /// Only cans built for this machine
         #[arg(long)]
         here: bool,
+        /// Only this source's cans (cant source list; cantainer is Can Hub's)
+        #[arg(long, value_name = "NAME")]
+        source: Option<String>,
         #[command(flatten)]
         catalog: CatalogArgs,
     },
     /// Show what Can Hub's catalog says about a can, labelled as claims, and compare them with
     /// the can itself when it is in the store. Exits 1 when they differ
     Info {
-        /// The can's short name, as `cant search` lists it (server-memory)
+        /// The can as `cant search` lists it: a short name (server-memory), SOURCE/NAME, or its
+        /// full reference
         name: String,
         /// Pull the can (checking its signature, as `cant pull` does; nothing runs) and compare
         /// its label with the catalog's claims
@@ -301,6 +308,19 @@ enum Command {
         verify: bool,
         #[command(flatten)]
         catalog: CatalogArgs,
+    },
+    /// Catalogs besides Can Hub's, for cant search and cant info, and the names SOURCE/NAME
+    /// they give cans. A source only helps find cans: running one still takes a trust rule in
+    /// policy.toml, its signature and your approval
+    Source {
+        #[command(subcommand)]
+        action: SourceAction,
+    },
+    /// Make or check a catalog of your own cans, for others to add with cant source add
+    /// (docs/guides/publishing-cans.md)
+    Catalog {
+        #[command(subcommand)]
+        action: CatalogAction,
     },
     /// Write a starting manifest for a program to ~/.config/cantainer/cants/, denying everything
     New {
@@ -535,6 +555,85 @@ struct XArgs {
     command: Vec<OsString>,
 }
 
+#[derive(Debug, Subcommand)]
+enum SourceAction {
+    /// Add a catalog: it is fetched, and added only if its attestation was signed by
+    /// --identity and it lists cans of one namespace outside ghcr.io/cantainer. Its cans are
+    /// then named NAME/CAN
+    Add {
+        /// What to call it: 1 to 32 of a-z, 0-9 and - (acme)
+        name: String,
+        /// The catalog's https:// URL (its signature is at the same URL plus .sigstore.json)
+        url: String,
+        /// Who must have signed the catalog: a keyless identity, such as the publisher's
+        /// workflow (https://github.com/acme/cans/.github/workflows/publish.yml@refs/heads/main)
+        #[arg(long)]
+        identity: String,
+        /// The identity's OIDC issuer
+        #[arg(long, default_value = sources::GITHUB_ISSUER)]
+        issuer: String,
+        /// The namespace its cans must be in (ghcr.io/acme); by default the catalog's own,
+        /// recorded now and never changed by the catalog later
+        #[arg(long, value_name = "REGISTRY/PATH")]
+        namespace: Option<String>,
+    },
+    /// List the sources: Can Hub's (built in) and those added
+    List {
+        /// Print JSON instead
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a source and its cached catalog (cans already pulled stay, by full reference)
+    Remove {
+        /// The source's name
+        name: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CatalogAction {
+    /// Write a catalog of the cans the Canfiles build: each is pulled from NAMESPACE at its
+    /// Canfile's version, its signature checked against your trust policy, and what the
+    /// catalog says about its rights, signer and digests is read from the can itself
+    Build {
+        /// The publisher's name, as people will see it (Acme)
+        #[arg(long)]
+        name: String,
+        /// Where the cans are: REGISTRY/PATH (ghcr.io/acme)
+        #[arg(long, value_name = "REGISTRY/PATH")]
+        namespace: String,
+        /// The publisher's https:// page
+        #[arg(long)]
+        url: Option<String>,
+        /// Write it here instead of to stdout
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// The Canfiles (recipes/*/Canfile)
+        #[arg(required = true, value_name = "CANFILE")]
+        canfiles: Vec<PathBuf>,
+    },
+    /// Check a catalog as cant source add would (its signature, the format's rules), list cans
+    /// named like Cantainer's, and with --pull compare each can's claims with the can.
+    /// Exits 1 when anything is wrong
+    Check {
+        /// The catalog: an https:// URL, or a file with FILE.sigstore.json beside it
+        catalog: String,
+        /// Who must have signed it (a keyless identity)
+        #[arg(long)]
+        identity: String,
+        /// The identity's OIDC issuer
+        #[arg(long, default_value = sources::GITHUB_ISSUER)]
+        issuer: String,
+        /// The namespace it must list cans in; by default its own
+        #[arg(long, value_name = "REGISTRY/PATH")]
+        namespace: Option<String>,
+        /// Pull every can (checking its signature against your trust policy; nothing runs)
+        /// and compare its label, digest and signer with what the catalog says
+        #[arg(long)]
+        pull: bool,
+    },
+}
+
 /// How `cant search` and `cant info` get the catalog.
 #[derive(Debug, Clone, Copy, clap::Args)]
 struct CatalogArgs {
@@ -561,7 +660,7 @@ enum Network {
     Any,
 }
 
-/// `canx search ...` and `canx info ...` are `cant search` and `cant info`; the other reserved
+/// `canx search|info|source ...` are `cant search|info|source`; the other reserved
 /// words are refused, so they can become commands later (`canx -- NAME` runs a can of any name).
 fn canx_command(args: &[OsString]) -> Option<Result<Command, Failure>> {
     let word = args.get(1)?.to_str()?;
@@ -569,7 +668,7 @@ fn canx_command(args: &[OsString]) -> Option<Result<Command, Failure>> {
         return None;
     }
     Some(match word {
-        "search" | "info" => {
+        "search" | "info" | "source" => {
             let mut argv: Vec<OsString> = vec!["canx".into()];
             argv.extend(args[1..].iter().cloned());
             Ok(Cli::parse_from(argv).command)
@@ -677,6 +776,7 @@ fn main() -> ExitCode {
             network,
             platform,
             here,
+            source,
             catalog,
         } => {
             let platform = if here {
@@ -685,13 +785,17 @@ fn main() -> ExitCode {
             } else {
                 platform
             };
-            search_command(&words, category, network, platform, catalog, &mut out)
+            search_command(
+                &words, category, network, platform, source, catalog, &mut out,
+            )
         }
         Command::Info {
             name,
             verify,
             catalog,
         } => info_command(&name, verify, catalog, &mut out),
+        Command::Source { action } => source_command(action, &mut out),
+        Command::Catalog { action } => catalog_command(action, &mut out),
         Command::Run(c) => split_command(c.command).and_then(|(cant, args)| {
             let run_args = RunArgs {
                 opts: c.opts,
@@ -766,7 +870,7 @@ fn main() -> ExitCode {
             reference,
             quiet,
             sources,
-        } => pull(&reference, quiet, sources, &mut out),
+        } => resolve_can(&reference).and_then(|r| pull(&r, quiet, sources, &mut out)),
         Command::Show { cant } => show(&cant, &mut out),
         Command::List => list(&mut out),
         Command::New { program, force } => new(&program, force, &mut out),
@@ -1218,13 +1322,24 @@ const READONLY_ENV: &str = "CANT_READONLY";
 /// it can't enforce unless `--allow-ports-only`.
 fn x(args: XArgs, out: &mut String) -> Result<ExitCode, Failure> {
     let (reference, rest) = split_command(args.command)?;
-    let reference = canx::resolve(&reference).map_err(Failure::new)?;
+    let reference = resolve_can(&reference)?;
     let run_args = RunArgs {
         opts: args.opts,
         cant: reference,
         args: rest,
     };
     run(run_args, !args.allow_ports_only, out)
+}
+
+/// A can's full reference from what the user typed: a reference, a short name, or
+/// `SOURCE/NAME` through the user's sources (read only when the name could be one).
+fn resolve_can(name: &str) -> Result<String, Failure> {
+    let sources = if !cant_registry::is_reference(name) && name.contains('/') {
+        sources::read(&cant_policy::Xdg::from_env(&home_dir()?).config).map_err(Failure::new)?
+    } else {
+        Vec::new()
+    };
+    canx::resolve(name, &sources).map_err(Failure::new)
 }
 
 /// `strict`: refuse an allow list whose hosts can't be enforced here, instead of running with
@@ -2307,7 +2422,7 @@ fn approve_command(
     if std::env::var_os(POLICY_ENV).is_some() {
         return Err(Failure::new("cant approve doesn't run inside a cant"));
     }
-    let name = canx::resolve(name).map_err(Failure::new)?;
+    let name = resolve_can(name)?;
     let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
     // Pulled if it isn't yet: what is approved is what was verified.
@@ -2370,7 +2485,7 @@ fn approve_command(
 /// `cant revoke REF`: forget the approval for a repository.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn revoke_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
-    let name = canx::resolve(name).map_err(Failure::new)?;
+    let name = resolve_can(name)?;
     let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
     let file = approve::path(&cant_policy::Xdg::from_env(&home).config, &reference)
@@ -2515,7 +2630,7 @@ fn gc_command(_dry_run: bool, _now: bool, _out: &mut String) -> Result<ExitCode,
 /// `cant rm REF`: forgets the pin, so `cant gc` may remove the can.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn rm_command(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
-    let name = canx::resolve(name).map_err(Failure::new)?;
+    let name = resolve_can(name)?;
     let reference = cant_registry::parse(&name).map_err(|e| Failure::new(e.to_string()))?;
     let home = canonical_home()?;
     let data = data_dir(&home);
@@ -2591,7 +2706,7 @@ fn scanned_can(
     } else if Catalog::standard(home).find(name).is_ok() {
         return Err(not_a_can());
     } else {
-        canx::resolve(name).map_err(|_| not_a_can())?
+        resolve_can(name).map_err(|_| not_a_can())?
     };
     let can = installed_or_pulled(&reference, home, fetch)?;
     Ok((reference, can))
@@ -3477,29 +3592,89 @@ fn show(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Can Hub's catalog, from the cache or fetched (cant_registry::catalog::load); a debug build
-/// reads it from `CANT_CATALOG_URL` when set (tests).
+/// The catalogs: Can Hub's, from the cache or fetched (cant_registry::catalog::load), and the
+/// user's sources (all of them, or only `only`, Can Hub's included for its names: another
+/// source's lookalikes are found against them). A source that can't be read is a warning,
+/// unless it is `only` or none could be read. A debug build reads Can Hub's from
+/// `CANT_CATALOG_URL` when set, and any source from a `file://` URL (tests).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn load_catalog(args: CatalogArgs, home: &Path) -> Result<cant_registry::catalog::Loaded, Failure> {
-    let mut source = cant_registry::catalog::official();
-    source.url = build::service_base("CANT_CATALOG_URL", &source.url);
+fn load_catalogs(
+    args: CatalogArgs,
+    home: &Path,
+    only: Option<&str>,
+) -> Result<Vec<cant_registry::catalog::Loaded>, Failure> {
+    let theirs = sources::read(&cant_policy::Xdg::from_env(home).config).map_err(Failure::new)?;
+    if let Some(o) = only
+        && o != sources::OFFICIAL
+        && !theirs.iter().any(|s| s.name == o)
+    {
+        return Err(Failure::new(format!(
+            "no source named {}; see cant source list",
+            discover::safe(o)
+        )));
+    }
+    let mut official = cant_registry::catalog::official();
+    official.url = build::service_base("CANT_CATALOG_URL", &official.url);
+    let wanted = theirs
+        .iter()
+        .filter(|s| only.is_none_or(|o| o == s.name))
+        .map(registry_source);
+    let mut all = Vec::new();
+    let mut first_error = None;
+    for source in std::iter::once(official).chain(wanted) {
+        match load_source(&source, args, home) {
+            Ok(l) => {
+                if let Some(w) = &l.warning {
+                    eprintln!("cant: {w}");
+                }
+                all.push(l);
+            }
+            Err(e) if only == Some(source.name.as_str()) => return Err(e),
+            Err(e) => {
+                eprintln!("cant: {}", e.message);
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    match (all.is_empty(), first_error) {
+        (true, Some(e)) => Err(e),
+        _ => Ok(all),
+    }
+}
+
+/// A source the user added, as the catalog reader takes it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn registry_source(s: &sources::Source) -> cant_registry::catalog::Source {
+    cant_registry::catalog::Source {
+        name: s.name.clone(),
+        url: s.url.clone(),
+        namespace: s.namespace.clone(),
+        signer: cant_registry::sigstore::Signer::Identity {
+            identity: s.identity.clone(),
+            issuer: s.issuer.clone(),
+        },
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn load_source(
+    source: &cant_registry::catalog::Source,
+    args: CatalogArgs,
+    home: &Path,
+) -> Result<cant_registry::catalog::Loaded, Failure> {
     let opts = cant_registry::catalog::Options {
         offline: args.offline,
         refresh: args.refresh,
         allow_file_urls: cfg!(debug_assertions) && source.url.starts_with("file://"),
         ..Default::default()
     };
-    let loaded = cant_registry::catalog::load(
-        &source,
+    cant_registry::catalog::load(
+        source,
         &cache_dir(home).join("catalogs"),
         &data_dir(home),
         opts,
     )
-    .map_err(|e| Failure::new(e.to_string()))?;
-    if let Some(w) = &loaded.warning {
-        eprintln!("cant: {w}");
-    }
-    Ok(loaded)
+    .map_err(|e| Failure::new(e.to_string()))
 }
 
 /// The columns a table may use: the terminal's (`COLUMNS`, else 100), or no limit when
@@ -3523,11 +3698,10 @@ fn search_command(
     category: Option<String>,
     network: Option<Network>,
     platform: Option<String>,
+    source: Option<String>,
     args: CatalogArgs,
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
-    let home = home_dir()?;
-    let loaded = load_catalog(args, &home)?;
     let filter = discover::Filter {
         words: words
             .iter()
@@ -3537,26 +3711,46 @@ fn search_command(
         category,
         network,
         platform,
+        source,
     };
-    let shown = discover::select(&loaded.catalog, &filter);
+    let home = home_dir()?;
+    let all = load_catalogs(args, &home, filter.source.as_deref())?;
+    let shown = discover::select(&all, &filter);
     if args.json {
-        let doc = discover::json(&loaded, &shown, None);
+        let doc = discover::json(&all, &shown, None);
         outln!(
             out,
             "{}",
             serde_json::to_string_pretty(&doc).map_err(|e| Failure::new(e.to_string()))?
         );
-    } else if !shown.is_empty() {
-        out.push_str(&discover::table(&shown, table_width()));
-    }
-    if !args.json {
+    } else {
+        if !shown.is_empty() {
+            out.push_str(&discover::table(&shown, table_width()));
+        }
+        let now = std::time::SystemTime::now();
+        let listed: Vec<_> = all
+            .iter()
+            .filter(|l| filter.source.as_ref().is_none_or(|s| *s == l.source))
+            .collect();
+        let total: usize = listed.iter().map(|l| l.catalog.cans.len()).sum();
         let n = shown.len();
+        let ages = match listed.as_slice() {
+            [one] if one.source == sources::OFFICIAL => discover::age(one, now),
+            _ => listed
+                .iter()
+                .map(|l| format!("{} {}", discover::safe(&l.source), discover::age(l, now)))
+                .collect::<Vec<_>>()
+                .join("; "),
+        };
         eprintln!(
-            "cant: {n} {} of {}; {}",
+            "cant: {n} {} of {total}; {ages}",
             if n == 1 { "can" } else { "cans" },
-            loaded.catalog.cans.len(),
-            discover::age(&loaded, std::time::SystemTime::now())
         );
+        if shown.iter().any(|h| h.lookalike.is_some()) {
+            eprintln!(
+                "cant: ! another source's can named like one of Cantainer's: see cant info NAME"
+            );
+        }
     }
     Ok(if shown.is_empty() {
         ExitCode::from(1)
@@ -3574,15 +3768,15 @@ fn info_command(
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
     let home = home_dir()?;
-    let loaded = load_catalog(args, &home)?;
-    let Some(entry) = loaded.catalog.cans.iter().find(|e| e.name == name) else {
+    let all = load_catalogs(args, &home, None)?;
+    let Some(hit) = discover::find(&all, name) else {
         return Err(Failure::new(format!(
-            "no can {} in the catalog; look for one with: cant search {}",
+            "no can {} in the catalogs; look for one with: cant search {}",
             discover::safe(name),
             discover::safe(name)
         )));
     };
-    let reference = entry.reference(&loaded.catalog, &entry.latest);
+    let reference = hit.reference();
     let parsed = cant_registry::parse(&reference).map_err(|e| Failure::new(e.to_string()))?;
     let policy = cant_registry::trust::Policy::load(&home).map_err(Failure::new)?;
     let data = data_dir(&home);
@@ -3598,7 +3792,7 @@ fn info_command(
         let rights = cant_policy::Rights::of(&can.manifest);
         (
             from,
-            discover::compare(entry.rights.as_ref(), &rights),
+            discover::compare(hit.entry.rights.as_ref(), &rights),
             rights,
         )
     });
@@ -3606,7 +3800,7 @@ fn info_command(
         let verified = checked.as_ref().map(|(from, diffs, rights)| {
             serde_json::json!({"from": from, "reference": reference, "rights": rights, "differences": diffs})
         });
-        let doc = discover::json(&loaded, &[entry], verified);
+        let doc = discover::json(&all, &[hit], verified);
         outln!(
             out,
             "{}",
@@ -3616,12 +3810,7 @@ fn info_command(
         let facts = checked
             .as_ref()
             .map(|(from, diffs, _)| (*from, diffs.as_slice()));
-        out.push_str(&discover::info(
-            &loaded,
-            entry,
-            facts,
-            std::time::SystemTime::now(),
-        ));
+        out.push_str(&discover::info(&hit, facts, std::time::SystemTime::now()));
     }
     let differ = checked.as_ref().is_some_and(|(_, d, _)| !d.is_empty());
     Ok(if differ {
@@ -3631,12 +3820,411 @@ fn info_command(
     })
 }
 
+/// `cant source add|list|remove` (`canx source`).
+fn source_command(action: SourceAction, out: &mut String) -> Result<ExitCode, Failure> {
+    let home = home_dir()?;
+    let config = cant_policy::Xdg::from_env(&home).config;
+    match action {
+        SourceAction::Add {
+            name,
+            url,
+            identity,
+            issuer,
+            namespace,
+        } => source_add(
+            sources::Source {
+                name,
+                url,
+                namespace: namespace.unwrap_or_default(),
+                identity,
+                issuer,
+            },
+            &home,
+            out,
+        ),
+        SourceAction::List { json } => {
+            let theirs = sources::read(&config).map_err(Failure::new)?;
+            let official = sources::Source {
+                name: sources::OFFICIAL.into(),
+                url: "https://cantainer.github.io/cans/index.json".into(),
+                namespace: canx::DEFAULT_NAMESPACE.into(),
+                identity:
+                    "https://github.com/cantainer/cans/.github/workflows/hub.yml@refs/heads/main"
+                        .into(),
+                issuer: sources::GITHUB_ISSUER.into(),
+            };
+            let all: Vec<&sources::Source> = std::iter::once(&official).chain(&theirs).collect();
+            if json {
+                let doc: Vec<serde_json::Value> = all
+                    .iter()
+                    .map(|s| {
+                        let mut v = serde_json::to_value(s).unwrap_or_default();
+                        v["built_in"] = (s.name == sources::OFFICIAL).into();
+                        v
+                    })
+                    .collect();
+                outln!(
+                    out,
+                    "{}",
+                    serde_json::to_string_pretty(&doc).map_err(|e| Failure::new(e.to_string()))?
+                );
+            } else {
+                let w = all.iter().map(|s| s.name.len()).max().unwrap_or(4).max(4);
+                let nw = all
+                    .iter()
+                    .map(|s| s.namespace.len())
+                    .max()
+                    .unwrap_or(9)
+                    .max(9);
+                outln!(out, "{:<w$}  {:<nw$}  CATALOG", "NAME", "NAMESPACE");
+                for s in all {
+                    let note = if s.name == sources::OFFICIAL {
+                        " (built in)"
+                    } else {
+                        ""
+                    };
+                    outln!(out, "{:<w$}  {:<nw$}  {}{note}", s.name, s.namespace, s.url);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        SourceAction::Remove { name } => {
+            if name == sources::OFFICIAL {
+                return Err(Failure::new("Can Hub's catalog (cantainer) is built in"));
+            }
+            let mut theirs = sources::read(&config).map_err(Failure::new)?;
+            let before = theirs.len();
+            theirs.retain(|s| s.name != name);
+            if theirs.len() == before {
+                return Err(Failure::new(format!(
+                    "no source named {}; see cant source list",
+                    discover_safe(&name)
+                )));
+            }
+            sources::write(&config, &theirs).map_err(Failure::new)?;
+            let cache = cache_dir(&home).join("catalogs").join(&name);
+            if let Err(e) = std::fs::remove_dir_all(&cache)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("cant: {}: {e}", cache.display());
+            }
+            outln!(
+                out,
+                "removed source {name}; names {name}/... no longer resolve (cans already pulled \
+                 stay, by their full references)"
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// Text for a terminal (discover::safe where catalogs exist).
+fn discover_safe(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
+/// `cant source add`: checked, fetched, its signature verified, and only then written.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn source_add(
+    mut new: sources::Source,
+    home: &Path,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let config = cant_policy::Xdg::from_env(home).config;
+    let theirs = sources::read(&config).map_err(Failure::new)?;
+    sources::check_name(&new.name).map_err(Failure::new)?;
+    let allow_files = cfg!(debug_assertions) && new.url.starts_with("file://");
+    if new.namespace.is_empty() {
+        new.namespace = cant_registry::catalog::namespace_of(&new.url, allow_files)
+            .map_err(|e| Failure::new(format!("{}: {e}", new.url)))?;
+    }
+    sources::check(&new, &theirs).map_err(Failure::new)?;
+    let args = CatalogArgs {
+        json: false,
+        offline: false,
+        refresh: true,
+    };
+    let loaded = load_source(&registry_source(&new), args, home)
+        .map_err(|e| Failure::new(format!("{}; source {} not added", e.message, new.name)))?;
+    let mut all = theirs;
+    all.push(new.clone());
+    sources::write(&config, &all).map_err(Failure::new)?;
+    let n = loaded.catalog.cans.len();
+    outln!(
+        out,
+        "added source {}: {n} {} in {}, catalog signed by {}",
+        new.name,
+        if n == 1 { "can" } else { "cans" },
+        new.namespace,
+        discover::safe(&loaded.signer)
+    );
+    outln!(
+        out,
+        "its cans are named {}/NAME (cant search --source {})",
+        new.name,
+        new.name
+    );
+    let policy = cant_registry::trust::Policy::load(home).map_err(Failure::new)?;
+    match policy.find(&format!("{}/x", new.namespace)) {
+        Ok(entry) => outln!(out, "they are trusted by {}", entry.describe()),
+        Err(_) => out.push_str(&discover::trust_rule(
+            &new.namespace,
+            &loaded.catalog.cans,
+            &config.join("cantainer/policy.toml"),
+        )),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `cant catalog build|check`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn catalog_command(action: CatalogAction, out: &mut String) -> Result<ExitCode, Failure> {
+    let home = canonical_home()?;
+    match action {
+        CatalogAction::Build {
+            name,
+            namespace,
+            url,
+            output,
+            canfiles,
+        } => {
+            let publisher = publish::Publisher {
+                name,
+                namespace,
+                url,
+            };
+            let mut entries = Vec::with_capacity(canfiles.len());
+            for file in &canfiles {
+                let facts = catalog_facts(file, &publisher.namespace, &home)
+                    .map_err(|e| Failure::new(format!("{}: {}", file.display(), e.message)))?;
+                entries.push(publish::entry(&facts));
+            }
+            let generated = jiff::Timestamp::now()
+                .round(jiff::Unit::Second)
+                .map_err(|e| Failure::new(e.to_string()))?
+                .to_string();
+            let bytes = publish::document(&publisher, &generated, entries).map_err(Failure::new)?;
+            match output {
+                Some(path) => std::fs::write(&path, &bytes)
+                    .map_err(|e| Failure::new(format!("{}: {e}", path.display())))?,
+                None => out.push_str(&String::from_utf8_lossy(&bytes)),
+            }
+            eprintln!(
+                "cant: {} {} in {}",
+                canfiles.len(),
+                if canfiles.len() == 1 { "can" } else { "cans" },
+                publisher.namespace
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        CatalogAction::Check {
+            catalog,
+            identity,
+            issuer,
+            namespace,
+            pull,
+        } => catalog_check(&catalog, identity, issuer, namespace, pull, &home, out),
+    }
+}
+
+/// What `cant catalog build` says about the can `file` builds: pulled from `namespace` at the
+/// Canfile's version (again, so a moved tag is seen), and described from the registry.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn catalog_facts(file: &Path, namespace: &str, home: &Path) -> Result<publish::Facts, Failure> {
+    let text = std::fs::read_to_string(file).map_err(|e| Failure::new(e.to_string()))?;
+    let recipe = build::canfile::parse(
+        &text,
+        build::canfile::Options {
+            allow_file_urls: build::allow_file_urls(),
+        },
+    )
+    .map_err(|e| Failure::new(e.join("; ")))?;
+    let c = &recipe.canfile;
+    let reference = format!("{namespace}/{}:{}", c.name, c.version);
+    let r = cant_registry::parse(&reference).map_err(|e| Failure::new(e.to_string()))?;
+    let can = installed_or_pulled(&reference, home, Fetch::Refresh)?;
+    if can.manifest.name != c.name || can.manifest.version != c.version {
+        return Err(Failure::new(format!(
+            "{reference} is {} {}, not what the Canfile builds",
+            can.manifest.name, can.manifest.version
+        )));
+    }
+    let remote = cant_registry::remote(&r, &cant_registry::credentials(), &|_| {})
+        .map_err(|e| Failure::new(e.to_string()))?;
+    let data = data_dir(home);
+    let pin = cant_registry::pin(&data, &r);
+    if pin.as_ref().is_none_or(|p| p.index != remote.index) {
+        return Err(Failure::new(format!(
+            "{reference} moved while the catalog was made (pulled {}, now {}); run it again",
+            pin.map(|p| p.index).unwrap_or_default(),
+            remote.index
+        )));
+    }
+    let signer = cant_registry::signature(&data, &r)
+        .ok()
+        .flatten()
+        .and_then(|rec| publish::signer_of(&rec));
+    Ok(publish::Facts {
+        name: c.name.clone(),
+        version: c.version.clone(),
+        description: can
+            .manifest
+            .description
+            .clone()
+            .unwrap_or_else(|| c.description.clone()),
+        about: c.about.clone(),
+        source: recipe.source.clone(),
+        remote,
+        rights: cant_policy::Rights::of(&can.manifest),
+        signer,
+        sbom: cant_pack::sbom::Summary::read(&can.dir).ok(),
+    })
+}
+
+/// `cant catalog check`: problems one per line; exit 1 when there are any.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn catalog_check(
+    catalog: &str,
+    identity: String,
+    issuer: String,
+    namespace: Option<String>,
+    pull: bool,
+    home: &Path,
+    out: &mut String,
+) -> Result<ExitCode, Failure> {
+    let (bytes, bundle) = if catalog.starts_with("https://") || catalog.starts_with("file://") {
+        let allow = cfg!(debug_assertions) && catalog.starts_with("file://");
+        cant_registry::catalog::fetch_signed(catalog, allow).map_err(Failure::new)?
+    } else {
+        let bytes = std::fs::read(catalog).map_err(|e| Failure::new(format!("{catalog}: {e}")))?;
+        let sig = format!("{catalog}.sigstore.json");
+        let bundle =
+            std::fs::read_to_string(&sig).map_err(|e| Failure::new(format!("{sig}: {e}")))?;
+        (bytes, bundle)
+    };
+    let signer = cant_registry::sigstore::Signer::Identity { identity, issuer };
+    let (cat, who) = cant_registry::catalog::checked(
+        &bytes,
+        &bundle,
+        namespace.as_deref(),
+        &signer,
+        &data_dir(home),
+    )
+    .map_err(|e| Failure::new(format!("{catalog}: {e}")))?;
+    let ns = cat.publisher.namespace.clone();
+    outln!(
+        out,
+        "{}: {} cans in {}, generated {}, signed by {}",
+        discover::safe(catalog),
+        cat.cans.len(),
+        discover::safe(&ns),
+        discover::safe(&cat.generated),
+        discover::safe(&who)
+    );
+    let mut problems = Vec::new();
+    if ns != canx::DEFAULT_NAMESPACE {
+        let args = CatalogArgs {
+            json: false,
+            offline: false,
+            refresh: false,
+        };
+        match load_catalogs(args, home, Some(sources::OFFICIAL)) {
+            Ok(official) => {
+                let names: Vec<&str> = official
+                    .iter()
+                    .flat_map(|l| l.catalog.cans.iter().map(|e| e.name.as_str()))
+                    .collect();
+                for e in &cat.cans {
+                    if let Some(o) =
+                        cant_registry::catalog::lookalike(&e.name, names.iter().copied())
+                    {
+                        problems.push(format!(
+                            "{}: named like Cantainer's {} (people may take one for the other)",
+                            discover::safe(&e.name),
+                            discover::safe(o)
+                        ));
+                    }
+                }
+            }
+            Err(e) => eprintln!("cant: lookalikes not checked: {}", e.message),
+        }
+    }
+    if pull {
+        let data = data_dir(home);
+        for e in &cat.cans {
+            let reference = e.reference(&cat, &e.latest);
+            let can = match installed_or_pulled(&reference, home, Fetch::Refresh) {
+                Ok(can) => can,
+                Err(err) => {
+                    problems.push(format!("{}: {}", discover::safe(&reference), err.message));
+                    continue;
+                }
+            };
+            let mut diffs =
+                discover::compare(e.rights.as_ref(), &cant_policy::Rights::of(&can.manifest));
+            let r = cant_registry::parse(&reference).map_err(|x| Failure::new(x.to_string()))?;
+            if let Some(pin) = cant_registry::pin(&data, &r)
+                && pin.index != e.newest().index
+            {
+                diffs.push(format!(
+                    "the catalog says it is {}; the registry has {}",
+                    discover::safe(&e.newest().index),
+                    pin.index
+                ));
+            }
+            let actual = cant_registry::signature(&data, &r)
+                .ok()
+                .flatten()
+                .and_then(|rec| publish::signer_of(&rec));
+            let claimed = e.raw.get("signer").cloned();
+            if claimed.is_some() && claimed != actual {
+                diffs.push(format!(
+                    "the catalog says it is signed by {}; it is signed by {}",
+                    claimed.unwrap_or_default(),
+                    actual.unwrap_or_else(|| "no one".into())
+                ));
+            }
+            if diffs.is_empty() {
+                outln!(
+                    out,
+                    "{}: checked, as the catalog says",
+                    discover::safe(&reference)
+                );
+            }
+            for d in diffs {
+                problems.push(format!("{}: {d}", discover::safe(&reference)));
+            }
+        }
+    }
+    for p in &problems {
+        outln!(out, "wrong: {p}");
+    }
+    Ok(if problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn catalog_command(_action: CatalogAction, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("catalogs are made on Linux and macOS only"))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn source_add(_new: sources::Source, _home: &Path, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new("cans can be found on Linux and macOS only"))
+}
+
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn search_command(
     _words: &[String],
     _category: Option<String>,
     _network: Option<Network>,
     _platform: Option<String>,
+    _source: Option<String>,
     _args: CatalogArgs,
     _out: &mut String,
 ) -> Result<ExitCode, Failure> {

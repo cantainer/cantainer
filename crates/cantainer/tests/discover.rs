@@ -54,6 +54,51 @@ fn entry(name: &str, description: &str, rights: serde_json::Value) -> serde_json
     })
 }
 
+/// Writes `doc` into `home`'s cache as source `source`'s copy, fetched `age` seconds ago.
+fn seed_catalog(home: &Path, source: &str, doc: &serde_json::Value, age: u64) {
+    let bytes = doc.to_string().into_bytes();
+    let dir = home.join(".cache/cantainer/catalogs").join(source);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("index.json"), &bytes).expect("write");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_secs();
+    let state = serde_json::json!({
+        "etag": null, "fetched": now - age,
+        "sha256": cant_store::Digest::of_bytes(&bytes).hex(),
+        "signer": format!("https://github.com/{source}/cans/.github/workflows/publish.yml@refs/heads/main"),
+    });
+    std::fs::write(dir.join("state.json"), state.to_string()).expect("write");
+}
+
+/// Source acme's catalog: jq, and a lookalike of server-memory.
+fn acme() -> serde_json::Value {
+    let mut jq = entry("jq", "JSON on the command line", serde_json::json!({}));
+    jq["upstream"] = serde_json::json!({"type": "url", "name": "jq"});
+    serde_json::json!({
+        "catalog_version": 1,
+        "publisher": {"name": "Acme", "namespace": "ghcr.io/acme", "url": "https://acme.example/cans/"},
+        "generated": "2026-12-22T10:00:00Z",
+        "cans": [jq, entry("server-memorry", "Knowledge-graph memory", serde_json::json!({}))],
+    })
+}
+
+/// Records source acme in `home`'s sources.toml, its catalog at `url`.
+fn add_acme(home: &Path, url: &str) {
+    let dir = home.join(".config/cantainer");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("sources.toml"),
+        format!(
+            "[[source]]\nname = \"acme\"\nurl = \"{url}\"\nnamespace = \"ghcr.io/acme\"\n\
+             identity = \"https://github.com/acme/cans/.github/workflows/publish.yml@refs/heads/main\"\n\
+             issuer = \"https://token.actions.githubusercontent.com\"\n"
+        ),
+    )
+    .expect("write");
+}
+
 /// Writes a catalog copy into `home`'s cache, fetched `age` seconds ago.
 fn seed(home: &Path, age: u64) -> Vec<u8> {
     seed_with(
@@ -117,9 +162,10 @@ fn search_lists_matches_best_first_with_the_catalogs_age() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let doc: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
     assert_eq!(doc["cans"][0]["name"], "mcp-server-fetch");
+    assert_eq!(doc["cans"][0]["entry"]["name"], "mcp-server-fetch");
     assert_eq!(doc["cans"].as_array().map(Vec::len), Some(1));
     assert_eq!(
-        doc["catalog"]["url"],
+        doc["catalogs"][0]["url"],
         "https://cantainer.github.io/cans/index.json"
     );
     let o = cant(home.path(), &["search", "--here"]);
@@ -153,7 +199,8 @@ fn info_shows_claims_as_claims() {
     let o = cant(home.path(), &["info", "nope"]);
     assert_eq!(o.status.code(), Some(125));
     assert!(
-        text(&o.stderr).contains("no can nope in the catalog; look for one with: cant search nope")
+        text(&o.stderr)
+            .contains("no can nope in the catalogs; look for one with: cant search nope")
     );
 }
 
@@ -256,4 +303,173 @@ fn verify_catches_a_catalog_that_understates_a_can() {
         doc["verified"]["reference"],
         "ghcr.io/cantainer/server-memory:2.2.3"
     );
+}
+
+#[test]
+fn a_source_is_added_only_when_its_catalog_checks_out() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let h = home.path();
+    let add = |name: &str, url: &str| {
+        cant(
+            h,
+            &[
+                "source",
+                "add",
+                name,
+                url,
+                "--identity",
+                "https://github.com/acme/x",
+            ],
+        )
+    };
+    let o = add("Acme", "https://acme.example/index.json");
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("a source's name is"),
+        "{}",
+        text(&o.stderr)
+    );
+    // A catalog in Cantainer's namespace (Can Hub's own) can't be another source.
+    let official = h.join("official.json");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../cant-registry/testdata/catalog.json"
+        ),
+        &official,
+    )
+    .expect("copy");
+    let o = add("hub", &format!("file://{}", official.display()));
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("Cantainer's own"),
+        "{}",
+        text(&o.stderr)
+    );
+    // No signature beside it: not added.
+    let catalog = h.join("acme.json");
+    std::fs::write(&catalog, acme().to_string()).expect("write");
+    let o = add("acme", &format!("file://{}", catalog.display()));
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("source acme not added"),
+        "{}",
+        text(&o.stderr)
+    );
+    assert!(!h.join(".config/cantainer/sources.toml").exists());
+    let o = cant(h, &["source", "list"]);
+    let out = text(&o.stdout);
+    assert!(out.starts_with("NAME"), "{out}");
+    assert!(
+        out.contains("cantainer  ghcr.io/cantainer") && out.contains("(built in)"),
+        "{out}"
+    );
+    let o = cant(h, &["source", "remove", "cantainer"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("built in"));
+    let o = cant(h, &["source", "remove", "nope"]);
+    assert!(text(&o.stderr).contains("no source named nope"));
+}
+
+#[test]
+fn another_sources_cans_are_found_and_named_by_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let h = home.path();
+    seed(h, 0);
+    seed_catalog(h, "acme", &acme(), 0);
+    add_acme(h, "https://acme.example/cans/index.json");
+    let o = cant(h, &["search", "memory"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains("acme/server-memorry !"), "{out}");
+    let err = text(&o.stderr);
+    assert!(
+        err.contains("2 cans of 4; cantainer catalog generated"),
+        "{err}"
+    );
+    assert!(
+        err.contains("acme catalog generated 2026-12-22 10:00 UTC"),
+        "{err}"
+    );
+    assert!(
+        err.contains("another source's can named like one of Cantainer's"),
+        "{err}"
+    );
+    let o = cant(h, &["search", "--source", "acme", "--json"]);
+    let doc: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    let names: Vec<&str> = doc["cans"]
+        .as_array()
+        .expect("cans")
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    assert_eq!(names, ["acme/jq", "acme/server-memorry"]);
+    assert_eq!(doc["cans"][1]["lookalike"], "server-memory");
+    assert_eq!(doc["cans"][0]["reference"], "ghcr.io/acme/jq:2.2.3");
+    let o = cant(h, &["search", "--source", "nope"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("no source named nope"));
+    // info by SOURCE/NAME or full reference.
+    for name in ["acme/jq", "ghcr.io/acme/jq:2.2.3"] {
+        let o = cant(h, &["info", name]);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        let out = text(&o.stdout);
+        assert!(
+            out.starts_with("acme/jq: JSON on the command line"),
+            "{out}"
+        );
+        assert!(out.contains("publisher:   Acme (https://acme.example/cans/), source acme"));
+        assert!(out.contains("run:         canx acme/jq"));
+    }
+    let o = canx(h, &["info", "acme/server-memorry"]);
+    assert!(text(&o.stdout).contains("! looks like Cantainer's server-memory"));
+    // canx resolves the name through the source, offline, before anything else.
+    let o = canx(h, &["--offline", "acme/jq"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("ghcr.io/acme/jq:latest can't be used offline"),
+        "{}",
+        text(&o.stderr)
+    );
+    let o = canx(h, &["source", "list", "--json"]);
+    let doc: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(doc[1]["name"], "acme");
+    assert_eq!(doc[0]["built_in"], true);
+    let o = cant(h, &["source", "remove", "acme"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(!h.join(".cache/cantainer/catalogs/acme").exists());
+    let o = canx(h, &["--offline", "acme/jq"]);
+    assert!(
+        text(&o.stderr).contains("isn't a published can"),
+        "{}",
+        text(&o.stderr)
+    );
+}
+
+#[test]
+fn a_source_that_cant_be_read_doesnt_hide_the_others() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let h = home.path();
+    seed(h, 0);
+    add_acme(h, &format!("file://{}", h.join("missing.json").display()));
+    let o = cant(h, &["search", "memory"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("server-memory"));
+    assert!(
+        text(&o.stderr).contains("the acme catalog:"),
+        "{}",
+        text(&o.stderr)
+    );
+    // Named, it is an error.
+    let o = cant(h, &["search", "--source", "acme"]);
+    assert_eq!(o.status.code(), Some(125));
+    // A sources file that breaks a rule is refused, with its path.
+    std::fs::write(
+        h.join(".config/cantainer/sources.toml"),
+        "[[source]]\nname = 1\n",
+    )
+    .expect("write");
+    let o = cant(h, &["search", "memory"]);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("sources.toml"));
 }

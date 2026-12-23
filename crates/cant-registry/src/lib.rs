@@ -481,6 +481,102 @@ pub fn push(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+/// What a registry holds for a can, read without pulling it: for catalogs (`cant catalog
+/// build`). Nothing here is checked against a signature; [`pull`] checks the can itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Remote {
+    /// The digest the reference resolves to: the can's index.
+    pub index: String,
+    /// Each platform: `os/arch`, its image manifest's digest, and the bytes a pull of it
+    /// downloads (its config and layers).
+    pub platforms: Vec<(String, String, u64)>,
+    /// The repository's other tags that resolve to the same index (`latest`, `2`), sorted.
+    pub same: Vec<String>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Most tags [`remote`] compares with the reference.
+pub const MAX_TAGS: usize = 200;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// The can at `reference`: its index, platforms and the tags that name it too.
+pub fn remote(
+    reference: &Reference,
+    auth: &RegistryAuth,
+    report: Report<'_>,
+) -> Result<Remote, Error> {
+    let client = client(reference);
+    runtime()?.block_on(async {
+        let (top_bytes, index) = manifest_at(
+            &client,
+            reference,
+            auth,
+            reference.digest(),
+            &[INDEX_MEDIA_TYPE],
+            report,
+        )
+        .await?;
+        let top: ImageIndex = json(&top_bytes, "can index")?;
+        if top.artifact_type.as_deref() != Some(ARTIFACT_TYPE) {
+            return Err(msg(format!("{reference} is not a can")));
+        }
+        let mut platforms = Vec::with_capacity(top.manifests.len());
+        for m in &top.manifests {
+            let Some(p) = &m.platform else { continue };
+            let (bytes, _) = manifest_at(
+                &client,
+                &reference.clone_with_digest(m.digest.clone()),
+                auth,
+                Some(&m.digest),
+                &[MANIFEST_MEDIA_TYPE],
+                report,
+            )
+            .await?;
+            let doc: ImageManifest = json(&bytes, "manifest")?;
+            let size = std::iter::once(&doc.config)
+                .chain(&doc.layers)
+                .map(|d| d.size)
+                .sum();
+            platforms.push((
+                format!("{}/{}", p.os, p.architecture),
+                m.digest.clone(),
+                size,
+            ));
+        }
+        let tags = retry(&format!("the tags of {reference}"), report, || async {
+            Ok(client.list_tags(reference, auth, None, None).await?)
+        })
+        .await?
+        .tags;
+        let mut same = Vec::new();
+        for tag in tags
+            .iter()
+            .filter(|t| Some(t.as_str()) != reference.tag())
+            .take(MAX_TAGS)
+        {
+            let r = Reference::with_tag(
+                reference.registry().to_string(),
+                reference.repository().to_string(),
+                tag.clone(),
+            );
+            let digest = retry(&format!("{r}"), report, || async {
+                Ok(client.fetch_manifest_digest(&r, auth).await?)
+            })
+            .await?;
+            if digest == index {
+                same.push(tag.clone());
+            }
+        }
+        same.sort();
+        Ok(Remote {
+            index,
+            platforms,
+            same,
+        })
+    })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// What [`pull`] did.
 #[derive(Debug)]
 pub struct Pulled {
