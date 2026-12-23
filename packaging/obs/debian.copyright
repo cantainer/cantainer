@@ -3,7 +3,7 @@ Upstream-Name: cantainer
 Source: https://github.com/cantainer/cantainer
 
 Files: *
-Copyright: The Cantainer authors
+Copyright: 2026 Arie Radle
 License: MIT or Apache-2.0
 
 Files: vendor/*

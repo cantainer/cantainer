@@ -105,4 +105,4 @@ target/release/cant check || :
 %changelog
 * Wed Dec 23 2026 Arie Radle <arie.radle@gmail.com>
 - Built from the upstream release by the openSUSE Build Service; the changes
-  are in %{_docdir}/cantainer/CHANGELOG.md.
+  are in the package's CHANGELOG.md.

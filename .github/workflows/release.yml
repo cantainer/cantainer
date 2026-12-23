@@ -169,7 +169,7 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - run: dev/apt-install.sh rpm createrepo-c apt-utils zstd
+      - run: dev/apt-install.sh rpm createrepo-c apt-utils
       - run: rustup show
 
       - name: Import the signing key
@@ -196,7 +196,7 @@ jobs:
           sed "s/^PUBLISHED_VERSION=@VERSION@\$/PUBLISHED_VERSION=$VERSION/" packaging/install.sh > dist/install.sh
           grep -qx "PUBLISHED_VERSION=$VERSION" dist/install.sh
           sh -n dist/install.sh
-          # The openSUSE Build Service's inputs (design/OBS.md): this tag's source and its
+          # The openSUSE Build Service's inputs (design/OBS.md): this tag's source with its
           # vendored crates, reproducible from the commit, signed here with the rest. Stable
           # releases only, the only ones that go to OBS.
           if [ "$PRERELEASE" != true ]; then
