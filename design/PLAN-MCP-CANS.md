@@ -1910,6 +1910,14 @@ tested against a private catalog.
     means: a step-by-step publisher guide (build, push, sign in CI with `setup-cant`, generate
     the catalog, open the PR), a template repository or reusable workflow that does it in one
     file, and an end-to-end test with a real second catalog.
+- [ ] 14.6c **Downloads on Can Hub** (maintainer, 2026-12-23; cantainer/cans#78). In `cantainer/cans`: a scheduled
+  workflow collects each can's download count from its GHCR package and commits it as JSON in
+  the repository (one file, per can, with the date collected); Can Hub shows the count on each
+  can's card and page. To check first (plan before building): where the count comes from. The
+  Packages REST API's package and version objects don't seem to carry one; the package page on
+  github.com shows "Total downloads". Reading that page is scraping, so it is fragile and
+  should fail loudly, never silently show zero. A count is a popularity hint, not a trust
+  signal, and the hub says when it was collected.
 - [ ] 14.7 **Submissions to external directories** chosen in 14.1. Each needs the maintainer's
   OK before any external PR or listing.
 - [ ] 14.8 **Release and migration.** Nothing breaks: `canx NAME` and full references work as
