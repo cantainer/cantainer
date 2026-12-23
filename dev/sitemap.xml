@@ -130,6 +130,15 @@
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-build/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-catalog-build/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-catalog-check/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-catalog/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-check/</loc>
       </url>
       <url>
@@ -206,6 +215,18 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-show/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-source-add/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-source-list/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-source-remove/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-source/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/cli/cant-verify/</loc>

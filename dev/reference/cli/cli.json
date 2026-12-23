@@ -79,6 +79,14 @@
       "Show what Can Hub's catalog says about a can, labelled as claims, and compare them with the can itself when it is in the store. Exits 1 when they differ"
      ],
      [
+      "source",
+      "Catalogs besides Can Hub's, for cant search and cant info, and the names SOURCE/NAME they give cans. A source only helps find cans: running one still takes a trust rule in policy.toml, its signature and your approval"
+     ],
+     [
+      "catalog",
+      "Make or check a catalog of your own cans, for others to add with cant source add (docs/guides/publishing-cans.md)"
+     ],
+     [
       "new",
       "Write a starting manifest for a program to ~/.config/cantainer/cants/, denying everything"
      ],
@@ -419,7 +427,7 @@
       "Arguments": [
        [
         "<REFERENCE>",
-        "HOST/NAME:TAG or HOST/NAME@sha256:..."
+        "HOST/NAME:TAG, HOST/NAME@sha256:..., a short name (server-memory) or SOURCE/NAME"
        ]
       ],
       "Options": [
@@ -709,6 +717,14 @@
         ""
        ],
        [
+        "--source <NAME>",
+        ""
+       ],
+       [
+        "Only this source's cans (cant source list; cantainer is Can Hub's)",
+        ""
+       ],
+       [
         "--json",
         ""
        ],
@@ -753,7 +769,7 @@
       "Arguments": [
        [
         "<NAME>",
-        "The can's short name, as `cant search` lists it (server-memory)"
+        "The can as `cant search` lists it: a short name (server-memory), SOURCE/NAME, or its full reference"
        ]
       ],
       "Options": [
@@ -782,6 +798,221 @@
      "footer": "",
      "command": "cant info",
      "children": []
+    },
+    {
+     "about": "Catalogs besides Can Hub's, for cant search and cant info, and the names SOURCE/NAME they give cans. A source only helps find cans: running one still takes a trust rule in policy.toml, its signature and your approval",
+     "usage": "cant source <COMMAND>",
+     "sections": {
+      "Commands": [
+       [
+        "add",
+        "Add a catalog: it is fetched, and added only if its attestation was signed by --identity and it lists cans of one namespace outside ghcr.io/cantainer. Its cans are then named NAME/CAN"
+       ],
+       [
+        "list",
+        "List the sources: Can Hub's (built in) and those added"
+       ],
+       [
+        "remove",
+        "Remove a source and its cached catalog (cans already pulled stay, by full reference)"
+       ],
+       [
+        "help",
+        "Print this message or the help of the given subcommand(s)"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant source",
+     "children": [
+      {
+       "about": "Add a catalog: it is fetched, and added only if its attestation was signed by --identity and it lists cans of one namespace outside ghcr.io/cantainer. Its cans are then named NAME/CAN",
+       "usage": "cant source add [OPTIONS] --identity <IDENTITY> <NAME> <URL>",
+       "sections": {
+        "Arguments": [
+         [
+          "<NAME>",
+          "What to call it: 1 to 32 of a-z, 0-9 and - (acme)"
+         ],
+         [
+          "<URL>",
+          "The catalog's https:// URL (its signature is at the same URL plus .sigstore.json)"
+         ]
+        ],
+        "Options": [
+         [
+          "--identity <IDENTITY>",
+          "Who must have signed the catalog: a keyless identity, such as the publisher's workflow (https://github.com/acme/cans/.github/workflows/publish.yml@refs/heads/main)"
+         ],
+         [
+          "--issuer <ISSUER>",
+          "The identity's OIDC issuer [default: https://token.actions.githubusercontent.com]"
+         ],
+         [
+          "--namespace <REGISTRY/PATH>",
+          "The namespace its cans must be in (ghcr.io/acme); by default the catalog's own, recorded now and never changed by the catalog later"
+         ],
+         [
+          "-h, --help",
+          "Print help"
+         ]
+        ]
+       },
+       "footer": "",
+       "command": "cant source add",
+       "children": []
+      },
+      {
+       "about": "List the sources: Can Hub's (built in) and those added",
+       "usage": "cant source list [OPTIONS]",
+       "sections": {
+        "Options": [
+         [
+          "--json",
+          "Print JSON instead"
+         ],
+         [
+          "-h, --help",
+          "Print help"
+         ]
+        ]
+       },
+       "footer": "",
+       "command": "cant source list",
+       "children": []
+      },
+      {
+       "about": "Remove a source and its cached catalog (cans already pulled stay, by full reference)",
+       "usage": "cant source remove <NAME>",
+       "sections": {
+        "Arguments": [
+         [
+          "<NAME>",
+          "The source's name"
+         ]
+        ],
+        "Options": [
+         [
+          "-h, --help",
+          "Print help"
+         ]
+        ]
+       },
+       "footer": "",
+       "command": "cant source remove",
+       "children": []
+      }
+     ]
+    },
+    {
+     "about": "Make or check a catalog of your own cans, for others to add with cant source add (docs/guides/publishing-cans.md)",
+     "usage": "cant catalog <COMMAND>",
+     "sections": {
+      "Commands": [
+       [
+        "build",
+        "Write a catalog of the cans the Canfiles build: each is pulled from NAMESPACE at its Canfile's version, its signature checked against your trust policy, and what the catalog says about its rights, signer and digests is read from the can itself"
+       ],
+       [
+        "check",
+        "Check a catalog as cant source add would (its signature, the format's rules), list cans named like Cantainer's, and with --pull compare each can's claims with the can. Exits 1 when anything is wrong"
+       ],
+       [
+        "help",
+        "Print this message or the help of the given subcommand(s)"
+       ]
+      ],
+      "Options": [
+       [
+        "-h, --help",
+        "Print help"
+       ]
+      ]
+     },
+     "footer": "",
+     "command": "cant catalog",
+     "children": [
+      {
+       "about": "Write a catalog of the cans the Canfiles build: each is pulled from NAMESPACE at its Canfile's version, its signature checked against your trust policy, and what the catalog says about its rights, signer and digests is read from the can itself",
+       "usage": "cant catalog build [OPTIONS] --name <NAME> --namespace <REGISTRY/PATH> <CANFILE>...",
+       "sections": {
+        "Arguments": [
+         [
+          "<CANFILE>...",
+          "The Canfiles (recipes/*/Canfile)"
+         ]
+        ],
+        "Options": [
+         [
+          "--name <NAME>",
+          "The publisher's name, as people will see it (Acme)"
+         ],
+         [
+          "--namespace <REGISTRY/PATH>",
+          "Where the cans are: REGISTRY/PATH (ghcr.io/acme)"
+         ],
+         [
+          "--url <URL>",
+          "The publisher's https:// page"
+         ],
+         [
+          "-o, --output <FILE>",
+          "Write it here instead of to stdout"
+         ],
+         [
+          "-h, --help",
+          "Print help"
+         ]
+        ]
+       },
+       "footer": "",
+       "command": "cant catalog build",
+       "children": []
+      },
+      {
+       "about": "Check a catalog as cant source add would (its signature, the format's rules), list cans named like Cantainer's, and with --pull compare each can's claims with the can. Exits 1 when anything is wrong",
+       "usage": "cant catalog check [OPTIONS] --identity <IDENTITY> <CATALOG>",
+       "sections": {
+        "Arguments": [
+         [
+          "<CATALOG>",
+          "The catalog: an https:// URL, or a file with FILE.sigstore.json beside it"
+         ]
+        ],
+        "Options": [
+         [
+          "--identity <IDENTITY>",
+          "Who must have signed it (a keyless identity)"
+         ],
+         [
+          "--issuer <ISSUER>",
+          "The identity's OIDC issuer [default: https://token.actions.githubusercontent.com]"
+         ],
+         [
+          "--namespace <REGISTRY/PATH>",
+          "The namespace it must list cans in; by default its own"
+         ],
+         [
+          "--pull",
+          "Pull every can (checking its signature against your trust policy; nothing runs) and compare its label, digest and signer with what the catalog says"
+         ],
+         [
+          "-h, --help",
+          "Print help"
+         ]
+        ]
+       },
+       "footer": "",
+       "command": "cant catalog check",
+       "children": []
+      }
+     ]
     },
     {
      "about": "Write a starting manifest for a program to ~/.config/cantainer/cants/, denying everything",
