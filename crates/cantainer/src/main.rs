@@ -1973,6 +1973,9 @@ fn inspect_json(name: &str, out: &mut String) -> Result<ExitCode, Failure> {
         "entrypoint": { "path": plan.entrypoint, "digest": digest.to_string() },
         "rights": rights,
         "label": rights.lines(),
+        // Which arguments are files or URLs it's given (the powerbox): not rights, so not in
+        // the label, but what it may reach when you name something on its command line.
+        "args": m.args,
     });
     if let catalog::Source::Can(_, can) = &found.source {
         can_json(&mut v, name, can, &ctx.home);

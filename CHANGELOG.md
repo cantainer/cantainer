@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant inspect --json` has `args`: which command-line arguments are files or URLs the cant is
+  given (the manifest's `[args]`), so a catalog can say "paths you name" from the can itself.
+
 ## [0.0.53] - 2026-12-24
 
 ### Fixed

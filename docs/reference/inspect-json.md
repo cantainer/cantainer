@@ -29,6 +29,7 @@ cant inspect --json ghcr.io/cantainer/server-memory:2.2.3
     { "text": "read and write ~/.local/share/mcp-memory", "notable": true },
     { "text": "no network", "notable": false }
   ],
+  "args": { "operands": "none" },
   "platform": "linux/arm64",
   "pin": {
     "reference": "ghcr.io/cantainer/server-memory:2.2.3",
@@ -65,6 +66,7 @@ cant inspect --json ghcr.io/cantainer/server-memory:2.2.3
 | `entrypoint` | The program that runs and its file digest. |
 | `rights` | Everything the label asks for, the form approvals compare (`read`, `write`, `network`, `unix_sockets`, `chmod_by_path`, `exec`, `cants`, `env`); an absent member asks for nothing. `network` is absent (none), `"any"`, or `{"hosts": {"hosts": [...], "from_env": [...]}}`. |
 | `label` | `rights` in plain words, as the approval prompt says them; `notable` marks lines that deserve attention. |
+| `args` | Which command-line arguments are files or URLs it's given (since 0.0.54): the manifest's `[args]` (`operands`: `none`, `r`, `rw` or `url`; `options`: each option that takes a value and its kind, `value`, `r`, `rw` or `url`; `value_operands`, `value_operands_unless`, `ensure_files`), [the manifest reference](manifest.md). Not rights: what you name on its command line is what it gets. |
 
 Cans only (absent for a manifest file or a built-in cant; `null` when this machine doesn't
 have the fact):

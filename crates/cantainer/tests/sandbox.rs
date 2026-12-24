@@ -3191,6 +3191,7 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let o = publisher.cant(&["inspect", "--json", &local]);
     let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
     assert_eq!(j["source"]["kind"], "can");
+    assert!(j["args"].is_object(), "a can's argument kinds too: {j}");
     assert_eq!(
         (&j["pin"], &j["signature"]),
         (&serde_json::Value::Null, &serde_json::Value::Null)
@@ -3211,6 +3212,18 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     let j: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
     assert_eq!(j["source"], serde_json::json!({ "kind": "builtin" }));
     assert!(j.get("pin").is_none() && j.get("sbom").is_none(), "{j}");
+    // Its argument kinds, as the manifest says them: files to read, after one pattern unless
+    // -e or -f gave it.
+    assert_eq!(j["args"]["operands"], "r", "{j}");
+    assert_eq!(j["args"]["value_operands"], 1, "{j}");
+    assert_eq!(j["args"]["options"]["-f"], "r", "{j}");
+    assert_eq!(j["args"]["options"]["-e"], "value", "{j}");
+    assert!(
+        j["args"]["value_operands_unless"]
+            .as_array()
+            .is_some_and(|u| u.iter().any(|x| x == "--file")),
+        "{j}"
+    );
     assert!(j["label"].as_array().is_some_and(|l| !l.is_empty()), "{j}");
     let m = publisher.manifest("plain", base);
     let o = publisher.cant(&["inspect", "--json", m.to_str().expect("utf8")]);
