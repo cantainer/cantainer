@@ -651,17 +651,14 @@ mod tests {
     /// The first of `names` that exists and is an ELF program, resolved.
     #[cfg(target_os = "linux")]
     fn first_elf(names: &[&str]) -> (PathBuf, Resolved) {
-        for name in names {
-            let Ok(path) = std::fs::canonicalize(name) else {
-                continue;
-            };
-            match resolve(&path) {
-                Ok(r) => return (path, r),
-                Err(ElfError::Script(_)) => continue,
-                Err(e) => panic!("resolve {}: {e:?}", path.display()),
-            }
-        }
-        panic!("no ELF cat on this system");
+        names
+            .iter()
+            .filter_map(|name| std::fs::canonicalize(name).ok())
+            .find_map(|path| match resolve(&path) {
+                Err(ElfError::Script(_)) => None,
+                r => Some((path, r.expect("resolve"))),
+            })
+            .expect("an ELF cat on this system")
     }
 
     /// The fallbacks of host_program on any system: a missing path and a shebang script are

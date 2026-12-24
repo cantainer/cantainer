@@ -400,6 +400,29 @@ mod roundtrip {
             .expect("a matching settled stamp is trusted");
     }
 
+    /// A directory left where the can goes, not a finished install (no `complete`) and not
+    /// empty: the new root can't be renamed there, its temporary copy is removed, and the
+    /// leftover is refused when opened, never taken for the can.
+    #[test]
+    fn a_leftover_where_the_can_goes_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let packed = pack_grep(&tmp);
+        let data = tmp.join("data");
+        let can = crate::install::install(&packed.dir, &data).expect("install");
+        std::fs::remove_dir_all(&can.dir).expect("rm");
+        std::fs::create_dir_all(can.dir.join("root")).expect("mkdir");
+        std::fs::write(can.dir.join("root/junk"), b"x").expect("write");
+        assert!(crate::install::install(&packed.dir, &data).is_err());
+        let cans = can.dir.parent().expect("cans");
+        let left: Vec<_> = std::fs::read_dir(cans)
+            .expect("ls")
+            .map(|e| e.expect("entry").file_name())
+            .filter(|n| n.to_string_lossy().starts_with(".tmp-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     /// Writes `bytes` as a blob of `layout` and returns (digest, size).
     fn blob(layout: &Path, bytes: &[u8]) -> (String, u64) {
         let d = cant_store::Digest::of_bytes(bytes);

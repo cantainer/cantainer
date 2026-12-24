@@ -470,9 +470,8 @@ pub(crate) fn open_installed_at(dir: &Path, t0: SystemTime) -> Result<Installed,
 
 /// Replaces the stamps file atomically, so a concurrent `cant` reads the old or the new one.
 fn write_stamps(dir: &Path, stamps: &Stamps) {
-    let Ok(bytes) = serde_json::to_vec(stamps) else {
-        return;
-    };
+    // Plain data: serializing can't fail.
+    let bytes = serde_json::to_vec(stamps).expect("stamps serialize");
     let tmp = dir.join(format!(".{STAMPS}.{}", std::process::id()));
     if std::fs::write(&tmp, bytes).is_err() || std::fs::rename(&tmp, dir.join(STAMPS)).is_err() {
         let _ = std::fs::remove_file(&tmp);
