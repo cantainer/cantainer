@@ -209,6 +209,11 @@ variable help and argument kinds from the can.
   workflow and run, references and digests, signer and log entry, SBOM summary and how to
   fetch it, attestations, scans with dates and states (none, outdated, failed, unavailable).
   Never a score; a signature or a clean scan is never called "safe".
+- **Built 2026-12-24** (cantainer/cans#88, stacked on #87): `/NAME/supply-chain/`, page-only
+  data (no catalog format change). Not shown: the Rekor log index, which `cant inspect --json`
+  doesn't carry (only `signature.logged`). It would be a small `cantainer` addition, for the
+  maintainer to decide. No weekly re-scan of published cans exists, so osv reports go
+  "outdated" after 7 days until a rebuild; a scheduled re-scan is the matching cans follow-up.
 
 **Throughout.** Self-tests for every generator function; hostile-input fixtures; a Chrome-driven
 check in CI (no JavaScript, phone width, light and dark, filters and URL state, no layout
