@@ -13,6 +13,8 @@ mod catalog;
 mod compose;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod discover;
+#[cfg(unix)]
+mod hardlinks;
 mod install;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod lint;
@@ -362,7 +364,13 @@ enum Command {
         dir: Option<PathBuf>,
     },
     /// Check whether this kernel can sandbox cants
-    Check,
+    Check {
+        /// Instead: list the files under DIR that have other names (hard links), which a cant
+        /// that may write DIR could change through it, and which of them cants get read-only
+        /// (package trees such as node_modules, Linux). Exits 1 if any are reachable
+        #[arg(long, value_name = "DIR")]
+        hardlinks: Option<PathBuf>,
+    },
     /// Put this cant on PATH: copy it to ~/.local/bin (or --dir), with canx next to it.
     /// For npm, PyPI and tarball installs; packages need no install step
     Install {
@@ -897,7 +905,10 @@ fn main() -> ExitCode {
         }
         Command::Keep { session } => with_session(&session, &mut out, |s| session::keep(s.clone())),
         Command::Log { dir } => log(dir, &mut out),
-        Command::Check => Ok(check(&mut out)),
+        Command::Check { hardlinks: None } => Ok(check(&mut out)),
+        Command::Check {
+            hardlinks: Some(dir),
+        } => check_hardlinks(&dir, &mut out),
         Command::Setup {
             what: Setup::Apparmor { print, remove },
         } => setup_apparmor(print, remove, &mut out),
@@ -4521,6 +4532,44 @@ fn setup_apparmor(print: bool, remove: bool, out: &mut String) -> Result<ExitCod
     let said = apparmor::setup(&apparmor::Host::real(), &exe, action).map_err(Failure::new)?;
     outln!(out, "{}", said.trim_end());
     Ok(ExitCode::SUCCESS)
+}
+
+/// `cant check --hardlinks DIR` ([`hardlinks`]).
+#[cfg(unix)]
+fn check_hardlinks(dir: &Path, out: &mut String) -> Result<ExitCode, Failure> {
+    let dir =
+        std::fs::canonicalize(dir).map_err(|e| Failure::new(format!("{}: {e}", dir.display())))?;
+    #[cfg(target_os = "linux")]
+    let (trees, mounts) = (
+        cant_launch::readonly::trees_under(&dir),
+        match netinfo::probe_readonly() {
+            Some(Ok(())) => Ok(()),
+            Some(Err(f)) => Err(f.to_string()),
+            None => Err("the probe couldn't run".to_string()),
+        },
+    );
+    // Seatbelt has no such mounts: every hard link counts.
+    #[cfg(not(target_os = "linux"))]
+    let (trees, mounts): (Vec<PathBuf>, Result<(), String>) = (Vec::new(), Ok(()));
+    let found = hardlinks::scan(&dir, &trees)
+        .map_err(|e| Failure::new(format!("{}: {e}", dir.display())))?;
+    let note = (!cfg!(target_os = "linux")).then_some(
+        "on macOS, package trees (node_modules, virtualenvs) aren't mounted read-only: their \
+         hard links count like any other",
+    );
+    Ok(if hardlinks::report(out, &dir, &found, &mounts, note) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}
+
+#[cfg(not(unix))]
+fn check_hardlinks(dir: &Path, _out: &mut String) -> Result<ExitCode, Failure> {
+    Err(Failure::new(format!(
+        "{}: hard links are checked on Linux and macOS only",
+        dir.display()
+    )))
 }
 
 fn check(out: &mut String) -> ExitCode {

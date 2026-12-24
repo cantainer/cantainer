@@ -298,3 +298,27 @@ fn install_copies_the_real_binary_and_links_canx() {
         text(&o.stderr)
     );
 }
+
+/// `cant check --hardlinks DIR`: a file with another name outside DIR is reported, exit 1;
+/// without one, exit 0.
+#[cfg(unix)]
+#[test]
+fn check_hardlinks_reports_files_with_other_names() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join("src")).expect("mkdir");
+    std::fs::write(dir.path().join("stored"), "x").expect("write");
+    std::fs::hard_link(dir.path().join("stored"), project.join("src/linked")).expect("link");
+    let p = project.to_str().expect("utf8");
+    let o = run(&mut cant(dir.path(), &["check", "--hardlinks", p]));
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains("1 file with more than one name"), "{out}");
+    assert!(out.contains("/src/linked"), "{out}");
+    std::fs::remove_file(project.join("src/linked")).expect("rm");
+    let o = run(&mut cant(dir.path(), &["check", "--hardlinks", p]));
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
+    let o = run(&mut cant(dir.path(), &["check", "--hardlinks", "missing"]));
+    assert!(!o.status.success());
+    assert!(text(&o.stderr).contains("missing"), "{}", text(&o.stderr));
+}

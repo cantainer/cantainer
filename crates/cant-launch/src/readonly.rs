@@ -45,32 +45,40 @@ pub fn shared_trees(policy: &Policy) -> Vec<PathBuf> {
         .map(|g| g.path.as_path())
         .filter(|d| is_dir(d))
     {
-        if is_tree(dir) {
-            out.push(dir.to_path_buf());
-            continue;
-        }
-        let mut places = vec![dir.to_path_buf()];
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            places.extend(
-                entries
-                    .flatten()
-                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-                    .map(|e| e.path())
-                    .filter(|p| !is_tree(p)),
-            );
-        }
-        for place in places {
-            for name in ["node_modules", ".venv", "venv"] {
-                let tree = place.join(name);
-                if is_tree(&tree) {
-                    out.push(tree);
-                }
-            }
-        }
+        out.extend(trees_under(dir));
     }
     out.retain(|t| !named.iter().any(|n| n.starts_with(t)));
     out.sort();
     out.dedup();
+    out
+}
+
+/// The package-manager trees mounted read-only for a cant that may write `dir`: `dir` itself
+/// if it is one, else `node_modules` and virtualenvs in it and one level down. Sorted.
+pub fn trees_under(dir: &Path) -> Vec<PathBuf> {
+    if is_tree(dir) {
+        return vec![dir.to_path_buf()];
+    }
+    let mut places = vec![dir.to_path_buf()];
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        places.extend(
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|e| e.path())
+                .filter(|p| !is_tree(p)),
+        );
+    }
+    let mut out = Vec::new();
+    for place in places {
+        for name in ["node_modules", ".venv", "venv"] {
+            let tree = place.join(name);
+            if is_tree(&tree) {
+                out.push(tree);
+            }
+        }
+    }
+    out.sort();
     out
 }
 

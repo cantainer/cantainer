@@ -686,7 +686,8 @@ report's §12.
   Done in 0.0.21 (maintainer: now, no ~100 ms walk; 9300a92, b43925a): `node_modules` and
   virtualenvs under writable directories (and one level down) mounted read-only in a mount
   namespace, caches writable, a warning where user namespaces don't work. Follow-ups: Docker
-  (`cant-seccomp.json` allows only the network namespace), `cant check --hardlinks DIR`.
+  (`cant-seccomp.json` allows only the network namespace), `cant check --hardlinks DIR`
+  (done 2026-12-24, 0.0.54: a walk of DIR, one filesystem, no symlinks; covered vs not).
 - [x] 8.1 **Protected token files (G7):** `~/.config/pnpm/auth.ini`, `~/.yarnrc.yml`,
   `~/.bunfig.toml`, uv credentials, `pip.conf`, Composer `auth.json`.
   Done 2026-12-24 (0.0.54): those secret at their XDG and macOS places, plus pnpm's

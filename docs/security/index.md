@@ -232,7 +232,9 @@ These are current gaps. Most are kernel limits, and some are planned work.
   0.0.21, `cant` mounts those trees read-only for such cants, in a private mount namespace
   (tool caches such as `node_modules/.cache` stay writable); where user namespaces don't work
   it warns and the trees stay writable (`cant check` says which applies). Hard links elsewhere
-  (`git clone --local` objects, links you made) aren't covered.
+  (`git clone --local` objects, links you made) aren't covered: `cant check --hardlinks DIR`
+  (`cant` 0.0.54) lists the files under DIR with other names, and which of them cants get
+  read-only.
 - **No sandbox below Landlock ABI 3** (Linux 6.2). `cant` refuses to run there. `cant check`
   tells you what your kernel supports.
 - **Every cant can read the host's public CA trust store** (`/etc/ssl/certs`,
