@@ -1,0 +1,24 @@
+Source: cantainer
+Section: utils
+Priority: optional
+Maintainer: Arie Radle <arie.radle@gmail.com>
+# A Rust >= 1.88 toolchain: Debian 13's rustc is 1.85, so its rustc-web; Ubuntu's versioned
+# toolchains. OBS takes the first alternative a repository provides; debian/rules checks the
+# version and refuses an older one.
+Build-Depends: debhelper-compat (= 13), cargo-web | cargo-1.97 | cargo-1.92, rustc-web | rustc-1.97 | rustc-1.92, gcc
+Standards-Version: 4.7.0
+Homepage: https://cantainer.github.io/cantainer/
+Vcs-Browser: https://github.com/cantainer/cantainer
+Vcs-Git: https://github.com/cantainer/cantainer.git
+Rules-Requires-Root: no
+
+Package: cantainer
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Run every executable as a least-privilege capsule
+ Cantainer runs a program as a "cant": it can touch only what its label
+ declares and the files named on its command line. The Linux kernel enforces
+ this with Landlock and seccomp, with no daemon and no root. Cans package a
+ program, its libraries and its label as signed OCI artifacts, so MCP servers,
+ AI agent tools and other command-line programs run with exactly the files,
+ network hosts and programs they need. Installs the cant and canx commands.

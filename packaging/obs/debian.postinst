@@ -1,0 +1,17 @@
+#!/bin/sh
+# Network allow lists need user namespaces; Ubuntu 24.04+ allows them only to programs with an
+# AppArmor profile. Load cant's where AppArmor 4 is in use (an ABI 4.0 profile doesn't parse on
+# AppArmor 3, which doesn't restrict user namespaces anyway). Never fail the install over it:
+# without the profile, cant warns and limits allow lists to their ports.
+set -e
+if [ "$1" = configure ] \
+  && [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ] \
+  && [ -e /etc/apparmor.d/abi/4.0 ] \
+  && command -v apparmor_parser >/dev/null 2>&1; then
+  if ! { cp /usr/share/cantainer/apparmor/cant /etc/apparmor.d/cant \
+    && apparmor_parser -r -W /etc/apparmor.d/cant; }; then
+    echo "cantainer: couldn't load the AppArmor profile /etc/apparmor.d/cant;" \
+      "cant will warn that network allow lists' hosts aren't enforced" >&2
+  fi
+fi
+exit 0

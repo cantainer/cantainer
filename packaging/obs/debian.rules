@@ -1,0 +1,66 @@
+#!/usr/bin/make -f
+# Builds cantainer from the release tarball with its vendored crates (vendor/), offline and
+# --frozen to Cargo.lock, with the Rust >= 1.88 the distribution has: Debian 13's rustc-web
+# (/usr/bin/cargo), or an Ubuntu versioned toolchain (cargo-1.97, cargo-1.92).
+
+include /usr/share/dpkg/pkg-info.mk
+
+export DH_VERBOSE = 1
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_PROFILE_RELEASE_DEBUG = line-tables-only
+export CARGO_PROFILE_RELEASE_STRIP = none
+CARGO := $(firstword $(wildcard /usr/bin/cargo-1.97 /usr/bin/cargo-1.92) /usr/bin/cargo)
+RUSTC := $(subst cargo,rustc,$(CARGO))
+export RUSTC
+CANT := target/release/cant
+TEST_UNITS := $(foreach c,cantainer cant-launch cant-manifest cant-pack cant-policy cant-proxy cant-registry cant-store,--config profile.release.package.$(c).codegen-units=16)
+OUT := debian/cantainer
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	mkdir -p .cargo
+	printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "vendor"\n' > .cargo/config.toml
+	# Refuse a toolchain older than cantainer needs, rather than build with whatever is there.
+	v=$$($(RUSTC) --version | cut -d" " -f2); \
+	  printf '%s\n1.88.0\n' "$$v" | sort -V -C -r || { echo "rustc $$v is older than 1.88" >&2; exit 1; }; \
+	  echo "building with $(CARGO) and $(RUSTC) $$v"
+
+override_dh_auto_build:
+	$(CARGO) build --release --offline --frozen -p cantainer --bin cant
+	mkdir -p generated/completions generated/man
+	for shell in bash zsh fish; do \
+	  $(CANT) completions $$shell > generated/completions/cant.$$shell; \
+	  $(CANT) completions $$shell --command canx > generated/completions/canx.$$shell; \
+	done
+	$(CANT) man generated/man
+
+override_dh_auto_test:
+	# Unit tests only: the sandbox tests (Landlock, seccomp, namespaces) need the kernel the
+	# package runs on, and run in cantainer's CI.
+	# The workspace's own crates in 16 code generation units, as in cantainer.spec's %check.
+	$(CARGO) test --release --offline --frozen --workspace --lib --bins $(TEST_UNITS)
+	$(CANT) --version | grep -qx "cant $(DEB_VERSION_UPSTREAM)"
+	$(CANT) check || true
+
+override_dh_auto_install:
+	install -Dm755 $(CANT) $(OUT)/usr/bin/cant
+	ln -s cant $(OUT)/usr/bin/canx
+	for c in cant canx; do \
+	  install -Dm644 generated/completions/$$c.bash $(OUT)/usr/share/bash-completion/completions/$$c; \
+	  install -Dm644 generated/completions/$$c.zsh $(OUT)/usr/share/zsh/vendor-completions/_$$c; \
+	  install -Dm644 generated/completions/$$c.fish $(OUT)/usr/share/fish/vendor_completions.d/$$c.fish; \
+	done
+	install -Dm644 -t $(OUT)/usr/share/man/man1 generated/man/*.1
+	install -dm755 $(OUT)/etc/cantainer/cants
+	install -Dm644 packaging/apparmor/cant $(OUT)/usr/share/cantainer/apparmor/cant
+	install -Dm644 dist/cant-seccomp.json $(OUT)/usr/share/cantainer/cant-seccomp.json
+	install -Dm644 -t $(OUT)/usr/share/doc/cantainer README.md CHANGELOG.md SECURITY.md
+
+# dh_clean deletes *.orig files: the vendored crates' Cargo.toml.orig is in their checksums.
+override_dh_clean:
+	dh_clean -XCargo.toml.orig
+
+override_dh_auto_clean:
+	rm -rf target generated .cargo debian/cargo-home
