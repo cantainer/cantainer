@@ -1896,7 +1896,7 @@ tested against a private catalog.
   and badges (absorbs B5); the contribute page (with 14.5 and 14.6); a supply-chain tab.
   Milestones M1-M7, one cans PR each. Needs `cantainer` changes C1-C4 (display name, required
   and optional variables, signature evidence, argument kinds), released as 0.0.50.
-- [ ] 14.5 **Contributing a can.** In `cantainer/cans`. *Status (checked 2026-12-23): partly
+- [x] 14.5 **Contributing a can.** In `cantainer/cans`. **Done 2026-12-23** (cantainer/cans#80, merged; cans#16 closed). *Status (checked 2026-12-23): partly
   there.* PRs already build and test the recipes they touch (`build.yml`, `ci/test-can.sh`),
   check licenses (`ci/licenses.py`), the README table and canx's reserved names, and gate on
   scan findings (`ci/gate.py`). Missing: the PR template, `CONTRIBUTING.md`, example
