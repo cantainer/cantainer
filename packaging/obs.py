@@ -136,12 +136,31 @@ def trigger(token, opener=urllib.request.urlopen, sleep=time.sleep):
         raise Failed(f"OBS's answer to the trigger isn't ok: {body[:200]!r}")
 
 
+# A file a server-side service made is listed as _service:SERVICE:NAME
+# (_service:download_files:cantainer-0.0.52.tar.xz), and read with ?expand=1.
+SERVICE_FILE = re.compile(r"_service:[A-Za-z0-9_]+:(.+)")
+
+
 def files_of(fetch=get):
-    """{name: md5} of the package's files as OBS stores them (services expanded)."""
+    """{name: md5} of the package's files as OBS stores them (services expanded), each under
+    the name it was made with: _service:download_files:X is X."""
     xml = fetch(public("source", PROJECT, PACKAGE) + "?expand=1")
     if xml is None:
         return {}
-    return {e.get("name"): e.get("md5") for e in ET.fromstring(xml).iter("entry")}
+    out = {}
+    for e in ET.fromstring(xml).iter("entry"):
+        m = SERVICE_FILE.fullmatch(e.get("name", ""))
+        out[m.group(1) if m else e.get("name")] = e.get("md5")
+    return out
+
+
+def read_file(name, fetch=get):
+    """A package file's text, by the name files_of gives it: the service's own file first."""
+    for real in (f"_service:obs_scm:{name}", f"_service:download_files:{name}", name):
+        text = fetch(public("source", PROJECT, PACKAGE, real) + "?expand=1")
+        if text is not None:
+            return text
+    return ""
 
 
 def obsinfo_of(files, fetch=get):
@@ -149,8 +168,7 @@ def obsinfo_of(files, fetch=get):
     names = [n for n in files if n.endswith(".obsinfo")]
     if len(names) != 1:
         return {}
-    text = fetch(public("source", PROJECT, PACKAGE, names[0])) or ""
-    return dict(re.findall(r"^(\w+):\s*(\S+)\s*$", text, re.M))
+    return dict(re.findall(r"^(\w+):\s*(\S+)\s*$", read_file(names[0], fetch), re.M))
 
 
 def md5_of(path):
@@ -177,7 +195,7 @@ def wait_sources(commit, version, expected, timeout=1800, fetch=get, sleep=time.
             sleep(30)
             continue
         if "_service_error" in files:
-            err = fetch(public("source", PROJECT, PACKAGE, "_service_error")) or ""
+            err = read_file("_service_error", fetch)
             raise NotYet(f"OBS's source service failed: {err.strip()[:500]}")
         info = obsinfo_of(files, fetch)
         if (commit is None or info.get("commit") == commit) and info.get("version") == version:
@@ -409,6 +427,14 @@ def self_test():
                  "/public/source/home:arieradle:cantainer/cantainer/cantainer-spec.obsinfo": info("abc")})
     clock[0] = 0
     assert wait_sources("abc", "1.0.0", want, fetch=f, sleep=tick, now=now) == good
+    # As OBS lists a server-side service's files: _service:SERVICE:NAME, read with ?expand=1.
+    real = {"_service": "x", "_service:obs_scm:cantainer-spec.obsinfo": "i", "_service:obs_scm:cantainer.spec": "s",
+            "_service:download_files:cantainer-1.0.0.tar.zst": "aa", "_service:download_files:cantainer-1.0.0-vendor.tar.zst": "bb"}
+    f = fetcher({"/public/source/home:arieradle:cantainer/cantainer?expand=1": listing(real),
+                 "/public/source/home:arieradle:cantainer/cantainer/_service:obs_scm:cantainer-spec.obsinfo?expand=1": info("abc")})
+    clock[0] = 0
+    got = wait_sources("abc", "1.0.0", want, fetch=f, sleep=tick, now=now)
+    assert got["cantainer-1.0.0.tar.zst"] == "aa" and "cantainer-spec.obsinfo" in got, got
     # Without a commit (obs-watch.yml): the version and the bytes only.
     f = fetcher({"/public/source/home:arieradle:cantainer/cantainer?expand=1": listing(good),
                  "/public/source/home:arieradle:cantainer/cantainer/cantainer-spec.obsinfo": info("any")})
