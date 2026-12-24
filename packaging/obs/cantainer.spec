@@ -9,7 +9,7 @@
 #
 
 Name:           cantainer
-Version:        0.0.53
+Version:        0.0.54
 Release:        0
 Summary:        Run every executable as a least-privilege capsule
 License:        MIT OR Apache-2.0

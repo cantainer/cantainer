@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.54] - 2026-12-24
+
 ### Added
 
 - `cant inspect --json` has `args`: which command-line arguments are files or URLs the cant is
@@ -1183,7 +1185,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.53...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.54...HEAD
+[0.0.54]: https://github.com/cantainer/cantainer/compare/v0.0.53...v0.0.54
 [0.0.53]: https://github.com/cantainer/cantainer/compare/v0.0.52...v0.0.53
 [0.0.52]: https://github.com/cantainer/cantainer/compare/v0.0.51...v0.0.52
 [0.0.51]: https://github.com/cantainer/cantainer/compare/v0.0.50...v0.0.51
