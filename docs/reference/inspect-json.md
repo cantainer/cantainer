@@ -42,7 +42,17 @@ cant inspect --json ghcr.io/cantainer/server-memory:2.2.3
     "signer": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
     "issuer": "https://token.actions.githubusercontent.com",
     "logged": 1797456900,
-    "entry": "built-in entry ghcr.io/cantainer/*"
+    "entry": "built-in entry ghcr.io/cantainer/*",
+    "build": {
+      "repository": "https://github.com/cantainer/cans",
+      "commit": "…",
+      "ref": "refs/heads/main",
+      "workflow": "https://github.com/cantainer/cans/.github/workflows/build.yml@refs/heads/main",
+      "trigger": "push",
+      "run": "https://github.com/cantainer/cans/actions/runs/…/attempts/1",
+      "runner": "github-hosted",
+      "visibility": "public"
+    }
   },
   "preset": "node",
   "sbom": {
@@ -75,7 +85,7 @@ have the fact):
 |---|---|
 | `platform` | This machine's platform, the build that was inspected. |
 | `pin` | For a pulled reference: the index digest it was pulled as, this platform's manifest digest, and when (seconds since the epoch). `null` for a local `.can`. |
-| `signature` | How its signature was checked when it was pulled: signer, issuer, transparency-log time, and the trust-policy entry that accepted it. `signer` is `null` for a can accepted unsigned. |
+| `signature` | How its signature was checked when it was pulled: signer, issuer, transparency-log time, and the trust-policy entry that accepted it. `signer` is `null` for a can accepted unsigned. For a keyless signature (since 0.0.54), `build`: what its verified Sigstore certificate says about the build that signed: `repository`, `commit`, `ref`, `workflow`, `trigger`, `run` (a URL with the run's logs), `runner` (`github-hosted` or `self-hosted`), `visibility` (the repository's, when it signed), each present when the certificate has it. Absent for key signatures and for cans pulled by older versions (pull again). `cant inspect` shows it as `provenance:`. |
 | `preset` | The `cant build` preset that built it (`node`, `python`, `binary`), or `null`. |
 | `sbom` | From its SBOM and file tree: files, bytes, packages, how many declare a license, copyleft packages (`"name version"`), license → package count, and when it was built. |
 | `reports` | The newest report of each scanner: label, tool, start time, counts, and who signed it (`null`: scanned on this machine). `cant scan --list --json` lists them all. |

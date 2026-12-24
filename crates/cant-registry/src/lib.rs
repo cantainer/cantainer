@@ -1273,6 +1273,7 @@ mod tests {
             issuer: None,
             logged: None,
             entry: "entry localhost:9/* in policy.toml".into(),
+            build: None,
         };
         record("sha256:1").write(&path).expect("write");
         let e = check(&none).expect_err("other index").to_string();

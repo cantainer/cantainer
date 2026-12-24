@@ -12,6 +12,10 @@ Security-relevant changes are listed under **Security**.
 
 - `cant inspect --json` has `args`: which command-line arguments are files or URLs the cant is
   given (the manifest's `[args]`), so a catalog can say "paths you name" from the can itself.
+- A keyless signature's provenance: when `cant pull` checks one, it also keeps what the
+  verified Sigstore certificate says about the build that signed (repository, commit, ref,
+  workflow, trigger, run, runner, visibility); `cant inspect` shows it as `provenance:`, and
+  `--json` as `signature.build`. Cans pulled by earlier versions show it once pulled again.
 
 ## [0.0.53] - 2026-12-24
 

@@ -541,6 +541,7 @@ mod tests {
             issuer: signer.map(|_| "https://issuer".into()),
             logged,
             entry: "x/* (built in)".into(),
+            build: None,
         }
     }
 

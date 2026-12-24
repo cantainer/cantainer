@@ -308,6 +308,7 @@ mod tests {
             issuer: Some("https://token.actions.githubusercontent.com".into()),
             logged: None,
             entry: String::new(),
+            build: None,
         };
         assert_eq!(signer_of(&record(None)), None);
         assert_eq!(

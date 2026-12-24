@@ -73,6 +73,10 @@ pub struct Record {
     pub logged: Option<i64>,
     /// The policy entry that accepted it, as [`Entry::describe`] says.
     pub entry: String,
+    /// What a keyless signature's certificate says about the build (since 0.0.54; absent in
+    /// older records and for key signatures).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<sigstore::Build>,
 }
 
 impl Record {
@@ -176,8 +180,9 @@ pub(crate) async fn check(
         index: digest.to_string(),
         signer: v.as_ref().map(|v| v.signer.clone()),
         issuer: v.as_ref().and_then(|v| v.issuer.clone()),
-        logged: v.and_then(|v| v.logged),
+        logged: v.as_ref().and_then(|v| v.logged),
         entry: entry.describe(),
+        build: v.and_then(|v| v.build),
     };
     let signer = match &entry.rule {
         Rule::Unsigned => return Ok(record(None)),
@@ -398,6 +403,7 @@ mod tests {
             issuer: issuer.map(Into::into),
             logged: Some(1),
             entry: "built-in entry ghcr.io/cantainer/*".into(),
+            build: None,
         }
     }
 

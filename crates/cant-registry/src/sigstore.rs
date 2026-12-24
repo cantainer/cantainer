@@ -45,6 +45,85 @@ pub struct Verified {
     pub issuer: Option<String>,
     /// When the transparency log recorded the signature (seconds since the epoch), if it did.
     pub logged: Option<i64>,
+    /// What a keyless signature's certificate says about the build that signed (keyless only).
+    pub build: Option<Build>,
+}
+
+/// What a verified keyless certificate says about the build that made the signature: Fulcio's
+/// CI claims (its extensions under 1.3.6.1.4.1.57264.1). Trustworthy only as far as the
+/// certificate is: read after it, its chain and its log entry were checked. A claim that is
+/// missing, over [`Build::MAX`] characters or has control characters is left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Build {
+    /// The repository built (`source_repository_uri`, .1.12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// The commit built (`source_repository_digest`, .1.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The ref built, `refs/heads/main` (`source_repository_ref`, .1.14).
+    #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+    /// The workflow that ran (`build_config_uri`, .1.18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<String>,
+    /// What started it, `push` (`build_trigger`, .1.20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    /// The run, a URL with its logs (`run_invocation_uri`, .1.21).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// `github-hosted` or `self-hosted` (`runner_environment`, .1.11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
+    /// `public` or `private` when it signed (.1.22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
+}
+
+impl Build {
+    /// The longest claim kept.
+    pub const MAX: usize = 512;
+
+    /// The claims of `bundle`'s signing certificate, or `None` when it has none.
+    fn of(bundle: &Bundle) -> Option<Build> {
+        let cert = bundle.signing_certificate()?;
+        let c = sigstore_verify::crypto::parse_certificate_info(cert)
+            .ok()?
+            .ci_claims;
+        let keep = |v: &Option<String>| {
+            v.as_ref()
+                .filter(|s| s.len() <= Self::MAX && !s.chars().any(char::is_control))
+                .cloned()
+        };
+        let b = Build {
+            repository: keep(&c.source_repository_uri),
+            commit: keep(&c.source_repository_digest),
+            git_ref: keep(&c.source_repository_ref),
+            workflow: keep(&c.build_config_uri),
+            trigger: keep(&c.build_trigger),
+            run: keep(&c.run_invocation_uri),
+            runner: keep(&c.runner_environment),
+            visibility: keep(&c.source_repository_visibility_at_signing),
+        };
+        (b != Build::default()).then_some(b)
+    }
+
+    /// "REPOSITORY@COMMIT (REF), run RUN", what is known of it.
+    pub fn describe(&self) -> String {
+        let mut s = self.repository.clone().unwrap_or_else(|| "?".into());
+        if let Some(c) = &self.commit {
+            s.push('@');
+            s.push_str(c.get(..12).unwrap_or(c));
+        }
+        if let Some(r) = &self.git_ref {
+            s.push_str(&format!(" ({r})"));
+        }
+        if let Some(r) = &self.run {
+            s.push_str(&format!(", run {r}"));
+        }
+        s
+    }
 }
 
 /// Checks `bundle` (a Sigstore bundle's JSON) as a signature of the index `digest`
@@ -108,6 +187,7 @@ fn verify_statement(
                     signer: identity.clone(),
                     issuer: Some(issuer.clone()),
                     logged: result.integrated_time().map(|t| t.as_second()),
+                    build: Build::of(&bundle),
                 },
                 predicate,
             ))
@@ -124,6 +204,7 @@ fn verify_statement(
                     signer: fingerprint,
                     issuer: None,
                     logged: result.integrated_time().map(|t| t.as_second()),
+                    build: None,
                 },
                 predicate,
             ))
@@ -303,6 +384,42 @@ pub(crate) mod tests {
         assert_eq!(v.issuer.as_deref(), Some(ISSUER));
         // 2026-12-06, when the release workflow signed it.
         assert_eq!(v.logged, Some(1_796_557_814));
+        // What its certificate says about the build: cantainer's release workflow at the tag.
+        let b = v.build.expect("a keyless certificate's claims");
+        assert_eq!(
+            b.repository.as_deref(),
+            Some("https://github.com/cantainer/cantainer")
+        );
+        assert_eq!(b.git_ref.as_deref(), Some("refs/tags/v0.0.23"));
+        assert!(
+            b.workflow
+                .as_deref()
+                .is_some_and(|w| w.contains("/.github/workflows/release.yml@refs/tags/v0.0.23")),
+            "{b:?}"
+        );
+        assert!(
+            b.commit
+                .as_deref()
+                .is_some_and(|c| c.len() == 40 && c.bytes().all(|x| x.is_ascii_hexdigit())),
+            "{b:?}"
+        );
+        assert!(
+            b.run.as_deref().is_some_and(
+                |r| r.starts_with("https://github.com/cantainer/cantainer/actions/runs/")
+            ),
+            "{b:?}"
+        );
+        assert!(
+            b.describe()
+                .starts_with("https://github.com/cantainer/cantainer@"),
+            "{}",
+            b.describe()
+        );
+        assert!(
+            b.describe().contains(" (refs/tags/v0.0.23), run https://"),
+            "{}",
+            b.describe()
+        );
         assert_eq!(claimed_signer(BUNDLE).as_deref(), Some(IDENTITY));
     }
 
@@ -339,7 +456,7 @@ pub(crate) mod tests {
         let (v, predicate) =
             verify_attestation(REPORT, digest, &key, &root(), REPORT_PREDICATE).expect("verifies");
         assert!(
-            v.signer.starts_with("key sha256:") && v.logged.is_some(),
+            v.signer.starts_with("key sha256:") && v.logged.is_some() && v.build.is_none(),
             "{v:?}"
         );
         assert_eq!(predicate["record"]["record_version"], 1);

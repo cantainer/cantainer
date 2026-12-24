@@ -3100,6 +3100,33 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
     assert!(j["pin"]["since"].as_u64().is_some(), "{j}");
     assert_eq!(j["signature"]["signer"], serde_json::Value::Null);
     assert!(j["signature"]["entry"].as_str().is_some(), "{j}");
+    assert!(
+        j["signature"].get("build").is_none(),
+        "unsigned: no provenance: {j}"
+    );
+    // A keyless signature's record also says what its certificate says about the build (the
+    // record a keyless pull writes; this test's registry signs nothing keylessly): shown as
+    // provenance, and in --json.
+    let record = signature_record(&user.home);
+    let mut r: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record).expect("record")).expect("JSON");
+    r["build"] = serde_json::json!({
+        "repository": "https://github.com/acme/cans", "commit": "0123456789abcdef0123456789abcdef01234567",
+        "ref": "refs/heads/main", "run": "https://github.com/acme/cans/actions/runs/7/attempts/1",
+    });
+    std::fs::write(&record, serde_json::to_vec(&r).expect("JSON")).expect("write");
+    let o = user.cant(&["inspect", &reference]);
+    assert!(
+        stdout(&o).contains(
+            "\nprovenance: https://github.com/acme/cans@0123456789ab (refs/heads/main), run \
+             https://github.com/acme/cans/actions/runs/7/attempts/1\n"
+        ),
+        "{}",
+        stdout(&o)
+    );
+    let o = user.cant(&["inspect", "--json", &reference]);
+    let jb: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("JSON");
+    assert_eq!(jb["signature"]["build"]["ref"], "refs/heads/main", "{jb}");
     assert!(j["rights"].get("network").is_none(), "no network: {j}");
     assert!(
         j["label"]
@@ -3239,6 +3266,24 @@ fn pulled_cans_are_inspected_kept_forgotten_and_collected() {
         "{}",
         stdout(&o)
     );
+}
+
+/// The one signature record (`refs/.../TAG.signature.json`) under `home`'s cantainer data.
+fn signature_record(home: &Path) -> PathBuf {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, found);
+            } else if p.to_string_lossy().ends_with(".signature.json") {
+                found.push(p);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&home.join(".local/share/cantainer/refs"), &mut found);
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.remove(0)
 }
 
 #[test]

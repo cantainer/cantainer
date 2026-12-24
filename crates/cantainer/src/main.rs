@@ -2055,6 +2055,10 @@ fn print_signature(out: &mut String, name: &str, home: &Path, manifest: &cant_ma
     let record = cant_registry::signature(&data_dir(home), &r).ok().flatten();
     if let Some(record) = &record {
         outln!(out, "signature: {}", record.summary());
+        // The build that signed, as its verified certificate says it (keyless signatures).
+        if let Some(build) = &record.build {
+            outln!(out, "provenance: {}", build.describe());
+        }
     }
     let stored =
         approve::path(&cant_policy::Xdg::from_env(home).config, &r).and_then(|f| approve::load(&f));
