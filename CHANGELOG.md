@@ -36,6 +36,8 @@ Security-relevant changes are listed under **Security**.
 
 - The README and the install page show the Open Build Service's build status for the latest
   release.
+- The install page says how to switch between the RPM or APT repository and the Open Build
+  Service's, with `--oldpackage` on Leap 16.0, where OBS's release number sorts lower.
 
 ## [0.0.53] - 2026-12-24
 

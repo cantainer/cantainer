@@ -205,7 +205,9 @@ and the same sources on OBS, so OBS doesn't rebuild.
   The release tags aren't GPG-signed. I'll record that as a gap, not change it here.
 - **Coexisting with `cantainer/packages`.** Both provide `cantainer`. The docs say to use one
   repository. OBS's release numbers (`0.0.52-1.1`) sort after ours (`-1`), so an upgrade path
-  from ours to OBS works and the reverse doesn't.
+  from ours to OBS works and the reverse doesn't. Except on Leap 16.0 (found by the first full
+  install run, 2026-12-24): OBS's release there is `lp160.N.M`, which sorts below `1`, so
+  switching needs `zypper install --oldpackage` (the install page says so).
 - **riscv64** builds in CI but isn't among the OBS targets. That's noted, not added.
 
 ### Docs and metadata
