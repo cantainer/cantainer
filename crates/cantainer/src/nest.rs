@@ -216,19 +216,18 @@ mod tests {
             }
         );
         // Landlock can't keep the program from the enclosing proxy's port.
-        let Nested::Enclosing { why, upstream, .. } = decide(&child, Some(&parent), chain(), false)
-        else {
-            panic!("no TCP rules")
-        };
-        assert_eq!(upstream, 4100);
-        assert!(why.contains("no TCP rules (ABI < 4)"), "{why}");
+        let n = decide(&child, Some(&parent), chain(), false);
+        assert!(
+            matches!(&n, Nested::Enclosing { why, upstream: 4100, .. }
+                if why.contains("no TCP rules (ABI < 4)")),
+            "{n:?}"
+        );
         // Every reserved port used by the levels above.
-        let Nested::Enclosing { why, .. } =
-            decide(&child, Some(&parent), Some((4100, Vec::new())), true)
-        else {
-            panic!("too deep")
-        };
-        assert!(why.contains("more than 8 deep"), "{why}");
+        let n = decide(&child, Some(&parent), Some((4100, Vec::new())), true);
+        assert!(
+            matches!(&n, Nested::Enclosing { why, .. } if why.contains("more than 8 deep")),
+            "{n:?}"
+        );
         // No proxy to chain through.
         assert!(matches!(
             decide(&child, Some(&parent), None, true),

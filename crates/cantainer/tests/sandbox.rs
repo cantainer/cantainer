@@ -2833,7 +2833,7 @@ fn a_helper_the_program_starts_from_the_can_runs() {
         &format!(
             "[entrypoint]\npath = \"{dir}/prog\"\n[args]\noperands = \"none\"\n\
              [pack]\ninclude = [\"{dir}\"]\nelf_roots = [\"{dir}\"]\n\
-             [capabilities]\nnetwork = false\n"
+             [capabilities]\nnetwork = false\nexec = [\"$CAN{dir}/helper\"]\n"
         ),
     );
     if !starts_itself(&f) {

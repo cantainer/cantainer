@@ -40,14 +40,13 @@ pub fn scan(dir: &Path, trees: &[PathBuf]) -> std::io::Result<Found> {
         entries.sort();
         // Popped last first: push in reverse so the walk goes in name order.
         let mut dirs = Vec::new();
-        for path in entries {
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if meta.is_dir() {
-                if same_filesystem(device, meta.dev()) {
-                    dirs.push(path);
-                }
+        // An entry gone since read_dir is skipped.
+        let entries = entries
+            .into_iter()
+            .filter_map(|p| std::fs::symlink_metadata(&p).ok().map(|m| (p, m)));
+        for (path, meta) in entries {
+            if meta.is_dir() && same_filesystem(device, meta.dev()) {
+                dirs.push(path);
             } else if meta.is_file() && meta.nlink() > 1 {
                 found.add(dir, trees, path);
             }
@@ -285,14 +284,13 @@ mod tests {
         std::fs::create_dir(&locked).expect("mkdir");
         std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000))
             .expect("chmod");
+        // root reads anything: nothing to see then.
+        let root = std::fs::read_dir(&locked).is_ok();
         let found = scan(&project, &[]).expect("scan");
         std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .expect("chmod");
-        // root reads anything; everyone else can't read it.
-        if found.unreadable == 1 {
-            let mut out = String::new();
-            report(&mut out, &project, &found, &Ok(()), None);
-            assert!(out.contains("1 directory couldn't be read"), "{out}");
-        }
+        let mut out = String::new();
+        report(&mut out, &project, &found, &Ok(()), None);
+        assert_eq!(out.contains("1 directory couldn't be read"), !root, "{out}");
     }
 }
