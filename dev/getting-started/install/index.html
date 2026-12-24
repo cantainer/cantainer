@@ -2636,7 +2636,10 @@ distribution:</p>
 <p>OBS signs this project's packages and metadata with its own key, not Cantainer's release key:
 <code>zypper</code> and <code>dnf</code> ask you to trust it the first time, and APT reads it from <code>Release.key</code>.
 Use either these or the <a href="#debian-and-ubuntu-apt">APT</a> and <a href="#fedora-rhel-opensuse-rpm">RPM</a>
-repositories above, not both: both provide <code>cantainer</code>. The <code>.deb</code> loads the AppArmor profile
+repositories above, not both: both provide <code>cantainer</code>. To switch, add this repository and
+install from it (<code>sudo dnf upgrade cantainer</code>, <code>sudo zypper install --from
+home_arieradle_cantainer cantainer</code>, <code>sudo apt-get install cantainer</code>), then remove the other
+one; on Leap 16.0 add <code>--oldpackage</code>, since OBS's release number there sorts below the other's. The <code>.deb</code> loads the AppArmor profile
 network allow lists need on Ubuntu, as the other <code>.deb</code> does.</p>
 <h2 id="homebrew">Homebrew<a class="headerlink" href="#homebrew" title="Permanent link">&para;</a></h2>
 <p>On Linux (including WSL), and on macOS 14 or later on Apple silicon (<code>cant</code> 0.0.46 and later),
