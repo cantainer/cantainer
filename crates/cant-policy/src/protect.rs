@@ -32,6 +32,20 @@ pub const SECRET_HOME_PATHS: &[&str] = &[
     ".cargo/credentials",
     ".cargo/credentials.toml",
     ".npmrc",
+    // Package managers' registry tokens (research PM-SCRIPTS-AS-CANS.md, G7). Bun reads
+    // `.npmrc` and `.bunfig.toml` in $XDG_CONFIG_HOME too; pnpm 11 keeps its login in
+    // auth.ini (from 11.25; config.yaml before).
+    ".config/.npmrc",
+    ".config/pnpm/auth.ini",
+    ".config/pnpm/config.yaml",
+    ".yarnrc.yml",
+    ".bunfig.toml",
+    ".config/.bunfig.toml",
+    ".local/share/uv/credentials",
+    ".config/pip/pip.conf",
+    ".pip/pip.conf",
+    ".config/composer/auth.json",
+    ".composer/auth.json",
     ".pypirc",
     ".gem/credentials",
     ".bash_history",
@@ -61,6 +75,8 @@ pub const READ_ONLY_HOME_PATHS: &[&str] = &[
     ".vimrc",
     ".config/nvim",
     ".cargo/config.toml",
+    // uv's user settings (indexes, build settings) for every later run.
+    ".config/uv/uv.toml",
     ".config/environment.d",
     // What watched cants changed: a cant that could write it could hide a change.
     ".local/state/cantainer",
@@ -81,6 +97,10 @@ pub const MACOS_SECRET_HOME_PATHS: &[&str] = &[
     "Library/Application Support/com.apple.TCC",
     "Library/Application Support/Google/Chrome",
     "Library/Application Support/Firefox",
+    // pnpm's and pip's user files on macOS (registry tokens, index URLs with passwords).
+    "Library/Preferences/pnpm/auth.ini",
+    "Library/Preferences/pnpm/config.yaml",
+    "Library/Application Support/pip/pip.conf",
     // Compiled Seatbelt profiles (step 12.9): the paths other cants were run on.
     ".local/share/cantainer/profiles",
 ];
@@ -210,12 +230,68 @@ mod tests {
     }
 
     #[test]
+    fn package_manager_tokens_are_secret_wherever_xdg_puts_them() {
+        let p = protected();
+        for rel in [
+            ".config/pnpm/auth.ini",
+            ".config/pnpm/config.yaml",
+            ".yarnrc.yml",
+            ".bunfig.toml",
+            ".config/.bunfig.toml",
+            ".config/.npmrc",
+            ".local/share/uv/credentials/credentials.toml",
+            ".config/pip/pip.conf",
+            ".pip/pip.conf",
+            ".config/composer/auth.json",
+            ".composer/auth.json",
+        ] {
+            let path = Path::new("/nonexistent-home").join(rel);
+            assert!(p.check(&path, Access::R).is_some(), "{rel}");
+        }
+        // A directory holding one can't be granted, even read-only.
+        assert_eq!(
+            p.check(Path::new("/nonexistent-home/.config"), Access::R)
+                .map(|x| x.1),
+            Some(Collision::Contains)
+        );
+        // uv's settings: readable, never writable.
+        let uv = Path::new("/nonexistent-home/.config/uv/uv.toml");
+        assert!(p.check(uv, Access::R).is_none());
+        assert!(p.check(uv, Access::RW).is_some());
+        // Moved by XDG_CONFIG_HOME and XDG_DATA_HOME: protected there too.
+        let moved = Protected::new(&Xdg::with(
+            Path::new("/h"),
+            Some("/c".into()),
+            Some("/d".into()),
+            None,
+        ));
+        for path in [
+            "/c/pnpm/auth.ini",
+            "/c/.bunfig.toml",
+            "/c/pip/pip.conf",
+            "/c/composer/auth.json",
+            "/d/uv/credentials/credentials.toml",
+        ] {
+            assert!(moved.check(Path::new(path), Access::R).is_some(), "{path}");
+        }
+        assert!(
+            moved
+                .check(Path::new("/c/uv/uv.toml"), Access::RW)
+                .is_some()
+        );
+    }
+
+    #[test]
     #[cfg(target_os = "macos")]
     fn macos_adds_its_own_secrets_and_launch_agents() {
         let p = protected();
         let keychain = Path::new("/nonexistent-home/Library/Keychains/login.keychain-db");
         let agents = Path::new("/nonexistent-home/Library/LaunchAgents/x.plist");
         assert!(p.check(keychain, Access::R).is_some());
+        let pnpm = Path::new("/nonexistent-home/Library/Preferences/pnpm/auth.ini");
+        let pip = Path::new("/nonexistent-home/Library/Application Support/pip/pip.conf");
+        assert!(p.check(pnpm, Access::R).is_some());
+        assert!(p.check(pip, Access::R).is_some());
         assert!(p.check(agents, Access::R).is_none(), "readable");
         assert!(p.check(agents, Access::RW).is_some(), "not writable");
         let store = Path::new("/nonexistent-home/.local/share/cantainer/store/x");

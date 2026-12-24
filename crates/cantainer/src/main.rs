@@ -663,9 +663,22 @@ enum Network {
     Any,
 }
 
+/// `canx WORD ...` or `cant x WORD ...` for a reserved WORD: the command (`None` for anything
+/// else, which runs a can).
+fn reserved_command(args: &[OsString], canx: bool) -> Option<Result<Command, Failure>> {
+    if canx {
+        canx_command(args, "canx")
+    } else if args.get(1).is_some_and(|a| a == "x") {
+        canx_command(&args[1..], "cant x")
+    } else {
+        None
+    }
+}
+
 /// `canx search|info|source ...` are `cant search|info|source`; the other reserved
 /// words are refused, so they can become commands later (`canx -- NAME` runs a can of any name).
-fn canx_command(args: &[OsString]) -> Option<Result<Command, Failure>> {
+/// `args[0]` is the program (or `cant x`'s `x`), `spelling` how the user called it.
+fn canx_command(args: &[OsString], spelling: &str) -> Option<Result<Command, Failure>> {
     let word = args.get(1)?.to_str()?;
     if !cant_registry_reserved(word) {
         return None;
@@ -681,8 +694,8 @@ fn canx_command(args: &[OsString]) -> Option<Result<Command, Failure>> {
             std::process::exit(0);
         }
         other => Err(Failure::new(format!(
-            "`canx {other}` isn't a command yet, and no can may be named {other}; to run a can \
-             of that name anyway: canx -- {other}"
+            "`{spelling} {other}` isn't a command yet, and no can may be named {other}; to run \
+             a can of that name anyway: {spelling} -- {other}"
         ))),
     })
 }
@@ -762,10 +775,10 @@ fn main() -> ExitCode {
         .next()
         .is_some_and(|a| canx::invoked_as_canx(&a));
     let args: Vec<OsString> = std::env::args_os().collect();
-    let command = match canx.then(|| canx_command(&args)).flatten() {
+    let command = match reserved_command(&args, canx) {
         Some(Ok(c)) => c,
         Some(Err(f)) => {
-            eprintln!("canx: {}", f.message);
+            eprintln!("{}: {}", if canx { "canx" } else { "cant" }, f.message);
             return ExitCode::from(f.code);
         }
         None if canx => Command::X(CanxCli::parse().x),
@@ -4627,12 +4640,35 @@ mod tests {
             canx::DEFAULT_NAMESPACE
         );
         let words = |w: &[&str]| w.iter().map(OsString::from).collect::<Vec<_>>();
-        assert!(canx_command(&words(&["canx", "server-memory"])).is_none());
-        assert!(canx_command(&words(&["canx"])).is_none());
+        assert!(reserved_command(&words(&["canx", "server-memory"]), true).is_none());
+        assert!(reserved_command(&words(&["canx"]), true).is_none());
         assert!(matches!(
-            canx_command(&words(&["canx", "update"])),
+            reserved_command(&words(&["canx", "update"]), true),
             Some(Err(f)) if f.message.contains("canx -- update")
         ));
+        // `cant x` is the same.
+        assert!(matches!(
+            reserved_command(&words(&["cant", "x", "update"]), false),
+            Some(Err(f)) if f.message.starts_with("`cant x update` isn't a command yet")
+                && f.message.ends_with("cant x -- update")
+        ));
+        assert!(matches!(
+            reserved_command(&words(&["cant", "x", "search", "memory"]), false),
+            Some(Ok(Command::Search { words, .. })) if words == ["memory"]
+        ));
+        assert!(matches!(
+            reserved_command(&words(&["cant", "x", "source", "list"]), false),
+            Some(Ok(Command::Source { .. }))
+        ));
+        for runs in [
+            &["cant", "x", "--", "update"][..],
+            &["cant", "x", "server-memory", "-v"],
+            &["cant", "x"],
+            &["cant", "search", "x"],
+            &["cant", "run", "update"],
+        ] {
+            assert!(reserved_command(&words(runs), false).is_none(), "{runs:?}");
+        }
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]

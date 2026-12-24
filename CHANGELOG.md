@@ -27,8 +27,19 @@ Security-relevant changes are listed under **Security**.
   machine's loader (`--explain` says why); a can that also needs its own `/proc/self/exe` is
   refused. Before, the program failed to start ("error while loading shared libraries").
 
+### Security
+
+- Package managers' registry tokens are protected paths, like `~/.npmrc`: pnpm's
+  `auth.ini` and `config.yaml`, `~/.yarnrc.yml`, Bun's `.bunfig.toml`, uv's credentials, pip's
+  `pip.conf` and Composer's `auth.json` (and `~/.config/.npmrc`), at their XDG and macOS
+  locations; `~/.config/uv/uv.toml` is read-only. A grant on a directory holding one (`~`,
+  `~/.config`) is refused, and `--grant` still reaches one deliberately.
+
 ### Fixed
 
+- `cant x` treats the reserved words as `canx` does: `cant x source list` lists the catalogs
+  and `cant x update` is refused with the `cant x -- update` hint, instead of looking for a can
+  named `source` or `update` in the registry.
 - A cant with a network allow list run inside another cant with one now gets its own list on
   Linux: it runs a filtering proxy of its own, chained through the enclosing cant's, and the
   kernel lets its program connect only to that proxy. Before, it reached no host at all, and

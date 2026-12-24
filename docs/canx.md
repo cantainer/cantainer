@@ -43,7 +43,8 @@ through the namespace recorded when the source was added
 `search`, `info`, `list`, `source`, `help`, `update`, `run` and `x` are reserved: no official
 can is named so, and `canx list` is refused rather than run as a can (`search`, `info` and
 `source` are commands). `canx -- NAME` runs a can
-whatever its name.
+whatever its name. `cant x` takes the same words: `cant x search memory` is `canx search
+memory`, and `cant x -- NAME` runs a can of any name.
 
 ## Compared with `npx` and `uvx`
 

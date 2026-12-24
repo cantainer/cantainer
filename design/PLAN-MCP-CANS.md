@@ -687,8 +687,12 @@ report's §12.
   virtualenvs under writable directories (and one level down) mounted read-only in a mount
   namespace, caches writable, a warning where user namespaces don't work. Follow-ups: Docker
   (`cant-seccomp.json` allows only the network namespace), `cant check --hardlinks DIR`.
-- [ ] 8.1 **Protected token files (G7):** `~/.config/pnpm/auth.ini`, `~/.yarnrc.yml`,
+- [x] 8.1 **Protected token files (G7):** `~/.config/pnpm/auth.ini`, `~/.yarnrc.yml`,
   `~/.bunfig.toml`, uv credentials, `pip.conf`, Composer `auth.json`.
+  Done 2026-12-24 (0.0.54): those secret at their XDG and macOS places, plus pnpm's
+  `config.yaml` (pnpm 11 before 11.25 saved logins there) and `~/.config/.npmrc` (Bun);
+  `~/.config/uv/uv.toml` read-only. Not covered: tools' own location variables
+  (`PNPM_CONFIG_HOME`, `UV_CREDENTIALS_DIR`, `COMPOSER_HOME`).
 - [ ] 8.2 **Runtime prerequisites:** supervised per-package cants (G2: a detached child
   survived), `utime_by_path` (G5: setuptools builds fail with EPERM), Yarn's proxy variables
   (G6), per-run `TMPDIR` (G3), a file granted by a variable's value (G8, setup-node's

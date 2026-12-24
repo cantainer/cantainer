@@ -1235,6 +1235,21 @@ set = { FIXED = "fixed.example.com:8443" }
     }
 
     #[test]
+    fn package_manager_tokens_are_refused_until_granted() {
+        let f = fixture();
+        let yarnrc = f.home.join(".yarnrc.yml");
+        std::fs::write(&yarnrc, "npmAuthToken: x\n").expect("write");
+        let err = run(CAT, &f, &["../.yarnrc.yml"], &[]).expect_err("refused");
+        assert!(
+            err.to_string().contains("~/.yarnrc.yml (protected)"),
+            "{err}"
+        );
+        let path = yarnrc.to_str().expect("utf8");
+        let built = run(CAT, &f, &[path], &[path]).expect("granted");
+        assert!(built.policy.permits(&yarnrc, Access::R));
+    }
+
+    #[test]
     fn symlink_to_protected_file_is_refused() {
         let f = fixture();
         std::os::unix::fs::symlink(f.home.join(".ssh/id_rsa"), f.work.join("innocent"))
