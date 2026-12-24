@@ -2834,11 +2834,19 @@ can only add access and a grant on <code>~</code> would expose everything inside
 <li><strong>No access:</strong> <code>~/.ssh</code>, <code>~/.gnupg</code>, <code>~/.aws</code>, <code>~/.azure</code>, <code>~/.config/gcloud</code>, <code>~/.kube</code>,
   <code>~/.docker</code>, <code>~/.netrc</code>, <code>~/.git-credentials</code>, <code>~/.config/git/credentials</code>, <code>~/.config/gh</code>,
   <code>~/.password-store</code>, <code>~/.local/share/keyrings</code>, <code>~/.pki</code>, <code>~/.mozilla</code>, browser profiles,
-  <code>~/.cargo/credentials(.toml)</code>, <code>~/.npmrc</code>, <code>~/.pypirc</code>, <code>~/.gem/credentials</code>, shell histories.</li>
+  <code>~/.cargo/credentials(.toml)</code>, <code>~/.npmrc</code>, <code>~/.pypirc</code>, <code>~/.gem/credentials</code>, shell histories,
+  and package managers' registry tokens (<code>cant</code> 0.0.54): <code>~/.config/.npmrc</code>, pnpm's
+  <code>~/.config/pnpm/auth.ini</code> and <code>config.yaml</code>, <code>~/.yarnrc.yml</code>, Bun's <code>~/.bunfig.toml</code> and
+  <code>~/.config/.bunfig.toml</code>, uv's <code>~/.local/share/uv/credentials</code>, pip's
+  <code>~/.config/pip/pip.conf</code> and <code>~/.pip/pip.conf</code>, Composer's <code>~/.config/composer/auth.json</code>
+  and <code>~/.composer/auth.json</code> (on macOS also <code>~/Library/Preferences/pnpm/auth.ini</code>,
+  <code>config.yaml</code> and <code>~/Library/Application Support/pip/pip.conf</code>). Locations moved by a tool's
+  own variable (<code>PNPM_CONFIG_HOME</code>, <code>UV_CREDENTIALS_DIR</code>, <code>COMPOSER_HOME</code>) aren't known to
+  <code>cant</code>.</li>
 <li><strong>Read-only:</strong> <code>~/.config/cantainer</code>, shell startup files (<code>~/.bashrc</code>, <code>~/.profile</code>,
   <code>~/.zshrc</code>, …), <code>~/.config/fish</code>, <code>~/.config/autostart</code>, <code>~/.config/systemd</code>,
   <code>~/.config/environment.d</code>, <code>~/.gitconfig</code>, <code>~/.config/git</code>, <code>~/.local/bin</code>, <code>~/bin</code>,
-  <code>~/.vimrc</code>, <code>~/.config/nvim</code>, <code>~/.cargo/config.toml</code>, <code>~/.local/state/cantainer</code> (the
+  <code>~/.vimrc</code>, <code>~/.config/nvim</code>, <code>~/.cargo/config.toml</code>, <code>~/.config/uv/uv.toml</code>, <code>~/.local/state/cantainer</code> (the
   records of what watched cants changed) and <code>~/.local/share/cantainer</code> (installed cans). Writing any of them would run code outside the sandbox later or
   hide that it happened.</li>
 </ul>

@@ -2262,7 +2262,8 @@ through the namespace recorded when the source was added
 <p><code>search</code>, <code>info</code>, <code>list</code>, <code>source</code>, <code>help</code>, <code>update</code>, <code>run</code> and <code>x</code> are reserved: no official
 can is named so, and <code>canx list</code> is refused rather than run as a can (<code>search</code>, <code>info</code> and
 <code>source</code> are commands). <code>canx -- NAME</code> runs a can
-whatever its name.</p>
+whatever its name. <code>cant x</code> takes the same words: <code>cant x search memory</code> is <code>canx search
+memory</code>, and <code>cant x -- NAME</code> runs a can of any name.</p>
 <h2 id="compared-with-npx-and-uvx">Compared with <code>npx</code> and <code>uvx</code><a class="headerlink" href="#compared-with-npx-and-uvx" title="Permanent link">&para;</a></h2>
 <p><code>npx some-server</code> and <code>uvx some-server</code> download a package and run it with all your rights.
 <code>canx</code> replaces that pattern for programs published as cans:</p>

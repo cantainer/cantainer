@@ -3177,7 +3177,8 @@ through the namespace recorded when the source was added
 `search`, `info`, `list`, `source`, `help`, `update`, `run` and `x` are reserved: no official
 can is named so, and `canx list` is refused rather than run as a can (`search`, `info` and
 `source` are commands). `canx -- NAME` runs a can
-whatever its name.
+whatever its name. `cant x` takes the same words: `cant x search memory` is `canx search
+memory`, and `cant x -- NAME` runs a can of any name.
 
 ## Compared with `npx` and `uvx`
 
@@ -3592,11 +3593,19 @@ can only add access and a grant on `~` would expose everything inside it:
 - **No access:** `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`,
   `~/.docker`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.config/gh`,
   `~/.password-store`, `~/.local/share/keyrings`, `~/.pki`, `~/.mozilla`, browser profiles,
-  `~/.cargo/credentials(.toml)`, `~/.npmrc`, `~/.pypirc`, `~/.gem/credentials`, shell histories.
+  `~/.cargo/credentials(.toml)`, `~/.npmrc`, `~/.pypirc`, `~/.gem/credentials`, shell histories,
+  and package managers' registry tokens (`cant` 0.0.54): `~/.config/.npmrc`, pnpm's
+  `~/.config/pnpm/auth.ini` and `config.yaml`, `~/.yarnrc.yml`, Bun's `~/.bunfig.toml` and
+  `~/.config/.bunfig.toml`, uv's `~/.local/share/uv/credentials`, pip's
+  `~/.config/pip/pip.conf` and `~/.pip/pip.conf`, Composer's `~/.config/composer/auth.json`
+  and `~/.composer/auth.json` (on macOS also `~/Library/Preferences/pnpm/auth.ini`,
+  `config.yaml` and `~/Library/Application Support/pip/pip.conf`). Locations moved by a tool's
+  own variable (`PNPM_CONFIG_HOME`, `UV_CREDENTIALS_DIR`, `COMPOSER_HOME`) aren't known to
+  `cant`.
 - **Read-only:** `~/.config/cantainer`, shell startup files (`~/.bashrc`, `~/.profile`,
   `~/.zshrc`, …), `~/.config/fish`, `~/.config/autostart`, `~/.config/systemd`,
   `~/.config/environment.d`, `~/.gitconfig`, `~/.config/git`, `~/.local/bin`, `~/bin`,
-  `~/.vimrc`, `~/.config/nvim`, `~/.cargo/config.toml`, `~/.local/state/cantainer` (the
+  `~/.vimrc`, `~/.config/nvim`, `~/.cargo/config.toml`, `~/.config/uv/uv.toml`, `~/.local/state/cantainer` (the
   records of what watched cants changed) and `~/.local/share/cantainer` (installed cans). Writing any of them would run code outside the sandbox later or
   hide that it happened.
 
