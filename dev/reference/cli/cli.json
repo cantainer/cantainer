@@ -239,7 +239,7 @@
        ],
        [
         "--allow-ports-only",
-        "Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing"
+        "Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing; inside a cant whose list it can't narrow, run it with that cant's list"
        ],
        [
         "-h, --help",
@@ -1334,7 +1334,7 @@
      ],
      [
       "--allow-ports-only",
-      "Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing"
+      "Where the can's network allow list can't be enforced (no user namespaces), run it limited to the list's ports, to any host, instead of refusing; inside a cant whose list it can't narrow, run it with that cant's list"
      ],
      [
       "-h, --help",

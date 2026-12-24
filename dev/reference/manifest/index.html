@@ -2750,7 +2750,39 @@ seccomp=cant-seccomp.json</code> (a release file, and <code>/usr/share/cantainer
 packages) lets it be made; don't add <code>apparmor=unconfined</code>, which brings Ubuntu's restriction
 back.</p>
 <p>For nested cants, the inner cant gets only the entries both allow (a name under an allowed
-wildcard, the deeper of two wildcards, equal ports).</p>
+wildcard, the deeper of two wildcards, equal ports). On Linux it stays in the enclosing cant's
+private network; when its list is narrower, it runs a filtering proxy of its own, chained
+through the enclosing cant's, and the kernel (Landlock's TCP rules) lets its program connect
+only to that proxy. Its <code>--explain</code> says which applies:</p>
+<table>
+<thead>
+<tr>
+<th><code>host limits:</code></th>
+<th>when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enforced here (a filtering proxy of its own, chained through the enclosing cant's)</code></td>
+<td>its list is narrower, and the kernel has Landlock's TCP rules (ABI 4)</td>
+</tr>
+<tr>
+<td><code>enforced by the enclosing cant's filtering proxy (the same list)</code></td>
+<td>its list allows all the enclosing cant's hosts</td>
+</tr>
+<tr>
+<td><code>its own list can't be enforced here (...); the enclosing cant's applies</code></td>
+<td>Landlock ABI below 4, or more than 8 levels of nesting: it runs with the enclosing cant's list, and says so when it starts</td>
+</tr>
+<tr>
+<td><code>not possible here (the enclosing cant has no filtering proxy to chain through)</code></td>
+<td>the enclosing cant has no allow list, or its hosts aren't enforced: the list's ports only, as where namespaces don't work</td>
+</tr>
+</tbody>
+</table>
+<p><code>canx</code> refuses the last two unless you pass <code>--allow-ports-only</code>. On macOS, a cant inside a cant
+keeps the enclosing cant's sandbox (and its list), as <a href="../../security/">the security page</a>
+explains.</p>
 <p>A cant with <code>network = true</code> (or an allow list) also gets what name resolution reads: <code>/etc/resolv.conf</code>,
 <code>/etc/hosts</code>, <code>/etc/nsswitch.conf</code>, <code>/etc/host.conf</code> and <code>/etc/gai.conf</code>.
 Libraries of <code>exec</code> targets are resolved for files, but not for directories: a cant that runs
