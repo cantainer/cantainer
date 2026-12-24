@@ -1150,9 +1150,13 @@
     },
     {
      "about": "Check whether this kernel can sandbox cants",
-     "usage": "cant check",
+     "usage": "cant check [OPTIONS]",
      "sections": {
       "Options": [
+       [
+        "--hardlinks <DIR>",
+        "Instead: list the files under DIR that have other names (hard links), which a cant that may write DIR could change through it, and which of them cants get read-only (package trees such as node_modules, Linux). Exits 1 if any are reachable"
+       ],
        [
         "-h, --help",
         "Print help"

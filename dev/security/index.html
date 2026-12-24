@@ -2564,7 +2564,9 @@ macOS services included. Its limits, beyond those listed below:</p>
   0.0.21, <code>cant</code> mounts those trees read-only for such cants, in a private mount namespace
   (tool caches such as <code>node_modules/.cache</code> stay writable); where user namespaces don't work
   it warns and the trees stay writable (<code>cant check</code> says which applies). Hard links elsewhere
-  (<code>git clone --local</code> objects, links you made) aren't covered.</p>
+  (<code>git clone --local</code> objects, links you made) aren't covered: <code>cant check --hardlinks DIR</code>
+  (<code>cant</code> 0.0.54) lists the files under DIR with other names, and which of them cants get
+  read-only.</p>
 </li>
 <li><strong>No sandbox below Landlock ABI 3</strong> (Linux 6.2). <code>cant</code> refuses to run there. <code>cant check</code>
   tells you what your kernel supports.</li>
