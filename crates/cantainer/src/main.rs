@@ -16,6 +16,8 @@ mod discover;
 mod install;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod lint;
+#[cfg(any(target_os = "linux", test))]
+mod nest;
 mod netinfo;
 mod netjoin;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -538,7 +540,8 @@ struct XArgs {
     opts: RunOptions,
 
     /// Where the can's network allow list can't be enforced (no user namespaces), run it
-    /// limited to the list's ports, to any host, instead of refusing
+    /// limited to the list's ports, to any host, instead of refusing; inside a cant whose list
+    /// it can't narrow, run it with that cant's list
     #[arg(long)]
     allow_ports_only: bool,
 
@@ -1348,12 +1351,28 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     // Started by a supervisor for an allowlisted cant: enter the network namespace first,
     // while this process has a single thread.
     let netns = std::env::var_os(netjoin::NETNS_ENV);
-    let proxy_port = match netns.as_deref() {
-        Some(v) if v != netjoin::UNAVAILABLE => Some(
-            netjoin::join(Path::new(v))
-                .map_err(|e| Failure::new(format!("can't run behind the proxy: {e}")))?,
-        ),
-        _ => None,
+    let (proxy_port, nest_ports) = match netns.as_deref() {
+        Some(v) if v != netjoin::UNAVAILABLE => {
+            let (port, nest) = netjoin::join(Path::new(v))
+                .map_err(|e| Failure::new(format!("can't run behind the proxy: {e}")))?;
+            (Some(port), nest)
+        }
+        _ => (None, Vec::new()),
+    };
+    // Linux: started again by a nested cant's supervisor, behind the proxy it runs on a port
+    // the enclosing cant reserved (nest.rs).
+    #[cfg(target_os = "linux")]
+    let (netns, proxy_port, nest_ports) = match std::env::var_os(nest::SERVED_ENV) {
+        Some(v) => {
+            let (port, nest) = v
+                .to_str()
+                .and_then(cant_launch::parse_nest_ports)
+                .ok_or_else(|| {
+                    Failure::new(format!("{} isn't a list of ports", nest::SERVED_ENV))
+                })?;
+            (Some(v), Some(port), nest)
+        }
+        None => (netns, proxy_port, nest_ports),
     };
     // macOS: the supervisor's proxy already listens on this machine's loopback.
     #[cfg(target_os = "macos")]
@@ -1458,11 +1477,89 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
                 None => matches!(netinfo::probe_readonly(), Some(Ok(()))),
             };
     }
+    // Linux: a nested cant with an allow list (nest.rs) narrows it behind a proxy of its own,
+    // or runs behind the enclosing proxy, or with its ports only; the last two are said, and
+    // refused by `canx`.
+    #[cfg(target_os = "linux")]
+    if proxy_port.is_none() && netns.is_none() {
+        let decided = nested_net(&plan.effective);
+        if let Some(msg) = nest::warning(&plan.cant, &decided, &plan.effective) {
+            if strict {
+                return Err(Failure::new(nest::refusal(&msg)));
+            }
+            eprintln!("cant: {msg}");
+        }
+        match decided {
+            nest::Nested::Same { upstream, deeper }
+            | nest::Nested::Enclosing {
+                upstream, deeper, ..
+            } => plan.use_proxy_chain(upstream, deeper),
+            nest::Nested::Narrow {
+                upstream,
+                own,
+                deeper,
+            } => return run_nested(&plan, upstream, own, deeper),
+            nest::Nested::No | nest::Nested::PortsOnly { .. } => {}
+        }
+    }
     if let Some(port) = proxy_port {
-        plan.use_proxy(port);
+        #[cfg(target_os = "linux")]
+        plan.use_proxy_chain(port, nest_ports);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = nest_ports;
+            plan.use_proxy(port);
+        }
     }
     let mut warn = |msg: &str| eprintln!("cant: {msg}");
     Err(cant_launch::exec(plan, &mut warn).into())
+}
+
+/// Linux: what a nested cant's allow list gets here (nest.rs), from the enclosing cant's
+/// policy and ports.
+#[cfg(target_os = "linux")]
+fn nested_net(effective: &Policy) -> nest::Nested {
+    let parent = parent_policy().ok().flatten();
+    let chain = std::env::var(cant_launch::NEST_PORTS_ENV)
+        .ok()
+        .and_then(|v| cant_launch::parse_nest_ports(&v));
+    let tcp = parent.is_some() && cant_launch::landlock_tcp_rules();
+    nest::decide(effective, parent.as_ref(), chain, tcp)
+}
+
+/// Linux: a nested cant whose allow list is narrower than its enclosing cant's. Its proxy
+/// listens on `own` (reserved by the enclosing cant, so its Landlock rules allow it) and
+/// chains through `upstream`; the `cant` started again runs the program behind it, allowed to
+/// connect only there and to `deeper`. A port already taken is refused, never worked around.
+#[cfg(target_os = "linux")]
+fn run_nested(plan: &Plan, upstream: u16, own: u16, deeper: Vec<u16>) -> Result<ExitCode, Failure> {
+    let cant = &plan.cant;
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, own))
+        .map_err(|e| Failure::new(format!("can't start {cant}'s proxy on port {own}: {e}")))?;
+    let user = plan
+        .effective
+        .net_user
+        .iter()
+        .map(|g| g.host.clone())
+        .collect();
+    let allow = plan.effective.net_allow.clone().unwrap_or_default();
+    netjoin::serve_chained(
+        cant,
+        listener,
+        allow,
+        user,
+        plan.effective.net_loopback,
+        upstream,
+    )
+    .map_err(|e| Failure::new(format!("can't start {cant}'s proxy: {e}")))?;
+    let mut ports = own.to_string();
+    for p in &deeper {
+        ports.push(' ');
+        ports.push_str(&p.to_string());
+    }
+    let outcome = supervise::run(None, vec![(nest::SERVED_ENV, ports.into())], None)
+        .map_err(|e| Failure::new(format!("can't run {cant}: {e}")))?;
+    Ok(supervise::exit_like(outcome.status))
 }
 
 /// Whether a cant may change files in the project directory that run code later: its
@@ -1712,6 +1809,18 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
                     .to_string()
             },
         );
+        // Linux: a nested cant's list (nest.rs).
+        #[cfg(target_os = "linux")]
+        if nested {
+            let decided = nested_net(policy);
+            let parent = parent_policy().ok().flatten();
+            let abi = cant_launch::probe_kernel().landlock_abi;
+            if let Some((network, limits)) = nest::explain(&decided, policy, parent.as_ref(), abi) {
+                outln!(out, "network:      {network}");
+                outln!(out, "host limits:  {limits}");
+                return print_rest(out, ctx, policy);
+            }
+        }
         // Only for allow lists: these probes cost a little and say nothing otherwise.
         #[cfg(not(target_os = "macos"))]
         let (abi, hosts, limits) = {
@@ -1741,6 +1850,11 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
             netinfo::describe(policy, None, false)
         );
     }
+    print_rest(out, ctx, policy);
+}
+
+/// `--explain`'s policy after the network lines.
+fn print_rest(out: &mut String, ctx: &Context, policy: &Policy) {
     outln!(out, "unix sockets: {}", yes_no(policy.unix_sockets));
     let env: Vec<String> = policy.env.iter().map(ToString::to_string).collect();
     outln!(

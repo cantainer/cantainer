@@ -239,7 +239,21 @@ packages) lets it be made; don't add `apparmor=unconfined`, which brings Ubuntu'
 back.
 
 For nested cants, the inner cant gets only the entries both allow (a name under an allowed
-wildcard, the deeper of two wildcards, equal ports).
+wildcard, the deeper of two wildcards, equal ports). On Linux it stays in the enclosing cant's
+private network; when its list is narrower, it runs a filtering proxy of its own, chained
+through the enclosing cant's, and the kernel (Landlock's TCP rules) lets its program connect
+only to that proxy. Its `--explain` says which applies:
+
+| `host limits:` | when |
+|---|---|
+| `enforced here (a filtering proxy of its own, chained through the enclosing cant's)` | its list is narrower, and the kernel has Landlock's TCP rules (ABI 4) |
+| `enforced by the enclosing cant's filtering proxy (the same list)` | its list allows all the enclosing cant's hosts |
+| `its own list can't be enforced here (...); the enclosing cant's applies` | Landlock ABI below 4, or more than 8 levels of nesting: it runs with the enclosing cant's list, and says so when it starts |
+| `not possible here (the enclosing cant has no filtering proxy to chain through)` | the enclosing cant has no allow list, or its hosts aren't enforced: the list's ports only, as where namespaces don't work |
+
+`canx` refuses the last two unless you pass `--allow-ports-only`. On macOS, a cant inside a cant
+keeps the enclosing cant's sandbox (and its list), as [the security page](../security/index.md)
+explains.
 
 A cant with `network = true` (or an allow list) also gets what name resolution reads: `/etc/resolv.conf`,
 `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf` and `/etc/gai.conf`.

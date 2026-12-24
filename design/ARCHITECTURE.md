@@ -1310,6 +1310,13 @@ allow-list check, which `NO_PROXY` never bypasses. Honoring `NO_PROXY`, and logi
 upstream kinds, were the maintainer's choices (2026-12-05). Not supported: SOCKS4, and
 `HTTP_PROXY` (clients use it for plain HTTP, not for `CONNECT`).
 
+**Nested allow lists (6.7, 2026-12-24, `cant` 0.0.54).** A nested cant with a narrower list
+runs a proxy of its own on a loopback port the outermost cant reserved, chained through the
+enclosing proxy; Landlock's TCP rules (stacked) leave its program only that port. No second
+namespace: seccomp keeps refusing `CLONE_NEW*` inside a cant. Where it can't be narrowed
+(ABI < 4, more than 8 levels, no enclosing proxy) the label and a warning say what applies, and
+`canx` refuses. Details and rejected alternatives: design/NETWORK-ALLOWLIST.md §7.
+
 **Coverage of the exec path (2026-12-03).** A successful `cant run` ends in `exec`, which
 skips the profiler's exit handler, so the code that ran in that process was never measured.
 In coverage builds only, `cant_launch::flush_coverage` calls `__llvm_profile_write_file` before

@@ -52,6 +52,23 @@ pub use linux::landlock::MIN_ABI;
 /// enforces the real restrictions, and a forged value cannot widen them.
 pub const POLICY_ENV: &str = "CANT_POLICY";
 
+/// Linux: how a cant behind a filtering proxy tells the cants nested inside it where to chain:
+/// `PROXY N1 N2 ...`, its own proxy's port, then the loopback ports reserved for deeper
+/// levels ([`Plan::nest_ports`]). Informational like [`POLICY_ENV`]: a forged value can only
+/// name a port the enclosing cant's Landlock rules don't allow, which then reaches nothing.
+pub const NEST_PORTS_ENV: &str = "CANT_NEST_PORTS";
+
+/// Parses [`NEST_PORTS_ENV`]: the enclosing proxy's port and the reserved ones, or `None`
+/// for anything else.
+pub fn parse_nest_ports(value: &str) -> Option<(u16, Vec<u16>)> {
+    let mut ports = value
+        .split(' ')
+        .map(|p| p.parse::<u16>().ok().filter(|&p| p != 0));
+    let proxy = ports.next()??;
+    let rest = ports.collect::<Option<Vec<u16>>>()?;
+    Some((proxy, rest))
+}
+
 /// Variables no cant receives, whatever its manifest passes: the registry credentials `cant`
 /// pulls with (`CANT_REGISTRY_USER`, `CANT_REGISTRY_TOKEN`).
 pub const WITHHELD_ENV_PREFIX: &str = "CANT_REGISTRY_";
@@ -218,6 +235,11 @@ pub struct Plan {
     /// [`Plan::use_proxy`]): inside its own network namespace on Linux, on this machine's
     /// loopback on macOS, where the Seatbelt profile allows only that port.
     pub proxy_port: Option<u16>,
+    /// Linux: the loopback ports reserved for cants nested inside this one, each of which
+    /// runs its own filtering proxy on the first and chains through this one's
+    /// ([`Plan::use_proxy_chain`], [`NEST_PORTS_ENV`]). The program may connect to them too:
+    /// whatever listens there is narrower than its own proxy. Empty otherwise.
+    pub nest_ports: Vec<u16>,
     /// Package-manager trees to mount read-only ([`readonly::shared_trees`]); empty for a
     /// nested cant, which stays in its enclosing cant's mounts.
     pub readonly: Vec<PathBuf>,
@@ -297,6 +319,21 @@ impl Plan {
             .retain(|(k, _)| !vars.iter().any(|(name, _)| name == k));
         self.env.extend(vars);
         self.proxy_port = Some(port);
+    }
+
+    /// Linux: [`Plan::use_proxy`], and the program may also connect to `nest`, the ports
+    /// reserved for the cants nested inside it, which learn them (and `port`, to chain
+    /// through) from [`NEST_PORTS_ENV`].
+    pub fn use_proxy_chain(&mut self, port: u16, nest: Vec<u16>) {
+        self.use_proxy(port);
+        let mut value = port.to_string();
+        for p in &nest {
+            value.push(' ');
+            value.push_str(&p.to_string());
+        }
+        self.env.retain(|(k, _)| k != NEST_PORTS_ENV);
+        self.env.push((NEST_PORTS_ENV.into(), value.into()));
+        self.nest_ports = nest;
     }
 }
 
@@ -521,6 +558,15 @@ pub fn probe_kernel() -> KernelSupport {
     }
 }
 
+/// Whether this kernel has Landlock's TCP rules (ABI 4 or later), asked without restricting
+/// the caller. Always false off Linux.
+pub fn landlock_tcp_rules() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::landlock::has_tcp_rules();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// Probes macOS support: the version, and whether a profile can be applied.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub fn probe_kernel() -> KernelSupport {
@@ -733,6 +779,61 @@ mod tests {
     }
 
     #[test]
+    fn a_proxy_chain_names_the_ports_for_nested_cants() {
+        let mut plan = Plan {
+            cant: "x".into(),
+            program: PathBuf::from("/bin/x"),
+            entrypoint: PathBuf::from("/bin/x"),
+            argv0: "x".into(),
+            args: Vec::new(),
+            env: vec![(NEST_PORTS_ENV.into(), "1 2".into())],
+            policy: Policy::default(),
+            effective: Policy::default(),
+            nested: false,
+            missing_libs: Vec::new(),
+            proxy_port: None,
+            nest_ports: Vec::new(),
+            readonly: Vec::new(),
+            readonly_lock: false,
+            start: Start::Planned,
+            cwd: None,
+            profile_cache: None,
+            lint_tag: None,
+            member: None,
+        };
+        plan.use_proxy_chain(4100, vec![4101, 4102]);
+        assert_eq!(plan.proxy_port, Some(4100));
+        assert_eq!(plan.nest_ports, [4101, 4102]);
+        let nest: Vec<_> = plan
+            .env
+            .iter()
+            .filter(|(k, _)| k == NEST_PORTS_ENV)
+            .collect();
+        assert_eq!(nest.len(), 1, "the forged value is replaced");
+        assert_eq!(
+            parse_nest_ports(nest[0].1.to_str().expect("utf8")),
+            Some((4100, vec![4101, 4102]))
+        );
+        assert!(
+            plan.env
+                .iter()
+                .any(|(k, v)| k == "HTTPS_PROXY" && v == "http://127.0.0.1:4100")
+        );
+    }
+
+    #[test]
+    fn nest_ports_are_parsed_strictly() {
+        assert_eq!(
+            parse_nest_ports("4100 4101 4102"),
+            Some((4100, vec![4101, 4102]))
+        );
+        assert_eq!(parse_nest_ports("4100"), Some((4100, Vec::new())));
+        for bad in ["", "x", "4100 x", "0 4101", "4100 0", "4100  4101", "70000"] {
+            assert_eq!(parse_nest_ports(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
     fn the_proxy_environment_replaces_the_users() {
         let mut plan = Plan {
             cant: "x".into(),
@@ -749,6 +850,7 @@ mod tests {
             nested: false,
             missing_libs: Vec::new(),
             proxy_port: None,
+            nest_ports: Vec::new(),
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,

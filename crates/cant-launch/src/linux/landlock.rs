@@ -82,17 +82,20 @@ fn landlock_access(access: Access, is_dir: bool, is_char_device: bool) -> BitFla
 }
 
 /// The TCP ports a cant may connect to, or `None` for any: the proxy's, in its own network
-/// namespace (nothing else is reachable there anyway); the allow list's where hosts can't be
-/// enforced (Phase 6.2); any for `network = true`.
-fn connect_ports(policy: &Policy, proxy: Option<u16>) -> Option<Vec<u16>> {
+/// namespace (nothing else is reachable there anyway), and `nest`, those reserved for the
+/// proxies of cants nested inside it; the allow list's where hosts can't be enforced
+/// (Phase 6.2); any for `network = true`.
+fn connect_ports(policy: &Policy, proxy: Option<u16>, nest: &[u16]) -> Option<Vec<u16>> {
     if !policy.network {
         return None;
     }
     match proxy {
-        // Behind the proxy: its port, and the loopback ports forwarded inside the namespace.
+        // Behind the proxy: its port, the loopback ports forwarded inside the namespace, and
+        // the nested cants' proxies.
         Some(port) if policy.net_allow.is_some() => {
             let mut ports = vec![port];
             ports.extend(policy.loopback_ports());
+            ports.extend(nest);
             ports.sort_unstable();
             ports.dedup();
             Some(ports)
@@ -102,7 +105,11 @@ fn connect_ports(policy: &Policy, proxy: Option<u16>) -> Option<Vec<u16>> {
 }
 
 /// Restricts the calling process to `policy`. Irreversible; inherited across `exec`.
-pub fn restrict(policy: &Policy, proxy: Option<u16>) -> Result<Enforced, LaunchError> {
+pub fn restrict(
+    policy: &Policy,
+    proxy: Option<u16>,
+    nest: &[u16],
+) -> Result<Enforced, LaunchError> {
     let mut ruleset = Ruleset::default()
         .handle_access(AccessFs::from_all(TARGET_ABI))
         .map_err(|e| err("filesystem rights", e))?;
@@ -110,7 +117,7 @@ pub fn restrict(policy: &Policy, proxy: Option<u16>) -> Result<Enforced, LaunchE
     // Binding stays free (a program may listen, e.g. for an OAuth callback). Below ABI 4
     // the kernel has no network rules and this is dropped (best effort), which `--explain`
     // and the launcher report.
-    let ports = connect_ports(policy, proxy);
+    let ports = connect_ports(policy, proxy, nest);
     if !policy.network {
         ruleset = ruleset
             .handle_access(AccessNet::from_all(TARGET_ABI))
@@ -190,6 +197,19 @@ fn enforced_abi(ruleset: &RulesetStatus, abi: Option<i32>) -> Result<i32, Launch
 /// (it handles only `Execute` and then allows it everywhere). The `landlock` crate has no
 /// other public way to ask. Call this only from a short-lived process, and after anything that
 /// must still mount (a Landlock-restricted process and its children can't).
+/// Whether the kernel has Landlock's TCP rules (ABI 4 or later), found by creating a ruleset
+/// that requires them, which restricts nothing ([`probe_abi`] restricts the caller, adding a
+/// Landlock layer: a nested cant that must stay unrestricted until it starts the program asks
+/// this instead).
+pub fn has_tcp_rules() -> bool {
+    use landlock::{CompatLevel, Compatible as _};
+    Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessNet::ConnectTcp)
+        .and_then(|r| r.create())
+        .is_ok()
+}
+
 pub fn probe_abi() -> Option<i32> {
     let ruleset = Ruleset::default()
         .handle_access(AccessFs::Execute)
@@ -210,6 +230,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tcp_rules_are_found_without_restricting() {
+        // Agrees with the ABI probe, and this process can still read what it could.
+        let tcp = has_tcp_rules();
+        assert!(std::fs::read("/proc/self/status").is_ok());
+        assert_eq!(tcp, probe_abi().is_some_and(|a| a >= 4));
+    }
+
+    #[test]
     fn a_kernel_without_landlock_has_no_abi() {
         assert_eq!(abi_number(LandlockStatus::NotEnabled), None);
         assert_eq!(abi_number(LandlockStatus::NotImplemented), None);
@@ -224,12 +252,12 @@ mod tests {
             ..Policy::default()
         };
         assert_eq!(
-            connect_ports(&list, Some(41000)),
+            connect_ports(&list, Some(41000), &[]),
             Some(vec![41000]),
             "the proxy only"
         );
         assert_eq!(
-            connect_ports(&list, None),
+            connect_ports(&list, None, &[]),
             Some(vec![443, 8443]),
             "the list's ports"
         );
@@ -247,16 +275,33 @@ mod tests {
             ],
             ..list.clone()
         };
-        assert_eq!(connect_ports(&lo, Some(41000)), Some(vec![3000, 41000]));
+        assert_eq!(
+            connect_ports(&lo, Some(41000), &[]),
+            Some(vec![3000, 41000])
+        );
+        // And the ports reserved for nested cants' proxies, sorted in.
+        assert_eq!(
+            connect_ports(&lo, Some(41000), &[41002, 41001]),
+            Some(vec![3000, 41000, 41001, 41002])
+        );
+        assert_eq!(
+            connect_ports(&lo, None, &[41001]),
+            Some(vec![443, 3000, 6443, 8443]),
+            "no proxy: the list's ports, none reserved"
+        );
         lo.net_user.clear();
-        assert_eq!(connect_ports(&lo, Some(41000)), Some(vec![41000]));
+        assert_eq!(connect_ports(&lo, Some(41000), &[]), Some(vec![41000]));
         let any = Policy {
             network: true,
             ..Policy::default()
         };
-        assert_eq!(connect_ports(&any, Some(41000)), None, "no list: any port");
         assert_eq!(
-            connect_ports(&Policy::default(), Some(41000)),
+            connect_ports(&any, Some(41000), &[]),
+            None,
+            "no list: any port"
+        );
+        assert_eq!(
+            connect_ports(&Policy::default(), Some(41000), &[]),
             None,
             "no network"
         );
@@ -312,7 +357,7 @@ mod tests {
             ],
             ..Policy::default()
         };
-        match restrict(&policy, None) {
+        match restrict(&policy, None, &[]) {
             Err(LaunchError::Landlock(why)) => {
                 assert!(why.starts_with("grant /nonexistent/cant-test: "), "{why}");
             }

@@ -273,6 +273,49 @@ pub fn start_proxy(
     Ok(port)
 }
 
+/// Linux, a nested cant (design/NETWORK-ALLOWLIST.md §7): serves `cant`'s narrower allow
+/// list on `listener` (a port its enclosing cant reserved), chained through the enclosing
+/// cant's proxy at `127.0.0.1:upstream`, which alone resolves names and dials. Runs on threads
+/// for as long as this process does; refusals are printed in cant's voice.
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    expect(dead_code, reason = "only Linux nests proxies")
+)]
+pub fn serve_chained(
+    cant: &str,
+    listener: std::net::TcpListener,
+    allow: Vec<HostPort>,
+    user: Vec<cant_manifest::net::UserHost>,
+    loopback: bool,
+    upstream: u16,
+) -> std::io::Result<()> {
+    let up = cant_proxy::Upstream::parse(&format!("http://127.0.0.1:{upstream}"))
+        .map_err(std::io::Error::other)?;
+    let rules = cant_proxy::Rules {
+        allow,
+        user,
+        loopback,
+        upstream: Some(up),
+        // Everything goes through the enclosing proxy: there is no other way out.
+        no_upstream: cant_proxy::NoProxy::default(),
+        ..cant_proxy::Rules::default()
+    };
+    let cant = cant.to_string();
+    let log: cant_proxy::Log = std::sync::Arc::new(move |d: &cant_proxy::Decision| {
+        // What the enclosing proxy refused, it has said itself.
+        if let cant_proxy::Decision::Refused { reason, .. } = d
+            && reason.starts_with("upstream answered")
+        {
+            return;
+        }
+        if let Some(line) = refusal_line(&cant, d) {
+            eprintln!("cant: {line}");
+        }
+    });
+    cant_proxy::Proxy::new(rules, log).serve(listener);
+    Ok(())
+}
+
 /// The supervisor's side: a socket in a fresh private directory, and the rules the proxy will
 /// enforce. Linux only (`SO_PEERCRED`), like supervision itself.
 #[cfg(target_os = "linux")]
@@ -415,11 +458,20 @@ impl Supervisor {
     }
 }
 
+/// How many levels of nested cants may each narrow the allow list with a proxy of their own
+/// (design/NETWORK-ALLOWLIST.md §7): the loopback ports [`join`] reserves for them.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux nests proxies")
+)]
+pub const NEST_DEPTH: usize = 8;
+
 /// The child's side: connects to the supervisor at `path`, enters the namespace, sends the
-/// listener and waits for ready. Returns the proxy's port. Must run before this process starts
-/// any thread.
+/// listener and waits for ready. Returns the proxy's port, and [`NEST_DEPTH`] free loopback
+/// ports inside the namespace, reserved for the proxies of cants nested in this one. Must run
+/// before this process starts any thread.
 #[cfg(target_os = "linux")]
-pub fn join(path: &Path) -> std::io::Result<u16> {
+pub fn join(path: &Path) -> std::io::Result<(u16, Vec<u16>)> {
     use std::io::Read as _;
     let mut stream = std::os::unix::net::UnixStream::connect(path)?;
     let listener = cant_launch::netns::enter_with_listener()
@@ -449,12 +501,26 @@ pub fn join(path: &Path) -> std::io::Result<u16> {
             "the supervisor didn't start the proxy",
         ));
     }
-    Ok(port)
+    Ok((port, reserve_ports(NEST_DEPTH)?))
+}
+
+/// `n` distinct free loopback ports: bound together (so they differ), then released. In a
+/// fresh namespace nothing else runs, so they stay free until a nested cant binds one; one
+/// that the program took first makes that nested cant refuse, never run unnarrowed.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux nests proxies")
+)]
+fn reserve_ports(n: usize) -> std::io::Result<Vec<u16>> {
+    let held = (0..n)
+        .map(|_| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    held.iter().map(|l| Ok(l.local_addr()?.port())).collect()
 }
 
 /// Not Linux: no namespaces.
 #[cfg(not(target_os = "linux"))]
-pub fn join(_path: &Path) -> std::io::Result<u16> {
+pub fn join(_path: &Path) -> std::io::Result<(u16, Vec<u16>)> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "network namespaces need Linux",
@@ -464,6 +530,87 @@ pub fn join(_path: &Path) -> std::io::Result<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nesting_ports_are_distinct_and_free() {
+        let ports = reserve_ports(NEST_DEPTH).expect("ports");
+        assert_eq!(ports.len(), NEST_DEPTH);
+        let mut sorted = ports.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), NEST_DEPTH, "{ports:?}");
+        // Released: each can be bound again.
+        for p in ports {
+            assert!(p != 0);
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, p)).expect("free");
+        }
+    }
+
+    /// A nested cant's proxy: its own list, and every tunnel through the enclosing proxy.
+    #[test]
+    fn a_nested_proxy_chains_through_the_enclosing_one() {
+        use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+        // The enclosing proxy, faked: records what it's asked for, opens every tunnel and
+        // echoes through it.
+        let upstream = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).expect("up");
+        let up_port = upstream.local_addr().expect("addr").port();
+        let (tx, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for c in upstream.incoming().flatten() {
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().expect("clone"));
+                    let mut first = String::new();
+                    r.read_line(&mut first).expect("line");
+                    loop {
+                        let mut l = String::new();
+                        if r.read_line(&mut l).expect("head") <= 2 {
+                            break;
+                        }
+                    }
+                    let _ = tx.send(first.trim_end().to_string());
+                    let mut c = c;
+                    c.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                        .expect("200");
+                    let mut buf = [0u8; 4];
+                    if r.read_exact(&mut buf).is_ok() {
+                        let _ = c.write_all(&buf);
+                    }
+                });
+            }
+        });
+        let own = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).expect("own");
+        let own_port = own.local_addr().expect("addr").port();
+        let allow = vec![HostPort::parse("a.com").expect("entry")];
+        serve_chained("c", own, allow, Vec::new(), false, up_port).expect("serve");
+        let ask = |target: &str| {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", own_port)).expect("connect");
+            write!(s, "CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").expect("ask");
+            let mut r = BufReader::new(s.try_clone().expect("clone"));
+            let mut status = String::new();
+            r.read_line(&mut status).expect("status");
+            (s, r, status)
+        };
+        let (mut s, mut r, status) = ask("a.com:443");
+        assert!(status.contains(" 200 "), "{status}");
+        let mut rest = String::new();
+        r.read_line(&mut rest).expect("blank");
+        s.write_all(b"ping").expect("ping");
+        let mut back = [0u8; 4];
+        r.read_exact(&mut back).expect("echo");
+        assert_eq!(&back, b"ping");
+        assert_eq!(asked.recv().expect("asked"), "CONNECT a.com:443 HTTP/1.1");
+        // Not in its list: refused here, the enclosing proxy never asked.
+        let (_s, _r, status) = ask("b.com:443");
+        assert!(status.contains(" 403 "), "{status}");
+        assert!(
+            asked
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err()
+        );
+        // And the variable the `cant` started again reads.
+        assert_eq!(crate::nest::SERVED_ENV, "CANT_NEST_SERVED");
+    }
 
     #[test]
     fn refusals_are_said_in_cants_voice() {

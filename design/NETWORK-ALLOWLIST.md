@@ -233,6 +233,30 @@ narrow a host allowlist**: it runs with the parent's, and the label says so. A c
 inherits N1 without its own namespace gets all of P, which is why that must be labelled, not
 hidden.
 
+**As built (6.7, 2026-12-24, `cant` 0.0.54): narrowing without a second namespace.** Before
+it, a nested allowlisted cant had no proxy and Landlock limited it to its list's ports, which
+the enclosing namespace doesn't route: it reached nothing, while `--explain` said "any host"
+(found in the 6.7 spike). Now:
+- the outermost allowlisted cant reserves 8 free loopback ports inside its namespace (`netjoin::
+  join`) and its program's Landlock rules allow connects to them besides its proxy's port; it
+  tells nested cants in `CANT_NEST_PORTS` (`PROXY N1 ... N8`);
+- a nested cant with a narrower list binds the first reserved port (refusing if it's taken),
+  serves its list there with `cant-proxy` chained to the enclosing proxy (HTTP `CONNECT`, never
+  resolving, no `NO_PROXY`), and starts `cant` again behind it (`CANT_NEST_SERVED`), whose
+  program may connect only to that port and the deeper ones. Landlock stacks, so the enclosing
+  proxy's port is out of reach: at most C ∩ P leaves, and only the outermost proxy resolves and
+  filters addresses;
+- the same list, or a wider one, keeps the enclosing proxy; Landlock below ABI 4 (the program
+  could reach the enclosing proxy) or more than 8 levels run with the enclosing list, labelled
+  and warned; with no enclosing proxy (an unrestricted or ports-only enclosing cant) the list's
+  ports only, as before. `canx` refuses those two unless `--allow-ports-only`.
+
+Forging `CANT_NEST_PORTS` only names ports the enclosing cant's rules don't allow. Rejected:
+allowing `unshare(CLONE_NEWUSER|CLONE_NEWNET)` for nested cants (reopens what the seccomp
+baseline closes, and on Ubuntu depends on AppArmor's view of a nested exec); a per-connection
+identity at the enclosing proxy (a TCP connection inside one namespace doesn't say which
+process made it).
+
 ## 8. Recommended approach
 
 **Build on the watched-cant supervisor** (`crates/cantainer/src/supervise.rs`), which already

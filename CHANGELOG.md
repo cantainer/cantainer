@@ -22,6 +22,16 @@ Security-relevant changes are listed under **Security**.
   (`title`, `variables`), `cant info` shows them, `cant search` finds title words, and
   `cant catalog check --pull` refuses a catalog describing a variable the can doesn't receive.
 
+### Fixed
+
+- A cant with a network allow list run inside another cant with one now gets its own list on
+  Linux: it runs a filtering proxy of its own, chained through the enclosing cant's, and the
+  kernel lets its program connect only to that proxy. Before, it reached no host at all, and
+  `--explain` said it could reach any host on its ports. Where it can't be narrowed (Landlock
+  below ABI 4, more than 8 levels), it runs with the enclosing cant's list and says so; inside
+  a cant without one, with its ports only, as before, and now says so too. `canx` refuses both
+  unless `--allow-ports-only`.
+
 ### Documentation
 
 - The README and the install page show the Open Build Service's build status for the latest

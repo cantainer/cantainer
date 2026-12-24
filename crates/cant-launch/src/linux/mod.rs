@@ -173,6 +173,7 @@ pub fn plan(
         missing_libs,
         start,
         proxy_port: None,
+        nest_ports: Vec::new(),
         readonly_lock: false,
         cwd: None,
         profile_cache: None,
@@ -331,7 +332,7 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
             }
         }
     }
-    let enforced = landlock::restrict(&policy, plan.proxy_port)?;
+    let enforced = landlock::restrict(&policy, plan.proxy_port, &plan.nest_ports)?;
     if let Some(note) = abi_note(&plan.policy, enforced.abi) {
         warn(&note);
     }

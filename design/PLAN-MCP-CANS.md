@@ -529,6 +529,9 @@ keep `cant-proxy` at 100%. Scheduled right after 6.6 (maintainer, 2026-12-03).
 
 **6.7 Nesting (P2).** A nested can keeps its parent's allowlist and the label says so; whether
 to allow `unshare(USER|NET)` for allowlisted children is decided after the spike.
+- [x] Done 2026-12-24 (#17, 0.0.54): narrowed instead, without `unshare`: a chained proxy on a
+  reserved loopback port and Landlock's TCP rules (NETWORK-ALLOWLIST.md §7, "As built"); the
+  spike found nested allowlisted cants reached nothing before, labelled "any host".
 
 **6.8 Leftovers from Phase 5** (moved here, maintainer 2026-12-03), after the network steps:
 - `mcp-server-git` with the host's git (the maintainer's choice, 2026-12-02; Phase 5, batch C

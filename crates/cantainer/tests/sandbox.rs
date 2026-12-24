@@ -903,6 +903,157 @@ fn a_url_argument_allows_its_host() {
     );
 }
 
+/// A cant with an allow list inside another (6.7): its own proxy, chained through the
+/// enclosing cant's, and Landlock keeping it from the enclosing proxy's port. Nothing here
+/// needs the internet: the proxies refuse or fail before anything leaves this machine.
+#[test]
+fn a_nested_allow_list_is_narrowed_behind_its_own_proxy() {
+    if !supported() || !have("curl") || !have("sh") || !hosts_enforced() {
+        return;
+    }
+    if !landlock_abi().is_some_and(|a| a >= 4) {
+        eprintln!("SKIP: Landlock ABI < 4 can't keep a nested cant from the enclosing proxy");
+        return;
+    }
+    let f = Fixture::new();
+    let dir = f.home.join(".config/cantainer/cants");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let write = |name: &str, body: &str| {
+        std::fs::write(
+            dir.join(format!("{name}.toml")),
+            format!("manifest_version = 1\nname = \"{name}\"\nversion = \"0.0.0\"\n{body}"),
+        )
+        .expect("write manifest");
+    };
+    write(
+        "nest-child",
+        "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
+         network = { allow = [\"a.invalid\"] }\n",
+    );
+    write(
+        "nest-same",
+        "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
+         network = { allow = [\"b.invalid\", \"a.invalid\"] }\n",
+    );
+    write(
+        "nest-parent",
+        "[entrypoint]\npath = \"sh\"\n[capabilities]\n\
+         network = { allow = [\"a.invalid\", \"b.invalid\"] }\n\
+         cants = [\"nest-child\", \"nest-same\"]\n\
+         [env]\npass = [\"HOME\", \"LLVM_PROFILE_FILE\"]\n",
+    );
+    let cant = cant_exe();
+    let cant = cant.to_str().expect("utf8");
+    let inside = |script: &str| f.cant(&["run", "nest-parent", "-c", script]);
+    let curl =
+        |child: &str, url: &str| inside(&format!("{cant} run {child} -sS --max-time 5 {url}"));
+
+    // Not in its own list: its proxy refuses, the enclosing one is never asked.
+    let o = curl("nest-child", "https://b.invalid/");
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("cant: nest-child may not reach b.invalid:443 (not in its allow list"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(
+        !stderr(&o).contains("nest-parent may not reach"),
+        "{}",
+        stderr(&o)
+    );
+    // In both lists: through its proxy to the enclosing one, which resolves (and fails here).
+    let o = curl("nest-child", "https://a.invalid/");
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("cant: nest-parent may not reach a.invalid:443"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(
+        !stderr(&o).contains("nest-child may not reach"),
+        "{}",
+        stderr(&o)
+    );
+    // Straight to the enclosing proxy's port: Landlock refuses the connect.
+    let o = inside(&format!(
+        "{cant} run nest-child -sS --max-time 5 -x \"$HTTPS_PROXY\" https://b.invalid/"
+    ));
+    assert!(!o.status.success());
+    assert!(stderr(&o).contains("Failed to connect"), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("may not reach"), "{}", stderr(&o));
+    // The same list as the enclosing cant's: behind the enclosing proxy, nothing of its own.
+    let o = curl("nest-same", "https://b.invalid/");
+    assert!(
+        stderr(&o).contains("cant: nest-parent may not reach b.invalid:443"),
+        "{}",
+        stderr(&o)
+    );
+
+    // The labels say what applies.
+    let out = stdout(&inside(&format!("{cant} run --explain nest-child")));
+    assert!(out.contains("network:      only a.invalid:443\n"), "{out}");
+    assert!(
+        out.contains("host limits:  enforced here (a filtering proxy of its own, chained"),
+        "{out}"
+    );
+    let out = stdout(&inside(&format!("{cant} run --explain nest-same")));
+    assert!(
+        out.contains("host limits:  enforced by the enclosing cant's filtering proxy"),
+        "{out}"
+    );
+}
+
+/// Inside a cant with any network, a nested allow list has no proxy to chain through: its
+/// ports only, and it says so.
+#[test]
+fn a_nested_allow_list_without_an_enclosing_proxy_says_so() {
+    if !supported() || !have("curl") || !have("sh") {
+        return;
+    }
+    let f = Fixture::new();
+    let dir = f.home.join(".config/cantainer/cants");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("open-child.toml"),
+        "manifest_version = 1\nname = \"open-child\"\nversion = \"0.0.0\"\n\
+         [entrypoint]\npath = \"curl\"\n[capabilities]\nnetwork = { allow = [\"a.invalid\"] }\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("open-parent.toml"),
+        "manifest_version = 1\nname = \"open-parent\"\nversion = \"0.0.0\"\n\
+         [entrypoint]\npath = \"sh\"\n[capabilities]\nnetwork = true\n\
+         cants = [\"open-child\"]\n[env]\npass = [\"HOME\", \"LLVM_PROFILE_FILE\"]\n",
+    )
+    .expect("write");
+    let cant = cant_exe();
+    let cant = cant.to_str().expect("utf8");
+    let o = f.cant(&[
+        "run",
+        "open-parent",
+        "-c",
+        &format!("{cant} run open-child -sS --max-time 5 --connect-timeout 1 http://127.0.0.1:9/"),
+    ]);
+    assert!(
+        stderr(&o).contains(
+            "cant: hosts aren't enforced here (the enclosing cant has no filtering proxy to chain \
+             through); open-child may reach any host on TCP port 443"
+        ),
+        "{}",
+        stderr(&o)
+    );
+    let out = stdout(&f.cant(&[
+        "run",
+        "open-parent",
+        "-c",
+        &format!("{cant} run --explain open-child"),
+    ]));
+    assert!(
+        out.contains("host limits:  not possible here (the enclosing cant has no filtering proxy"),
+        "{out}"
+    );
+}
+
 /// Needs the network: an allowed host answers, another is refused.
 #[test]
 #[ignore = "needs the network"]
