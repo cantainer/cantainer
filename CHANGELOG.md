@@ -22,6 +22,11 @@ Security-relevant changes are listed under **Security**.
   (`title`, `variables`), `cant info` shows them, `cant search` finds title words, and
   `cant catalog check --pull` refuses a catalog describing a variable the can doesn't receive.
 
+### Documentation
+
+- The README and the install page show the Open Build Service's build status for the latest
+  release.
+
 ## [0.0.53] - 2026-12-24
 
 ### Fixed

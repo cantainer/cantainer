@@ -116,6 +116,8 @@ openSUSE: `sudo zypper addrepo https://cantainer.github.io/packages/rpm/cantaine
 
 ## openSUSE, Fedora, AlmaLinux, Debian and Ubuntu (Open Build Service)
 
+[![The OBS build of the latest release, on all 16 targets](https://build.opensuse.org/projects/home:arieradle:cantainer/packages/cantainer/badge.svg)](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer)
+
 From 0.0.52, the [openSUSE Build Service](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer)
 builds each release from its own source and vendored crates, offline, on x86-64 and arm64:
 RPMs for openSUSE Tumbleweed and Leap 16.0, Fedora 44 and 45 and AlmaLinux 10, and `.deb`s
