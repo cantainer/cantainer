@@ -191,6 +191,19 @@ cans PR each.
   2026-12-20) and community badges. **Done 2026-12-24** (cantainer/cans#81): `community/` and
   `community/SOURCE/NAME/` pages, in search after Cantainer's cans (maintainer's choice).
 
+**Audit 2026-12-24** (maintainer's request, before M7): what's live (cantainer.github.io/cans
+and cans main, plus cans#87 for C1, C2 and C4) against M1, M2, M4 and M5.
+
+| Milestone | Done | Left |
+|---|---|---|
+| M1 (cans#51) | "Released" from the recipe's history (#58); sitemap `lastmod` from it; approve before run; unknown argument kinds shown as unknown; scan dates per report; C1-C4 released in 0.0.54 | "Recipe changed" and "Site generated" on can pages (only the tags page says when it was generated); one pinning mode per page (Run it uses tags, then a digest line under it); a test that no page has `{version}`, `{arch}` or another unresolved template |
+| M2 (cans#52) | The access summary with words for each state (none, limited, broad, unknown) and the exact list (#70); local versus remote text for tokens; filters for search, network, writes, category and platform, kept in the URL, with a live count | Filters for reads, credentials, programs, publisher, license, signed and scanned; clear-all; a phone drawer; `/` and Escape; back and forward through filter changes (it uses `replaceState`); search over hosts, permissions and aliases (no aliases file) |
+| M4 (cans#54) | Client tabs: Claude Code, Claude Desktop, VS Code, Codex CLI and other `mcpServers` clients, each checked by starting the server (#70); approve, then add | A version selector (latest, exact, digest) for every command; the steps in order with install first; Cursor as its own tab; credentials kept out of shell history (the Claude Code and Codex commands put `-e TOKEN=...` on the command line) |
+| M5 (cans#55) | P0-P4 (#58-#62, #68); topic pages, unique titles, structured data (#69-#73); the Atom feed; `llms.txt`; the cantainer docs nav, README and guides link to it; the repository homepage field; the org profile README | Per-can JSON; a JSON Schema for the catalog (the spec has none) |
+
+None of the four is finished, so all stay open. With C1, C2 and C4, cans#87 adds display names,
+variable help and argument kinds from the can.
+
 **M7 (cans#57). Supply chain** (after C3).
 - Per can: upstream, its release and source artifact (resolved URLs), recipe and commit, build
   workflow and run, references and digests, signer and log entry, SBOM summary and how to
