@@ -2788,6 +2788,10 @@ explains.</p>
 Libraries of <code>exec</code> targets are resolved for files, but not for directories: a cant that runs
 programs from a directory must grant their libraries (the <code>cargo</code> manifest grants <code>/usr/lib</code>).
 It does get execute access to the system's dynamic loaders.</p>
+<p>In a can, <code>exec</code> targets inside the can are its own files. Targets outside it are programs of
+this machine: their loader and libraries are resolved and granted as above (<code>cant</code> 0.0.54), and
+on Linux the can then starts through its loader, so that they keep this machine's loader
+(<code>--explain</code> says why, under <code>start:</code>). A can with <code>own_exe = true</code> can't name one.</p>
 <h3 id="cants-running-other-cants"><code>cants</code>: running other cants<a class="headerlink" href="#cants-running-other-cants" title="Permanent link">&para;</a></h3>
 <p>Rights only shrink: a <code>cant run git</code> inside another cant gets the intersection of git's
 manifest and the enclosing cant's rights. So a cant that runs git must already hold what git
