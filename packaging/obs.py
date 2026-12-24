@@ -323,15 +323,18 @@ def log_tail(repo, arch, lines=60, fetch=get):
 
 
 def watch(timeout=4 * 3600, fetch=get, sleep=time.sleep, now=time.monotonic, log=print):
-    """Until every target is final and published. Returns the table; raises on any target
-    that didn't succeed (with its log tail) or that's still going at `timeout`."""
+    """Until every target is final and published, or `timeout`. Returns the table; raises
+    listing every target that didn't succeed (each with its log tail) and every one still
+    going at `timeout`. A failure doesn't stop the wait: the others are reported too."""
     targets = targets_of(fetch)
     end = now() + timeout
     while True:
         res = results_of(fetch)
         state = {t: res.get(t, ("unknown", "unknown", False)) for t in targets}
-        done = all(s[0] in FINAL and not s[2] and s[1] == "published" for s in state.values())
-        if done or any(s[0] in BAD for s in state.values()) or now() >= end:
+        final = all(s[0] in FINAL and not s[2] for s in state.values())
+        done = final and all(s[1] == "published" for s in state.values())
+        # Every target final, some failed: no need to wait for the others to be published.
+        if done or (final and any(s[0] in BAD for s in state.values())) or now() >= end:
             break
         sleep(60)
     table = ["| Repository | Arch | Build | Repository state |", "|---|---|---|---|"]
@@ -349,7 +352,7 @@ def watch(timeout=4 * 3600, fetch=get, sleep=time.sleep, now=time.monotonic, log
     msg = []
     if failed:
         msg.append("didn't build: " + name(failed))
-    if unfinished and not failed:
+    if unfinished:
         msg.append(f"still going after {timeout}s: " + name(unfinished))
     raise Failed("; ".join(msg) + "\n" + "\n".join(table))
 
@@ -384,16 +387,22 @@ def self_test():
                      result(dict.fromkeys(T, "succeeded"))]})
     table = watch(fetch=f, sleep=tick, now=now, log=lambda s: None)
     assert table.count("| succeeded | published |") == 3, table
-    # One failure stops the wait at once, with its log.
+    # A failure doesn't stop the wait: the others build on, and every failure is reported
+    # with its log.
     logged = []
+    clock[0] = 0
     f = fetcher({"/public/source/home:arieradle:cantainer/_meta": meta,
-                 "/public/build/home:arieradle:cantainer/_result": result({T[0]: "succeeded", T[1]: "failed", T[2]: "building"}, "building"),
-                 "/public/build/home:arieradle:cantainer/Fedora_44/aarch64/cantainer/_log": "a\nerror: linker cc not found\n"})
+                 "/public/build/home:arieradle:cantainer/_result": [
+                     result({T[0]: "succeeded", T[1]: "failed", T[2]: "building"}, "building"),
+                     result({T[0]: "succeeded", T[1]: "failed", T[2]: "unresolvable"})],
+                 "/public/build/home:arieradle:cantainer/Fedora_44/aarch64/cantainer/_log": "a\nerror: linker cc not found\n",
+                 "/public/build/home:arieradle:cantainer/Fedora_44/x86_64/cantainer/_log": "nothing provides rust\n"})
     try:
         watch(fetch=f, sleep=tick, now=now, log=logged.append)
     except Failed as e:
-        assert "didn't build: Fedora_44/aarch64 (failed)" in str(e), e
-        assert "linker cc not found" in logged[0], logged
+        assert "didn't build: Fedora_44/aarch64 (failed), Fedora_44/x86_64 (unresolvable)" in str(e), e
+        assert "still going" not in str(e) and clock[0] == 60, (e, clock)
+        assert "linker cc not found" in logged[0] and "nothing provides rust" in logged[1], logged
     else:
         raise AssertionError("a failed build passed")
     # A target missing from the results, or still building at the timeout, fails as unfinished.

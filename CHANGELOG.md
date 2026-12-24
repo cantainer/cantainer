@@ -8,6 +8,17 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- An installed can's file rewritten with the same size within a clock tick of its last change
+  kept its recorded stamp, so `cant run` didn't hash it again (a known window, made common by
+  install opening the can at once: 0.0.52's OBS builds failed a test on it). A stamp now vouches
+  for a file only once the file changed more than 2 s earlier; a newer file is hashed on every
+  run until then. Stamps recorded by earlier versions are hashed once and recorded again.
+- Publishing to the openSUSE Build Service reads the files OBS's services made by OBS's names
+  (`_service:download_files:…`), and its watch reports every repository and architecture before
+  failing, not only the first that failed.
+
 ## [0.0.52] - 2026-12-23
 
 ### Added
