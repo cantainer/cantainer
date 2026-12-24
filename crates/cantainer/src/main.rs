@@ -1346,6 +1346,22 @@ const PROFILES_DIR: &str = "profiles";
 /// read-only here (its probe passed), `no` otherwise.
 const READONLY_ENV: &str = "CANT_READONLY";
 
+/// Whether to mount the package trees read-only (failing closed if a mount then fails) or warn
+/// that they stay writable. A supervisor's probe (`said`, [`READONLY_ENV`]) decides where it ran:
+/// the allow-list child has its own user namespace, but mounts may still be refused there
+/// (Docker's AppArmor profile, docker-default, with cant-seccomp.json). Otherwise the allow-list
+/// child (`in_userns`) can mount, and anything else asks a probe child.
+fn readonly_lock(
+    said: Option<&std::ffi::OsStr>,
+    in_userns: bool,
+    probe: impl FnOnce() -> bool,
+) -> bool {
+    match said {
+        Some(v) => v == "ok",
+        None => in_userns || probe(),
+    }
+}
+
 /// `canx REF` / `cant x REF`: the reference resolved, then `cant run`, refusing an allow list
 /// it can't enforce unless `--allow-ports-only`.
 fn x(args: XArgs, out: &mut String) -> Result<ExitCode, Failure> {
@@ -1494,13 +1510,11 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
         }
     }
     if !plan.readonly.is_empty() {
-        // Package trees read-only: the allow-list child is in its own user namespace already;
-        // a supervisor says whether the namespaces work; otherwise ask a probe child.
-        plan.readonly_lock = proxy_port.is_some()
-            || match std::env::var_os(READONLY_ENV) {
-                Some(v) => v == "ok",
-                None => matches!(netinfo::probe_readonly(), Some(Ok(()))),
-            };
+        plan.readonly_lock = readonly_lock(
+            std::env::var_os(READONLY_ENV).as_deref(),
+            proxy_port.is_some(),
+            || matches!(netinfo::probe_readonly(), Some(Ok(()))),
+        );
     }
     // Linux: a nested cant with an allow list (nest.rs) narrows it behind a proxy of its own,
     // or runs behind the enclosing proxy, or with its ports only; the last two are said, and
@@ -4679,6 +4693,16 @@ fn verdict_line(out: &mut String, ok: bool) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_supervisors_probe_decides_the_read_only_mounts() {
+        let never = || -> bool { panic!("probed although the supervisor said") };
+        assert!(readonly_lock(Some("ok".as_ref()), false, never));
+        assert!(!readonly_lock(Some("no".as_ref()), true, never));
+        assert!(readonly_lock(None, true, never));
+        assert!(readonly_lock(None, false, || true));
+        assert!(!readonly_lock(None, false, || false));
+    }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
