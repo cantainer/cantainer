@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.53] - 2026-12-24
+
 ### Fixed
 
 - An installed can's file rewritten with the same size within a clock tick of its last change
@@ -1124,7 +1126,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.52...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.53...HEAD
+[0.0.53]: https://github.com/cantainer/cantainer/compare/v0.0.52...v0.0.53
 [0.0.52]: https://github.com/cantainer/cantainer/compare/v0.0.51...v0.0.52
 [0.0.51]: https://github.com/cantainer/cantainer/compare/v0.0.50...v0.0.51
 [0.0.50]: https://github.com/cantainer/cantainer/compare/v0.0.49...v0.0.50
