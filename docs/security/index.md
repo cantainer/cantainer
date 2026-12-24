@@ -161,7 +161,9 @@ design does about each, are in its section 10. In short:
   the profile; it reads the version of a `cant` already there from a marker in the file and
   never runs it, so an install as root executes nothing it finds.
   `cant-seccomp.json` is Docker's default profile plus `unshare` with only
-  `CLONE_NEWUSER|CLONE_NEWNET`.
+  `CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS`, and `mount`, which the kernel allows only in a mount
+  namespace of the cant's own user namespace (Docker gives the container no `CAP_SYS_ADMIN`);
+  0.0.53's allowed user and network namespaces only.
 
 ## macOS (experimental)
 

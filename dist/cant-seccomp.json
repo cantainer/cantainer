@@ -1255,12 +1255,19 @@
    "args": [
     {
      "index": 0,
-     "value": 18446744072367374335,
+     "value": 18446744072367243263,
      "valueTwo": 0,
      "op": "SCMP_CMP_MASKED_EQ"
     }
    ],
-   "comment": "cant: a user + network namespace only (host allowlists). Source: https://raw.githubusercontent.com/moby/profiles/9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae/seccomp/default.json"
+   "comment": "cant: user, network and mount namespaces only (host allowlists, read-only package trees, cans starting themselves). Source: https://raw.githubusercontent.com/moby/profiles/9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae/seccomp/default.json"
+  },
+  {
+   "names": [
+    "mount"
+   ],
+   "action": "SCMP_ACT_ALLOW",
+   "comment": "cant: mounts in its own mount namespace (the kernel refuses others without CAP_SYS_ADMIN). Source: https://raw.githubusercontent.com/moby/profiles/9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae/seccomp/default.json"
   }
  ]
 }

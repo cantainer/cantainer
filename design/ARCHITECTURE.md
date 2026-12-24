@@ -316,8 +316,14 @@ the mounts, which would leave the cant half set up, so a child (`cant __probe-re
 first, only when a tree exists; the supervisor passes the result to its child
 (`CANT_READONLY`). If the probe fails, `cant` warns and names the trees; after a successful
 probe, a failing mount is an error (fail closed). Nested cants inherit the mounts. Docker's
-`cant-seccomp.json` allows only `CLONE_NEWUSER|CLONE_NEWNET`, so in Docker the guard warns
-(follow-up).
+`cant-seccomp.json` allowed only `CLONE_NEWUSER|CLONE_NEWNET` until 0.0.54, so in Docker the
+guard warned. Since 0.0.54 (8.0 follow-up, 2026-12-24) it also allows `CLONE_NEWNS` and
+`mount`. The kernel permits those mounts only in a mount namespace owned by the cant's own user
+namespace, so the container gains nothing over its root. Spike: in Docker without AppArmor
+(OrbStack, its VM) the trees are mounted read-only and cans start themselves; `docker-default`
+denies `mount`, which the probe and `enter_direct` already treat as "mounts refused" (warn,
+loader launch), so Ubuntu hosts behave as before. Rejected: a second, opt-in profile (two files
+and two instructions for one gain; the maintainer's OK to extend the one profile, 2026-12-24).
 
 Rejected:
 

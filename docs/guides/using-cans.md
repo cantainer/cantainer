@@ -448,9 +448,10 @@ every host and where it came from, and a refusal says how to allow the host.
 
   A can that needs its own `/proc/self/exe` says so (`own_exe`) and is refused there, with the
   fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's `.deb` or `cant setup apparmor`), the
-  program starts itself: `cant run --explain` shows which (`start:`). In Docker, cans start
-  through the loader for now, even with `cant-seccomp.json`: it allows network namespaces only,
-  and `docker-default` refuses mounts.
+  program starts itself: `cant run --explain` shows which (`start:`). In Docker with
+  `cant-seccomp.json` (0.0.54 or later) it starts itself too where the host has no AppArmor
+  (Docker Desktop, OrbStack); on Ubuntu hosts `docker-default` refuses mounts, so cans start
+  through the loader.
 - **Programs of this machine** (`cant` 0.0.54). A can whose label names a program outside the
   can in `exec` (`mcp-server-git` runs your `git`) runs it with this machine's loader and
   libraries, which `cant` grants, as it does for a plain cant. Such a can starts through its

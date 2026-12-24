@@ -41,7 +41,7 @@ Ubuntu's AppArmor restricts user namespaces (`kernel.apparmor_restrict_unprivile
 this container's seccomp profile refuses it
 :   Docker's default seccomp profile blocks `unshare`. Run the container with the profile from
     the release, `--security-opt seccomp=cant-seccomp.json`: Docker's default plus `unshare`
-    with only `CLONE_NEWUSER | CLONE_NEWNET`.
+    with only `CLONE_NEWUSER | CLONE_NEWNET | CLONE_NEWNS`, and `mount` in those namespaces.
 
 user namespaces are turned off
 :   `user.max_user_namespaces = 0` or `kernel.unprivileged_userns_clone = 0`. An administrator

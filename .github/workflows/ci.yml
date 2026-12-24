@@ -217,11 +217,16 @@ jobs:
           grep -q "seccomp=cant-seccomp.json" check.txt
           run "$TESTS" allow_list --include-ignored
       - name: With cant-seccomp.json, hosts are enforced
+        # Its mount namespaces and mounts: package trees read-only and cans starting themselves
+        # where the host has no AppArmor; this runner's docker-default refuses mounts, which
+        # cant must take as "mounts refused" (warn, loader launch), never fail half-way.
         run: |
           run() { docker run --rm --security-opt seccomp=dist/cant-seccomp.json -v "$PWD:$PWD" -w "$PWD" --user "$(id -u):$(id -g)" -e HOME=/tmp cant-test "$@"; }
           run target/debug/cant check | tee check.txt
           grep -q "host allowlists are enforced" check.txt
+          grep "^pkgtrees:" check.txt
           run "$TESTS" allow_list --include-ignored
+          run "$TESTS" package_trees a_cans_program_is_its_own_exe a_can_runs_a_program_of_this_machine
       - name: The cant image, copied into Ubuntu and Fedora images
         # What users do with ghcr.io/cantainer/cant (packaging/image.sh); here with this build's
         # binary, which is dynamically linked: the release puts the static one in the image.

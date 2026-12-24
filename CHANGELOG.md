@@ -33,6 +33,12 @@ Security-relevant changes are listed under **Security**.
 
 ### Security
 
+- `cant-seccomp.json`, the Docker seccomp profile, also allows mount namespaces and `mount`
+  in them (the kernel allows those only in a namespace of the cant's own user namespace; no
+  `CAP_SYS_ADMIN` for the container). Where the host's Docker has no AppArmor (Docker Desktop,
+  OrbStack), `node_modules` and virtualenvs are now mounted read-only for cants that write the
+  project, as outside containers, and cans' programs start themselves. On Ubuntu hosts
+  `docker-default` refuses mounts and nothing changes (the warning, the loader launch).
 - Package managers' registry tokens are protected paths, like `~/.npmrc`: pnpm's
   `auth.ini` and `config.yaml`, `~/.yarnrc.yml`, Bun's `.bunfig.toml`, uv's credentials, pip's
   `pip.conf` and Composer's `auth.json` (and `~/.config/.npmrc`), at their XDG and macOS
