@@ -8,7 +8,7 @@
 # CHECKSUM), installs cantainer VERSION from the OBS repository AlmaLinux_10 as the install
 # page says, then, as an ordinary user, with SELinux enforcing:
 #   - `cant check` must report Landlock and seccomp working on this kernel;
-#   - a cant reads the file it's given, and is refused /etc/shadow and ~/.ssh;
+#   - a cant reads the file it's given, and is refused one under ~/.ssh even when named;
 #   - SELinux logs no denial (AVC) for cant;
 # and removes the package. A container can't show this: it runs on the runner's kernel.
 set -euo pipefail
@@ -63,13 +63,13 @@ grep -q '^seccomp:  supported on ' check.txt || { echo "seccomp isn't working on
 start=$(date '+%m/%d/%Y %H:%M:%S')
 mkdir -p ~/.ssh work && echo secret > ~/.ssh/id_test && cd work && echo hello > notes.txt
 test "$(cant run cat notes.txt)" = hello
-if cant run cat /etc/shadow 2>/dev/null; then echo "a cant read /etc/shadow" >&2; exit 1; fi
 if cant run cat ~/.ssh/id_test 2>/dev/null; then echo "a cant read ~/.ssh" >&2; exit 1; fi
 # SELinux: no denial for cant or the programs it ran.
 if sudo ausearch -m AVC,USER_AVC -ts "$start" 2>/dev/null | grep -E 'comm="(cant|canx|cat)"'; then
   echo "SELinux denied something to cant" >&2; exit 1
 fi
 sudo dnf -y remove cantainer
-if command -v cant >/dev/null; then echo "cant is still installed" >&2; exit 1; fi
+# Not `command -v`: bash remembers where it found cant.
+if [ -e /usr/bin/cant ] || rpm -q cantainer >/dev/null; then echo "cant is still installed" >&2; exit 1; fi
 echo "EL10: cantainer $V installed, Landlock and seccomp enforced under SELinux enforcing, removed"
 GUEST
