@@ -2395,8 +2395,9 @@ replace its one recipe with yours, and push. The rest of this page explains what
 <h2 id="1-a-recipe-for-each-can">1. A recipe for each can<a class="headerlink" href="#1-a-recipe-for-each-can" title="Permanent link">&para;</a></h2>
 <p>A can is built from a <a href="../../reference/canfile/">Canfile</a>: what it's made from (an npm or PyPI
 package, or a release archive or file), how to start it, and what it may do. Its <code>[about]</code>
-table is what the catalog shows people (category, keywords, homepage), never part of the can's
-label.</p>
+table is what the catalog shows people (a display name with <code>title</code>, category, keywords,
+homepage, and with <code>[about.env]</code> what each variable it receives is for and whether it's
+required), never part of the can's label.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">canfile_version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"jq"</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">version</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"1.8.2"</span>

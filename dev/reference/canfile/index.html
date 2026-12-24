@@ -3103,9 +3103,14 @@ the label grants that the test never used.</p>
 <a href="../catalog-format/">catalog format</a>). It helps people find the can and is never part of its
 label: <code>cant build</code> checks it, then leaves it out of the can.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">[about]</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">category</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"mcp-server"</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">keywords</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"memory"</span><span class="p">,</span><span class="w"> </span><span class="s2">"knowledge-graph"</span><span class="p">]</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">homepage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/modelcontextprotocol/servers"</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">title</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GitHub MCP Server"</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">category</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"mcp-server"</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">keywords</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"github"</span><span class="p">,</span><span class="w"> </span><span class="s2">"issues"</span><span class="p">,</span><span class="w"> </span><span class="s2">"pull-requests"</span><span class="p">]</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">homepage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/github/github-mcp-server"</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="k">[about.env]</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">GITHUB_PERSONAL_ACCESS_TOKEN</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">required</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="n">description</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"A token scoped to what it may do"</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">GITHUB_TOOLSETS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">description</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"Which tool sets to turn on (default: all)"</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
 <table>
 <thead>
@@ -3115,6 +3120,10 @@ label: <code>cant build</code> checks it, then leaves it out of the can.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>title</code></td>
+<td>A display name: 1 to 60 characters, no control characters or spaces at either end. Since 0.0.54.</td>
+</tr>
 <tr>
 <td><code>category</code></td>
 <td>One of <code>mcp-server</code>, <code>developer-tools</code>, <code>security</code>, <code>data</code>, <code>web</code>, <code>ai-model</code>, <code>cloud</code>, <code>productivity</code>.</td>
@@ -3127,9 +3136,14 @@ label: <code>cant build</code> checks it, then leaves it out of the can.</p>
 <td><code>homepage</code></td>
 <td>The upstream project's page, an <code>https://</code> URL.</td>
 </tr>
+<tr>
+<td><code>env</code></td>
+<td>What the variables it receives are for, at most 32: <code>NAME = { required, description }</code>. Each <code>NAME</code> must be one <code>[env] pass</code> gives it (by name, or by a <code>PREFIX_*</code> there); <code>required</code> (default <code>false</code>) says the program needs it to work, <code>description</code> (1 to 200 characters) what it's for. Help for catalogs, never part of the label: what it receives is <code>[env] pass</code>. Since 0.0.54.</td>
+</tr>
 </tbody>
 </table>
-<p>Added in <code>cant</code> 0.0.45; earlier versions refuse a Canfile with <code>[about]</code>.</p>
+<p>Added in <code>cant</code> 0.0.45; earlier versions refuse a Canfile with <code>[about]</code>, and versions before
+0.0.54 one with <code>[about] title</code> or <code>[about.env]</code>.</p>
 <h2 id="4-the-generated-part-lock">4. The generated part: <code>[lock]</code><a class="headerlink" href="#4-the-generated-part-lock" title="Permanent link">&para;</a></h2>
 <p>Written by <code>cant build --lock</code>, which resolves the sources, downloads them, checks them (against
 <code>checksums</code>, npm's <code>integrity</code>, PyPI's hashes) and records:</p>
