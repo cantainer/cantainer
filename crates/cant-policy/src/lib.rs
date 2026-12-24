@@ -32,4 +32,4 @@ pub use protect::{
     Collision, MACOS_READ_ONLY_HOME_PATHS, MACOS_SECRET_HOME_PATHS, Protected, ProtectedPath,
     READ_ONLY_HOME_PATHS, SECRET_HOME_PATHS,
 };
-pub use rights::{Line, Net, Rights};
+pub use rights::{Line, Net, Rights, env_passes};

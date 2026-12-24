@@ -138,7 +138,9 @@ pub fn score(e: &Entry, words: &[String]) -> u32 {
     let name = e.name.to_lowercase();
     let keywords = e.keywords.join(" ").to_lowercase();
     let also = also(e);
-    let description = e.description.to_lowercase();
+    // A display name is words people search by, like the description's.
+    let description =
+        format!("{} {}", e.title.as_deref().unwrap_or(""), e.description).to_lowercase();
     let mut total = 0;
     for w in words {
         total += if name == *w {
@@ -350,6 +352,9 @@ pub fn info(hit: &Hit, facts: Option<(&str, &[String])>, now: SystemTime) -> Str
         out.push('\n');
     };
     line(format!("{shown}: {}", safe(&e.description)));
+    if let Some(t) = &e.title {
+        line(format!("  title:       {}", safe(t)));
+    }
     if let Some(o) = hit.lookalike {
         line(format!(
             "! looks like Cantainer's {}, but it is {}, from source {}: another publisher's can",
@@ -392,6 +397,18 @@ pub fn info(hit: &Hit, facts: Option<(&str, &[String])>, now: SystemTime) -> Str
     }
     if let Some(cat) = &e.category {
         line(format!("  category:    {}", safe(cat)));
+    }
+    if !e.variables.is_empty() {
+        line("  variables:".into());
+        for v in &e.variables {
+            let need = if v.required { "required" } else { "optional" };
+            let what = v
+                .description
+                .as_deref()
+                .map(|d| format!(": {}", safe(d)))
+                .unwrap_or_default();
+            line(format!("    {} ({need}){what}", safe(&v.name)));
+        }
     }
     let newest = e.newest();
     let tags: Vec<String> = e
@@ -824,6 +841,32 @@ mod tests {
         assert!(text.contains("signed by (claimed): sha256:abc"));
         // A keyword match scores 20.
         assert_eq!(score(&l.catalog.cans[0], &["kw".into()]), 20);
+
+        // A title and variables: shown, and the title's words found like the description's.
+        let mut t = can("titled", "Titled", &["kw"], json!({}), &["linux/amd64"]);
+        t["title"] = json!("Fancy Display Name");
+        t["variables"] = json!([{"name": "API_TOKEN", "required": true, "description": "Your token"},
+                                {"name": "DEBUG", "required": false}]);
+        let doc = json!({
+            "catalog_version": 1,
+            "publisher": {"name": "Someone", "namespace": "ghcr.io/someone"},
+            "generated": "2026-12-21T13:34:23Z",
+            "cans": [t],
+        });
+        let cat = cant_registry::catalog::parse(doc.to_string().as_bytes(), None).expect("reads");
+        let all = [loaded(cat)];
+        let text = info(&hits(&all)[0], None, all[0].fetched);
+        assert!(
+            text.contains("\n  title:       Fancy Display Name\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "\n  variables:\n    API_TOKEN (required): Your token\n    DEBUG (optional)\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(score(&all[0].catalog.cans[0], &["fancy".into()]), 10);
 
         // No upstream and no category: neither line. A `generated` that isn't a time (only a
         // hand-made Loaded has one) is shown as written.

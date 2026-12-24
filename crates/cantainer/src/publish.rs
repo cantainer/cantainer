@@ -102,6 +102,24 @@ pub fn entry(f: &Facts) -> Value {
     if let Some(h) = f.about.homepage.clone().or(guess) {
         e["homepage"] = json!(h);
     }
+    if let Some(t) = &f.about.title {
+        e["title"] = json!(t);
+    }
+    if !f.about.env.is_empty() {
+        // Sorted by name: the BTreeMap's order.
+        e["variables"] = f
+            .about
+            .env
+            .iter()
+            .map(|(name, v)| {
+                let mut x = json!({"name": name, "required": v.required});
+                if let Some(d) = &v.description {
+                    x["description"] = json!(d);
+                }
+                x
+            })
+            .collect();
+    }
     if let Some(s) = &f.signer {
         e["signer"] = s.clone();
     }
@@ -174,6 +192,14 @@ pub fn differences(
             crate::discover::safe(&e.newest().index)
         ));
     }
+    for v in &e.variables {
+        if !cant_policy::env_passes(&rights.env, &v.name) {
+            diffs.push(format!(
+                "the catalog describes the variable {}, which the can doesn't receive",
+                crate::discover::safe(&v.name)
+            ));
+        }
+    }
     let claimed = e.raw.get("signer").cloned();
     if claimed.is_some() && claimed != signer {
         diffs.push(format!(
@@ -199,6 +225,7 @@ mod tests {
                 category: Some("developer-tools".into()),
                 keywords: vec!["json".into()],
                 homepage: None,
+                ..About::default()
             },
             source: Source::Url {
                 template:
@@ -242,10 +269,68 @@ mod tests {
         assert_eq!(e["rights"], json!({"read": ["$CWD/*"]}));
         assert!(e["label"].as_array().is_some_and(|l| !l.is_empty()));
         assert!(e.get("sbom").is_none());
+        assert!(
+            e.get("title").is_none() && e.get("variables").is_none(),
+            "{e}"
+        );
         let bytes = document(&publisher(), "2026-12-23T10:00:00Z", vec![e]).expect("document");
         let c = cant_registry::catalog::parse(&bytes, Some("ghcr.io/acme")).expect("reads");
         assert_eq!(c.cans[0].name, "jq");
         assert_eq!(c.cans[0].rights, Some(facts().rights));
+        assert_eq!(
+            (c.cans[0].title.as_ref(), c.cans[0].variables.len()),
+            (None, 0)
+        );
+    }
+
+    #[test]
+    fn a_title_and_variables_go_into_the_entry_and_are_checked_against_the_can() {
+        let mut f = facts();
+        f.about.title = Some("jq, the JSON processor".into());
+        f.about.env.insert(
+            "JQ_COLORS".into(),
+            crate::build::canfile::AboutVar {
+                required: false,
+                description: Some("Its colours".into()),
+            },
+        );
+        f.about.env.insert(
+            "API_TOKEN".into(),
+            crate::build::canfile::AboutVar {
+                required: true,
+                description: None,
+            },
+        );
+        f.rights =
+            serde_json::from_value(json!({"read": ["$CWD/*"], "env": ["JQ_*", "API_TOKEN"]}))
+                .expect("rights");
+        let e = entry(&f);
+        assert_eq!(e["title"], "jq, the JSON processor");
+        assert_eq!(
+            e["variables"],
+            json!([{"name": "API_TOKEN", "required": true},
+                   {"name": "JQ_COLORS", "required": false, "description": "Its colours"}])
+        );
+        let bytes = document(&publisher(), "2026-12-23T10:00:00Z", vec![e]).expect("document");
+        let c = cant_registry::catalog::parse(&bytes, Some("ghcr.io/acme")).expect("reads");
+        let jq = &c.cans[0];
+        assert_eq!(jq.title.as_deref(), Some("jq, the JSON processor"));
+        assert_eq!(jq.variables[0].name, "API_TOKEN");
+        assert!(jq.variables[0].required && jq.variables[1].description.is_some());
+        // The can as pulled receives both; one that doesn't receive API_TOKEN differs.
+        assert!(
+            differences(jq, &f.rights, None, None)
+                .iter()
+                .all(|d| !d.contains("variable"))
+        );
+        let fewer: Rights =
+            serde_json::from_value(json!({"read": ["$CWD/*"], "env": ["JQ_*"]})).expect("rights");
+        let d = differences(jq, &fewer, None, None);
+        assert!(
+            d.iter().any(|d| d
+                == "the catalog describes the variable API_TOKEN, which the can doesn't receive"),
+            "{d:?}"
+        );
     }
 
     #[test]

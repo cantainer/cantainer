@@ -82,8 +82,15 @@ stars or any score; analytics.
 
 - **C1 (#159). A display name**: `[about] title` ("GitHub MCP Server"), checked, never in the label.
 - **C2 (#160). Required and optional variables**: a way for the Canfile to say a passed variable is
-  optional or required (and what it's for), carried to `cant inspect --json` and the catalog.
-  Design at M1; until then pages say "receives".
+  optional or required (and what it's for). Decided 2026-12-24 (maintainer): catalog metadata,
+  like the rest of `[about]`: `[about.env]` in the Canfile, `variables` in catalogs, never in
+  the can (no can format change; `cant inspect --json` doesn't carry it).
+
+**C1-C4 built 2026-12-24** (unreleased, 0.0.54): `[about] title` and `[about.env]` (catalog
+`title` and `variables`, `cant info`, `cant search`, `cant catalog check --pull`); signature
+provenance (`signature.build` in `inspect --json`, `provenance:` in `cant inspect`); `args` in
+`inspect --json`. The cans side (hub.py reading them, recipes filling them in) follows with the
+cans CI on 0.0.54.
 - **C3 (#161). Signature evidence**: `cant inspect --json` adds what the Sigstore certificate says
   beyond the signer (the workflow ref, the commit, the build run), for the supply-chain tab.
 - **C4 (#162). Argument kinds**, if `inspect --json` doesn't already give them: which arguments are

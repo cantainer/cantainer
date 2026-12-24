@@ -56,6 +56,10 @@ pub struct Publisher {
 pub struct Entry {
     pub name: String,
     pub description: String,
+    /// A display name ("GitHub MCP Server"), at most 60 characters.
+    pub title: Option<String>,
+    /// What the variables it receives are for, sorted by name.
+    pub variables: Vec<Variable>,
     pub category: Option<String>,
     pub keywords: Vec<String>,
     pub homepage: Option<String>,
@@ -68,6 +72,17 @@ pub struct Entry {
     pub rights: Option<cant_policy::Rights>,
     pub signer: Option<ClaimedSigner>,
     pub raw: Value,
+}
+
+/// A variable the can receives, as the catalog describes it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Variable {
+    pub name: String,
+    /// The program needs it (`false`: optional).
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -111,6 +126,10 @@ pub struct Platform {
 struct RawEntry {
     name: String,
     description: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    variables: Vec<Variable>,
     #[serde(default)]
     category: Option<String>,
     #[serde(default)]
@@ -221,6 +240,32 @@ fn entry(e: RawEntry, raw: Value) -> Result<Entry, String> {
         return Err("its name breaks the name rule ([a-z0-9][a-z0-9._-]*, at most 64)".into());
     }
     limit("description", &e.description, 300)?;
+    if let Some(t) = &e.title {
+        limit("title", t, 60)?;
+    }
+    if e.variables.len() > 32 {
+        return Err("more than 32 variables".into());
+    }
+    for (i, v) in e.variables.iter().enumerate() {
+        let ok = (1..=64).contains(&v.name.len())
+            && v.name
+                .starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+            && v.name
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+        if !ok {
+            return Err(format!(
+                "variable {:?} isn't [A-Z_][A-Z0-9_]*, at most 64",
+                v.name
+            ));
+        }
+        if i > 0 && e.variables[i - 1].name >= v.name {
+            return Err("variables aren't sorted by name, or one repeats".into());
+        }
+        if let Some(d) = &v.description {
+            limit("a variable's description", d, 200)?;
+        }
+    }
     if let Some(c) = &e.category
         && !word(c)
     {
@@ -265,6 +310,8 @@ fn entry(e: RawEntry, raw: Value) -> Result<Entry, String> {
     Ok(Entry {
         name: e.name,
         description: e.description,
+        title: e.title,
+        variables: e.variables,
         category: e.category,
         keywords: e.keywords,
         homepage: e.homepage,
@@ -913,6 +960,36 @@ pub(crate) mod tests {
             ("name", json!("A"), "name rule"),
             ("name", json!("x".repeat(65)), "name rule"),
             ("category", json!("Big"), "category"),
+            ("title", json!("x".repeat(61)), "title is over 60"),
+            (
+                "variables",
+                json!([{"name": "lower"}]),
+                "variable \"lower\" isn't",
+            ),
+            (
+                "variables",
+                json!([{"name": "B"}, {"name": "A"}]),
+                "aren't sorted",
+            ),
+            (
+                "variables",
+                json!([{"name": "A"}, {"name": "A"}]),
+                "aren't sorted",
+            ),
+            (
+                "variables",
+                json!(
+                    (0..33)
+                        .map(|i| json!({"name": format!("V{i:02}")}))
+                        .collect::<Vec<_>>()
+                ),
+                "more than 32 variables",
+            ),
+            (
+                "variables",
+                json!([{"name": "A", "description": "d".repeat(201)}]),
+                "a variable's description is over 200",
+            ),
             ("keywords", json!(vec!["k"; 11]), "more than 10"),
             ("keywords", json!(["sp ace"]), "keyword"),
             ("homepage", json!("http://example.com"), "isn't an https"),

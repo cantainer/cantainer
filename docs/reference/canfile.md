@@ -234,18 +234,26 @@ label: `cant build` checks it, then leaves it out of the can.
 
 ```toml
 [about]
+title = "GitHub MCP Server"
 category = "mcp-server"
-keywords = ["memory", "knowledge-graph"]
-homepage = "https://github.com/modelcontextprotocol/servers"
+keywords = ["github", "issues", "pull-requests"]
+homepage = "https://github.com/github/github-mcp-server"
+
+[about.env]
+GITHUB_PERSONAL_ACCESS_TOKEN = { required = true, description = "A token scoped to what it may do" }
+GITHUB_TOOLSETS = { description = "Which tool sets to turn on (default: all)" }
 ```
 
 | Field | Meaning |
 |---|---|
+| `title` | A display name: 1 to 60 characters, no control characters or spaces at either end. Since 0.0.54. |
 | `category` | One of `mcp-server`, `developer-tools`, `security`, `data`, `web`, `ai-model`, `cloud`, `productivity`. |
 | `keywords` | Search words: at most 10, each 1 to 32 of `a-z`, `0-9` and `-`. |
 | `homepage` | The upstream project's page, an `https://` URL. |
+| `env` | What the variables it receives are for, at most 32: `NAME = { required, description }`. Each `NAME` must be one `[env] pass` gives it (by name, or by a `PREFIX_*` there); `required` (default `false`) says the program needs it to work, `description` (1 to 200 characters) what it's for. Help for catalogs, never part of the label: what it receives is `[env] pass`. Since 0.0.54. |
 
-Added in `cant` 0.0.45; earlier versions refuse a Canfile with `[about]`.
+Added in `cant` 0.0.45; earlier versions refuse a Canfile with `[about]`, and versions before
+0.0.54 one with `[about] title` or `[about.env]`.
 
 ## 4. The generated part: `[lock]`
 

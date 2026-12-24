@@ -6,8 +6,9 @@ description: >-
 
 # The catalog format
 
-A catalog is one JSON file that lists the cans a publisher offers: name, description,
-category, versions with their digests, the label of the newest version in plain words, the
+A catalog is one JSON file that lists the cans a publisher offers: name, display name,
+description, category, what each variable it receives is for (and whether it's required),
+versions with their digests, the label of the newest version in plain words, the
 signer it's published with, its SBOM counts and its newest scan reports. Can Hub publishes
 Cantainer's own catalog at `https://cantainer.github.io/cans/index.json`, and the Can Hub
 pages are rendered from it.

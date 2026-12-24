@@ -16,6 +16,11 @@ Security-relevant changes are listed under **Security**.
   verified Sigstore certificate says about the build that signed (repository, commit, ref,
   workflow, trigger, run, runner, visibility); `cant inspect` shows it as `provenance:`, and
   `--json` as `signature.build`. Cans pulled by earlier versions show it once pulled again.
+- Canfile `[about] title`, a display name ("GitHub MCP Server"), and `[about.env]`, what each
+  variable the can receives is for and whether it's required, each checked against `[env]
+  pass`. Catalog help, never part of the label or the can: `cant catalog build` writes them
+  (`title`, `variables`), `cant info` shows them, `cant search` finds title words, and
+  `cant catalog check --pull` refuses a catalog describing a variable the can doesn't receive.
 
 ## [0.0.53] - 2026-12-24
 

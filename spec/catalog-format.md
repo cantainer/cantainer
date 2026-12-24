@@ -37,6 +37,8 @@ pulled and checked. Once it has, the reader MUST report any difference between c
   |---|---|
   | `name` | 64, `[a-z0-9][a-z0-9._-]*` (the can format's name rule) |
   | `description` | 300 |
+  | `title` | 60 |
+  | `variables` | at most 32; each `name` at most 64, `[A-Z_][A-Z0-9_]*`, sorted by name, no repeats; `description` 200 |
   | `category` | 32, `[a-z0-9-]+` |
   | `keywords` | at most 10, each at most 32, `[a-z0-9-]+` |
   | any URL | 2,048, `https:` only |
@@ -125,6 +127,8 @@ with digests only.
 |---|---|---|
 | `name` | yes | the can's name; its reference is `NAMESPACE/name` |
 | `description` | yes | one line, from the can's manifest |
+| `title` | no | a display name ("GitHub MCP Server"); `name` stays what people type |
+| `variables` | no | what the variables it receives are for, as the publisher describes them: `name`, `required` (the program needs it; default `false`), `description`. Each MUST be one the can receives (`rights.env`); `cant catalog check --pull` checks it. Help, not a right |
 | `category` | no | one word for browsing (§4.1) |
 | `keywords` | no | search words |
 | `homepage` | no | the upstream project's page |

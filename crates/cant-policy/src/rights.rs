@@ -276,6 +276,12 @@ fn host_covers(approved: &str, new: &str) -> bool {
     }
 }
 
+/// Whether a cant that passes `patterns` (its `[env] pass`: names, or prefixes as `LC_*`)
+/// receives the variable `name`.
+pub fn env_passes<'a>(patterns: impl IntoIterator<Item = &'a String>, name: &str) -> bool {
+    patterns.into_iter().any(|p| env_covers(p, name))
+}
+
 /// `approved` is `new`, or a prefix pattern (`LC_*`) whose prefix starts `new`'s.
 fn env_covers(approved: &str, new: &str) -> bool {
     match approved.strip_suffix('*') {

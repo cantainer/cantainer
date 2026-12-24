@@ -27,8 +27,9 @@ replace its one recipe with yours, and push. The rest of this page explains what
 
 A can is built from a [Canfile](../reference/canfile.md): what it's made from (an npm or PyPI
 package, or a release archive or file), how to start it, and what it may do. Its `[about]`
-table is what the catalog shows people (category, keywords, homepage), never part of the can's
-label.
+table is what the catalog shows people (a display name with `title`, category, keywords,
+homepage, and with `[about.env]` what each variable it receives is for and whether it's
+required), never part of the can's label.
 
 ```toml
 canfile_version = 0

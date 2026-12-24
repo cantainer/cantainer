@@ -172,7 +172,27 @@ pub struct About {
     pub keywords: Vec<String>,
     /// The upstream project's page, an https:// URL.
     pub homepage: Option<String>,
+    /// A display name ("GitHub MCP Server"): 1-60 characters, for catalogs.
+    pub title: Option<String>,
+    /// What each variable it receives is for, and whether it's needed: catalog help, never
+    /// part of the label (`[env] pass` is what it receives).
+    #[serde(default)]
+    pub env: BTreeMap<String, AboutVar>,
 }
+
+/// `[about.env] NAME = { required = true, description = "..." }`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AboutVar {
+    /// The program needs it to work (`false`: optional).
+    #[serde(default)]
+    pub required: bool,
+    /// What it's for, 1-200 characters.
+    pub description: Option<String>,
+}
+
+/// The most `[about.env]` variables.
+pub const ABOUT_VARIABLES: usize = 32;
 
 /// The categories a catalog knows (spec/catalog-format.md §4.1).
 pub const CATEGORIES: &[&str] = &[
@@ -186,8 +206,43 @@ pub const CATEGORIES: &[&str] = &[
     "productivity",
 ];
 
-/// Checks `[about]`, one problem per line into `bad`.
-fn check_about(about: &About, bad: &mut Vec<String>) {
+/// A catalog text: `min..=max` characters, no control characters, no space at either end.
+fn catalog_text(s: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&s.chars().count()) && !s.chars().any(char::is_control) && s.trim() == s
+}
+
+/// Checks `[about]`, one problem per line into `bad`; `pass` is the Canfile's `[env] pass`.
+fn check_about(about: &About, pass: &[String], bad: &mut Vec<String>) {
+    if let Some(t) = &about.title
+        && !catalog_text(t, 1, 60)
+    {
+        bad.push(format!(
+            "about.title `{}`: 1 to 60 characters, no control characters or spaces at either end",
+            t.escape_debug()
+        ));
+    }
+    if about.env.len() > ABOUT_VARIABLES {
+        bad.push(format!(
+            "about.env: {} variables, at most {ABOUT_VARIABLES}",
+            about.env.len()
+        ));
+    }
+    for (name, v) in &about.env {
+        if !cant_policy::env_passes(pass, name) {
+            bad.push(format!(
+                "about.env.{}: not a variable it receives (add it to [env] pass)",
+                name.escape_debug()
+            ));
+        }
+        if let Some(d) = &v.description
+            && !catalog_text(d, 1, 200)
+        {
+            bad.push(format!(
+                "about.env.{}.description: 1 to 200 characters, no control characters or spaces at either end",
+                name.escape_debug()
+            ));
+        }
+    }
     if let Some(c) = &about.category
         && !CATEGORIES.contains(&c.as_str())
     {
@@ -774,7 +829,7 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
             canfile.canfile_version
         ));
     }
-    check_about(&canfile.about, &mut bad);
+    check_about(&canfile.about, &canfile.env.pass, &mut bad);
     let runtime = parse_runtime(&canfile.build.runtime)
         .map_err(|e| bad.push(e))
         .ok();
@@ -2152,6 +2207,59 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
         }
         let long = format!("homepage = \"https://{}\"", "a".repeat(2048));
         assert!(err(&format!("{MEMORY}\n[about]\n{long}\n")).contains("must be an https:// URL"));
+    }
+
+    #[test]
+    fn about_title_and_variables_are_checked_against_what_it_receives() {
+        // MEMORY with variables it receives: one by name, a prefix.
+        let base = MEMORY.replace(
+            "[env]\nset",
+            "[env]\npass = [\"MEMORY_TOKEN\", \"LC_*\"]\nset",
+        );
+        let about = ok(&format!(
+            "{base}\n[about]\ntitle = \"Memory Server\"\n[about.env]\n\
+             MEMORY_TOKEN = {{ required = true, description = \"A token for the memory store\" }}\n\
+             LC_ALL = {{ description = \"Its locale\" }}\n"
+        ))
+        .canfile
+        .about;
+        assert_eq!(about.title.as_deref(), Some("Memory Server"));
+        assert!(about.env["MEMORY_TOKEN"].required);
+        assert!(!about.env["LC_ALL"].required);
+        assert_eq!(
+            about.env["LC_ALL"].description.as_deref(),
+            Some("Its locale")
+        );
+        let long = "x".repeat(61);
+        let many: String = (0..33)
+            .map(|i| format!("MEMORY_TOKEN{i} = {{}}\n"))
+            .collect();
+        let cases = [
+            ("title = \"\"", "about.title ``: 1 to 60"),
+            ("title = \" Memory\"", "about.title ` Memory`"),
+            (&*format!("title = \"{long}\""), "about.title `xxxx"),
+            ("title = \"a\\u0007\"", "about.title `a\\u{7}`"),
+            (
+                "[about.env]\nOTHER = {}",
+                "about.env.OTHER: not a variable it receives",
+            ),
+            (
+                "[about.env]\nMEMORY_TOKEN = { description = \"\" }",
+                "about.env.MEMORY_TOKEN.description: 1 to 200",
+            ),
+            (
+                "[about.env]\nMEMORY_TOKEN = { needed = true }",
+                "unknown field `needed`",
+            ),
+        ];
+        for (line, want) in cases {
+            let e = err(&format!("{base}\n[about]\n{line}\n"));
+            assert!(e.contains(want), "{line}: {e}");
+        }
+        // Over 32, each one it receives (MEMORY_TOKEN*).
+        let pass_all = base.replace("\"LC_*\"]", "\"LC_*\", \"MEMORY_TOKEN*\"]");
+        let e = err(&format!("{pass_all}\n[about.env]\n{many}"));
+        assert!(e.contains("about.env: 33 variables, at most 32"), "{e}");
     }
 
     #[test]
