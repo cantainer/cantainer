@@ -528,14 +528,18 @@ and `cant check` explains how to fix it:
   so `cant` refuses.
 - **Docker:** start the container with `--security-opt seccomp=cant-seccomp.json` (a release
   file, in the packages as `/usr/share/cantainer/cant-seccomp.json`, and in
-  [`dist/`](https://github.com/cantainer/cantainer/blob/main/dist/cant-seccomp.json)): Docker's default profile plus a user and network
-  namespace, nothing more. Don't add `apparmor=unconfined` (it brings Ubuntu's restriction
+  [`dist/`](https://github.com/cantainer/cantainer/blob/main/dist/cant-seccomp.json)): Docker's default profile plus user, network and
+  mount namespaces and mounts inside them, nothing more. Don't add `apparmor=unconfined` (it brings Ubuntu's restriction
   back), `seccomp=unconfined`, `SYS_ADMIN` or `--privileged`.
 - **Fedora, Debian** and most other distributions need nothing.
 
 The same user namespace lets `cant` mount `node_modules` and `.venv` read-only for cants that
 write a project ([security: known limitations](../security/index.md#known-limitations)); where it can't, `cant` warns.
-In Docker they stay writable for now: `cant-seccomp.json` allows the network namespace only.
+In Docker, with `cant-seccomp.json` from 0.0.54, the same works where the host's Docker has no
+AppArmor (Docker Desktop and OrbStack on a Mac, for example; checked on OrbStack), and cans'
+programs start themselves there too. On Ubuntu hosts, Docker's AppArmor profile
+(`docker-default`) refuses mounts: the trees stay writable, with the warning, and cans start
+through their loader.
 
 Behind a proxy (`HTTPS_PROXY=http://...`, or `ALL_PROXY=socks5h://...`, with a login if needed),
 cans with an allow list reach their hosts through it; `NO_PROXY` is honored.
@@ -1024,7 +1028,7 @@ Ubuntu's AppArmor restricts user namespaces (`kernel.apparmor_restrict_unprivile
 this container's seccomp profile refuses it
 :   Docker's default seccomp profile blocks `unshare`. Run the container with the profile from
     the release, `--security-opt seccomp=cant-seccomp.json`: Docker's default plus `unshare`
-    with only `CLONE_NEWUSER | CLONE_NEWNET`.
+    with only `CLONE_NEWUSER | CLONE_NEWNET | CLONE_NEWNS`, and `mount` in those namespaces.
 
 user namespaces are turned off
 :   `user.max_user_namespaces = 0` or `kernel.unprivileged_userns_clone = 0`. An administrator
@@ -2072,9 +2076,10 @@ every host and where it came from, and a refusal says how to allow the host.
 
   A can that needs its own `/proc/self/exe` says so (`own_exe`) and is refused there, with the
   fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's `.deb` or `cant setup apparmor`), the
-  program starts itself: `cant run --explain` shows which (`start:`). In Docker, cans start
-  through the loader for now, even with `cant-seccomp.json`: it allows network namespaces only,
-  and `docker-default` refuses mounts.
+  program starts itself: `cant run --explain` shows which (`start:`). In Docker with
+  `cant-seccomp.json` (0.0.54 or later) it starts itself too where the host has no AppArmor
+  (Docker Desktop, OrbStack); on Ubuntu hosts `docker-default` refuses mounts, so cans start
+  through the loader.
 - **Programs of this machine** (`cant` 0.0.54). A can whose label names a program outside the
   can in `exec` (`mcp-server-git` runs your `git`) runs it with this machine's loader and
   libraries, which `cant` grants, as it does for a plain cant. Such a can starts through its
@@ -4854,7 +4859,9 @@ design does about each, are in its section 10. In short:
   the profile; it reads the version of a `cant` already there from a marker in the file and
   never runs it, so an install as root executes nothing it finds.
   `cant-seccomp.json` is Docker's default profile plus `unshare` with only
-  `CLONE_NEWUSER|CLONE_NEWNET`.
+  `CLONE_NEWUSER|CLONE_NEWNET|CLONE_NEWNS`, and `mount`, which the kernel allows only in a mount
+  namespace of the cant's own user namespace (Docker gives the container no `CAP_SYS_ADMIN`);
+  0.0.53's allowed user and network namespaces only.
 
 ## macOS (experimental)
 

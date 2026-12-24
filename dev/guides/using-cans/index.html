@@ -2993,9 +2993,10 @@ every host and where it came from, and a refusal says how to allow the host.</p>
 </ul>
 <p>A can that needs its own <code>/proc/self/exe</code> says so (<code>own_exe</code>) and is refused there, with the
   fix. Elsewhere (Fedora, Debian, Ubuntu with Cantainer's <code>.deb</code> or <code>cant setup apparmor</code>), the
-  program starts itself: <code>cant run --explain</code> shows which (<code>start:</code>). In Docker, cans start
-  through the loader for now, even with <code>cant-seccomp.json</code>: it allows network namespaces only,
-  and <code>docker-default</code> refuses mounts.
+  program starts itself: <code>cant run --explain</code> shows which (<code>start:</code>). In Docker with
+  <code>cant-seccomp.json</code> (0.0.54 or later) it starts itself too where the host has no AppArmor
+  (Docker Desktop, OrbStack); on Ubuntu hosts <code>docker-default</code> refuses mounts, so cans start
+  through the loader.
 - <strong>Programs of this machine</strong> (<code>cant</code> 0.0.54). A can whose label names a program outside the
   can in <code>exec</code> (<code>mcp-server-git</code> runs your <code>git</code>) runs it with this machine's loader and
   libraries, which <code>cant</code> grants, as it does for a plain cant. Such a can starts through its

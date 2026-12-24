@@ -2301,7 +2301,7 @@ rights). See <a href="../install/#network-allow-lists-apparmor-and-docker">Insta
 <dt>this container's seccomp profile refuses it</dt>
 <dd>Docker's default seccomp profile blocks <code>unshare</code>. Run the container with the profile from
 the release, <code>--security-opt seccomp=cant-seccomp.json</code>: Docker's default plus <code>unshare</code>
-with only <code>CLONE_NEWUSER | CLONE_NEWNET</code>.</dd>
+with only <code>CLONE_NEWUSER | CLONE_NEWNET | CLONE_NEWNS</code>, and <code>mount</code> in those namespaces.</dd>
 <dt>user namespaces are turned off</dt>
 <dd><code>user.max_user_namespaces = 0</code> or <code>kernel.unprivileged_userns_clone = 0</code>. An administrator
 can turn them on; otherwise host allow lists stay ports-only on this machine.</dd>

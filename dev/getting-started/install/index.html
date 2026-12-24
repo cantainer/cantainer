@@ -2775,14 +2775,18 @@ and <code>cant check</code> explains how to fix it:</p>
   so <code>cant</code> refuses.</li>
 <li><strong>Docker:</strong> start the container with <code>--security-opt seccomp=cant-seccomp.json</code> (a release
   file, in the packages as <code>/usr/share/cantainer/cant-seccomp.json</code>, and in
-  <a href="https://github.com/cantainer/cantainer/blob/main/dist/cant-seccomp.json"><code>dist/</code></a>): Docker's default profile plus a user and network
-  namespace, nothing more. Don't add <code>apparmor=unconfined</code> (it brings Ubuntu's restriction
+  <a href="https://github.com/cantainer/cantainer/blob/main/dist/cant-seccomp.json"><code>dist/</code></a>): Docker's default profile plus user, network and
+  mount namespaces and mounts inside them, nothing more. Don't add <code>apparmor=unconfined</code> (it brings Ubuntu's restriction
   back), <code>seccomp=unconfined</code>, <code>SYS_ADMIN</code> or <code>--privileged</code>.</li>
 <li><strong>Fedora, Debian</strong> and most other distributions need nothing.</li>
 </ul>
 <p>The same user namespace lets <code>cant</code> mount <code>node_modules</code> and <code>.venv</code> read-only for cants that
 write a project (<a href="../../security/#known-limitations">security: known limitations</a>); where it can't, <code>cant</code> warns.
-In Docker they stay writable for now: <code>cant-seccomp.json</code> allows the network namespace only.</p>
+In Docker, with <code>cant-seccomp.json</code> from 0.0.54, the same works where the host's Docker has no
+AppArmor (Docker Desktop and OrbStack on a Mac, for example; checked on OrbStack), and cans'
+programs start themselves there too. On Ubuntu hosts, Docker's AppArmor profile
+(<code>docker-default</code>) refuses mounts: the trees stay writable, with the warning, and cans start
+through their loader.</p>
 <p>Behind a proxy (<code>HTTPS_PROXY=http://...</code>, or <code>ALL_PROXY=socks5h://...</code>, with a login if needed),
 cans with an allow list reach their hosts through it; <code>NO_PROXY</code> is honored.</p>
 
