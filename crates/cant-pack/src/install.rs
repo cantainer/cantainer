@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use cant_manifest::{CAN_MANIFEST_VERSION, Manifest};
 use cant_store::{Digest, FsStore};
@@ -325,8 +326,10 @@ pub fn install(layout: &Path, data: &Path) -> Result<Installed, Error> {
 /// The record of what an installed can's files looked like when they were last hashed.
 const STAMPS: &str = "stamps.json";
 
-/// What `stat` says about a file. A write to the file changes `ctime`, which can't be set
-/// from user space, so a file whose stamp still matches has not been written since.
+/// What `stat` says about a file. A write changes `ctime` (which user space can't set), but
+/// only to the filesystem clock's current tick: a same-size write in the same tick as the
+/// file's last change leaves the stamp as it was. So a stamp vouches for a file only once the
+/// file has settled (see [`settled`]), and only settled stamps are recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Stamp {
     dev: u64,
@@ -348,16 +351,45 @@ impl Stamp {
     }
 }
 
+/// How long after its last change a file's stamp starts to vouch for it: longer than any
+/// filesystem's timestamp granularity (FAT's is 2 s; ext4's, the kernel's coarse clock tick).
+const SETTLE: Duration = Duration::from_secs(2);
+
+/// `stamps.json`'s format: 2 records settled stamps only. A record without it (0.0.52 and
+/// earlier) may hold a stamp a same-tick write shares, so it vouches for nothing.
+const STAMPS_VERSION: u32 = 2;
+
+/// Whether a file last changed at `ctime` (seconds, nanoseconds) had settled at `t0`: changed
+/// more than [`SETTLE`] before it. Any write after `t0` then gets a later `ctime` than the one
+/// recorded, whatever the filesystem's granularity. A `ctime` after `t0` (a clock set back)
+/// isn't settled: the file is hashed.
+fn settled(ctime: (i64, i64), t0: SystemTime) -> bool {
+    let (Ok(secs), Ok(nanos)) = (u64::try_from(ctime.0), u32::try_from(ctime.1)) else {
+        return false; // before 1970: hashed
+    };
+    let changed = SystemTime::UNIX_EPOCH + Duration::new(secs, nanos);
+    t0.duration_since(changed).is_ok_and(|age| age > SETTLE)
+}
+
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Stamps {
+    #[serde(default)]
+    version: u32,
     files: BTreeMap<String, Stamp>,
 }
 
 /// Opens an installed can and checks it before use: the manifest and tree parse and agree,
-/// every file has its size, and every file that changed (by `stat`) since it was last hashed
-/// is hashed again. A can installed before stamps existed hashes its program and loader, as
-/// before, and then records stamps. See design/CANS.md §2.
+/// every file has its size, and every file that changed (by `stat`) since it was last hashed,
+/// or that changed too recently for its stamp to vouch for it ([`settled`]), is hashed again.
+/// A can installed before stamps existed hashes its program and loader, as before, and then
+/// records stamps; a record from before settled stamps (no version) vouches for nothing.
+/// See design/CANS.md §2.
 pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
+    open_installed_at(dir, SystemTime::now())
+}
+
+/// [`open_installed`], with `t0` the time read before the first file is looked at.
+pub(crate) fn open_installed_at(dir: &Path, t0: SystemTime) -> Result<Installed, Error> {
     let digest: Digest = format!(
         "sha256:{}",
         dir.file_name().and_then(|n| n.to_str()).unwrap_or_default()
@@ -374,10 +406,21 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
         .chain(tree.entrypoint.loader.as_deref())
         .collect();
     // An unreadable or malformed record is no record: everything it would vouch for is hashed.
+    // An older record is an empty one: every file is hashed, then stamped under the rule.
     let recorded: Option<Stamps> = std::fs::read(dir.join(STAMPS))
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
-    let mut seen = Stamps::default();
+        .and_then(|b| serde_json::from_slice::<Stamps>(&b).ok())
+        .map(|r| {
+            if r.version == STAMPS_VERSION {
+                r
+            } else {
+                Stamps::default()
+            }
+        });
+    let mut seen = Stamps {
+        version: STAMPS_VERSION,
+        ..Stamps::default()
+    };
     let mut changed = false;
     for e in tree.entries.iter().filter(|e| e.kind == Kind::File) {
         let at = root.join(&e.path);
@@ -389,9 +432,11 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
             )]));
         }
         let now = Stamp::of(&meta);
-        let unchanged = recorded
-            .as_ref()
-            .is_some_and(|r| r.files.get(&e.path) == Some(&now));
+        let settled = settled(now.ctime, t0);
+        let unchanged = settled
+            && recorded
+                .as_ref()
+                .is_some_and(|r| r.files.get(&e.path) == Some(&now));
         let hash = match &recorded {
             Some(_) => !unchanged,
             None => critical.contains(&e.path.as_str()),
@@ -406,7 +451,9 @@ pub fn open_installed(dir: &Path) -> Result<Installed, Error> {
             }
         }
         changed |= !unchanged;
-        seen.files.insert(e.path.clone(), now);
+        if settled {
+            seen.files.insert(e.path.clone(), now);
+        }
     }
     if changed {
         // Best effort: without a record, the next run hashes again.
@@ -437,6 +484,24 @@ mod tests {
     use super::*;
     use crate::tree::Entry;
     use cant_store::Store as _;
+
+    #[test]
+    fn a_stamp_vouches_only_for_a_file_changed_over_two_seconds_earlier() {
+        let t0 = SystemTime::UNIX_EPOCH + Duration::new(1_000_000, 500_000_000);
+        let at = |secs: i64, nanos: i64| settled((secs, nanos), t0);
+        assert!(!at(1_000_000, 500_000_000), "the same instant");
+        assert!(
+            !at(1_000_000, 0),
+            "half a second earlier: the same tick on a 1 s filesystem"
+        );
+        assert!(!at(999_999, 500_000_000), "1 s");
+        assert!(!at(999_998, 500_000_000), "exactly 2 s");
+        assert!(at(999_998, 499_999_999), "just over 2 s");
+        assert!(at(0, 0), "long ago");
+        assert!(!at(1_000_001, 0), "after t0: a clock set back");
+        assert!(!at(-1, 0), "before 1970");
+        assert!(!at(999_000, -1), "nonsense nanoseconds");
+    }
 
     fn file(path: &str, digest: &Digest) -> Entry {
         Entry {

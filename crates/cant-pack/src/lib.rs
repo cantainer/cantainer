@@ -268,10 +268,14 @@ mod roundtrip {
         let data = tmp.join("data");
         let can = crate::install::install(&packed.dir, &data).expect("install");
         let stamps = can.dir.join("stamps.json");
-        let recorded = std::fs::read(&stamps).expect("install records stamps");
+        // Opened as if 3 s later: the installed files have settled, so their stamps count.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3);
+        let open = |dir: &std::path::Path| crate::install::open_installed_at(dir, later);
+        open(&can.dir).expect("open");
+        let recorded = std::fs::read(&stamps).expect("the open records stamps");
 
         // Opening an unchanged can leaves the record alone.
-        crate::install::open_installed(&can.dir).expect("open");
+        open(&can.dir).expect("open");
         assert_eq!(std::fs::read(&stamps).expect("read"), recorded);
 
         // A library (not the program or the loader) rewritten in place, same size: its ctime
@@ -293,23 +297,107 @@ mod roundtrip {
         let mut bytes = original.clone();
         bytes[300] ^= 0xff;
         std::fs::write(&lib, &bytes).expect("tamper");
-        assert!(crate::install::open_installed(&can.dir).is_err());
+        assert!(open(&can.dir).is_err());
 
         // Restored: the stamp still differs (new ctime), the hash matches, the record is updated.
         std::fs::write(&lib, &original).expect("restore");
         std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(mode)).expect("chmod");
-        crate::install::open_installed(&can.dir).expect("restored");
+        open(&can.dir).expect("restored");
         assert_ne!(std::fs::read(&stamps).expect("read"), recorded);
 
         // No record (a can installed before stamps): opens, and writes one.
         std::fs::remove_file(&stamps).expect("rm");
-        crate::install::open_installed(&can.dir).expect("no record");
+        open(&can.dir).expect("no record");
         assert!(stamps.is_file());
 
         // A malformed record counts as none.
         std::fs::write(&stamps, b"not json").expect("write");
-        crate::install::open_installed(&can.dir).expect("bad record");
+        open(&can.dir).expect("bad record");
         assert_ne!(std::fs::read(&stamps).expect("read"), b"not json");
+    }
+
+    /// The window 0.0.52's OBS builds hit: a same-size rewrite in the same clock tick as the
+    /// install keeps every stamp field. A file is trusted by its stamp only once it has
+    /// settled, so a fresh install's files are hashed, whatever the clock's granularity.
+    #[test]
+    fn fresh_files_are_hashed_until_they_settle() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, SystemTime};
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let packed = pack_grep(&tmp);
+        let data = tmp.join("data");
+        let can = crate::install::install(&packed.dir, &data).expect("install");
+        let stamps = can.dir.join("stamps.json");
+        let record = || -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(&stamps).expect("stamps")).expect("json")
+        };
+        // Just installed: nothing has settled, so nothing is recorded.
+        let now = SystemTime::now();
+        crate::install::open_installed_at(&can.dir, now).expect("open");
+        assert_eq!(record()["version"], 2);
+        assert_eq!(record()["files"], serde_json::json!({}));
+
+        // A library (not the program or loader) rewritten, same size, at once: hashed, refused,
+        // even if every stamp field were the same.
+        let lib = can
+            .tree
+            .entries
+            .iter()
+            .find(|e| {
+                e.kind == crate::tree::Kind::File
+                    && e.path != can.tree.entrypoint.path
+                    && Some(e.path.as_str()) != can.tree.entrypoint.loader.as_deref()
+            })
+            .map(|e| can.root.join(&e.path))
+            .expect("a library");
+        let mode = std::fs::metadata(&lib).expect("meta").permissions().mode();
+        std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        let original = std::fs::read(&lib).expect("read");
+        let mut bytes = original.clone();
+        bytes[300] ^= 0xff;
+        std::fs::write(&lib, &bytes).expect("tamper");
+        assert!(crate::install::open_installed_at(&can.dir, now).is_err());
+        std::fs::write(&lib, &original).expect("restore");
+        std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(mode)).expect("chmod");
+
+        // Settled (3 s later): recorded.
+        let later = SystemTime::now() + Duration::from_secs(3);
+        crate::install::open_installed_at(&can.dir, later).expect("open later");
+        let files = record()["files"].as_object().expect("files").len();
+        assert!(files > 2, "{files} stamps");
+
+        // A record from 0.0.52 or earlier (no version) vouches for nothing: a library tampered
+        // with is hashed and refused, though its stamp in the old record matches.
+        let mut old = record();
+        old.as_object_mut().expect("object").remove("version");
+        std::fs::write(&stamps, serde_json::to_vec(&old).expect("json")).expect("write");
+        std::fs::set_permissions(&lib, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        std::fs::write(&lib, &bytes).expect("tamper");
+        let stamped = later + Duration::from_secs(3);
+        // Every file's stamp as it is now (files with the same content share an inode, so the
+        // tamper changed each of their paths): a record that matches everything on disk.
+        let mut forged = old.clone();
+        use std::os::unix::fs::MetadataExt;
+        for e in can
+            .tree
+            .entries
+            .iter()
+            .filter(|e| e.kind == crate::tree::Kind::File)
+        {
+            let meta = std::fs::symlink_metadata(can.root.join(&e.path)).expect("meta");
+            forged["files"][&e.path] = serde_json::json!({
+                "dev": meta.dev(), "ino": meta.ino(), "size": meta.size(),
+                "mtime": [meta.mtime(), meta.mtime_nsec()], "ctime": [meta.ctime(), meta.ctime_nsec()],
+            });
+        }
+        std::fs::write(&stamps, serde_json::to_vec(&forged).expect("json")).expect("write");
+        assert!(crate::install::open_installed_at(&can.dir, stamped).is_err());
+        // The same matching stamp in a current record is trusted: what the version guards.
+        forged["version"] = serde_json::json!(2);
+        std::fs::write(&stamps, serde_json::to_vec(&forged).expect("json")).expect("write");
+        crate::install::open_installed_at(&can.dir, stamped)
+            .expect("a matching settled stamp is trusted");
     }
 
     /// Writes `bytes` as a blob of `layout` and returns (digest, size).

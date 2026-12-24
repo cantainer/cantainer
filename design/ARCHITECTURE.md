@@ -1222,6 +1222,23 @@ moment `cant` records a stamp, and the only writer that matters is software runn
 can rewrite `stamps.json` as well (SECURITY.md: local store tampering). The check is for
 accidents; fs-verity is the fix for attackers.
 
+**Amended 2026-12-24 (0.0.53): a stamp vouches for a file only once the file has settled.** The
+window above wasn't rare: install opens the can at once, so every file's stamp was recorded in
+the tick of its own writing, and a same-size rewrite in that tick kept the stamp. 0.0.52's OBS
+builds hit it in a unit test on 3 of 8 x86_64 machines. Now `open_installed` reads the clock
+once before it looks at any file, and records (and trusts) a file's stamp only if the file's
+ctime is more than 2 s older (`settled` in `cant-pack/src/install.rs`). A write after that moment
+gets a later ctime than the one recorded, whatever the filesystem's timestamp granularity (2 s
+covers FAT's); a write during the run is caught by this run's hash or the next. A file changed
+less than 2 s ago, in practice a just-installed one, is hashed on every open until it settles.
+`stamps.json` carries a version (2): an older record vouches for nothing, so every file is hashed
+once and stamped again. A clock set back makes files look unsettled: hashed, the safe direction.
+
+Rejected: a probe file written on each open, its time the reference (exact on any filesystem,
+but a write on every `cant run`); comparing ctimes with the coarse clock exactly (truncated
+differently on 1-second filesystems); hashing every file on every run (the start-up cost stamps
+exist to avoid).
+
 Rejected: hashing the entrypoint every run (cost grows with the runtime, protects the wrong file
 for interpreters); hashing at pack time only (install already verifies every blob against the
 digests from pack time; what the run-time check guards is the installed copy afterwards).
