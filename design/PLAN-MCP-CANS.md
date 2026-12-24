@@ -2066,6 +2066,41 @@ maintainer's OK.
 - [x] 17.8 Distribution checklist (design/CAN-HUB-DISTRIBUTION.md) and the upstream README
   section on each can page (cans#70). Nothing external sent.
 
+## Phase 19: Can Hub Expansion, 150 MCP servers (maintainer, 2026-12-24)
+
+**Goal.** Package 150 more MCP servers as cans and list each on Can Hub, in five steps by
+priority. Issue #173; steps cantainer/cans#82-#86, whose checklists (one line per server, by
+technology and domain) hold the status. **Source of truth:**
+[research/Can-Hub-MCP-Backlog-150.json](research/Can-Hub-MCP-Backlog-150.json), a list of
+candidates: nothing in it has been built, tested or license-cleared.
+
+| Step | Priority | Theme | Ranks | Node.js | Python | Go | Other |
+|---|---|---|---|---|---|---|---|
+| 19.1 | P0 | Flagship demand & fit | 1-30 | 13 | 14 | 2 | 1 |
+| 19.2 | P1 | Broad developer/enterprise demand | 31-60 | 14 | 14 | 2 | 0 |
+| 19.3 | P2 | Expansion & infrastructure | 61-90 | 17 | 12 | 0 | 1 |
+| 19.4 | P3 | Security/offline differentiation | 91-120 | 18 | 10 | 2 | 0 |
+| 19.5 | P4 | Long-tail ecosystem coverage | 121-150 | 16 | 12 | 1 | 1 |
+
+- [ ] 19.1 P0 (cantainer/cans#82)
+- [ ] 19.2 P1 (cantainer/cans#83)
+- [ ] 19.3 P2 (cantainer/cans#84)
+- [ ] 19.4 P3 (cantainer/cans#85)
+- [ ] 19.5 P4 (cantainer/cans#86)
+
+**Done, per server:** the standards of cantainer/cans' CONTRIBUTING.md, unchanged (reproducible
+Canfile and lock, licenses, narrowest label, `[test]` with `[[test.call]]`s, scanner gates), then
+signed, published and pulled back by CI, with its generated Can Hub page live.
+
+**Automation.** Package lookup, draft Canfile, lock and `[about]` are generated where possible,
+and reviewed like any recipe; a script never widens rights. Shared with Phase 15 (Can Factory),
+whose scope doesn't change.
+
+**Blockers** are recorded on the server's line in its checklist; a label, gate or license check
+is never loosened to publish. Known before starting: browsers (Playwright, Chrome DevTools; the
+backlog below had them out of scope), no Java or .NET preset (SonarQube, Druid, Azure MCP
+Server), servers documented only from source. `mcp-server-git` is step 6.8 (#18).
+
 ## Backlog touched by this plan
 
 - **`--approve-if-within` from protected locations only**: done in 11.4b (0.0.26).
@@ -2098,7 +2133,8 @@ maintainer's OK.
 - `cant run --paranoid` (documented as planned, not implemented).
 - Per-package bundles and per-package SBOM components (spec §4.3).
 - Decision C fix (user namespaces) if a server needs re-exec.
-- Browser-launching servers (Playwright, Puppeteer, chrome-devtools): out of scope.
+- Browser-launching servers (Playwright, Puppeteer, chrome-devtools): out of scope until
+  Phase 19, whose P0 has Playwright and Chrome DevTools.
 - macOS path beyond Lima.
 
 ## Working notes (for whoever executes this)
