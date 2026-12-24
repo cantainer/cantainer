@@ -137,7 +137,9 @@ Found along the way:
   beyond stripping (kept as pedigree).
 - **Store verification (B):** patching an installed file is refused ("changed since it was
   installed"), as it should be. B's patch has to be in the can from the build.
-- **Running host programs from a can doesn't work today either:** it's denied under the loader
+- **Running host programs from a can** (closed in 6.8, `cant` 0.0.54: a can with one starts
+  through its loader and gets its libraries; ARCHITECTURE.md "Programs of this machine in a
+  can"). Before that, it didn't work either: it's denied under the loader
   launch, and under A the host program gets the can's loader. Cans don't need it yet; it stays
   a gap of its own (6.8).
 - **ggml also looks in the current directory**, which the sandbox denies; harmless.

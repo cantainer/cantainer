@@ -55,12 +55,27 @@ pub fn plan(
             add_existing(&mut policy, Path::new(path), Access::R, Origin::Runtime);
         }
     }
-    let executes_a_directory = policy
-        .grants
-        .iter()
-        .any(|g| g.access.contains(Access::RX) && g.path.is_dir());
-    // A can brings its own loader; the host's are none of its business.
-    if executes_a_directory && can.is_none() {
+    // A can's `exec` targets outside it are programs of this machine (a plain cant's all are).
+    let can_root = can.map(|c| std::fs::canonicalize(&c.root).unwrap_or_else(|_| c.root.clone()));
+    let host_exec: Vec<PathBuf> = match &can_root {
+        Some(root) => policy
+            .grants
+            .iter()
+            .filter(|g| g.origin == Origin::ManifestExec && !g.path.starts_with(root))
+            .map(|g| g.path.clone())
+            .collect(),
+        None => Vec::new(),
+    };
+    let executes_a_directory = policy.grants.iter().any(|g| {
+        g.access.contains(Access::RX)
+            && g.path.is_dir()
+            && can_root
+                .as_ref()
+                .is_none_or(|root| !g.path.starts_with(root))
+    });
+    // A can brings its own loader: this machine's are only for the programs of this machine
+    // it runs.
+    if executes_a_directory {
         for path in DYNAMIC_LOADERS {
             add_existing(&mut policy, Path::new(path), Access::RX, Origin::Runtime);
         }
@@ -70,14 +85,18 @@ pub fn plan(
     crate::parent_may_run(manifest, parent, &built.program_canonical, home)?;
 
     // The entrypoint must be a usable ELF executable; exec targets are best effort. A can's
-    // libraries are its own files, granted with its root, so nothing is resolved on the host.
+    // libraries are its own files, granted with its root, so for a can only the programs of
+    // this machine it runs are resolved here.
     let mut resolved = Vec::new();
     if can.is_none() {
         resolved.push(elf::resolve(&built.program_canonical)?);
-        for target in &built.exec_targets {
-            if let Ok(r) = elf::resolve(target) {
-                resolved.push(r);
-            }
+    }
+    for target in &built.exec_targets {
+        if can.is_some() && !host_exec.contains(target) {
+            continue;
+        }
+        if let Ok(r) = elf::resolve(target) {
+            resolved.push(r);
         }
     }
     for r in resolved {
@@ -108,6 +127,7 @@ pub fn plan(
         loader: Some(loader),
         library_path,
         userns,
+        ..
     }) = can
     {
         let joined = std::env::join_paths(library_path)
@@ -115,8 +135,10 @@ pub fn plan(
         // Where a user namespace can be made, the program starts itself, its interpreter the
         // can's loader (design/CANS.md, Decision C v2); the loader launch below is the
         // fallback. A cant inside another stays in its mounts and can't make namespaces.
+        // One that runs programs of this machine starts through its loader, so they keep theirs.
         let direct = match (parent, userns) {
             (Some(_), _) => Err("it runs inside another cant".to_string()),
+            _ if !host_exec.is_empty() => Err(crate::host_exec_reason(&host_exec)),
             (None, Err(why)) => Err(why.clone()),
             (None, Ok(())) => Ok(()),
         };
@@ -174,6 +196,7 @@ pub fn plan(
         start,
         proxy_port: None,
         nest_ports: Vec::new(),
+        host_exec,
         readonly_lock: false,
         cwd: None,
         profile_cache: None,

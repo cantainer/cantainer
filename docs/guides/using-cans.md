@@ -451,8 +451,13 @@ every host and where it came from, and a refusal says how to allow the host.
   program starts itself: `cant run --explain` shows which (`start:`). In Docker, cans start
   through the loader for now, even with `cant-seccomp.json`: it allows network namespaces only,
   and `docker-default` refuses mounts.
-- **Host programs.** A can's program can't run programs from the host (they'd need the host's
-  libraries, which aren't the can's).
+- **Programs of this machine** (`cant` 0.0.54). A can whose label names a program outside the
+  can in `exec` (`mcp-server-git` runs your `git`) runs it with this machine's loader and
+  libraries, which `cant` grants, as it does for a plain cant. Such a can starts through its
+  loader (`/proc/self/exe` is then the loader), since starting it directly would give that
+  program the can's loader; one that also needs its own `/proc/self/exe` (`own_exe`) is
+  refused. The program runs inside the can's sandbox, with only the can's rights. `cant` 0.0.53
+  and earlier deny it its libraries, so it fails to start.
 - **Linux (x86_64, aarch64) and macOS on Apple silicon** (experimental). A can's libraries come
   from the machine it was packed on, so pack on each architecture and `cant merge` the builds;
   one tag then serves both, and `cant pull` and `cant run` pick this machine's. On a Mac,

@@ -112,13 +112,17 @@ mod imp {
     /// `/opt/homebrew/opt/pcre2/lib/…`), granted read-only as `library` at their real paths,
     /// with every symlink on the way (Seatbelt checks each); the names not found. The
     /// program must be readable as Mach-O; `exec` targets are best effort, as on Linux. A can's
-    /// libraries are its own files, granted with its root, so nothing is resolved for it.
+    /// libraries are its own files, granted with its root, so for a can (`program` `None`)
+    /// only the programs of this Mac it runs are resolved.
     fn grant_libraries(
         policy: &mut Policy,
-        program: &Path,
+        program: Option<&Path>,
         exec_targets: &[PathBuf],
     ) -> Result<Vec<String>, LaunchError> {
-        let mut resolved = vec![crate::macho::resolve(program).map_err(LaunchError::Macho)?];
+        let mut resolved = Vec::new();
+        if let Some(program) = program {
+            resolved.push(crate::macho::resolve(program).map_err(LaunchError::Macho)?);
+        }
         resolved.extend(
             exec_targets
                 .iter()
@@ -210,8 +214,21 @@ mod imp {
         }
         let mut policy = built.policy;
         let missing_libs = match can {
-            Some(_) => Vec::new(),
-            None => grant_libraries(&mut policy, &built.program_canonical, &built.exec_targets)?,
+            Some(c) => {
+                let root = std::fs::canonicalize(&c.root).unwrap_or_else(|_| c.root.clone());
+                let host: Vec<PathBuf> = built
+                    .exec_targets
+                    .iter()
+                    .filter(|t| !t.starts_with(&root))
+                    .cloned()
+                    .collect();
+                grant_libraries(&mut policy, None, &host)?
+            }
+            None => grant_libraries(
+                &mut policy,
+                Some(&built.program_canonical),
+                &built.exec_targets,
+            )?,
         };
         for path in RUNTIME_READ {
             add_existing(&mut policy, Path::new(path), Access::R);
@@ -257,6 +274,7 @@ mod imp {
             missing_libs,
             proxy_port: None,
             nest_ports: Vec::new(),
+            host_exec: Vec::new(),
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,
@@ -499,6 +517,7 @@ mod imp {
                 missing_libs: Vec::new(),
                 proxy_port: None,
                 nest_ports: Vec::new(),
+                host_exec: Vec::new(),
                 readonly: Vec::new(),
                 readonly_lock: false,
                 start: crate::Start::Planned,

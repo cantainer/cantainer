@@ -514,6 +514,24 @@ Rejected:
   path. It fixes only llama.cpp, gives up its automatic CPU choice, and leaves uutils and
   helpers broken.
 
+### Programs of this machine in a can (2026-12-24, Phase 6.8)
+
+`mcp-server-git` runs the host's git (maintainer, 2026-12-02): GitPython runs one executable
+path, so neither a git cant nor a git inside the can works. A can's `exec` targets outside its
+root are programs of this machine (`Plan::host_exec`): `cant` resolves and grants their loader
+and libraries as for a plain cant (Linux: ELF; macOS: Mach-O, Homebrew's included). On Linux
+such a can never starts directly: the mount that binds the can's loader over its `PT_INTERP`
+would put that loader under the host program too, with the host's libc (the spike: "error
+while loading shared libraries: libpcre2-8.so.0"). It starts through its loader instead, and
+`--explain` names the reason; `own_exe` with a host target is refused (`OwnExe`). The host
+program runs in the can's Landlock and seccomp domain, so it has the can's rights and no more.
+
+Rejected:
+- Binding the can's loader only for the can's own program: the mount works on a path, and both
+  share it.
+- Shipping git in the can: the loader problem the other way round (its helpers), and Debian
+  programs as recipes is deferred (10.5).
+
 ### Plugins beside the can's loader (2026-12-14, Phase 13.3b)
 
 Where a can's program can't start itself (Docker's seccomp profile and AppArmor, hosts without

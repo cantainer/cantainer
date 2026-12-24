@@ -541,6 +541,14 @@ to allow `unshare(USER|NET)` for allowlisted children is decided after the spike
   `GIT_PYTHON_GIT_EXECUTABLE=/usr/bin/git`.
 - The README table: every published can with its label in one line (Phase 5's done
   criterion).
+- [x] README table done in 17.3 (cans#67; cans#10 closed 2026-12-24).
+- [x] `cant` side done 2026-12-24 (#18, 0.0.54): a can's `exec` targets outside it get this
+  machine's loader and libraries (Linux and macOS), and on Linux such a can starts through its
+  loader (ARCHITECTURE.md "Programs of this machine in a can"). Verified with a local build of
+  the recipe on Linux and macOS (`git_log`, `git_add`, `git_commit`). Found: GitPython's commit
+  needs `chmod_by_path`; on macOS the label passes `PATH` (Homebrew's git) and git's identity
+  variables (no user lookups in a macOS cant). Left: the recipe in `cantainer/cans` after
+  0.0.54.
 
 **6.9 User documentation site** (maintainer, 2026-12-03: "phase 6 or later"; brief and plan
 approved 2026-12-11, before 13.1). The plan, with stages D1-D7: [DOCS-SITE.md](DOCS-SITE.md).

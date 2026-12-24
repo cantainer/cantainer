@@ -1077,6 +1077,54 @@ fn pack_own(f: &Fixture, name: &str, program: &Path) -> String {
     out.display().to_string()
 }
 
+/// A darwin can whose label runs a program of this Mac (6.8: mcp-server-git runs Homebrew's
+/// git) gets that program's Homebrew libraries, as a plain cant does (12.14).
+#[test]
+fn a_darwin_can_runs_a_homebrew_program_with_its_libraries() {
+    let git = Path::new("/opt/homebrew/bin/git");
+    if !supported() || !git.exists() {
+        eprintln!("SKIP: no Homebrew git");
+        return;
+    }
+    let f = Fixture::new();
+    let src = f.root.join("runner.c");
+    std::fs::write(
+        &src,
+        "#include <stdio.h>\n#include <unistd.h>\nint main(int c, char **v) { if (c < 2) \
+         return 2; execv(v[1], v + 1); perror(v[1]); return 1; }\n",
+    )
+    .expect("write source");
+    let bin = f.root.join("runner");
+    match Command::new("cc").arg("-o").arg(&bin).arg(&src).status() {
+        Ok(s) if s.success() => {}
+        _ => {
+            eprintln!("SKIP: no C compiler (cc)");
+            return;
+        }
+    }
+    let m = f.manifest(
+        "runner",
+        &format!(
+            "[entrypoint]\npath = \"{}\"\nargs = [\"{git}\", \"--version\"]\n\
+             [args]\noperands = \"none\"\n[capabilities]\nexec = [\"{git}\"]\n\
+             [env]\nset = {{ GIT_CONFIG_NOSYSTEM = \"1\" }}\n",
+            bin.display(),
+            git = git.display()
+        ),
+    );
+    let out = f.root.join("runner.can");
+    let o = f.cant(&[
+        "pack",
+        m.to_str().expect("utf8"),
+        "-o",
+        out.to_str().expect("utf8"),
+    ]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let o = f.cant(&["run", out.to_str().expect("utf8")]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert!(stdout(&o).starts_with("git version "), "{}", stdout(&o));
+}
+
 fn installed_cans(f: &Fixture) -> Vec<PathBuf> {
     std::fs::read_dir(f.home.join(".local/share/cantainer/cans"))
         .map(|rd| {

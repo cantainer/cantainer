@@ -261,6 +261,11 @@ Libraries of `exec` targets are resolved for files, but not for directories: a c
 programs from a directory must grant their libraries (the `cargo` manifest grants `/usr/lib`).
 It does get execute access to the system's dynamic loaders.
 
+In a can, `exec` targets inside the can are its own files. Targets outside it are programs of
+this machine: their loader and libraries are resolved and granted as above (`cant` 0.0.54), and
+on Linux the can then starts through its loader, so that they keep this machine's loader
+(`--explain` says why, under `start:`). A can with `own_exe = true` can't name one.
+
 ### `cants`: running other cants
 
 Rights only shrink: a `cant run git` inside another cant gets the intersection of git's

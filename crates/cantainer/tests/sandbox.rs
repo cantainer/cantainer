@@ -2843,6 +2843,46 @@ fn a_helper_the_program_starts_from_the_can_runs() {
     f.works(&[&can], "main\nhelper ran\n");
 }
 
+/// A can whose label runs a program of this machine (6.8: mcp-server-git runs this machine's
+/// git) starts through its loader, so that program keeps this machine's loader, and its
+/// libraries are granted. A can needing its own `/proc/self/exe` can't run one.
+#[test]
+fn a_can_runs_a_program_of_this_machine_on_this_machines_loader() {
+    if !library_ready(&["sh", "grep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let body = |own_exe: &str| {
+        format!(
+            "[entrypoint]\npath = \"sh\"\n{own_exe}args = [\"-c\", \"echo found | grep -c found\"]\n\
+             [args]\noperands = \"none\"\n[capabilities]\nnetwork = false\nexec = [\"grep\"]\n"
+        )
+    };
+    let can = pack_manifest(&f, "host-grep", &body(""));
+    f.works(&[&can], "1\n");
+    let explain = stdout(&f.cant(&["run", "--explain", &can]));
+    assert!(
+        explain.contains(
+            "through the can's loader, so /proc/self/exe is the loader: it runs programs of \
+             this machine (grep), which start with this machine's loader"
+        ),
+        "{explain}"
+    );
+    assert!(!explain.contains("the program itself"), "{explain}");
+
+    let own = pack_manifest(&f, "host-grep-own", &body("own_exe = true\n"));
+    let o = f.cant(&["run", &own]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains(
+            "host-grep-own needs its own /proc/self/exe, which it can't have here: it runs \
+             programs of this machine (grep)"
+        ),
+        "{}",
+        stderr(&o)
+    );
+}
+
 /// A can that needs its own `/proc/self/exe` runs where it can have it, and a can started
 /// through an allow list's namespace (its own user namespace) starts itself too.
 #[test]

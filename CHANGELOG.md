@@ -21,6 +21,11 @@ Security-relevant changes are listed under **Security**.
   pass`. Catalog help, never part of the label or the can: `cant catalog build` writes them
   (`title`, `variables`), `cant info` shows them, `cant search` finds title words, and
   `cant catalog check --pull` refuses a catalog describing a variable the can doesn't receive.
+- A can may run programs of this machine: an `exec` target outside the can (your `git`, for
+  `mcp-server-git`) gets this machine's loader and libraries granted, as for a plain cant, on
+  Linux and macOS. On Linux such a can starts through its loader, so the program keeps this
+  machine's loader (`--explain` says why); a can that also needs its own `/proc/self/exe` is
+  refused. Before, the program failed to start ("error while loading shared libraries").
 
 ### Fixed
 

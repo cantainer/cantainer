@@ -175,6 +175,9 @@ pub const DYNAMIC_LOADERS: &[&str] = &[
 /// libraries, and nothing resolved from the host.
 #[derive(Debug, Clone)]
 pub struct CanStart {
+    /// The can's root directory: `exec` targets outside it are programs of this machine
+    /// ([`Plan::host_exec`]).
+    pub root: PathBuf,
     /// The bundled loader (`<root>/lib64/ld-linux-x86-64.so.2`); `None` for a static program.
     pub loader: Option<PathBuf>,
     /// Directories searched for shared libraries, in order.
@@ -183,6 +186,25 @@ pub struct CanStart {
     /// ([`netns::predict_userns`]), with what would fix it: a dynamic can's program then
     /// starts itself, with the can's loader as its interpreter ([`Start::Direct`]).
     pub userns: Result<(), String>,
+}
+
+/// Why a can that runs programs of this machine ([`Plan::host_exec`]) starts through its
+/// loader: the mount that starts it directly would give them the can's loader.
+pub fn host_exec_reason(host_exec: &[PathBuf]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for path in host_exec {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    format!(
+        "it runs programs of this machine ({}), which start with this machine's loader",
+        names.join(", ")
+    )
 }
 
 /// How a dynamic can's program starts.
@@ -240,6 +262,11 @@ pub struct Plan {
     /// ([`Plan::use_proxy_chain`], [`NEST_PORTS_ENV`]). The program may connect to them too:
     /// whatever listens there is narrower than its own proxy. Empty otherwise.
     pub nest_ports: Vec<u16>,
+    /// Linux: a can's `exec` targets outside the can, programs of this machine, which start with
+    /// this machine's loader and libraries (granted). Such a can starts through its loader,
+    /// never [`Start::Direct`], whose mount would put the can's loader under them. Empty for
+    /// a plain cant, whose every target is this machine's.
+    pub host_exec: Vec<PathBuf>,
     /// Package-manager trees to mount read-only ([`readonly::shared_trees`]); empty for a
     /// nested cant, which stays in its enclosing cant's mounts.
     pub readonly: Vec<PathBuf>,
@@ -793,6 +820,7 @@ mod tests {
             missing_libs: Vec::new(),
             proxy_port: None,
             nest_ports: Vec::new(),
+            host_exec: Vec::new(),
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,
@@ -818,6 +846,21 @@ mod tests {
             plan.env
                 .iter()
                 .any(|(k, v)| k == "HTTPS_PROXY" && v == "http://127.0.0.1:4100")
+        );
+    }
+
+    #[test]
+    fn programs_of_this_machine_are_named_once() {
+        let paths = [
+            PathBuf::from("/usr/bin/git"),
+            PathBuf::from("/usr/lib/git-core"),
+            PathBuf::from("/usr/local/bin/git"),
+            PathBuf::from("/"),
+        ];
+        assert_eq!(
+            host_exec_reason(&paths),
+            "it runs programs of this machine (git, git-core, /), which start with this \
+             machine's loader"
         );
     }
 
@@ -851,6 +894,7 @@ mod tests {
             missing_libs: Vec::new(),
             proxy_port: None,
             nest_ports: Vec::new(),
+            host_exec: Vec::new(),
             readonly: Vec::new(),
             readonly_lock: false,
             start: Start::Planned,

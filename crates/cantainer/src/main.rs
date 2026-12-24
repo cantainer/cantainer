@@ -1013,6 +1013,7 @@ fn open_can(
     let text = std::fs::read_to_string(can.dir.join("config.toml"))
         .map_err(|e| Failure::new(format!("{}: {e}", can.dir.display())))?;
     let start = cant_launch::CanStart {
+        root: can.root.clone(),
         loader: can
             .tree
             .entrypoint
@@ -1947,6 +1948,8 @@ fn print_explain(
             if plan.program != plan.entrypoint {
                 let why = if plan.nested {
                     "it runs inside another cant".to_string()
+                } else if !plan.host_exec.is_empty() {
+                    cant_launch::host_exec_reason(&plan.host_exec)
                 } else {
                     cant_launch::netns::predict_userns_here()
                         .err()
