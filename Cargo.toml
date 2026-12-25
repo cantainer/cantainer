@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.54"
+version = "0.0.55"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
@@ -12,13 +12,13 @@ homepage = "https://cantainer.github.io/cantainer/"
 authors = ["Arie Radle"]
 
 [workspace.dependencies]
-cant-manifest = { path = "crates/cant-manifest", version = "=0.0.54" }
-cant-policy = { path = "crates/cant-policy", version = "=0.0.54" }
-cant-launch = { path = "crates/cant-launch", version = "=0.0.54" }
-cant-store = { path = "crates/cant-store", version = "=0.0.54" }
-cant-pack = { path = "crates/cant-pack", version = "=0.0.54" }
-cant-registry = { path = "crates/cant-registry", version = "=0.0.54" }
-cant-proxy = { path = "crates/cant-proxy", version = "=0.0.54" }
+cant-manifest = { path = "crates/cant-manifest", version = "=0.0.55" }
+cant-policy = { path = "crates/cant-policy", version = "=0.0.55" }
+cant-launch = { path = "crates/cant-launch", version = "=0.0.55" }
+cant-store = { path = "crates/cant-store", version = "=0.0.55" }
+cant-pack = { path = "crates/cant-pack", version = "=0.0.55" }
+cant-registry = { path = "crates/cant-registry", version = "=0.0.55" }
+cant-proxy = { path = "crates/cant-proxy", version = "=0.0.55" }
 
 libc = "0.2.191"
 # `cant lint`'s tracer: safe wrappers for ptrace and process_vm_readv (no unsafe code here).

@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.55] - 2026-12-25
+
 ### Added
 
 - Canfile `[build.overrides]` (node preset): npm packages raised to an exact version wherever
@@ -1203,7 +1205,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.54...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.55...HEAD
+[0.0.55]: https://github.com/cantainer/cantainer/compare/v0.0.54...v0.0.55
 [0.0.54]: https://github.com/cantainer/cantainer/compare/v0.0.53...v0.0.54
 [0.0.53]: https://github.com/cantainer/cantainer/compare/v0.0.52...v0.0.53
 [0.0.52]: https://github.com/cantainer/cantainer/compare/v0.0.51...v0.0.52
