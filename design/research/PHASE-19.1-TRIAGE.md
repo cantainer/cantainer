@@ -9,13 +9,14 @@ in "Weak upstream" were pushed this month.
 
 ## Decisions (maintainer, 2026-12-25)
 
-- **TCP endpoints:** build them in cantainer, planned first, for 0.0.55. Batches C and D wait
+- **TCP endpoints:** build them in cantainer, planned first, for 0.0.56 (moved from 0.0.55 on
+  2026-12-25, which ships npm overrides first). Batches C and D wait
   for that release. Batches A, B and E go ahead now.
 - **Weak upstreams:** swap both.
   - SQLite (rank 6) is covered by DBHub's SQLite mode (rank 20).
   - DuckDB (rank 18) becomes MotherDuck's `mcp-server-motherduck`, once its license is read.
 
-## Found while building batch B (2026-12-25): two more small `cant` changes for 0.0.55
+## Found while building batch B (2026-12-25): two more small `cant` changes (built for 0.0.55)
 
 - **Licenses given only as trove classifiers.** MarkItDown's `markitdown[all]` pulls in
   onnxruntime through magika.
@@ -54,7 +55,7 @@ servers are configured differently:
 So with today's `cant`, a remote-database can works only with `network = true`. The plan's
 rules don't allow that where an allow list should do, so these servers need a `cant` feature.
 
-**Proposed (cantainer, would ship in 0.0.55):** "TCP endpoints" for allowed hosts.
+**Proposed (cantainer, 0.0.56; 0.0.55 is npm overrides and the two python gaps):** "TCP endpoints" for allowed hosts.
 - For a host the user allows (`allow_env`, `--allow-host`), `cant` maps the name to a loopback
   address in the cant's own hosts file (the mount namespace it already has).
 - That address and port are forwarded through `cant-proxy`'s CONNECT, as 0.0.21 already does
