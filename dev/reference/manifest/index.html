@@ -2716,7 +2716,18 @@ Kubernetes API server, a remote MCP server. Three ways add them, each only for t
 <li><code>cant run --allow-host HOST[:PORT] X</code> (repeatable), like <code>--grant</code> for files.</li>
 <li><code>allow_env = ["GRAFANA_URL", "GITHUB_HOST"]</code> next to <code>allow</code>: when such a variable is set,
   the host in its value (a URL or <code>host[:port]</code>) is allowed. Each must reach the program
-  (<code>[env] pass</code> or <code>set</code>), so the program uses the host it was allowed.</li>
+  (<code>[env] pass</code> or <code>set</code>), so the program uses the host it was allowed. Since <code>cant</code> 0.0.56 the
+  value may also be a database URL, with each scheme's default port: <code>postgres://</code> and
+  <code>postgresql://</code> (5432), <code>mysql://</code> (3306), <code>mongodb://</code> (27017), <code>redis://</code> and <code>rediss://</code>
+  (6379), <code>clickhouse://</code> (9000). A host list (<code>mongodb://a.example.com,b.example.com/</code>) allows
+  each host. The database's login in the URL (<code>postgresql://app:secret@db.example.com/app</code>) is
+  accepted and never shown: no message quotes an <code>allow_env</code> value. <code>mongodb+srv://</code> is
+  refused, since its hosts come from a DNS lookup: give the standard <code>mongodb://</code> string.</li>
+<li>For servers configured by two variables (since 0.0.56), an <code>allow_env</code> item can name both:
+  <code>{ host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }</code>. The host variable holds a
+  name or an address without a port; <code>default</code> is the port when the port variable is unset or
+  empty (without it, the host isn't allowed then). Approval and <code>cant inspect</code> show it as
+  <code>MYSQL_HOST:MYSQL_PORT</code>. A label with this form needs <code>cant</code> 0.0.56 or later.</li>
 <li><code>[args] operands = "url"</code> (or an option of kind <code>"url"</code>): an <code>http://</code> or <code>https://</code> URL on
   the command line allows its host and port: <code>cant run mcp-remote.can https://mcp.example.com/mcp</code>
   allows <code>mcp.example.com:443</code>. The command line is the permission, as for files.</li>
@@ -2738,6 +2749,18 @@ runs in its own network namespace with only loopback, and its one way out is a f
 <code>socks5://</code>/<code>socks5h://</code> <code>ALL_PROXY</code> (the SOCKS server resolves the name), with a login in the URL
 if needed; hosts the user's <code>NO_PROXY</code> matches are dialed directly, after the same allow-list
 check. A program that
+ignores the proxy, such as a database driver, reaches the allowed <strong>names</strong> through TCP
+endpoints (since 0.0.56, Linux): each exact name in the list or added by the user (not a
+wildcard, an IP address or a loopback host) gets an address of its own on the cant's loopback
+(127.0.0.2 upward) in a hosts file of the cant's own, bound over <code>/etc/hosts</code>, and a listener
+there on each of its ports. The driver resolves the name and connects as usual; <code>cant</code> tunnels
+the connection under the same rules as a <code>CONNECT</code> (the allow list, the lookup, the refused
+addresses, the user's own proxy), and logs it. The name is kept, so TLS checks of the server's
+name still work (<code>sslmode=verify-full</code>). At most 64 names get endpoints. Where mounts are refused
+(Docker's AppArmor profile), there are no endpoints, with a warning; a cant with a host that
+only a direct client reaches (a database URL or a <code>{ host, port }</code> item) is refused then. On
+macOS there are no TCP endpoints yet: such a cant is refused there; programs that use the proxy
+work as before. A nested cant reaches its hosts through the proxy only. Otherwise a program that
 ignores the proxy can't connect at all. Refused connections are reported on stderr
 (<code>cant: gh may not reach other.com:443 (not in its allow list; to allow it: cant run
 --allow-host other.com ...)</code>). Where the namespace can't be
@@ -2784,7 +2807,9 @@ only to that proxy. Its <code>--explain</code> says which applies:</p>
 keeps the enclosing cant's sandbox (and its list), as <a href="../../security/">the security page</a>
 explains.</p>
 <p>A cant with <code>network = true</code> (or an allow list) also gets what name resolution reads: <code>/etc/resolv.conf</code>,
-<code>/etc/hosts</code>, <code>/etc/nsswitch.conf</code>, <code>/etc/host.conf</code> and <code>/etc/gai.conf</code>.
+<code>/etc/hosts</code>, <code>/etc/nsswitch.conf</code>, <code>/etc/host.conf</code> and <code>/etc/gai.conf</code>. Behind the proxy on
+Linux, <code>/etc/hosts</code> is the cant's own (above): <code>localhost</code>, its TCP endpoints, and this
+machine's other lines.
 Libraries of <code>exec</code> targets are resolved for files, but not for directories: a cant that runs
 programs from a directory must grant their libraries (the <code>cargo</code> manifest grants <code>/usr/lib</code>).
 It does get execute access to the system's dynamic loaders.</p>

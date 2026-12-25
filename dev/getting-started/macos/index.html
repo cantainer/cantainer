@@ -2335,7 +2335,10 @@ the case for third-party cans built for Linux only.</p>
 <li><strong><code>cant</code> refuses to run inside a sandbox it didn't make</strong>, rather than run a cant without one
   (see below).</li>
 <li><strong>Host allow lists</strong> are enforced on every Mac, through <code>cant</code>'s proxy, which listens on this
-  machine's loopback while the cant runs.</li>
+  machine's loopback while the cant runs. There are no TCP endpoints for programs that ignore
+  the proxy yet (Linux has them since 0.0.56): a cant whose host comes from a database URL or an
+  <code>allow_env</code> <code>{ host, port }</code> item, which only a database driver would reach, is refused on a
+  Mac, saying so.</li>
 <li><strong>A cant may list the names in its working directory</strong> (not read the files): macOS's <code>getcwd</code>
   needs it.</li>
 <li><strong><code>/bin/sh</code></strong> runs the shell the system chose, so a cant that may run <code>sh</code> may run that shell.</li>
