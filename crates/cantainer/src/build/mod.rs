@@ -108,6 +108,12 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
     if let Some(l) = &c.build.license {
         line("license:", l);
     }
+    for (name, v) in &c.build.overrides {
+        line(
+            "override:",
+            &format!("{name} at {v}, wherever it is in the tree"),
+        );
+    }
     let pinned = r
         .lock
         .as_ref()
@@ -255,6 +261,12 @@ mod tests {
         ] {
             assert!(m.contains(want), "{want}\n---\n{m}");
         }
+        assert!(!m.contains("override:"), "{m}");
+        let o = explained(&format!("{MEMORY}\n[build.overrides]\nzod = \"3.25.77\"\n"));
+        assert!(
+            o.contains("override:   zod at 3.25.77, wherever it is in the tree\n"),
+            "{o}"
+        );
         let g = explained(GITHUB);
         for want in [
             "runtime:    a native executable (binary preset)",

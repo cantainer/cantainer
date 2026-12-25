@@ -449,7 +449,8 @@ fn wheel_sources(
 }
 
 /// A package's license as an SPDX expression, if its metadata gives one: `License-Expression`,
-/// or a `License` field that is a single SPDX-like identifier (`MIT`, `Apache-2.0`).
+/// a `License` field that is a single SPDX-like identifier (`MIT`, `Apache-2.0`), or else its
+/// one OSI trove classifier when that names exactly one license ([`classifier_license`]).
 fn license(meta: &Value) -> Option<String> {
     if let Some(e) = meta["license_expression"]
         .as_str()
@@ -466,6 +467,37 @@ fn license(meta: &Value) -> Option<String> {
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
         })
         .map(str::to_owned)
+        .or_else(|| classifier_license(meta))
+}
+
+/// The SPDX id of a package's license classifier (`License :: OSI Approved :: MIT License`),
+/// when it has exactly one and that one names a single license and version (the table, checked
+/// against the trove-classifiers package). "BSD License", "Apache Software License", the PSF
+/// and the GPL ones name no version or clause count: they stay unknown, so the source is
+/// pinned (ARCHITECTURE.md, "Unknown licenses get their source pinned").
+fn classifier_license(meta: &Value) -> Option<String> {
+    const OSI: &[(&str, &str)] = &[
+        ("MIT License", "MIT"),
+        ("MIT No Attribution License (MIT-0)", "MIT-0"),
+        ("ISC License (ISCL)", "ISC"),
+        ("Mozilla Public License 2.0 (MPL 2.0)", "MPL-2.0"),
+        ("The Unlicense (Unlicense)", "Unlicense"),
+        ("Zero-Clause BSD (0BSD)", "0BSD"),
+        ("zlib/libpng License", "Zlib"),
+    ];
+    let licenses: Vec<&str> = meta["classifier"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|c| c.starts_with("License ::"))
+        .collect();
+    let [one] = licenses.as_slice() else {
+        return None;
+    };
+    let name = one.strip_prefix("License :: OSI Approved :: ")?;
+    OSI.iter()
+        .find(|(c, _)| *c == name)
+        .map(|(_, id)| (*id).to_owned())
 }
 
 /// pip, run by this machine's pinned CPython, inside a cant: it may write `rw` and nothing else
@@ -729,14 +761,25 @@ pub fn stage(
     let site = python.join(format!("lib/python{minor}/site-packages"));
     install_wheels(lock, py, arch, env, &tools, staged, &site)?;
 
-    let module = r.canfile.build.run.replace('.', "/");
-    if !site.join(&module).join("__main__.py").is_file()
-        && !site.join(format!("{module}.py")).is_file()
-    {
-        return Err(format!(
-            "the package has no module `{}` to run with `python -m` (build.run)",
-            r.canfile.build.run
-        ));
+    let run = &r.canfile.build.run;
+    // The Canfile's check refused any other `run`; a module name is the only other reading.
+    let (module, function) = super::canfile::python_run(run).unwrap_or((run, None));
+    let path = module.replace('.', "/");
+    let found = match function {
+        // `python -m`: a package with __main__.py, or a module file.
+        None => site.join(&path).join("__main__.py").is_file(),
+        // An entry point: the module is imported, a package or a file.
+        Some(_) => site.join(&path).join("__init__.py").is_file(),
+    } || site.join(format!("{path}.py")).is_file();
+    if !found {
+        return Err(match function {
+            None => {
+                format!("the package has no module `{run}` to run with `python -m` (build.run)")
+            }
+            Some(_) => format!(
+                "the package has no module `{module}` for the entry point `{run}` (build.run)"
+            ),
+        });
     }
 
     // Bytecode for everything, as the can will see it: paths inside the can, and hashes
@@ -1186,6 +1229,40 @@ mod tests {
             license(&serde_json::json!({"license": "Apache-2.0"})).as_deref(),
             Some("Apache-2.0")
         );
+    }
+
+    #[test]
+    fn a_single_unambiguous_license_classifier_names_the_license() {
+        let c = |cls: &[&str], lic: &str| {
+            license(&serde_json::json!({"license": lic, "classifier": cls}))
+        };
+        // onnxruntime: `License: MIT License` (a phrase, not an id) and one MIT classifier.
+        let mit = [
+            "License :: OSI Approved :: MIT License",
+            "Programming Language :: Python",
+        ];
+        assert_eq!(c(&mit, "MIT License").as_deref(), Some("MIT"));
+        assert_eq!(
+            c(&["License :: OSI Approved :: ISC License (ISCL)"], "").as_deref(),
+            Some("ISC")
+        );
+        // An SPDX-like License field still wins over the classifier.
+        assert_eq!(c(&mit, "Apache-2.0").as_deref(), Some("Apache-2.0"));
+        // Ambiguous ones stay unknown: no version or clause count, or two licenses.
+        for cls in [
+            &["License :: OSI Approved :: BSD License"][..],
+            &["License :: OSI Approved :: Apache Software License"],
+            &["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"],
+            &[
+                "License :: OSI Approved :: MIT License",
+                "License :: OSI Approved :: ISC License (ISCL)",
+            ],
+            &["License :: Public Domain"],
+            &[],
+        ] {
+            assert_eq!(c(cls, ""), None, "{cls:?}");
+        }
+        assert_eq!(license(&serde_json::json!({"classifier": "MIT"})), None);
     }
 
     /// A fake download: the files under `dir`, by URL, with their SHA-256; counts requests.

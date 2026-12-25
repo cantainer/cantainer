@@ -1812,6 +1812,58 @@ fn a_node_canfile_explains_without_the_network() {
 }
 
 /// Needs the network (nodejs.org, registry.npmjs.org, GitHub):
+/// `cargo test -p cantainer --test build -- --ignored node_overrides`.
+#[test]
+#[ignore = "needs the network"]
+fn node_overrides_raise_a_package_in_the_lock_and_the_can() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::online();
+    let path = f.root.join("Canfile");
+    let canfile_text = |overrides: &str| {
+        format!(
+            "canfile_version = 0\nname = \"server-memory\"\nversion = \"2.2.1\"\n\
+             description = \"MCP memory server\"\n[build]\nruntime = \"node@24.22.3\"\n\
+             npm = \"@modelcontextprotocol/server-memory@2.2.1\"\nrun = \"dist/index.js\"\n\
+             license = \"https://raw.githubusercontent.com/modelcontextprotocol/servers/b502fd9fc711de7285977396db3b8a732d1c9f64/LICENSE\"\n\
+             [build.overrides]\n{overrides}\n\
+             [capabilities]\nfs.rw = [\"~/data\"]\n"
+        )
+    };
+    let canfile = path.to_str().expect("utf8");
+    // One that matches nothing in the tree is refused when locking.
+    std::fs::write(&path, canfile_text("left-pad = \"1.3.0\"")).expect("write");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("left-pad@1.3.0 matches nothing"),
+        "{}",
+        out(&o)
+    );
+
+    // server-memory 2.2.1 asks for zod ^4.2.0; npm would take the newest 4.x.
+    std::fs::write(&path, canfile_text("zod = \"4.2.1\"")).expect("write");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    let locked = std::fs::read_to_string(&path).expect("read");
+    assert!(
+        locked.contains("[lock.npm.\"node_modules/zod\"]\nversion = \"4.2.1\""),
+        "{locked}"
+    );
+    assert!(locked.contains("[lock.inputs.overrides]"), "{locked}");
+    // npm ci takes the same overrides: the can carries that version.
+    let o = f.cant(&["build", canfile, "-o", "mem.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let sbom = std::fs::read_dir(f.root.join("mem.can/blobs/sha256"))
+        .expect("ls")
+        .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+        .find(|t| t.contains("\"bomFormat\":\"CycloneDX\""))
+        .expect("sbom");
+    assert!(sbom.contains("pkg:npm/zod@4.2.1"), "{sbom}");
+}
+
+/// Needs the network (nodejs.org, registry.npmjs.org, GitHub):
 /// `cargo test -p cantainer --test build -- --ignored node`.
 #[test]
 #[ignore = "needs the network"]
@@ -2021,6 +2073,48 @@ fn a_python_mcp_server_is_locked_built_and_answers() {
     assert!(!o.status.success());
     assert!(
         out(&o).contains("the package has no module `no_such_module` to run with `python -m`"),
+        "{}",
+        out(&o)
+    );
+    // Its console script's entry point runs as well, through `python -c`.
+    std::fs::write(
+        &path,
+        locked.replacen(
+            "run = \"mcp_server_fetch\"",
+            "run = \"mcp_server_fetch:main\"",
+            1,
+        ),
+    )
+    .expect("write");
+    let o = f.cant(&["build", canfile, "-o", "entry.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let mut child = Command::new(CANT)
+        .args(["run", "entry.can"])
+        .current_dir(&f.root)
+        .env_clear()
+        .env("HOME", &f.home)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit())
+        .spawn()
+        .expect("run");
+    let text = mcp_tools(&mut child);
+    assert!(text.contains("\"name\":\"fetch\""), "{text}");
+    // An entry point whose module the package doesn't have is refused too.
+    std::fs::write(
+        &path,
+        locked.replacen(
+            "run = \"mcp_server_fetch\"",
+            "run = \"no_such_module:main\"",
+            1,
+        ),
+    )
+    .expect("write");
+    let o = f.cant(&["build", canfile, "-o", "nope2.can"]);
+    assert!(!o.status.success());
+    assert!(
+        out(&o).contains("no module `no_such_module` for the entry point `no_such_module:main`"),
         "{}",
         out(&o)
     );

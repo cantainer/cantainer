@@ -321,6 +321,10 @@ pub struct Build {
     /// `/proc/self/exe`, which is the loader where the program can't start itself.
     #[serde(default)]
     pub beside_loader: Vec<String>,
+    /// `[build.overrides]` (node preset): packages anywhere in the tree raised to an exact
+    /// version, as npm's top-level `overrides` (an advisory's fixed version).
+    #[serde(default)]
+    pub overrides: BTreeMap<String, String>,
     /// `[build.darwin]`: also build the can for macOS on Apple silicon ([`DARWIN`]), from
     /// upstream's darwin files.
     pub darwin: Option<Darwin>,
@@ -563,6 +567,9 @@ pub struct Inputs {
     /// `[build.darwin]`, as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub darwin: Option<Darwin>,
+    /// `[build.overrides]`, as written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -861,13 +868,16 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
             }
         }
         if let Source::Pypi { .. } = s
-            && !is_module_name(&canfile.build.run)
+            && python_run(&canfile.build.run).is_none()
         {
             bad.push(format!(
-                "build.run `{}`: for the python preset, the module to run with `python -m`, \
-                     e.g. mcp_server_fetch",
+                "build.run `{}`: for the python preset, the module to run with `python -m` \
+                     (mcp_server_fetch), or an entry point as `module:function` (mcp_obsidian:main)",
                 canfile.build.run
             ));
+        }
+        if !canfile.build.overrides.is_empty() && !matches!(s, Source::Npm { .. }) {
+            bad.push("build.overrides: only for the node preset (npm packages)".into());
         }
     }
     check_relative("build.run", &canfile.build.run, &mut bad);
@@ -881,6 +891,18 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
     }
     for (i, p) in canfile.build.beside_loader.iter().enumerate() {
         check_relative(&format!("build.beside_loader[{i}]"), p, &mut bad);
+    }
+    for (name, v) in &canfile.build.overrides {
+        if !is_npm_name(name) {
+            bad.push(format!(
+                "build.overrides: `{name}` is not an npm package name"
+            ));
+        }
+        if !is_exact_version(v) {
+            bad.push(format!(
+                "build.overrides.\"{name}\": `{v}` is not an exact version (no ranges or tags)"
+            ));
+        }
     }
     for (i, a) in canfile.build.args.iter().enumerate() {
         if a.contains('\0') {
@@ -1076,6 +1098,31 @@ fn parse_runtime(raw: &str) -> Result<Runtime, String> {
 }
 
 /// A Python module path: `mcp_server_fetch`, `pkg.sub`.
+/// How the python preset starts `run`: `(module, None)` for `python -m module`, or
+/// `(module, Some(function))` for an entry point `module:function` (`function` may be dotted,
+/// `attr.method`, as console scripts allow). None when either part isn't a dotted identifier,
+/// so nothing else can reach the `-c` text.
+pub fn python_run(run: &str) -> Option<(&str, Option<&str>)> {
+    match run.split_once(':') {
+        None => is_module_name(run).then_some((run, None)),
+        Some((m, f)) => (is_module_name(m) && is_module_name(f)).then_some((m, Some(f))),
+    }
+}
+
+/// The interpreter's arguments after `-s -P -B` for `run` (checked by [`python_run`]).
+pub fn python_run_args(run: &str) -> Vec<String> {
+    match python_run(run) {
+        Some((m, Some(f))) => {
+            let head = f.split('.').next().unwrap_or(f);
+            vec![
+                "-c".into(),
+                format!("import sys; from {m} import {head}; sys.exit({f}())"),
+            ]
+        }
+        _ => vec!["-m".into(), run.into()],
+    }
+}
+
 fn is_module_name(s: &str) -> bool {
     !s.is_empty()
         && s.split('.').all(|p| {
@@ -1403,13 +1450,8 @@ fn can_manifest(
             // -s: no user site; -P: no script directory on the path; -B: the can is read-only,
             // so no bytecode is written (it's compiled at build time). Not -I: it would ignore
             // PYTHONHOME, and cant passes no PYTHON* variable of yours into a can anyway.
-            let mut args = vec![
-                "-s".into(),
-                "-P".into(),
-                "-B".into(),
-                "-m".into(),
-                c.build.run.clone(),
-            ];
+            let mut args: Vec<String> = vec!["-s".into(), "-P".into(), "-B".into()];
+            args.extend(python_run_args(&c.build.run));
             args.extend(c.build.args.iter().cloned());
             Entrypoint {
                 path: format!("{root}/python/bin/python{}", python_minor(version)),
@@ -1492,6 +1534,7 @@ pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
             .unwrap_or_else(|| DEFAULT_BASE.to_string()),
         resources: c.build.resources.clone(),
         darwin: c.build.darwin.clone(),
+        overrides: c.build.overrides.clone(),
     }
 }
 
@@ -1537,6 +1580,18 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
         (Some(_), None) => out.push("darwin: removed".into()),
         (Some(a), Some(b)) if a != b => out.push("darwin: changed".into()),
         _ => {}
+    }
+    for (name, v) in &now.overrides {
+        match lock.overrides.get(name) {
+            None => out.push(format!("overrides: {name} {v} added")),
+            Some(l) if l != v => out.push(format!("overrides: {name} {l} -> {v}")),
+            Some(_) => {}
+        }
+    }
+    for (name, l) in &lock.overrides {
+        if !now.overrides.contains_key(name) {
+            out.push(format!("overrides: {name} {l} removed"));
+        }
     }
     let now_names = names(&now.resources);
     for l in &lock.resources {
@@ -1649,6 +1704,129 @@ network = true
 [test]
 mcp = true
 "#;
+
+    #[test]
+    fn a_python_entry_point_runs_as_module_colon_function() {
+        let entry = |run: &str| {
+            parse(
+                &FETCH.replace("run = \"mcp_server_fetch\"", &format!("run = \"{run}\"")),
+                Options::default(),
+            )
+        };
+        let r = entry("mcp_obsidian:main").expect("valid");
+        assert_eq!(
+            r.manifest.entrypoint.args,
+            [
+                "-s",
+                "-P",
+                "-B",
+                "-c",
+                "import sys; from mcp_obsidian import main; sys.exit(main())"
+            ]
+        );
+        // A dotted function: its first name is imported, the whole path called.
+        assert_eq!(
+            python_run_args("pkg.cli:App.run"),
+            [
+                "-c",
+                "import sys; from pkg.cli import App; sys.exit(App.run())"
+            ]
+        );
+        assert_eq!(
+            python_run("pkg.cli:App.run"),
+            Some(("pkg.cli", Some("App.run")))
+        );
+        assert_eq!(
+            python_run("mcp_server_fetch"),
+            Some(("mcp_server_fetch", None))
+        );
+        // Nothing but dotted identifiers reaches the -c text.
+        for bad in [
+            "m:",
+            ":f",
+            "m:f;import os",
+            "m:f:g",
+            "m:f()",
+            "m :f",
+            "m:f.",
+            "m:1f",
+        ] {
+            assert_eq!(python_run(bad), None, "{bad}");
+            let e = entry(bad).expect_err(bad).join("\n");
+            assert!(e.contains("module:function"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn overrides_raise_npm_packages_and_are_part_of_the_lock() {
+        let with = |table: &str| format!("{MEMORY}\n[build.overrides]\n{table}\n");
+        let r = ok(&with(
+            "\"@modelcontextprotocol/sdk\" = \"1.32.0\"\nzod = \"3.25.77\"",
+        ));
+        let i = inputs(&r.canfile, &r.runtime, &r.source);
+        assert_eq!(
+            i.overrides,
+            BTreeMap::from([
+                (
+                    "@modelcontextprotocol/sdk".to_string(),
+                    "1.32.0".to_string()
+                ),
+                ("zod".to_string(), "3.25.77".to_string())
+            ])
+        );
+        // Changing, adding or removing one makes the lock stale, saying which.
+        let lock = Lock {
+            inputs: i,
+            ..Lock::default()
+        };
+        let text = with_lock(
+            &with("\"@modelcontextprotocol/sdk\" = \"1.32.0\"\nzod = \"3.25.77\""),
+            &lock,
+        )
+        .expect("with_lock");
+        assert_eq!(ok(&text).lock_state, LockState::UpToDate);
+        let changed = ok(&text.replacen("\"1.32.0\"", "\"1.33.0\"", 1));
+        assert_eq!(
+            changed.lock_state,
+            LockState::Stale(vec![
+                "overrides: @modelcontextprotocol/sdk 1.32.0 -> 1.33.0".into()
+            ])
+        );
+        let added = ok(&text.replacen(
+            "zod = \"3.25.77\"",
+            "zod = \"3.25.77\"\nlodash = \"4.18.0\"",
+            1,
+        ));
+        assert_eq!(
+            added.lock_state,
+            LockState::Stale(vec!["overrides: lodash 4.18.0 added".into()])
+        );
+        let removed = ok(&text.replacen("zod = \"3.25.77\"\n", "", 1));
+        assert_eq!(
+            removed.lock_state,
+            LockState::Stale(vec!["overrides: zod 3.25.77 removed".into()])
+        );
+        // A lock from before overrides existed stays valid for a Canfile without them.
+        assert!(
+            inputs(&ok(MEMORY).canfile, &r.runtime, &r.source)
+                .overrides
+                .is_empty()
+        );
+
+        for (table, want) in [
+            ("zod = \"^3.25.77\"", "not an exact version"),
+            ("zod = \"latest\"", "not an exact version"),
+            ("\"Bad Name\" = \"1.0.0\"", "not an npm package name"),
+        ] {
+            let e = err(&with(table));
+            assert!(e.contains(want), "{table}: {e}");
+        }
+        let py = format!("{FETCH}\n[build.overrides]\nzod = \"3.25.77\"\n");
+        let e = parse(&py, Options::default())
+            .expect_err("python")
+            .join("\n");
+        assert!(e.contains("only for the node preset"), "{e}");
+    }
 
     #[test]
     fn a_python_canfile_runs_its_module_with_its_own_cpython() {

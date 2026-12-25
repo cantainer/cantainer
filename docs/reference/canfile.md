@@ -79,7 +79,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `url` | one source | A release archive (`.tar.gz`, `.tar.xz`, `.zip`) or a single file, with `{version}` and `{arch}` placeholders. Needs `runtime = "binary"`. |
 | `arch` | with `url` | How upstream names the architectures: `{ amd64 = "x86_64", arm64 = "arm64" }`. Only the architectures listed here are built. |
 | `checksums` | no, with `url` | Upstream's checksum file (`{version}` allowed). `--lock` refuses an archive that doesn't match it. |
-| `run` | yes | What to start, relative to the package (`"dist/index.js"`) or the archive (`"github-mcp-server"`); for the python preset, the module to run with `python -m` (`"mcp_server_fetch"`). |
+| `run` | yes | What to start, relative to the package (`"dist/index.js"`) or the archive (`"github-mcp-server"`); for the python preset, the module to run with `python -m` (`"mcp_server_fetch"`), or a console-script entry point as `module:function` (`"mcp_obsidian:main"`, `cant` 0.0.55). |
 | `args` | no | Fixed arguments after `run`: `["stdio"]`. They become `entrypoint.args` (shown in the label). |
 | `license` | no | Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file. |
 | `spdx` | no | `binary` only: the program's license as an SPDX expression (`"MPL-2.0"`), for the SBOM. npm and PyPI packages declare their own. |
@@ -89,6 +89,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
 | `own_exe` | no | `true` when the program needs `/proc/self/exe` to be itself: it checks its own name, or finds files next to itself (for plugins alone, `beside_loader` does better: the can then runs everywhere). Becomes the manifest's `entrypoint.own_exe`: where the can's program can't start itself (no user namespaces), the can is refused with the fix instead of running broken. An older `cant` refuses such a can. Default `false` (`cant` 0.0.35). |
 | `beside_loader` | no | Files of the package or archive (glob patterns as in `exclude`: `*`, `?`, `**`) that are also placed in the directory of the program's loader in the can (`lib/` or `lib64/`): `["llama-b13171/libggml-cpu-*.so"]`. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so `/proc/self/exe` is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (`cant` 0.0.36). A darwin build (§3.2.2) has no loader and ignores it. |
+| `overrides` | no | `node` only: `[build.overrides]`, npm packages raised to an exact version wherever they are in the tree, as npm's top-level `overrides`: `{ "@modelcontextprotocol/sdk" = "1.32.0" }`. For a dependency upstream pins at a version with a known advisory: say why in a comment (the advisory, its fixed version). An override that matches nothing in the resolved tree is refused, and changing one makes the lock stale (`cant` 0.0.55). |
 | `darwin` | no | `[build.darwin]`: build the can for macOS on Apple silicon too (§3.2.2), with `cant build --platform darwin/arm64` on Linux (`cant` 0.0.45) or `cant build` on a Mac (`cant` 0.0.49). |
 | `base` | no | Where the program's system libraries (loader, `libc`, `libstdc++`, …) come from: a Debian suite at a snapshot time, `"debian:trixie@20261101T000000Z"`. Default: the one `cant` names (`DEFAULT_BASE`), shared by every recipe that keeps it, so their library files are the same blobs. See §4.4. |
 
@@ -342,7 +343,9 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
    `SHASUMS256.txt`. Only `bin/node` is kept, at `/opt/can/<name>/bin/node`, stripped
    (`--strip-all`, with the pinned `strip`), with its system libraries from the base (§4.4). The same archive's `npm` runs the install steps; it isn't in the can.
 2. `--lock` resolves the tree with `npm install --package-lock-only --ignore-scripts` inside a
-   cant with the network (and the resolver files), but without `~`.
+   cant with the network (and the resolver files), but without `~`. `[build.overrides]` go into
+   the scratch project's `package.json` as npm's `overrides`, here and for `npm ci`; each must
+   match a package of that name and version in the tree.
 3. A build downloads every package in `[lock.npm]`, checks its `integrity`, links each into the
    staging root as a `.tgz`, rewrites the lock's `resolved` entries to those files, and runs
    `npm ci --offline --ignore-scripts` inside a cant with **no network**, writing only the
@@ -410,7 +413,10 @@ real servers ([MCP-RUNTIMES.md](https://github.com/cantainer/cantainer/blob/main
 4. System libraries (§4.4) are pinned for the interpreter **and every native extension**,
    CPython's and the wheels', and the can carries each extension's closure.
 5. Entrypoint: `python3.X` with `args = ["-s", "-P", "-B", "-m", "<run>", …]`: no user site, no
-   script directory on the path, no bytecode written. Not `-I`: `cant` passes none of your
+   script directory on the path, no bytecode written. A `run` of `module:function` (a console
+   script's entry point, for a package with no `__main__`) becomes `"-c", "import sys; from
+   module import function; sys.exit(function())"` instead; both parts must be dotted Python
+   names, so nothing else reaches the command (`cant` 0.0.55). Not `-I`: `cant` passes none of your
    `PYTHON*` variables into a can anyway, and `-I` would ignore `PYTHONHOME`.
 6. Label additions: `env.set.PYTHONHOME = "$CAN/opt/can/<name>/python"` (CPython finds its
    standard library from its own path, which a can's loader hides), `env.pass = ["HOME"]`

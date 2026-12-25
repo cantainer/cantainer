@@ -8,6 +8,24 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- Canfile `[build.overrides]` (node preset): npm packages raised to an exact version wherever
+  they are in the tree, through npm's top-level `overrides`, for a dependency upstream pins at
+  a version with a known advisory. They're part of the lock's inputs (changing one makes the
+  lock stale), `npm ci` installs with them, `cant build --explain` lists them, and one that
+  matches nothing in the resolved tree is refused.
+- The python preset's `run` may be a console-script entry point, `module:function`
+  (`mcp_obsidian:main`), for a package with no `__main__`. It's started with `python -c`, and
+  both names must be dotted Python identifiers.
+
+### Changed
+
+- `cant build --lock` (python preset) reads a package's license from its trove classifier when
+  that's its only statement and names exactly one license and version: MIT, MIT-0, ISC,
+  MPL-2.0, Unlicense, 0BSD and Zlib. "BSD License", "Apache Software License" without a version,
+  PSF and GPL classifiers still count as unknown, so their sources are pinned.
+
 ## [0.0.54] - 2026-12-24
 
 ### Added

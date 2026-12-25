@@ -74,7 +74,7 @@ pub fn lock(
     }
     write_json(
         &project.join("package.json"),
-        &package_json(package, &r.canfile.version),
+        &package_json(package, &r.canfile.version, &r.canfile.build.overrides),
     )?;
     let manifest = npm_manifest(&tools, &[&project, &home], &home, true);
     let out = run_in_cant(
@@ -102,6 +102,7 @@ pub fn lock(
         .map_err(|e| format!("npm wrote no package-lock.json: {e}"))?;
     let json: Value = serde_json::from_str(&text).map_err(|e| format!("package-lock.json: {e}"))?;
     let mut npm = npm_entries(&json)?;
+    check_overrides(&r.canfile.build.overrides, &npm)?;
     npm_sources(
         &|url: &str| env.fetch(url, &Expect::Anything).map(|got| got.sha256),
         &mut npm,
@@ -193,11 +194,17 @@ pub fn stage(
     }
     write_json(
         &app.join("package.json"),
-        &package_json(package, &r.canfile.version),
+        &package_json(package, &r.canfile.version, &r.canfile.build.overrides),
     )?;
     write_json(
         &app.join("package-lock.json"),
-        &rebuilt_lock(package, &r.canfile.version, &lock.npm, &local),
+        &rebuilt_lock(
+            package,
+            &r.canfile.version,
+            &r.canfile.build.overrides,
+            &lock.npm,
+            &local,
+        ),
     )?;
     let mut manifest = npm_manifest(&tools, &[&app, &home], &home, false);
     manifest.push_str(&format!(
@@ -380,13 +387,45 @@ fn toml_path(p: &Path) -> String {
     toml::Value::String(p.to_string_lossy().into_owned()).to_string()
 }
 
-fn package_json(package: &str, version: &str) -> Value {
-    json!({
+/// The scratch project's `package.json`: the package, and `[build.overrides]` as npm's
+/// top-level `overrides` (every package of that name in the tree, at that exact version).
+fn package_json(package: &str, version: &str, overrides: &BTreeMap<String, String>) -> Value {
+    let mut v = json!({
         "name": "can",
         "version": "0.0.0",
         "private": true,
         "dependencies": { package: version },
-    })
+    });
+    if !overrides.is_empty() {
+        v["overrides"] = json!(overrides);
+    }
+    v
+}
+
+/// Every override must have changed something: a package of that name, at that version, in
+/// the tree npm resolved. One that matches nothing is stale (upstream dropped the package, or
+/// moved past it) and is refused, so the Canfile never claims a fix it doesn't make.
+fn check_overrides(
+    overrides: &BTreeMap<String, String>,
+    tree: &BTreeMap<String, NpmPackage>,
+) -> Result<(), String> {
+    let stale: Vec<String> = overrides
+        .iter()
+        .filter(|(name, v)| {
+            !tree.iter().any(|(key, p)| {
+                key.rsplit("node_modules/").next() == Some(name.as_str()) && &p.version == *v
+            })
+        })
+        .map(|(name, v)| format!("{name}@{v}"))
+        .collect();
+    if stale.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "build.overrides: {} matches nothing in the tree; remove it",
+            stale.join(", ")
+        ))
+    }
 }
 
 fn write_json(path: &Path, v: &Value) -> Result<(), String> {
@@ -498,14 +537,17 @@ fn valid_key(key: &str) -> bool {
 pub fn rebuilt_lock(
     package: &str,
     version: &str,
+    overrides: &BTreeMap<String, String>,
     entries: &BTreeMap<String, NpmPackage>,
     local: &BTreeMap<String, PathBuf>,
 ) -> Value {
     let mut packages = serde_json::Map::new();
-    packages.insert(
-        String::new(),
-        json!({ "name": "can", "version": "0.0.0", "dependencies": { package: version } }),
-    );
+    let mut root =
+        json!({ "name": "can", "version": "0.0.0", "dependencies": { package: version } });
+    if !overrides.is_empty() {
+        root["overrides"] = json!(overrides);
+    }
+    packages.insert(String::new(), root);
     for (key, p) in entries {
         let mut e = serde_json::to_value(p).unwrap_or_default();
         if let Some(obj) = e.as_object_mut() {
@@ -652,7 +694,7 @@ mod tests {
             PathBuf::from("/cache/sha256/abc"),
         )]
         .into();
-        let back = rebuilt_lock("@m/server", "2.2.1", &e, &local);
+        let back = rebuilt_lock("@m/server", "2.2.1", &BTreeMap::new(), &e, &local);
         assert_eq!(back["lockfileVersion"], 3);
         assert_eq!(back["packages"][""]["dependencies"]["@m/server"], "2.2.1");
         let z = &back["packages"]["node_modules/zod"];
@@ -773,9 +815,64 @@ mod tests {
             "{m}"
         );
         assert_eq!(
-            package_json("@m/s", "1.0.0")["dependencies"]["@m/s"],
+            package_json("@m/s", "1.0.0", &BTreeMap::new())["dependencies"]["@m/s"],
             "1.0.0"
         );
+        assert!(
+            package_json("@m/s", "1.0.0", &BTreeMap::new())
+                .get("overrides")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn overrides_go_to_npm_and_must_match_the_tree() {
+        let o = BTreeMap::from([("zod".to_string(), "3.25.77".to_string())]);
+        // npm resolves (--lock) and installs (npm ci) with the same overrides.
+        assert_eq!(
+            package_json("@m/s", "1.0.0", &o)["overrides"]["zod"],
+            "3.25.77"
+        );
+        let root =
+            &rebuilt_lock("@m/s", "1.0.0", &o, &BTreeMap::new(), &BTreeMap::new())["packages"][""];
+        assert_eq!(root["overrides"]["zod"], "3.25.77");
+        assert!(
+            rebuilt_lock(
+                "@m/s",
+                "1.0.0",
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                &BTreeMap::new()
+            )["packages"][""]
+                .get("overrides")
+                .is_none()
+        );
+        let pkg = |v: &str| NpmPackage {
+            version: v.into(),
+            ..NpmPackage::default()
+        };
+        // Nested copies count, by the last path element.
+        let tree = BTreeMap::from([
+            ("node_modules/@m/s".to_string(), pkg("1.0.0")),
+            (
+                "node_modules/@m/s/node_modules/zod".to_string(),
+                pkg("3.25.77"),
+            ),
+        ]);
+        assert!(check_overrides(&o, &tree).is_ok());
+        assert!(check_overrides(&BTreeMap::new(), &tree).is_ok());
+        // Not in the tree at that version, or not at all: stale, refused.
+        for stale in [("zod", "3.25.78"), ("left-pad", "1.3.0")] {
+            let o = BTreeMap::from([(stale.0.to_string(), stale.1.to_string())]);
+            let e = check_overrides(&o, &tree).expect_err("stale");
+            assert!(
+                e.contains(&format!("{}@{} matches nothing", stale.0, stale.1)),
+                "{e}"
+            );
+        }
+        // A name that only ends like another package's isn't it.
+        let o = BTreeMap::from([("s".to_string(), "1.0.0".to_string())]);
+        assert!(check_overrides(&o, &tree).is_err());
     }
 
     #[test]
@@ -826,7 +923,7 @@ mod tests {
         let name = key.rsplit("node_modules/").next().expect("name");
         let pkg = p.iter().find(|x| x.name == name).expect("package");
         assert_eq!(pkg.sources.len(), 1);
-        let rebuilt = rebuilt_lock("x", "1", &entries, &BTreeMap::new());
+        let rebuilt = rebuilt_lock("x", "1", &BTreeMap::new(), &entries, &BTreeMap::new());
         assert!(
             rebuilt["packages"][&key].get("source").is_none(),
             "{rebuilt}"

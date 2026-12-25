@@ -798,6 +798,40 @@ nothing exact, "BSD" is several licenses; a wrong guess looks authoritative); a 
 to state a package's license by hand (one more thing to keep in step); reading license files at
 lock time (the wheels aren't unpacked then, and a guess from text is still a guess).
 
+*Amended 2026-12-25 (0.0.55, plan approved by the maintainer for 19.1):* a classifier is read
+when it isn't a guess.
+- **The rule.** The package has no expression and no SPDX-like `License`, and exactly one
+  license classifier, and that classifier names a single license and version: MIT, MIT-0, ISC,
+  MPL-2.0, Unlicense, 0BSD, Zlib. The table is checked against the trove-classifiers package.
+- **Why.** onnxruntime (`License :: OSI Approved :: MIT License`, no sdist) made
+  `markitdown-mcp` unlockable under the fail-closed rule.
+- **Still unknown, so the source is still pinned:** "BSD License", "Apache Software License"
+  (no version), the PSF license and the GPL family (no only/or-later). That's the same
+  ambiguity this decision rejected. Free text is still never read.
+
+### Overrides of npm packages (2026-12-25, 0.0.55)
+
+The latest releases of several MCP servers pin dependencies with high-severity advisories that
+have fixed versions: `@modelcontextprotocol/sdk` 1.26, `handlebars` 4.7.8, `node-forge` 1.3.1.
+The cans' osv gate (cantainer/cans `ci/gate.py`) blocks them, and the maintainer's rule is that
+a gate is never loosened to publish.
+
+`[build.overrides]` (node preset) raises a package to an **exact** version wherever it is in
+the tree, through npm's own top-level `overrides`:
+- it's written into the scratch `package.json` for `--lock` and for `npm ci`, and into the
+  rebuilt lock's root entry;
+- it's part of `[lock.inputs]`, so a change makes the lock stale;
+- an override that matches nothing in the resolved tree is refused, so a Canfile never claims a
+  fix it doesn't make;
+- the recipe's comment names the advisory, and the can's tests show the server still works.
+
+Rejected:
+- **An accepted-finding entry for each advisory.** That explains a risk instead of removing it,
+  so it's kept for findings that truly can't be reached.
+- **Ranges or nested selectors (`a > b`).** An exact version is what the lock and a reviewer
+  can check.
+- **Overrides for PyPI.** Not needed yet: no python can hit the gate.
+
 ### License files in another package (2026-12-14, #135)
 
 A Debian package's license statement is its `usr/share/doc/<package>/copyright`, shipped in the
