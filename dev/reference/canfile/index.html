@@ -2839,7 +2839,7 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <tr>
 <td><code>run</code></td>
 <td>yes</td>
-<td>What to start, relative to the package (<code>"dist/index.js"</code>) or the archive (<code>"github-mcp-server"</code>); for the python preset, the module to run with <code>python -m</code> (<code>"mcp_server_fetch"</code>).</td>
+<td>What to start, relative to the package (<code>"dist/index.js"</code>) or the archive (<code>"github-mcp-server"</code>); for the python preset, the module to run with <code>python -m</code> (<code>"mcp_server_fetch"</code>), or a console-script entry point as <code>module:function</code> (<code>"mcp_obsidian:main"</code>, <code>cant</code> 0.0.55).</td>
 </tr>
 <tr>
 <td><code>args</code></td>
@@ -2885,6 +2885,11 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <td><code>beside_loader</code></td>
 <td>no</td>
 <td>Files of the package or archive (glob patterns as in <code>exclude</code>: <code>*</code>, <code>?</code>, <code>**</code>) that are also placed in the directory of the program's loader in the can (<code>lib/</code> or <code>lib64/</code>): <code>["llama-b13171/libggml-cpu-*.so"]</code>. Where the can's program can't start itself (Docker, no user namespaces, a cant inside another), it starts through the loader, so <code>/proc/self/exe</code> is the loader: a program that loads plugins from its own directory, as llama.cpp loads its CPU variants, finds them there. Copied after stripping, so each copy is the same blob as its original; the program's package claims it in the SBOM. Refused: a static program (no loader), a pattern that matches nothing for an architecture, and a name the loader's directory already has (the loader, another match) (<code>cant</code> 0.0.36). A darwin build (§3.2.2) has no loader and ignores it.</td>
+</tr>
+<tr>
+<td><code>overrides</code></td>
+<td>no</td>
+<td><code>node</code> only: <code>[build.overrides]</code>, npm packages raised to an exact version wherever they are in the tree, as npm's top-level <code>overrides</code>: <code>{ "@modelcontextprotocol/sdk" = "1.32.0" }</code>. For a dependency upstream pins at a version with a known advisory: say why in a comment (the advisory, its fixed version). An override that matches nothing in the resolved tree is refused, and changing one makes the lock stale (<code>cant</code> 0.0.55).</td>
 </tr>
 <tr>
 <td><code>darwin</code></td>
@@ -3268,7 +3273,9 @@ real servers (<a href="https://github.com/cantainer/cantainer/blob/main/design/M
    <code>SHASUMS256.txt</code>. Only <code>bin/node</code> is kept, at <code>/opt/can/&lt;name&gt;/bin/node</code>, stripped
    (<code>--strip-all</code>, with the pinned <code>strip</code>), with its system libraries from the base (§4.4). The same archive's <code>npm</code> runs the install steps; it isn't in the can.</li>
 <li><code>--lock</code> resolves the tree with <code>npm install --package-lock-only --ignore-scripts</code> inside a
-   cant with the network (and the resolver files), but without <code>~</code>.</li>
+   cant with the network (and the resolver files), but without <code>~</code>. <code>[build.overrides]</code> go into
+   the scratch project's <code>package.json</code> as npm's <code>overrides</code>, here and for <code>npm ci</code>; each must
+   match a package of that name and version in the tree.</li>
 <li>A build downloads every package in <code>[lock.npm]</code>, checks its <code>integrity</code>, links each into the
    staging root as a <code>.tgz</code>, rewrites the lock's <code>resolved</code> entries to those files, and runs
    <code>npm ci --offline --ignore-scripts</code> inside a cant with <strong>no network</strong>, writing only the
@@ -3336,7 +3343,10 @@ real servers (<a href="https://github.com/cantainer/cantainer/blob/main/design/M
 <li>System libraries (§4.4) are pinned for the interpreter <strong>and every native extension</strong>,
    CPython's and the wheels', and the can carries each extension's closure.</li>
 <li>Entrypoint: <code>python3.X</code> with <code>args = ["-s", "-P", "-B", "-m", "&lt;run&gt;", …]</code>: no user site, no
-   script directory on the path, no bytecode written. Not <code>-I</code>: <code>cant</code> passes none of your
+   script directory on the path, no bytecode written. A <code>run</code> of <code>module:function</code> (a console
+   script's entry point, for a package with no <code>__main__</code>) becomes <code>"-c", "import sys; from
+   module import function; sys.exit(function())"</code> instead; both parts must be dotted Python
+   names, so nothing else reaches the command (<code>cant</code> 0.0.55). Not <code>-I</code>: <code>cant</code> passes none of your
    <code>PYTHON*</code> variables into a can anyway, and <code>-I</code> would ignore <code>PYTHONHOME</code>.</li>
 <li>Label additions: <code>env.set.PYTHONHOME = "$CAN/opt/can/&lt;name&gt;/python"</code> (CPython finds its
    standard library from its own path, which a can's loader hides), <code>env.pass = ["HOME"]</code>
