@@ -15,6 +15,26 @@ in "Weak upstream" were pushed this month.
   - SQLite (rank 6) is covered by DBHub's SQLite mode (rank 20).
   - DuckDB (rank 18) becomes MotherDuck's `mcp-server-motherduck`, once its license is read.
 
+## Found while building batch B (2026-12-25): two more small `cant` changes for 0.0.55
+
+- **Licenses given only as trove classifiers.** MarkItDown's `markitdown[all]` pulls in
+  onnxruntime through magika.
+  - onnxruntime's metadata says `License: MIT License` and `License :: OSI Approved :: MIT
+    License`, with no SPDX expression. `cant`'s `license()` (build/python.rs) accepts only an
+    expression or a bare SPDX-like id, so the license reads as unknown.
+  - An unknown license needs a pinned source, and PyPI has no sdist for onnxruntime, so
+    `cant build --lock` refuses it.
+  - Proposal: map an unambiguous OSI classifier (MIT, BSD-2/3, Apache 2.0, ISC, ...) to its
+    SPDX id when there's no expression.
+- **Console-script entry points.** `mcp-obsidian` has only `mcp_obsidian:main`: no `__main__`
+  and no main guard. The python preset starts `python -m <run>`.
+  - Proposal: `run = "module:function"` for the python preset.
+  - Obsidian's REST API is on loopback, configured by `OBSIDIAN_HOST` and `OBSIDIAN_PORT`, so
+    it also wants TCP endpoints' host and port form.
+
+Batch B (cantainer/cans#94) is Excel, AWS Documentation and Home Assistant. MarkItDown and
+Obsidian wait for 0.0.55.
+
 ## The finding that changes the batches: database drivers don't use the proxy
 
 A cant with an allow list reaches the network only through `cant`'s CONNECT proxy
