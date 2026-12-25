@@ -772,7 +772,8 @@ fn get_once(url: &str, etag: Option<&str>) -> Result<Got, crate::fetch::Failed> 
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder()
         .https_only(true) // redirects too
-        .connect_timeout(Duration::from_secs(30))
+        .connect_timeout(crate::CONNECT_TIMEOUT)
+        .read_timeout(crate::READ_TIMEOUT)
         .timeout(Duration::from_secs(120))
         .user_agent(concat!("cant/", env!("CARGO_PKG_VERSION")))
         .build()

@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Registry and download connections that stop answering time out (60 s without data, 30 s to
+  connect) and are tried again, instead of waiting forever: a `cant push` to GHCR hung for 73
+  minutes. A timeout reads "the registry stopped answering (timed out)". A slow transfer that
+  keeps sending is never cut.
+
 ## [0.0.55] - 2026-12-25
 
 ### Added

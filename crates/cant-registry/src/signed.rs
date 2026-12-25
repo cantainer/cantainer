@@ -233,7 +233,8 @@ pub(crate) async fn trust_root(data: &Path) -> Result<TrustedRoot, Error> {
     sigstore::install();
     let http = reqwest::Client::builder()
         .https_only(true)
-        .connect_timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(crate::CONNECT_TIMEOUT)
+        .read_timeout(crate::READ_TIMEOUT)
         .user_agent(concat!("cant/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| msg(format!("HTTPS client: {e}")))?;

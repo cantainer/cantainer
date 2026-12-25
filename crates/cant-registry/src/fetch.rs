@@ -286,7 +286,8 @@ fn download(
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder()
         .https_only(true) // redirects too
-        .connect_timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(crate::CONNECT_TIMEOUT)
+        .read_timeout(crate::READ_TIMEOUT)
         .user_agent(concat!("cant/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| Failed::Fatal(msg(format!("HTTPS client: {e}"))))?;

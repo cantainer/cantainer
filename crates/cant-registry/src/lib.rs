@@ -111,6 +111,10 @@ fn explain(e: &oci_client::errors::OciDistributionError) -> String {
         E::AuthenticationFailure(m) => {
             format!("authentication failed (check CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN): {m}")
         }
+        E::RequestError(r) if r.is_timeout() => {
+            let url = r.url().map_or(String::new(), |u| format!(": {u}"));
+            format!("the registry stopped answering (timed out){url}")
+        }
         E::ServerError { code: 429, .. } => "rate limited by the registry (429)".into(),
         E::ServerError { code, message, .. } => format!("the registry answered {code}: {message}"),
         other => other.to_string(),
@@ -270,6 +274,15 @@ fn is_local(registry: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
+/// How long a connection may take to open.
+pub(crate) const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a registry or download server may send nothing while `cant` waits to read. Without
+/// it, a connection that stops answering waits forever (a push stalled for 73 minutes on
+/// 2026-12-25); with it, the request fails as a timeout and is tried again ([`retry`]). It's
+/// reset by every read, so a slow transfer that keeps going is never cut.
+pub(crate) const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 fn client(reference: &Reference) -> Client {
     client_with(reference, true)
 }
@@ -277,6 +290,10 @@ fn client(reference: &Reference) -> Client {
 /// `monolithic`: one POST and one PUT per blob, not POST, PATCH(es), PUT (a can has a blob per
 /// file). oci-client refuses an empty blob that way, so those go through a chunked client.
 fn client_with(reference: &Reference, monolithic: bool) -> Client {
+    client_timed(reference, monolithic, READ_TIMEOUT)
+}
+
+fn client_timed(reference: &Reference, monolithic: bool, read: std::time::Duration) -> Client {
     // Errors only if a provider is already installed, which is fine.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let registry = reference.resolve_registry().to_string();
@@ -288,6 +305,8 @@ fn client_with(reference: &Reference, monolithic: bool) -> Client {
     Client::new(ClientConfig {
         protocol,
         use_monolithic_push: monolithic,
+        connect_timeout: Some(CONNECT_TIMEOUT),
+        read_timeout: Some(read),
         ..ClientConfig::default()
     })
 }
@@ -1386,6 +1405,40 @@ mod tests {
         let r = parse("localhost:5000/grep:1").expect("parse");
         assert!(is_local(r.resolve_registry()));
         assert!(!is_local("ghcr.io"));
+    }
+
+    /// A registry that takes the connection and the request, then never answers: the read
+    /// timeout ends the request, as a failure worth trying again, instead of waiting forever.
+    #[test]
+    fn a_registry_that_stops_answering_times_out_and_is_retried() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let silent = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut conn, &mut buf);
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            drop(conn);
+        });
+        let reference = parse(&format!("localhost:{port}/org/x:1")).expect("ref");
+        let read = std::time::Duration::from_millis(300);
+        let client = client_timed(&reference, true, read);
+        let started = std::time::Instant::now();
+        let got = runtime().expect("runtime").block_on(async {
+            client
+                .blob_exists(&reference, &format!("sha256:{}", "a".repeat(64)))
+                .await
+        });
+        let e = Error::Registry(got.expect_err("a registry that never answers"));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(transient(&e), "{e}");
+        assert!(e.to_string().contains("timed out"), "{e}");
+        silent.join().expect("server");
+        assert_eq!(READ_TIMEOUT, std::time::Duration::from_secs(60));
     }
 
     #[test]
