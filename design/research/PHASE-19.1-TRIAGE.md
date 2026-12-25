@@ -7,6 +7,14 @@ are checked again when each recipe is built.
 Every upstream is MIT, Apache-2.0 or BSD-3-Clause, with stdio transport, and all but the two
 in "Weak upstream" were pushed this month.
 
+## Decisions (maintainer, 2026-12-25)
+
+- **TCP endpoints:** build them in cantainer, planned first, for 0.0.55. Batches C and D wait
+  for that release. Batches A, B and E go ahead now.
+- **Weak upstreams:** swap both.
+  - SQLite (rank 6) is covered by DBHub's SQLite mode (rank 20).
+  - DuckDB (rank 18) becomes MotherDuck's `mcp-server-motherduck`, once its license is read.
+
 ## The finding that changes the batches: database drivers don't use the proxy
 
 A cant with an allow list reaches the network only through `cant`'s CONNECT proxy
