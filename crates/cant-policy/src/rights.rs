@@ -102,7 +102,7 @@ impl Rights {
             Network::On => Net::Any,
             Network::Allow { hosts, env } => Net::Hosts {
                 hosts: hosts.iter().map(|h| host(h)).collect(),
-                from_env: env.iter().cloned().collect(),
+                from_env: env.iter().map(ToString::to_string).collect(),
             },
         };
         Rights {

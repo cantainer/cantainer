@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::collections::BTreeMap;
 
 use cant_manifest::net::UserHost;
-use cant_manifest::{Manifest, PROJECT_TRIGGER_NAMES, PathSpec};
+use cant_manifest::{EnvHost, Manifest, PROJECT_TRIGGER_NAMES, PathSpec};
 
 use crate::protect::{Collision, Protected};
 use crate::{Access, Grant, Origin, Policy, UserHostGrant, file_args, url_args};
@@ -752,14 +752,45 @@ fn user_hosts(
         let host = UserHost::from_url(&url).map_err(|e| fail(format!("can't allow {e}")))?;
         add(host, format!("argument {}", n + 1));
     }
-    for name in net.allow_env() {
-        let value = manifest.env.set.get(name).or_else(|| ctx.env.get(name));
-        let Some(value) = value.filter(|v| !v.is_empty()) else {
-            continue;
-        };
-        let host = UserHost::from_env_value(value)
-            .map_err(|e| fail(format!("can't allow the host in {name}={value}: {e}")))?;
-        add(host, name.clone());
+    // A variable's value as the program will see it: `[env] set` first, then this run's.
+    let value = |name: &str| {
+        manifest
+            .env
+            .set
+            .get(name)
+            .or_else(|| ctx.env.get(name))
+            .filter(|v| !v.is_empty())
+    };
+    for item in net.allow_env() {
+        match item {
+            // No message quotes the value: a database URL may hold its login.
+            EnvHost::Var(name) => {
+                let Some(v) = value(name) else { continue };
+                let hosts = UserHost::from_env_value(v)
+                    .map_err(|e| fail(format!("can't allow the host in {name}: {e}")))?;
+                for host in hosts {
+                    add(host, name.clone());
+                }
+            }
+            EnvHost::Split(split) => {
+                let Some(h) = value(&split.host) else {
+                    continue;
+                };
+                let port = match (value(&split.port), split.default) {
+                    (Some(p), _) => p.parse::<u16>().ok().filter(|p| *p != 0).ok_or_else(|| {
+                        fail(format!(
+                            "can't allow the host in {}: {}={p} isn't a port (1 to 65535)",
+                            split.host, split.port
+                        ))
+                    })?,
+                    (None, Some(d)) => d,
+                    (None, None) => continue,
+                };
+                let host = UserHost::from_host_and_port(h, port)
+                    .map_err(|e| fail(format!("can't allow the host in {}: {e}", split.host)))?;
+                add(host, item.to_string());
+            }
+        }
     }
     for host in &ctx.allow_hosts {
         add(host.clone(), "--allow-host".into());
@@ -1012,7 +1043,7 @@ set = { FIXED = "fixed.example.com:8443" }
             .expect_err("userinfo")
             .to_string();
         assert!(
-            e.contains("remote: can't allow the host in SERVER_URL=https://u:p@x.com"),
+            e.contains("remote: can't allow the host in SERVER_URL: `https://u:p@x.com` has a user name or password"),
             "{e}"
         );
         let args = [OsString::from("https://bad%2ehost/")];
@@ -1021,6 +1052,87 @@ set = { FIXED = "fixed.example.com:8443" }
             .to_string();
         assert!(
             e.contains("remote: can't allow `https://bad%2ehost/`"),
+            "{e}"
+        );
+    }
+
+    /// Database servers: a URL with its login (never shown), several hosts, and the `{ host,
+    /// port }` form with and without a default port.
+    #[test]
+    fn allow_env_reads_database_urls_and_split_hosts() {
+        let f = fixture();
+        let m = r#"
+manifest_version = 1
+name = "db"
+version = "0"
+[entrypoint]
+path = "/bin/sh"
+[capabilities]
+network = { allow = [], allow_env = ["DATABASE_URI", { host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }, { host = "CH_HOST", port = "CH_PORT" }, { host = "NO_HOST", port = "CH_PORT", default = 1 }] }
+[env]
+pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
+"#;
+        let manifest = Manifest::from_toml_str(m).expect("manifest");
+        let mut ctx = Context::new(f.home.clone(), f.work.clone());
+        let set = |ctx: &mut Context, k: &str, v: &str| {
+            ctx.env.insert(k.to_string(), v.to_string());
+        };
+        set(
+            &mut ctx,
+            "DATABASE_URI",
+            "postgresql://app:s3cret@a.db.example.com,b.db.example.com:5433/app",
+        );
+        set(&mut ctx, "MYSQL_HOST", "mysql.example.com");
+        set(&mut ctx, "MYSQL_PORT", "");
+        set(&mut ctx, "CH_HOST", "ch.example.com");
+        let shown = |ctx: &Context| -> Vec<String> {
+            build(&manifest, ctx, &[], &[])
+                .expect("built")
+                .policy
+                .net_user
+                .iter()
+                .map(|g| format!("{} {}", g.host, g.from))
+                .collect()
+        };
+        // CH_PORT unset and no default: that host isn't allowed (yet).
+        assert_eq!(
+            shown(&ctx),
+            [
+                "a.db.example.com:5432 DATABASE_URI",
+                "b.db.example.com:5433 DATABASE_URI",
+                "mysql.example.com:3306 MYSQL_HOST:MYSQL_PORT",
+            ]
+        );
+        set(&mut ctx, "CH_PORT", "9440");
+        set(&mut ctx, "MYSQL_PORT", "3307");
+        assert_eq!(
+            shown(&ctx)[2..],
+            [
+                "mysql.example.com:3307 MYSQL_HOST:MYSQL_PORT",
+                "ch.example.com:9440 CH_HOST:CH_PORT",
+            ]
+        );
+        let refused = |k: &str, v: &str| {
+            let mut bad = ctx.clone();
+            set(&mut bad, k, v);
+            build(&manifest, &bad, &[], &[]).expect_err(v).to_string()
+        };
+        let e = refused(
+            "DATABASE_URI",
+            "mongodb+srv://u:s3cret@cluster0.example.net/",
+        );
+        assert!(
+            e.contains("can't allow the host in DATABASE_URI: a `mongodb+srv://`"),
+            "{e}"
+        );
+        assert!(!e.contains("s3cret"), "{e}");
+        let e = refused("CH_PORT", "native");
+        assert!(e.contains("CH_PORT=native isn't a port"), "{e}");
+        let e = refused("CH_PORT", "0");
+        assert!(e.contains("CH_PORT=0 isn't a port"), "{e}");
+        let e = refused("MYSQL_HOST", "mysql.example.com:3308");
+        assert!(
+            e.contains("can't allow the host in MYSQL_HOST: `mysql.example.com:3308` has a port"),
             "{e}"
         );
     }

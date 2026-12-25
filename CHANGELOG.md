@@ -8,6 +8,18 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `allow_env` reads database URLs: `postgres(ql)://`, `mysql://`, `mongodb://`, `redis(s)://`
+  and `clickhouse://`, each with its default port, host lists (`mongodb://a,b/`) giving
+  several hosts. The database's login in them is accepted and never shown; no message quotes
+  an `allow_env` value any more. `mongodb+srv://` is refused (its hosts come from a DNS
+  lookup): give the standard connection string.
+- `allow_env` items may name a host variable and a port variable:
+  `{ host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }`. Shown as
+  `MYSQL_HOST:MYSQL_PORT` in approval and `cant inspect`. A label with this form needs
+  `cant` 0.0.56 or later.
+
 ### Fixed
 
 - Registry and download connections that stop answering time out (60 s without data, 30 s to

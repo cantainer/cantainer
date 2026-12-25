@@ -200,12 +200,81 @@ pub enum Network {
     #[default]
     Off,
     On,
-    /// `{ allow = [...], allow_env = [...] }`: the listed hosts, plus the host each named
-    /// variable holds (a URL or `host[:port]`) when it is set.
+    /// `{ allow = [...], allow_env = [...] }`: the listed hosts, plus the hosts each named
+    /// variable holds ([`EnvHost`]) when it is set.
     Allow {
         hosts: Vec<String>,
-        env: Vec<String>,
+        env: Vec<EnvHost>,
     },
+}
+
+/// An `allow_env` item: a variable whose value names hosts (an `http(s)://` or database URL, or
+/// `host[:port]`; [`net::UserHost::from_env_value`]), or, since 0.0.56, a variable for the host
+/// and one for the port: `{ host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EnvHost {
+    Var(String),
+    Split(SplitHost),
+}
+
+/// `{ host = "VAR", port = "VAR", default = PORT }`: `default` is the port when the port
+/// variable is unset or empty; without it, the host isn't allowed then.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitHost {
+    pub host: String,
+    pub port: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<u16>,
+}
+
+impl EnvHost {
+    /// The variables it reads.
+    pub fn vars(&self) -> Vec<&str> {
+        match self {
+            EnvHost::Var(v) => vec![v],
+            EnvHost::Split(s) => vec![&s.host, &s.port],
+        }
+    }
+}
+
+/// `VAR`, or `HOST_VAR:PORT_VAR` for the split form (as approval and `cant inspect` show it).
+impl fmt::Display for EnvHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EnvHost::Var(v) => f.write_str(v),
+            EnvHost::Split(s) => write!(f, "{}:{}", s.host, s.port),
+        }
+    }
+}
+
+impl Serialize for EnvHost {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            EnvHost::Var(v) => s.serialize_str(v),
+            EnvHost::Split(h) => h.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for EnvHost {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = EnvHost;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a variable's name, or `{ host = \"VAR\", port = \"VAR\" }`")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<EnvHost, E> {
+                Ok(EnvHost::Var(v.to_string()))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, m: A) -> Result<EnvHost, A::Error> {
+                SplitHost::deserialize(serde::de::value::MapAccessDeserializer::new(m))
+                    .map(EnvHost::Split)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 impl Network {
@@ -229,7 +298,7 @@ impl Network {
     }
 
     /// The variables whose values name allowed hosts (`allow_env`).
-    pub fn allow_env(&self) -> &[String] {
+    pub fn allow_env(&self) -> &[EnvHost] {
         match self {
             Network::Allow { env, .. } => env,
             _ => &[],
@@ -286,7 +355,7 @@ impl<'de> Deserialize<'de> for Network {
                     match key.as_str() {
                         // TOML refuses a key given twice before this sees it.
                         "allow" => allow = Some(m.next_value::<Vec<String>>()?),
-                        "allow_env" => env = Some(m.next_value::<Vec<String>>()?),
+                        "allow_env" => env = Some(m.next_value::<Vec<EnvHost>>()?),
                         other => {
                             return Err(serde::de::Error::unknown_field(
                                 other,
@@ -842,20 +911,28 @@ impl Manifest {
         } = &self.capabilities.network
         {
             let patterns = self.env_patterns();
-            for (i, name) in env.iter().enumerate() {
+            for (i, item) in env.iter().enumerate() {
                 let field = format!("capabilities.network.allow_env[{i}]");
-                if let Err(e) = validate_env_name(name) {
-                    bad(field, e);
-                } else if !self.env.set.contains_key(name)
-                    && !patterns.iter().any(|p| p.matches(name))
+                if let EnvHost::Split(SplitHost {
+                    default: Some(0), ..
+                }) = item
                 {
-                    bad(
-                        field,
-                        format!(
-                            "`{name}` isn't passed to the program (`[env] pass`) or set by `[env] \
-                             set`: the program must see the host it was allowed"
-                        ),
-                    );
+                    bad(field.clone(), "`default` must be a port, 1 to 65535".into());
+                }
+                for name in item.vars() {
+                    if let Err(e) = validate_env_name(name) {
+                        bad(field.clone(), e);
+                    } else if !self.env.set.contains_key(name)
+                        && !patterns.iter().any(|p| p.matches(name))
+                    {
+                        bad(
+                            field.clone(),
+                            format!(
+                                "`{name}` isn't passed to the program (`[env] pass`) or set by \
+                                 `[env] set`: the program must see the host it was allowed"
+                            ),
+                        );
+                    }
                 }
             }
             if self.capabilities.unix_sockets {
@@ -1499,13 +1576,64 @@ pass = ["*", "LD_PRELOAD", "L*", "9X"]
         let m = Manifest::from_toml_str(&ok).expect("allow_env");
         assert_eq!(
             m.capabilities.network.allow_env(),
-            ["GRAFANA_URL", "GH_HOST"]
+            [
+                EnvHost::Var("GRAFANA_URL".into()),
+                EnvHost::Var("GH_HOST".into())
+            ]
         );
         assert_eq!(m.capabilities.network.allow_list(), Some(Vec::new()));
         let text = toml::to_string(&m).expect("ser");
         assert!(text.contains("allow_env = ["), "{text}");
         assert_eq!(Manifest::from_toml_str(&text).expect("again"), m);
         assert!(Network::On.allow_env().is_empty());
+        // The `{ host, port }` form: both variables must reach the program.
+        let split = env(
+            r#"{ allow = [], allow_env = ["DB_URL", { host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }, { host = "PG_HOST", port = "PG_PORT" }] }"#,
+            "pass = [\"MYSQL_*\", \"PG_*\", \"DB_URL\"]",
+        );
+        let m = Manifest::from_toml_str(&split).expect("split");
+        let items = m.capabilities.network.allow_env();
+        assert_eq!(
+            items.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["DB_URL", "MYSQL_HOST:MYSQL_PORT", "PG_HOST:PG_PORT"]
+        );
+        assert_eq!(items[1].vars(), ["MYSQL_HOST", "MYSQL_PORT"]);
+        assert_eq!(
+            items[1],
+            EnvHost::Split(SplitHost {
+                host: "MYSQL_HOST".into(),
+                port: "MYSQL_PORT".into(),
+                default: Some(3306)
+            })
+        );
+        let text = toml::to_string(&m).expect("ser");
+        assert!(text.contains("default = 3306"), "{text}");
+        assert!(!text.contains("default = 0"), "{text}");
+        assert_eq!(Manifest::from_toml_str(&text).expect("again"), m);
+        let p = problems_of(&env(
+            r#"{ allow = [], allow_env = [{ host = "MYSQL_HOST", port = "NOT_PASSED", default = 0 }] }"#,
+            "pass = [\"MYSQL_*\"]",
+        ))
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+        assert!(p.contains("`NOT_PASSED` isn't passed"), "{p}");
+        assert!(p.contains("`default` must be a port"), "{p}");
+        assert!(!p.contains("`MYSQL_HOST` isn't passed"), "{p}");
+        for (bad, why) in [
+            (r#"{ host = "A" }"#, "missing field `port`"),
+            (
+                r#"{ host = "A", port = "B", extra = 1 }"#,
+                "unknown field `extra`",
+            ),
+            ("3", "a variable's name"),
+        ] {
+            let e = toml::from_str::<Network>(&format!("allow = []\nallow_env = [{bad}]"))
+                .expect_err(bad)
+                .to_string();
+            assert!(e.contains(why), "{bad}: {e}");
+        }
         let p = problems_of(&env(
             r#"{ allow = ["a.com"], allow_env = ["NOT_PASSED", "bad-name"] }"#,
             "pass = [\"LANG\"]",

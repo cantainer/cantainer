@@ -220,6 +220,18 @@ pub fn canonical_name(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
+/// The database URLs an `allow_env` value may be, with each scheme's default port. A login in
+/// them is accepted (it's the database's), unlike in `http(s)://` URLs.
+pub const DATABASE_SCHEMES: &[(&str, u16)] = &[
+    ("postgres", 5432),
+    ("postgresql", 5432),
+    ("mysql", 3306),
+    ("mongodb", 27017),
+    ("redis", 6379),
+    ("rediss", 6379),
+    ("clickhouse", 9000),
+];
+
 /// What a host the user names (`--allow-host`, a URL argument, an `allow_env` variable) points
 /// at: a canonical name (`localhost` included) or an IP address. Unlike a manifest's entries,
 /// no wildcards, and IP addresses are allowed: users name their own private hosts.
@@ -307,13 +319,60 @@ impl UserHost {
             .map_err(|e| format!("`{url}`: {e}"))
     }
 
-    /// A value of an `allow_env` variable: a URL, or a host as for [`UserHost::parse`].
-    pub fn from_env_value(value: &str) -> Result<Self, String> {
-        if value.contains("://") {
-            Self::from_url(value)
-        } else {
-            Self::parse(value)
+    /// The hosts in a value of an `allow_env` variable: an `http(s)://` URL, a database URL
+    /// ([`DATABASE_SCHEMES`]), or a host as for [`UserHost::parse`].
+    ///
+    /// A database URL may carry the database's login (`postgresql://user:password@host/db`):
+    /// it's accepted and never appears in an error, so no message quotes the value. A host list
+    /// (`mongodb://a:27017,b:27017/`, libpq's `postgresql://a,b/db`) gives several hosts.
+    pub fn from_env_value(value: &str) -> Result<Vec<Self>, String> {
+        let Some((scheme, rest)) = value.split_once("://") else {
+            return Self::parse(value).map(|h| vec![h]);
+        };
+        let scheme = scheme.to_ascii_lowercase();
+        if scheme == "mongodb+srv" {
+            return Err(
+                "a `mongodb+srv://` string finds its hosts by a DNS lookup that can't be \
+                        checked ahead; give the standard `mongodb://` connection string, with \
+                        its hosts"
+                    .into(),
+            );
         }
+        let Some(&(_, default)) = DATABASE_SCHEMES.iter().find(|(s, _)| *s == scheme) else {
+            return Self::from_url(value).map(|h| vec![h]);
+        };
+        // The authority ends at the path, query or fragment (a login can't hold those
+        // characters unescaped); the login, up to its last `@`, is left out.
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let hosts = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        if hosts.is_empty() {
+            return Err(format!(
+                "the `{scheme}://` URL names no host (a local socket can't be reached from a \
+                 cant with an allow list)"
+            ));
+        }
+        hosts
+            .split(',')
+            .map(|h| {
+                Self::parse_with_port(&h.to_ascii_lowercase(), default)
+                    .map_err(|e| format!("a host of the `{scheme}://` URL {e}"))
+            })
+            .collect()
+    }
+
+    /// A host from a variable of its own and a port (`allow_env`'s `{ host, port }` form): the
+    /// host as for [`UserHost::parse`], without a port of its own.
+    pub fn from_host_and_port(host: &str, port: u16) -> Result<Self, String> {
+        let has_port = match host.strip_prefix('[') {
+            Some(rest) => rest.contains("]:"),
+            None => host.matches(':').count() == 1,
+        };
+        if has_port {
+            return Err(format!(
+                "`{host}` has a port; the port has its own variable"
+            ));
+        }
+        Self::parse_with_port(&host.to_ascii_lowercase(), port)
     }
 
     /// Whether this is the name `name` (canonical) and `port`.
@@ -450,16 +509,81 @@ mod tests {
             let e = UserHost::from_url(bad).expect_err(bad);
             assert!(e.contains(why), "{bad}: {e}");
         }
+        let env = |s: &str| -> Vec<String> {
+            UserHost::from_env_value(s)
+                .unwrap_or_else(|e| panic!("{s}: {e}"))
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(env("https://ghe.corp.com"), ["ghe.corp.com:443"]);
+        assert_eq!(env("ghe.corp.com"), ["ghe.corp.com:443"]);
+        // Database URLs: each scheme's default port, the login accepted and left out, host
+        // lists, IPv6, a port of their own.
         assert_eq!(
-            UserHost::from_env_value("https://ghe.corp.com").expect("url"),
-            url("https://ghe.corp.com")
+            env("postgres://db.example.com/app"),
+            ["db.example.com:5432"]
         );
         assert_eq!(
-            UserHost::from_env_value("ghe.corp.com")
-                .expect("host")
-                .to_string(),
-            "ghe.corp.com:443"
+            env("postgresql://app:s3cret@DB.example.com:6543/app?sslmode=verify-full"),
+            ["db.example.com:6543"]
         );
+        assert_eq!(env("mysql://root:p%40ss@10.0.0.7/x"), ["10.0.0.7:3306"]);
+        assert_eq!(
+            env("mongodb://u:p@a.example.com:27018,b.example.com/?replicaSet=rs0"),
+            ["a.example.com:27018", "b.example.com:27017"]
+        );
+        assert_eq!(
+            env("redis://:pw@cache.example.com"),
+            ["cache.example.com:6379"]
+        );
+        assert_eq!(env("rediss://[fd00::7]"), ["[fd00::7]:6379"]);
+        assert_eq!(env("clickhouse://ch.example.com"), ["ch.example.com:9000"]);
+        assert_eq!(
+            env("postgresql://a.example.com,b.example.com:5433/x"),
+            ["a.example.com:5432", "b.example.com:5433"]
+        );
+        // A login with an unescaped `@`: everything up to the last one is the login.
+        assert_eq!(
+            env("postgres://u:p@ss@db.example.com/x"),
+            ["db.example.com:5432"]
+        );
+        for (bad, why) in [
+            ("mongodb+srv://u:secret@cluster0.example.net/", "DNS lookup"),
+            ("postgresql://u:secret@/app", "names no host"),
+            ("postgres:///app?host=/run/postgresql", "names no host"),
+            ("mysql://u:secret@db.example.com:99999/", "port"),
+            (
+                "redis://u:secret@*.example.com",
+                "a host of the `redis://` URL",
+            ),
+            ("https://u:secret@a.com", "user name or password"),
+        ] {
+            let e = UserHost::from_env_value(bad).expect_err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+            if bad.starts_with("https") {
+                continue;
+            }
+            // A database's login never appears in a message.
+            assert!(!e.contains("secret"), "{bad}: {e}");
+        }
+        // The `{ host, port }` form: a host without a port of its own.
+        let split = |h: &str, p| UserHost::from_host_and_port(h, p).map(|h| h.to_string());
+        assert_eq!(
+            split("DB.example.com", 3306).as_deref(),
+            Ok("db.example.com:3306")
+        );
+        assert_eq!(split("10.0.0.7", 3306).as_deref(), Ok("10.0.0.7:3306"));
+        assert_eq!(split("[fd00::7]", 3306).as_deref(), Ok("[fd00::7]:3306"));
+        for (bad, why) in [
+            ("db.example.com:3307", "has a port"),
+            ("[fd00::7]:3307", "has a port"),
+            ("fd00::7", "brackets"),
+            ("", "is empty"),
+        ] {
+            let e = split(bad, 3306).expect_err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+        }
     }
 
     fn ok(s: &str) -> HostPort {
