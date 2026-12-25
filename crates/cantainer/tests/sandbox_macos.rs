@@ -1792,3 +1792,37 @@ fn a_program_gets_the_libraries_it_links() {
         stdout(&o)
     );
 }
+
+/// No TCP endpoints on macOS yet: a host that only a direct client reaches (a database URL in
+/// `allow_env`) is refused, saying why, and the login isn't shown; a plain URL still works
+/// through the proxy.
+#[test]
+fn a_database_host_is_refused_until_macos_has_tcp_endpoints() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let m = f.manifest(
+        "db-client",
+        "[entrypoint]\npath = \"/usr/bin/true\"\n[capabilities]\n\
+         network = { allow = [], allow_env = [\"DATABASE_URI\"] }\n\
+         [env]\npass = [\"DATABASE_URI\"]\n",
+    );
+    let m = m.to_str().expect("utf8");
+    let run = |value: &str| {
+        let mut c = f.command(&["run", m]);
+        c.env("DATABASE_URI", value);
+        c.output().expect("run cant")
+    };
+    let o = run("postgresql://app:s3cret-pw@db.example.com/app");
+    assert!(!o.status.success());
+    let e = stderr(&o);
+    assert!(
+        e.contains("can't reach db.example.com:5432 on macOS")
+            && e.contains("TCP endpoints for such clients are Linux only for now"),
+        "{e}"
+    );
+    assert!(!e.contains("s3cret"), "{e}");
+    let o = run("https://db.example.com/");
+    assert!(o.status.success(), "{}", stderr(&o));
+}

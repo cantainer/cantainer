@@ -458,6 +458,7 @@ mod tests {
         pol.net_user = vec![UserHostGrant {
             host: UserHost::parse("localhost:8080").expect("host"),
             from: "--allow-host".into(),
+            direct: false,
         }];
         let without = profile(&pol, &extras).text;
         assert!(!without.contains("localhost:8080"), "{without}");

@@ -1392,13 +1392,13 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     // Started by a supervisor for an allowlisted cant: enter the network namespace first,
     // while this process has a single thread.
     let netns = std::env::var_os(netjoin::NETNS_ENV);
-    let (proxy_port, nest_ports) = match netns.as_deref() {
+    let (proxy_port, nest_ports, endpoints) = match netns.as_deref() {
         Some(v) if v != netjoin::UNAVAILABLE => {
-            let (port, nest) = netjoin::join(Path::new(v))
+            let joined = netjoin::join(Path::new(v))
                 .map_err(|e| Failure::new(format!("can't run behind the proxy: {e}")))?;
-            (Some(port), nest)
+            (Some(joined.proxy_port), joined.nest_ports, joined.endpoints)
         }
-        _ => (None, Vec::new()),
+        _ => (None, Vec::new(), Vec::new()),
     };
     // Linux: started again by a nested cant's supervisor, behind the proxy it runs on a port
     // the enclosing cant reserved (nest.rs).
@@ -1543,12 +1543,29 @@ fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failur
     }
     if let Some(port) = proxy_port {
         #[cfg(target_os = "linux")]
-        plan.use_proxy_chain(port, nest_ports);
+        {
+            plan.use_proxy_chain(port, nest_ports);
+            // TCP endpoints: each allowed name at an address of its own, in the cant's own
+            // hosts file (this machine's other lines kept).
+            let original = std::fs::read_to_string("/etc/hosts").unwrap_or_default();
+            let ports = endpoints.iter().map(|e| e.port).collect();
+            plan.use_endpoints(ports, netjoin::hosts_file(&endpoints, &original));
+        }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = nest_ports;
+            let _ = (nest_ports, endpoints);
             plan.use_proxy(port);
         }
+    }
+    // macOS has no TCP endpoints yet: a host whose client connects without a proxy (named by
+    // a database URL or a `{ host, port }` item) couldn't be reached, so the cant is refused.
+    #[cfg(target_os = "macos")]
+    if let Some(g) = plan.effective.net_user.iter().find(|g| g.direct) {
+        return Err(Failure::new(format!(
+            "{} can't reach {} on macOS: its client connects without a proxy (a database \
+             driver), and TCP endpoints for such clients are Linux only for now",
+            plan.cant, g.host
+        )));
     }
     let mut warn = |msg: &str| eprintln!("cant: {msg}");
     Err(cant_launch::exec(plan, &mut warn).into())
@@ -1876,6 +1893,9 @@ fn print_policy(out: &mut String, ctx: &Context, policy: &Policy) {
             netinfo::describe(policy, abi, hosts)
         );
         outln!(out, "host limits:  {limits}");
+        if let Some(line) = netinfo::endpoints_line(policy).filter(|_| hosts) {
+            outln!(out, "endpoints:    {line}");
+        }
         if hosts {
             let (up, no, note) = netjoin::upstream_from(|n| std::env::var_os(n));
             if let Some(line) = netinfo::upstream_line(up.as_ref(), &no, note.as_deref()) {

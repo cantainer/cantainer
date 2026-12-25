@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use cant_manifest::net::{HostPort, UserHost};
+use cant_manifest::net::{HostPort, UserHost, UserTarget};
 
 pub use request::{Connect, Refusal};
 pub use upstream::{Auth, Kind, NoProxy, Upstream, redact};
@@ -98,7 +98,15 @@ pub enum Decision {
         via: String,
         ms: u128,
     },
-    /// Refused with an HTTP status; `target` is empty when the request never named one.
+    /// A connection to a TCP endpoint opened (no `CONNECT`: the program connected to the
+    /// endpoint's address as if it were the host).
+    Endpoint {
+        target: String,
+        via: String,
+        ms: u128,
+    },
+    /// Refused with an HTTP status; `target` is empty when the request never named one. An
+    /// endpoint's connection is closed instead, with the same status in the log.
     Refused {
         status: u16,
         target: String,
@@ -119,6 +127,9 @@ impl std::fmt::Display for Decision {
         match self {
             Decision::Allowed { target, via, ms } => {
                 write!(f, "allow CONNECT {target} {via} ms={ms}")
+            }
+            Decision::Endpoint { target, via, ms } => {
+                write!(f, "allow TCP {target} {via} ms={ms}")
             }
             Decision::Refused {
                 status,
@@ -203,24 +214,9 @@ impl Proxy {
             Err(r) => return self.refuse(&mut client, r.status, "", &r.reason, ms()),
         };
         let target = format!("{}:{}", c.host, c.port);
-        // The allow list first: a refused name is never looked up.
-        let user = self.rules.user_named(&c);
-        if !user && !self.rules.listed(&c) {
-            return self.refuse(&mut client, 403, &target, "not in the allow list", ms());
-        }
-        let (upstream, via) = match &self.rules.upstream {
-            Some(up) if !self.rules.no_upstream.matches(&c) => {
-                match up.open(&c, self.rules.limits.connect) {
-                    Ok(s) => (s, format!("via {up}")),
-                    Err((status, why)) => {
-                        return self.refuse(&mut client, status, &target, &why, ms());
-                    }
-                }
-            }
-            _ => match self.dial(&c, user) {
-                Ok((s, ip)) => (s, format!("ip={ip}")),
-                Err((status, why)) => return self.refuse(&mut client, status, &target, &why, ms()),
-            },
+        let (upstream, via) = match self.open(&c) {
+            Ok(o) => o,
+            Err((status, why)) => return self.refuse(&mut client, status, &target, &why, ms()),
         };
         // A client already gone just makes the splice below end at once.
         let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -230,6 +226,91 @@ impl Proxy {
             ms: ms(),
         });
         let (up, down) = splice(client, upstream, &early, self.rules.limits.idle);
+        self.log(Decision::Closed {
+            target,
+            up,
+            down,
+            ms: ms(),
+        });
+    }
+
+    /// The far end of a tunnel to `c`, as the rules allow it: the stream and how it was reached
+    /// (`ip=…` or `via` an upstream proxy), or the status and reason it was refused. The allow
+    /// list comes first: a refused name is never looked up.
+    fn open(&self, c: &Connect) -> Result<(TcpStream, String), (u16, String)> {
+        let user = self.rules.user_named(c);
+        if !user && !self.rules.listed(c) {
+            return Err((403, "not in the allow list".into()));
+        }
+        match &self.rules.upstream {
+            Some(up) if !self.rules.no_upstream.matches(c) => up
+                .open(c, self.rules.limits.connect)
+                .map(|s| (s, format!("via {up}"))),
+            _ => self.dial(c, user).map(|(s, ip)| (s, format!("ip={ip}"))),
+        }
+    }
+
+    /// Serves a TCP endpoint: each connection on `listener` (an address of the cant's own
+    /// loopback that its hosts file gives `target`'s name) is tunnelled to `target`, under the
+    /// same rules, lookup, deny table, upstream proxy and log as a `CONNECT` to it, for
+    /// programs that don't use a proxy (database drivers). A refused connection is closed.
+    pub fn serve_endpoint(
+        self,
+        listener: TcpListener,
+        target: UserHost,
+    ) -> std::thread::JoinHandle<()> {
+        let c = match target.host {
+            UserTarget::Name(host) => Connect {
+                host,
+                port: target.port,
+                ip: None,
+            },
+            UserTarget::Ip(ip) => Connect {
+                host: match ip {
+                    IpAddr::V4(v4) => v4.to_string(),
+                    IpAddr::V6(v6) => format!("[{v6}]"),
+                },
+                port: target.port,
+                ip: Some(ip),
+            },
+        };
+        std::thread::spawn(move || {
+            for conn in listener.incoming().flatten() {
+                let (me, c) = (self.clone(), c.clone());
+                std::thread::spawn(move || me.endpoint(conn, &c));
+            }
+        })
+    }
+
+    /// One connection to an endpoint, start to end.
+    fn endpoint(&self, client: TcpStream, c: &Connect) {
+        let start = Instant::now();
+        let ms = || start.elapsed().as_millis();
+        let n = self.active.fetch_add(1, Ordering::SeqCst);
+        let _slot = Slot(&self.active);
+        let target = format!("{}:{}", c.host, c.port);
+        let opened = if n >= self.rules.limits.max_tunnels {
+            Err((503, "too many tunnels".to_string()))
+        } else {
+            self.open(c)
+        };
+        let (server, via) = match opened {
+            Ok(o) => o,
+            Err((status, reason)) => {
+                return self.log(Decision::Refused {
+                    status,
+                    target,
+                    reason,
+                    ms: ms(),
+                });
+            }
+        };
+        self.log(Decision::Endpoint {
+            target: target.clone(),
+            via,
+            ms: ms(),
+        });
+        let (up, down) = splice(client, server, &[], self.rules.limits.idle);
         self.log(Decision::Closed {
             target,
             up,

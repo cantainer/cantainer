@@ -79,6 +79,10 @@ pub struct UserHostGrant {
     pub host: UserHost,
     /// Where it came from, for `--explain`: `--allow-host`, `GRAFANA_URL`, `argument 1`.
     pub from: String,
+    /// Named by a database URL or an `allow_env` `{ host, port }` item: its client connects
+    /// directly, not through a proxy, so it needs a TCP endpoint (Linux only for now).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 /// Everything a cant may do.
@@ -327,7 +331,8 @@ mod tests {
             net_allow: list(&["a.com"]),
             net_user: vec![UserHostGrant {
                 host: UserHost::parse("10.0.0.5:6443").expect("host"),
-                from: "--allow-host".into(),
+                from: "DATABASE_URI".into(),
+                direct: true,
             }],
             net_loopback: true,
             ..Policy::default()
@@ -347,10 +352,12 @@ mod tests {
         lo.net_user.push(UserHostGrant {
             host: UserHost::parse("localhost:3000").expect("host"),
             from: "GRAFANA_URL".into(),
+            direct: false,
         });
         lo.net_user.push(UserHostGrant {
             host: UserHost::parse("127.0.0.1:3000").expect("host"),
             from: "--allow-host".into(),
+            direct: false,
         });
         assert_eq!(lo.loopback_ports(), [3000]);
         assert!(lo.user_names_loopback());

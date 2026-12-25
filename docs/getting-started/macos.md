@@ -89,7 +89,10 @@ The [requirements](requirements.md#macos-experimental) and the
 - **`cant` refuses to run inside a sandbox it didn't make**, rather than run a cant without one
   (see below).
 - **Host allow lists** are enforced on every Mac, through `cant`'s proxy, which listens on this
-  machine's loopback while the cant runs.
+  machine's loopback while the cant runs. There are no TCP endpoints for programs that ignore
+  the proxy yet (Linux has them since 0.0.56): a cant whose host comes from a database URL or an
+  `allow_env` `{ host, port }` item, which only a database driver would reach, is refused on a
+  Mac, saying so.
 - **A cant may list the names in its working directory** (not read the files): macOS's `getcwd`
   needs it.
 - **`/bin/sh`** runs the shell the system chose, so a cant that may run `sh` may run that shell.

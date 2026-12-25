@@ -266,6 +266,7 @@ mod tests {
         let user = |h: &str| cant_policy::UserHostGrant {
             host: cant_manifest::net::UserHost::parse(h).expect("host"),
             from: "--allow-host".into(),
+            direct: false,
         };
         let mut lo = Policy {
             net_user: vec![

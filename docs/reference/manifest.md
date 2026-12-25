@@ -203,7 +203,18 @@ Kubernetes API server, a remote MCP server. Three ways add them, each only for t
 - `cant run --allow-host HOST[:PORT] X` (repeatable), like `--grant` for files.
 - `allow_env = ["GRAFANA_URL", "GITHUB_HOST"]` next to `allow`: when such a variable is set,
   the host in its value (a URL or `host[:port]`) is allowed. Each must reach the program
-  (`[env] pass` or `set`), so the program uses the host it was allowed.
+  (`[env] pass` or `set`), so the program uses the host it was allowed. Since `cant` 0.0.56 the
+  value may also be a database URL, with each scheme's default port: `postgres://` and
+  `postgresql://` (5432), `mysql://` (3306), `mongodb://` (27017), `redis://` and `rediss://`
+  (6379), `clickhouse://` (9000). A host list (`mongodb://a.example.com,b.example.com/`) allows
+  each host. The database's login in the URL (`postgresql://app:secret@db.example.com/app`) is
+  accepted and never shown: no message quotes an `allow_env` value. `mongodb+srv://` is
+  refused, since its hosts come from a DNS lookup: give the standard `mongodb://` string.
+- For servers configured by two variables (since 0.0.56), an `allow_env` item can name both:
+  `{ host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }`. The host variable holds a
+  name or an address without a port; `default` is the port when the port variable is unset or
+  empty (without it, the host isn't allowed then). Approval and `cant inspect` show it as
+  `MYSQL_HOST:MYSQL_PORT`. A label with this form needs `cant` 0.0.56 or later.
 - `[args] operands = "url"` (or an option of kind `"url"`): an `http://` or `https://` URL on
   the command line allows its host and port: `cant run mcp-remote.can https://mcp.example.com/mcp`
   allows `mcp.example.com:443`. The command line is the permission, as for files.
@@ -226,6 +237,18 @@ runs in its own network namespace with only loopback, and its one way out is a f
 `socks5://`/`socks5h://` `ALL_PROXY` (the SOCKS server resolves the name), with a login in the URL
 if needed; hosts the user's `NO_PROXY` matches are dialed directly, after the same allow-list
 check. A program that
+ignores the proxy, such as a database driver, reaches the allowed **names** through TCP
+endpoints (since 0.0.56, Linux): each exact name in the list or added by the user (not a
+wildcard, an IP address or a loopback host) gets an address of its own on the cant's loopback
+(127.0.0.2 upward) in a hosts file of the cant's own, bound over `/etc/hosts`, and a listener
+there on each of its ports. The driver resolves the name and connects as usual; `cant` tunnels
+the connection under the same rules as a `CONNECT` (the allow list, the lookup, the refused
+addresses, the user's own proxy), and logs it. The name is kept, so TLS checks of the server's
+name still work (`sslmode=verify-full`). At most 64 names get endpoints. Where mounts are refused
+(Docker's AppArmor profile), there are no endpoints, with a warning; a cant with a host that
+only a direct client reaches (a database URL or a `{ host, port }` item) is refused then. On
+macOS there are no TCP endpoints yet: such a cant is refused there; programs that use the proxy
+work as before. A nested cant reaches its hosts through the proxy only. Otherwise a program that
 ignores the proxy can't connect at all. Refused connections are reported on stderr
 (`cant: gh may not reach other.com:443 (not in its allow list; to allow it: cant run
 --allow-host other.com ...)`). Where the namespace can't be
@@ -256,7 +279,9 @@ keeps the enclosing cant's sandbox (and its list), as [the security page](../sec
 explains.
 
 A cant with `network = true` (or an allow list) also gets what name resolution reads: `/etc/resolv.conf`,
-`/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf` and `/etc/gai.conf`.
+`/etc/hosts`, `/etc/nsswitch.conf`, `/etc/host.conf` and `/etc/gai.conf`. Behind the proxy on
+Linux, `/etc/hosts` is the cant's own (above): `localhost`, its TCP endpoints, and this
+machine's other lines.
 Libraries of `exec` targets are resolved for files, but not for directories: a cant that runs
 programs from a directory must grant their libraries (the `cargo` manifest grants `/usr/lib`).
 It does get execute access to the system's dynamic loaders.

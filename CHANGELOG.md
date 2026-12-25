@@ -10,6 +10,14 @@ Security-relevant changes are listed under **Security**.
 
 ### Added
 
+- TCP endpoints (Linux): behind the filtering proxy, a program that ignores `HTTPS_PROXY`
+  (a database driver) reaches the allowed names. Each exact name in the allow list, or added by
+  the user, gets an address of its own on the cant's loopback (127.0.0.2 upward) in a hosts
+  file of the cant's own, and `cant` tunnels its connections under the same rules as a
+  `CONNECT` (logged as `allow TCP name:port`). Names are kept, so TLS name checks still work.
+  `--explain` has an `endpoints:` line. On macOS a cant whose host only a direct client reaches
+  (a database URL, a `{ host, port }` item) is refused for now.
+
 - `allow_env` reads database URLs: `postgres(ql)://`, `mysql://`, `mongodb://`, `redis(s)://`
   and `clickhouse://`, each with its default port, host lists (`mongodb://a,b/`) giving
   several hosts. The database's login in them is accepted and never shown; no message quotes

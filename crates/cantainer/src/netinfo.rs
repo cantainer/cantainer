@@ -158,6 +158,32 @@ pub fn describe(policy: &Policy, abi: Option<i32>, hosts: bool) -> String {
     }
 }
 
+/// The `--explain` line about TCP endpoints, where hosts are enforced (Linux) and the allow
+/// list has a name one is made for; `None` otherwise.
+pub fn endpoints_line(policy: &Policy) -> Option<String> {
+    (cfg!(target_os = "linux") && has_names(policy)).then(|| {
+        "each allowed name (not a wildcard or an IP address) also has an address of its own on \
+         the cant's loopback, for programs that don't use the proxy (database drivers)"
+            .to_string()
+    })
+}
+
+/// Whether the allow list has a name a TCP endpoint is made for (not a wildcard, not
+/// loopback, not an IP address; netjoin::endpoints).
+fn has_names(policy: &Policy) -> bool {
+    use cant_manifest::net::{HostPattern, UserTarget};
+    let listed = policy
+        .net_allow
+        .iter()
+        .flatten()
+        .any(|e| matches!(e.host, HostPattern::Exact(_)));
+    listed
+        || policy
+            .net_user
+            .iter()
+            .any(|g| matches!(g.host.host, UserTarget::Name(_)) && !g.host.names_loopback())
+}
+
 /// The `--explain` line about the user's own proxy, which the cant's proxy chains through;
 /// `None` when there is none. Never shows a password.
 pub fn upstream_line(
@@ -238,6 +264,7 @@ mod tests {
         p.net_user = vec![cant_policy::UserHostGrant {
             host: cant_manifest::net::UserHost::parse("10.0.0.5:6443").expect("host"),
             from: "--allow-host".into(),
+            direct: false,
         }];
         p.net_loopback = true;
         assert_eq!(
@@ -252,6 +279,7 @@ mod tests {
         p.net_user = vec![cant_policy::UserHostGrant {
             host: cant_manifest::net::UserHost::parse("localhost:3000").expect("host"),
             from: "--allow-host".into(),
+            direct: false,
         }];
         assert!(
             describe(&p, Some(9), true).ends_with(
@@ -289,6 +317,20 @@ mod tests {
             "{d}"
         );
         assert!(describe(&list, None, false).contains("ABI unknown"));
+        // TCP endpoints: for exact names (Linux), not wildcards, loopback or IP addresses.
+        let shown = endpoints_line(&list).is_some();
+        assert_eq!(shown, cfg!(target_os = "linux"));
+        let mut odd = policy(true, Some(&["*.example.com"]));
+        assert!(endpoints_line(&odd).is_none(), "a wildcard only");
+        for h in ["localhost:3000", "10.0.0.5:5432", "db.example.com:5432"] {
+            odd.net_user = vec![cant_policy::UserHostGrant {
+                host: cant_manifest::net::UserHost::parse(h).expect("host"),
+                from: "--allow-host".into(),
+                direct: false,
+            }];
+            let want = cfg!(target_os = "linux") && h.starts_with("db.");
+            assert_eq!(endpoints_line(&odd).is_some(), want, "{h}");
+        }
         let none = policy(true, Some(&[]));
         assert_eq!(
             describe(&none, Some(9), false),

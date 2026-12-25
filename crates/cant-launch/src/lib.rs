@@ -262,6 +262,11 @@ pub struct Plan {
     /// ([`Plan::use_proxy_chain`], [`NEST_PORTS_ENV`]). The program may connect to them too:
     /// whatever listens there is narrower than its own proxy. Empty otherwise.
     pub nest_ports: Vec<u16>,
+    /// Linux: the ports of the cant's TCP endpoints ([`Plan::use_endpoints`]), which Landlock
+    /// lets it connect to on its loopback. Empty otherwise.
+    pub endpoint_ports: Vec<u16>,
+    /// Linux: the cant's own hosts file, bound over `/etc/hosts`, naming its TCP endpoints.
+    pub hosts_file: Option<String>,
     /// Linux: a can's `exec` targets outside the can, programs of this machine, which start with
     /// this machine's loader and libraries (granted). Such a can starts through its loader,
     /// never [`Start::Direct`], whose mount would put the can's loader under them. Empty for
@@ -362,6 +367,17 @@ impl Plan {
         self.env.push((NEST_PORTS_ENV.into(), value.into()));
         self.nest_ports = nest;
     }
+
+    /// Linux: TCP endpoints for programs that don't use a proxy: `hosts` is the cant's own
+    /// hosts file, naming each endpoint's address, and Landlock also allows connects to
+    /// `ports`. Nothing to do without endpoints.
+    pub fn use_endpoints(&mut self, ports: Vec<u16>, hosts: String) {
+        if ports.is_empty() {
+            return;
+        }
+        self.endpoint_ports = ports;
+        self.hosts_file = Some(hosts);
+    }
 }
 
 /// Errors from planning or launching.
@@ -439,6 +455,9 @@ pub enum LaunchError {
     /// process can't go back to the loader launch).
     #[error("can't start {cant} with its own loader: {why}")]
     DirectStart { cant: String, why: String },
+    /// The cant's hosts file for its TCP endpoints couldn't be put in place.
+    #[error("can't give {cant} its TCP endpoints: {why}")]
+    Endpoints { cant: String, why: String },
     /// A writable command-line file could not be created.
     #[error("cannot create {path}: {source}")]
     Create {
@@ -820,6 +839,8 @@ mod tests {
             missing_libs: Vec::new(),
             proxy_port: None,
             nest_ports: Vec::new(),
+            endpoint_ports: Vec::new(),
+            hosts_file: None,
             host_exec: Vec::new(),
             readonly: Vec::new(),
             readonly_lock: false,
@@ -894,6 +915,8 @@ mod tests {
             missing_libs: Vec::new(),
             proxy_port: None,
             nest_ports: Vec::new(),
+            endpoint_ports: Vec::new(),
+            hosts_file: None,
             host_exec: Vec::new(),
             readonly: Vec::new(),
             readonly_lock: false,
@@ -927,6 +950,7 @@ mod tests {
         plan.effective.net_user = vec![cant_policy::UserHostGrant {
             host: cant_manifest::net::UserHost::parse("localhost:3000").expect("host"),
             from: "--allow-host".into(),
+            direct: false,
         }];
         plan.use_proxy(41001);
         assert_eq!(values(&plan, "NO_PROXY"), [""]);

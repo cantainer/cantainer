@@ -225,7 +225,8 @@ per-port) for `--explain` and the label, with the same property test as paths.
 **Conflict with the seccomp baseline:** it refuses `unshare`, `setns` and `clone` with any
 `CLONE_NEW*` flag (`cant-launch/src/linux/seccomp.rs`), so a nested `cant` *cannot* create N2
 today. Allowing it would not undo Landlock (domains survive into a nested user namespace, and
-Cantainer has no mounts), but it reopens kernel attack surface the baseline closes, and on
+Cantainer's mounts, made before Landlock in the outer cant, stay: read-only package trees, a
+can's direct start, the hosts file of §12), but it reopens kernel attack surface the baseline closes, and on
 Ubuntu it depends on how AppArmor treats `/usr/bin/cant` exec'd from a process already labelled
 `cant` **[unverified]**. Position for 0.2.0: a nested can may narrow file rights and turn the
 network **off** (the seccomp `socket()` rule already works without a namespace), but **may not
@@ -416,6 +417,48 @@ spike, ARCHITECTURE.md "macOS: native" for the build). Hosts are enforced on eve
 no ports-only fallback. Differences from Linux: the listener is reachable by unsandboxed local
 programs while the cant runs (accepted by the maintainer); a direct connection to a loopback
 host without `--allow-loopback` fails without a hint; libinfo stays reachable for user lookups.
+
+## 12. TCP endpoints (0.0.56, 2026-12-25)
+
+**Why.** Behind the proxy, a program that ignores `HTTPS_PROXY` can't connect at all, and
+database drivers all ignore it (libpq/psycopg, mysql-connector, redis-py, MongoDB's driver,
+Go's pgx). Phase 19.1's database servers (design/research/PHASE-19.1-TRIAGE.md) needed
+`network = true`, which the plan's rules don't allow where an allow list should do.
+
+**Decision (maintainer, 2026-12-25).**
+- Every exact allowed name gets an endpoint: the label's names (not wildcards) and the names
+  the user adds, except loopback hosts (forwarded as before) and IP addresses (the namespace has
+  no route to them; name the host instead). Linux only for now.
+- Each name gets its own address on the cant's loopback (127.0.0.2 upward, at most 64 names),
+  given by a hosts file of the cant's own. `netjoin` sends the child `ADDR:PORT=NAME` entries
+  with the forwarded ports. The child binds each listener inside the namespace and hands it to
+  the supervisor, which serves it with `cant_proxy::Proxy::serve_endpoint`. That goes through
+  the same `open` as a `CONNECT`: the allow-list check before any lookup, one lookup, the deny
+  table, the user's upstream proxy and `NO_PROXY`, the log (`allow TCP name:port ...`).
+- The hosts file (`localhost`, the endpoints, then this machine's lines that name none of them)
+  is written to a new file in the temporary directory and bound read-only over `/etc/hosts` in
+  the child's mount namespace, before Landlock and seccomp. The file is then unlinked. A memfd
+  can't be the bind's source: it lives on a mount outside the namespace (EINVAL). Landlock lets
+  the program connect to the endpoint ports (its TCP rules are port-only; inside the namespace
+  only `lo` exists).
+- `allow_env` reads database URLs (their logins accepted, never quoted) and a `{ host, port,
+  default }` form. Grants from either are marked `direct`: their client won't use the proxy.
+- Where the bind fails (mounts refused), the launch warns and runs without endpoints, unless a
+  `direct` grant needs one: then it's refused. On macOS a `direct` grant is refused; other
+  allowlisted cants work through the proxy as before.
+- Nested cants get no endpoints of their own: they inherit the outer cant's hosts file, but
+  Landlock allows only their own ports. They reach their hosts through the proxy.
+
+**Rejected.**
+- *Rewriting the env value to `127.0.0.1:PORT`.* It works for most drivers and on macOS too.
+  But it breaks TLS checks of the server's name (`sslmode=verify-full`), changes what the
+  program sees, and can't cover a label's own list.
+- *Endpoints only for env and flag hosts.* That's a smaller change, but programs that ignore
+  the proxy (Go without proxy support, raw sockets) would still fail for a label's own names.
+- *A hosts file on macOS.* There are no mount namespaces, and lookups go through mDNSResponder,
+  which reads the system's `/etc/hosts` and is closed to allowlisted cants. Only 127.0.0.1
+  exists on `lo0` without root. A macOS design (an env rewrite, decided explicitly) is left for
+  later.
 
 ## 9. Sources
 

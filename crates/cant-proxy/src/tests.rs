@@ -708,3 +708,110 @@ fn hosts_in_no_proxy_skip_the_upstream() {
     assert!(status.contains("200"), "{status}");
     assert!(wait_for(&lines, "allow CONNECT api.example.com:443").contains("via http://"));
 }
+
+/// An endpoint for `target` on a fresh loopback port; returns its address.
+fn endpoint(p: Proxy, target: &str) -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = l.local_addr().expect("addr");
+    p.serve_endpoint(l, UserHost::parse(target).expect("target"));
+    addr
+}
+
+/// Whether the endpoint closed the connection without a byte.
+fn closed_at_once(addr: SocketAddr) -> bool {
+    let mut s = TcpStream::connect(addr).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("timeout");
+    let mut buf = [0u8; 1];
+    matches!(s.read(&mut buf), Ok(0) | Err(_))
+}
+
+#[test]
+fn an_endpoint_tunnels_a_plain_connection_under_the_same_rules() {
+    let server = echo();
+    let (log, lines) = log();
+    let n = Arc::new(AtomicUsize::new(0));
+    let p = Proxy::for_test(
+        rules(&["db.example.com:5432"]),
+        log,
+        resolver(vec![server], Arc::clone(&n)),
+        loopback_ok(),
+    );
+    // No CONNECT: the program speaks its own protocol from the first byte.
+    let mut s = TcpStream::connect(endpoint(p.clone(), "db.example.com:5432")).expect("connect");
+    s.write_all(b"ping").expect("write");
+    let mut buf = [0u8; 4];
+    s.read_exact(&mut buf).expect("echo");
+    assert_eq!(&buf, b"ping");
+    s.shutdown(Shutdown::Write).expect("half-close");
+    let mut rest = Vec::new();
+    s.read_to_end(&mut rest).expect("eof");
+    let l = wait_for(&lines, "allow TCP db.example.com:5432");
+    assert!(l.contains(&format!("ip={}", server.ip())), "{l}");
+    assert!(wait_for(&lines, "close db.example.com:5432").contains("up=4 down=4"));
+    assert_eq!(n.load(Ordering::SeqCst), 1, "resolved once");
+
+    // A target the rules don't allow (an endpoint is only made for allowed ones, but the
+    // rules decide) is closed, never looked up.
+    assert!(closed_at_once(endpoint(
+        p.clone(),
+        "other.example.com:5432"
+    )));
+    let l = wait_for(&lines, "deny 403 other.example.com:5432");
+    assert!(l.contains("reason=not in the allow list"), "{l}");
+    assert!(closed_at_once(endpoint(p, "[::1]:5")));
+    wait_for(&lines, "deny 403 [::1]:5 reason=not in the allow list");
+    assert_eq!(n.load(Ordering::SeqCst), 1, "no lookup for refused targets");
+}
+
+#[test]
+fn an_endpoint_refuses_what_a_connect_would() {
+    let (log, lines) = log();
+    let private: SocketAddr = "10.0.0.1:1".parse().expect("addr");
+    let p = Proxy::for_test(
+        rules(&["db.example.com:5432"]),
+        log.clone(),
+        resolver(vec![private], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    );
+    assert!(closed_at_once(endpoint(p, "db.example.com:5432")));
+    let l = wait_for(&lines, "deny 403 db.example.com:5432");
+    assert!(l.contains("resolves to 10.0.0.1: private network"), "{l}");
+
+    // A user's IP host, and the tunnel limit.
+    let server = echo();
+    let target = format!("{}:{}", server.ip(), server.port());
+    let user = Rules {
+        user: vec![UserHost::parse(&target).expect("host")],
+        loopback: true,
+        ..Rules::default()
+    };
+    let p = Proxy::for_test(
+        user.clone(),
+        log.clone(),
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    );
+    let mut s = TcpStream::connect(endpoint(p, &target)).expect("connect");
+    s.write_all(b"x").expect("write");
+    let mut buf = [0u8; 1];
+    s.read_exact(&mut buf).expect("echo");
+    wait_for(&lines, &format!("allow TCP {target} ip=127.0.0.1"));
+    let full = Proxy::for_test(
+        Rules {
+            limits: Limits {
+                max_tunnels: 0,
+                ..quick()
+            },
+            ..user
+        },
+        log,
+        resolver(vec![], Arc::new(AtomicUsize::new(0))),
+        loopback_ok(),
+    );
+    assert!(closed_at_once(endpoint(full, &target)));
+    wait_for(
+        &lines,
+        &format!("deny 503 {target} reason=too many tunnels"),
+    );
+}

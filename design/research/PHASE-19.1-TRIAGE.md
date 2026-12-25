@@ -7,6 +7,10 @@ are checked again when each recipe is built.
 Every upstream is MIT, Apache-2.0 or BSD-3-Clause, with stdio transport, and all but the two
 in "Weak upstream" were pushed this month.
 
+**Built 2026-12-25, for 0.0.56:** TCP endpoints (Linux), database URLs and `{ host, port }`
+items in `allow_env` (design/NETWORK-ALLOWLIST.md §12). Batches C and D can be built once 0.0.56
+is out; on macOS their cans are refused until endpoints exist there.
+
 ## Decisions (maintainer, 2026-12-25)
 
 - **TCP endpoints:** build them in cantainer, planned first, for 0.0.56 (moved from 0.0.55 on

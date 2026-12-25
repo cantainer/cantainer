@@ -554,7 +554,8 @@ pub fn read_hosts(text: &str) -> Vec<HostDecision> {
 /// The line logged for a proxy decision, or `None` for one lint doesn't need (a tunnel closing).
 pub fn host_line(d: &cant_proxy::Decision) -> Option<String> {
     let decision = match d {
-        cant_proxy::Decision::Allowed { target, .. } => HostDecision {
+        cant_proxy::Decision::Allowed { target, .. }
+        | cant_proxy::Decision::Endpoint { target, .. } => HostDecision {
             target: target.clone(),
             allowed: true,
             reason: String::new(),

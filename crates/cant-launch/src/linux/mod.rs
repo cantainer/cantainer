@@ -1,6 +1,7 @@
 //! Linux implementation of planning and launching.
 
 pub use crate::elf;
+mod hosts;
 pub mod landlock;
 pub(crate) mod readonly;
 pub mod seccomp;
@@ -196,6 +197,8 @@ pub fn plan(
         start,
         proxy_port: None,
         nest_ports: Vec::new(),
+        endpoint_ports: Vec::new(),
+        hosts_file: None,
         host_exec,
         readonly_lock: false,
         cwd: None,
@@ -318,6 +321,26 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
             warn(&crate::readonly::not_locked(&plan.readonly));
         }
     }
+    let mut mounted = !plan.readonly.is_empty() && plan.readonly_lock;
+    if let Some(text) = &plan.hosts_file {
+        // TCP endpoints, behind the proxy in the allow-list child's user namespace. Where
+        // mounts are refused (Docker's AppArmor profile) the proxy still works for programs
+        // that use it, so that's said; a host only a direct client reaches (a database URL)
+        // would be unreachable, so then the launch stops.
+        match hosts::bind(text, mounted) {
+            Ok(()) => mounted = true,
+            Err(why) if plan.effective.net_user.iter().any(|g| g.direct) => {
+                return Err(LaunchError::Endpoints {
+                    cant: plan.cant.clone(),
+                    why,
+                });
+            }
+            Err(why) => warn(&format!(
+                "no TCP endpoints here ({why}): only programs that use the proxy reach the \
+                 allowed hosts"
+            )),
+        }
+    }
     let mut policy = std::borrow::Cow::Borrowed(&plan.policy);
     let mut direct = false;
     if let Start::Direct {
@@ -327,7 +350,6 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
         ..
     } = &plan.start
     {
-        let mounted = !plan.readonly.is_empty() && plan.readonly_lock;
         match enter_direct(loader, interp, mounted, plan.proxy_port.is_some()) {
             Ok(Ok(target)) => {
                 // Landlock follows the path the kernel opens: the bind mount's.
@@ -355,7 +377,8 @@ fn enforce(plan: &Plan, warn: &mut dyn FnMut(&str)) -> Result<bool, LaunchError>
             }
         }
     }
-    let enforced = landlock::restrict(&policy, plan.proxy_port, &plan.nest_ports)?;
+    let loopback_ports = [plan.nest_ports.as_slice(), &plan.endpoint_ports].concat();
+    let enforced = landlock::restrict(&policy, plan.proxy_port, &loopback_ports)?;
     if let Some(note) = abi_note(&plan.policy, enforced.abi) {
         warn(&note);
     }

@@ -1407,6 +1407,16 @@ in user managers), seccomp user notification as the main mechanism (IP-shaped po
 syscall-emulating supervisor; kept as a fallback idea), TLS interception, sandbox-runtime's
 bind-mounted Unix sockets (need a mount namespace), and a module in `cant-launch` for the proxy.
 
+**Amended 2026-12-25 (0.0.56): TCP endpoints.** Programs that ignore the proxy (database
+drivers) reach allowed names through endpoints. Each exact allowed name gets an address of its
+own on the cant's loopback, in a hosts file of the cant's own (bound read-only over `/etc/hosts`
+in its mount namespace). Its connections are tunnelled by the supervisor under the proxy's own
+rules (`Proxy::serve_endpoint`, the same checks as `CONNECT`). Names are kept, so TLS name
+checks work. `allow_env` reads database URLs (logins never quoted) and `{ host, port }` items.
+Linux only: on macOS a host only a direct client reaches is refused. Rejected: rewriting env
+values to loopback addresses (breaks TLS name checks), endpoints only for hosts the user adds.
+Details and the rest in NETWORK-ALLOWLIST.md §12.
+
 ### Compression and source formats (2026-12-01, `cant` 0.0.17)
 
 **Cans: xz at preset 9 (can format 4).** Measured on an 83 MB Go binary: gzip -6 (formats 2-3)

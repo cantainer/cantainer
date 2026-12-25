@@ -360,6 +360,15 @@ impl UserHost {
             .collect()
     }
 
+    /// Whether an `allow_env` value is a database URL ([`DATABASE_SCHEMES`], or
+    /// `mongodb+srv://`): its client connects without a proxy.
+    pub fn is_database_url(value: &str) -> bool {
+        value.split_once("://").is_some_and(|(scheme, _)| {
+            let scheme = scheme.to_ascii_lowercase();
+            scheme == "mongodb+srv" || DATABASE_SCHEMES.iter().any(|(s, _)| *s == scheme)
+        })
+    }
+
     /// A host from a variable of its own and a port (`allow_env`'s `{ host, port }` form): the
     /// host as for [`UserHost::parse`], without a port of its own.
     pub fn from_host_and_port(host: &str, port: u16) -> Result<Self, String> {

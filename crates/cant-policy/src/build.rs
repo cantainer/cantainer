@@ -743,14 +743,14 @@ fn user_hosts(
         }
     }
     let mut out: Vec<UserHostGrant> = Vec::new();
-    let mut add = |host: UserHost, from: String| {
+    let mut add = |host: UserHost, from: String, direct: bool| {
         if !out.iter().any(|g| g.host == host) {
-            out.push(UserHostGrant { host, from });
+            out.push(UserHostGrant { host, from, direct });
         }
     };
     for (n, url) in url_args(&manifest.args, args).into_iter().enumerate() {
         let host = UserHost::from_url(&url).map_err(|e| fail(format!("can't allow {e}")))?;
-        add(host, format!("argument {}", n + 1));
+        add(host, format!("argument {}", n + 1), false);
     }
     // A variable's value as the program will see it: `[env] set` first, then this run's.
     let value = |name: &str| {
@@ -768,8 +768,9 @@ fn user_hosts(
                 let Some(v) = value(name) else { continue };
                 let hosts = UserHost::from_env_value(v)
                     .map_err(|e| fail(format!("can't allow the host in {name}: {e}")))?;
+                let direct = UserHost::is_database_url(v);
                 for host in hosts {
-                    add(host, name.clone());
+                    add(host, name.clone(), direct);
                 }
             }
             EnvHost::Split(split) => {
@@ -788,12 +789,12 @@ fn user_hosts(
                 };
                 let host = UserHost::from_host_and_port(h, port)
                     .map_err(|e| fail(format!("can't allow the host in {}: {e}", split.host)))?;
-                add(host, item.to_string());
+                add(host, item.to_string(), true);
             }
         }
     }
     for host in &ctx.allow_hosts {
-        add(host.clone(), "--allow-host".into());
+        add(host.clone(), "--allow-host".into(), false);
     }
     Ok(out)
 }

@@ -147,33 +147,143 @@ fn forward_targets(rules: &cant_proxy::Rules, port: u16) -> Vec<std::net::Socket
     out
 }
 
-/// The line the supervisor sends the child: the ports to forward, comma-separated.
+/// How many names may have a TCP endpoint: each takes an address of its own on the cant's
+/// loopback (127.0.0.2 upward), and an allow list longer than this is unusual.
+pub const MAX_ENDPOINT_NAMES: usize = 64;
+
+/// A TCP endpoint (design/NETWORK-ALLOWLIST.md §12): inside the cant's network namespace, an
+/// address on its loopback that its hosts file gives `name`, and a listener there on `port`
+/// whose connections the supervisor tunnels to `name:port` under the proxy's rules, for
+/// programs that don't use a proxy (database drivers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    pub addr: std::net::Ipv4Addr,
+    pub port: u16,
+    pub name: String,
+}
+
+/// Every exact name the rules allow, with each of its ports: the allow list's names (not its
+/// wildcards) and the names the user added, except loopback ones (forwarded to this machine
+/// instead, [`forward_ports`]). Names in order, each its own address from 127.0.0.2; the
+/// user's IP addresses get none (the namespace has no route to them).
 #[cfg_attr(
     all(not(target_os = "linux"), not(test)),
     expect(dead_code, reason = "only Linux supervises")
 )]
-fn ports_line(ports: &[u16]) -> String {
-    let p: Vec<String> = ports.iter().map(ToString::to_string).collect();
+pub fn endpoints(rules: &cant_proxy::Rules) -> Result<Vec<Endpoint>, String> {
+    use cant_manifest::net::{HostPattern, UserTarget};
+    let mut names: std::collections::BTreeMap<&str, std::collections::BTreeSet<u16>> =
+        std::collections::BTreeMap::new();
+    for e in &rules.allow {
+        if let HostPattern::Exact(n) = &e.host {
+            names.entry(n).or_default().insert(e.port);
+        }
+    }
+    for u in rules.user.iter().filter(|u| !u.names_loopback()) {
+        if let UserTarget::Name(n) = &u.host {
+            names.entry(n).or_default().insert(u.port);
+        }
+    }
+    if names.len() > MAX_ENDPOINT_NAMES {
+        return Err(format!(
+            "{} host names are allowed; at most {MAX_ENDPOINT_NAMES} can have a TCP endpoint",
+            names.len()
+        ));
+    }
+    let mut out = Vec::new();
+    for (i, (name, ports)) in names.into_iter().enumerate() {
+        let addr = std::net::Ipv4Addr::new(127, 0, 0, 2 + i as u8);
+        for port in ports {
+            out.push(Endpoint {
+                addr,
+                port,
+                name: name.to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The line the supervisor sends the child, comma-separated: each loopback port to forward
+/// (`PORT`), then each endpoint (`ADDR:PORT=NAME`; names never hold `,`, `=` or `:`).
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+fn ports_line(ports: &[u16], endpoints: &[Endpoint]) -> String {
+    let p: Vec<String> = ports
+        .iter()
+        .map(ToString::to_string)
+        .chain(
+            endpoints
+                .iter()
+                .map(|e| format!("{}:{}={}", e.addr, e.port, e.name)),
+        )
+        .collect();
     format!("{}\n", p.join(","))
 }
 
-/// Reads [`ports_line`] back (without its newline).
+/// Reads [`ports_line`] back (without its newline): the ports and the endpoints.
 #[cfg_attr(
     all(not(target_os = "linux"), not(test)),
     expect(dead_code, reason = "only Linux supervises")
 )]
-fn parse_ports(line: &str) -> std::io::Result<Vec<u16>> {
+fn parse_ports(line: &str) -> std::io::Result<(Vec<u16>, Vec<Endpoint>)> {
+    let bad = |what: &str| std::io::Error::other(format!("bad entry from the supervisor: {what}"));
+    let port = |p: &str| p.parse::<u16>().ok().filter(|p| *p > 0);
+    let (mut ports, mut endpoints) = (Vec::new(), Vec::new());
     if line.is_empty() {
-        return Ok(Vec::new());
+        return Ok((ports, endpoints));
     }
-    line.split(',')
-        .map(|p| {
-            p.parse::<u16>()
-                .ok()
-                .filter(|p| *p > 0)
-                .ok_or_else(|| std::io::Error::other(format!("bad port from the supervisor: {p}")))
-        })
-        .collect()
+    for item in line.split(',') {
+        match item.split_once('=') {
+            None => ports.push(port(item).ok_or_else(|| bad(item))?),
+            Some((at, name)) => {
+                let (addr, p) = at.split_once(':').ok_or_else(|| bad(item))?;
+                let addr: std::net::Ipv4Addr = addr.parse().map_err(|_| bad(item))?;
+                let name = cant_manifest::net::canonical_name(name).map_err(|_| bad(item))?;
+                endpoints.push(Endpoint {
+                    addr,
+                    port: port(p).ok_or_else(|| bad(item))?,
+                    name: name.to_string(),
+                });
+            }
+        }
+    }
+    Ok((ports, endpoints))
+}
+
+/// The cant's hosts file: `localhost`, then each endpoint's name at its address, then the
+/// lines of this machine's file (`original`) that name none of them, so this machine's own
+/// name still resolves.
+#[cfg_attr(
+    all(not(target_os = "linux"), not(test)),
+    expect(dead_code, reason = "only Linux supervises")
+)]
+pub fn hosts_file(endpoints: &[Endpoint], original: &str) -> String {
+    let mut out = String::from(
+        "# cant: this cant's own hosts file; each allowed name is a TCP endpoint on its loopback\n\
+         127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n",
+    );
+    let mut named: Vec<&str> = Vec::new();
+    for e in endpoints {
+        if !named.contains(&e.name.as_str()) {
+            out.push_str(&format!("{} {}\n", e.addr, e.name));
+            named.push(&e.name);
+        }
+    }
+    for line in original.lines() {
+        let fields = line.split('#').next().unwrap_or_default();
+        let names = fields.split_whitespace().skip(1);
+        let mut names = names.peekable();
+        if names.peek().is_none() || names.any(|n| named.iter().any(|e| e.eq_ignore_ascii_case(n)))
+        {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// Without `--allow-loopback`: closes each connection to a loopback host the user added and
@@ -422,8 +532,9 @@ impl Supervisor {
         // The loopback ports to forward; the child binds them inside the namespace and sends
         // them after the proxy's listener, then an end marker.
         let forwards = forward_ports(&self.rules);
+        let endpoints = endpoints(&self.rules).map_err(std::io::Error::other)?;
         // A child that failed to enter has closed the socket: the receive below says so.
-        let _ = stream.write_all(ports_line(&forwards).as_bytes());
+        let _ = stream.write_all(ports_line(&forwards, &endpoints).as_bytes());
         let listener = gone_is_none(cant_launch::netns::recv_listener(&stream))?
             .ok_or_else(|| std::io::Error::other("the cant sent no listener"))?;
         let mut forwarders = Vec::new();
@@ -440,9 +551,30 @@ impl Supervisor {
                 append_line(path, &line);
             }
         });
-        cant_proxy::Proxy::new(self.rules.clone(), log).serve(listener);
+        let proxy = cant_proxy::Proxy::new(self.rules.clone(), log);
+        proxy.clone().serve(listener);
         for l in forwarders {
-            let port = l.local_addr()?.port();
+            let at = l.local_addr()?;
+            let port = at.port();
+            // Forwarded ports are on 127.0.0.1 and ::1; an endpoint has an address of its own.
+            let forwarded = at.ip() == std::net::Ipv4Addr::LOCALHOST
+                || at.ip() == std::net::Ipv6Addr::LOCALHOST;
+            if !forwarded {
+                let e = endpoints
+                    .iter()
+                    .find(|e| std::net::SocketAddr::from((e.addr, e.port)) == at)
+                    .ok_or_else(|| {
+                        std::io::Error::other(format!(
+                            "the cant sent a listener on {at}, which is no endpoint"
+                        ))
+                    })?;
+                let target = cant_manifest::net::UserHost {
+                    host: cant_manifest::net::UserTarget::Name(e.name.clone()),
+                    port: e.port,
+                };
+                proxy.clone().serve_endpoint(l, target);
+                continue;
+            }
             if !forwards.contains(&port) {
                 return Err(std::io::Error::other(format!(
                     "the cant sent a listener on port {port}, which isn't forwarded"
@@ -466,12 +598,22 @@ impl Supervisor {
 )]
 pub const NEST_DEPTH: usize = 8;
 
+/// What [`join`] set up inside the namespace.
+#[derive(Debug, Default)]
+pub struct Joined {
+    /// The filtering proxy's port.
+    pub proxy_port: u16,
+    /// [`NEST_DEPTH`] free loopback ports, reserved for the proxies of cants nested in this one.
+    pub nest_ports: Vec<u16>,
+    /// The TCP endpoints listening (their names go in the cant's hosts file).
+    pub endpoints: Vec<Endpoint>,
+}
+
 /// The child's side: connects to the supervisor at `path`, enters the namespace, sends the
-/// listener and waits for ready. Returns the proxy's port, and [`NEST_DEPTH`] free loopback
-/// ports inside the namespace, reserved for the proxies of cants nested in this one. Must run
-/// before this process starts any thread.
+/// listener (then the forwarded ports' and the endpoints' listeners) and waits for ready.
+/// Must run before this process starts any thread.
 #[cfg(target_os = "linux")]
-pub fn join(path: &Path) -> std::io::Result<(u16, Vec<u16>)> {
+pub fn join(path: &Path) -> std::io::Result<Joined> {
     use std::io::Read as _;
     let mut stream = std::os::unix::net::UnixStream::connect(path)?;
     let listener = cant_launch::netns::enter_with_listener()
@@ -486,12 +628,18 @@ pub fn join(path: &Path) -> std::io::Result<(u16, Vec<u16>)> {
     while stream.read(&mut byte)? == 1 && byte[0] != b'\n' {
         line.push(byte[0]);
     }
-    for p in parse_ports(&String::from_utf8_lossy(&line))? {
+    let (ports, endpoints) = parse_ports(&String::from_utf8_lossy(&line))?;
+    for p in ports {
         let v4 = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, p))?;
         cant_launch::netns::send_listener(&stream, &v4)?;
         if let Ok(v6) = std::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, p)) {
             cant_launch::netns::send_listener(&stream, &v6)?;
         }
+    }
+    // Each endpoint on its own address: the namespace's `lo` answers for all of 127/8.
+    for e in &endpoints {
+        let l = std::net::TcpListener::bind((e.addr, e.port))?;
+        cant_launch::netns::send_listener(&stream, &l)?;
     }
     cant_launch::netns::send_end(&stream)?;
     let mut ready = [0u8; 1];
@@ -501,7 +649,11 @@ pub fn join(path: &Path) -> std::io::Result<(u16, Vec<u16>)> {
             "the supervisor didn't start the proxy",
         ));
     }
-    Ok((port, reserve_ports(NEST_DEPTH)?))
+    Ok(Joined {
+        proxy_port: port,
+        nest_ports: reserve_ports(NEST_DEPTH)?,
+        endpoints,
+    })
 }
 
 /// `n` distinct free loopback ports: bound together (so they differ), then released. In a
@@ -520,7 +672,7 @@ fn reserve_ports(n: usize) -> std::io::Result<Vec<u16>> {
 
 /// Not Linux: no namespaces.
 #[cfg(not(target_os = "linux"))]
-pub fn join(_path: &Path) -> std::io::Result<(u16, Vec<u16>)> {
+pub fn join(_path: &Path) -> std::io::Result<Joined> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "network namespaces need Linux",
@@ -716,11 +868,21 @@ mod tests {
         );
         assert_eq!(forward_targets(&rules, 9090), [a("[::1]:9090")]);
         assert!(forward_targets(&rules, 6443).is_empty(), "not loopback");
-        assert_eq!(ports_line(&[3000, 9090]), "3000,9090\n");
-        assert_eq!(ports_line(&[]), "\n");
-        assert_eq!(parse_ports("3000,9090").expect("ports"), [3000, 9090]);
-        assert!(parse_ports("").expect("none").is_empty());
-        for bad in ["0", "x", "3000,", "70000"] {
+        assert_eq!(ports_line(&[3000, 9090], &[]), "3000,9090\n");
+        assert_eq!(ports_line(&[], &[]), "\n");
+        assert_eq!(parse_ports("3000,9090").expect("ports").0, [3000, 9090]);
+        let (p, e) = parse_ports("").expect("none");
+        assert!(p.is_empty() && e.is_empty());
+        for bad in [
+            "0",
+            "x",
+            "3000,",
+            "70000",
+            "127.0.0.2=db.example.com",
+            "127.0.0.2:0=db.example.com",
+            "db:5432=db.example.com",
+            "127.0.0.2:5432=Not A Name",
+        ] {
             assert!(parse_ports(bad).is_err(), "{bad}");
         }
         use std::io::{Error, ErrorKind};
@@ -732,6 +894,81 @@ mod tests {
         }
         assert!(gone_is_none::<u8>(Err(Error::other("x"))).is_err());
         assert!(matches!(gone_is_none(Ok(Some(1))), Ok(Some(1))));
+    }
+
+    /// Each exact name the rules allow gets an address of its own, with each of its ports;
+    /// wildcards, loopback hosts and IP addresses get none.
+    #[test]
+    fn allowed_names_get_endpoints_and_a_hosts_file() {
+        use cant_manifest::net::UserHost;
+        let rules = cant_proxy::Rules {
+            allow: [
+                "api.example.com",
+                "*.wild.example.com",
+                "db.example.com:5432",
+            ]
+            .iter()
+            .map(|e| HostPort::parse(e).expect("entry"))
+            .collect(),
+            user: [
+                "db.example.com:5433",
+                "api.example.com",
+                "localhost:3000",
+                "10.0.0.5:6443",
+                "cache.example.com:6379",
+            ]
+            .iter()
+            .map(|h| UserHost::parse(h).expect("host"))
+            .collect(),
+            ..cant_proxy::Rules::default()
+        };
+        let e = endpoints(&rules).expect("endpoints");
+        let shown: Vec<String> = e
+            .iter()
+            .map(|e| format!("{}:{}={}", e.addr, e.port, e.name))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "127.0.0.2:443=api.example.com",
+                "127.0.0.3:6379=cache.example.com",
+                "127.0.0.4:5432=db.example.com",
+                "127.0.0.4:5433=db.example.com",
+            ]
+        );
+        let line = ports_line(&[3000], &e);
+        assert_eq!(line, format!("3000,{}\n", shown.join(",")));
+        let (ports, back) = parse_ports(line.trim_end()).expect("back");
+        assert_eq!((ports, back), (vec![3000], e.clone()));
+
+        // The hosts file: localhost, the endpoints, then this machine's lines naming none.
+        let original = "127.0.0.1 localhost\n127.0.1.1 thishost.lan thishost\n\
+                        # a comment\n\n10.9.9.9 db.example.com # stale\n203.0.113.5 API.example.com\n";
+        let text = hosts_file(&e, original);
+        assert_eq!(
+            text.lines()
+                .filter(|l| !l.starts_with('#'))
+                .collect::<Vec<_>>(),
+            [
+                "127.0.0.1 localhost",
+                "::1 localhost ip6-localhost ip6-loopback",
+                "127.0.0.2 api.example.com",
+                "127.0.0.3 cache.example.com",
+                "127.0.0.4 db.example.com",
+                "127.0.0.1 localhost",
+                "127.0.1.1 thishost.lan thishost",
+            ]
+        );
+
+        // Past the limit, refused.
+        let many = cant_proxy::Rules {
+            allow: (0..=MAX_ENDPOINT_NAMES)
+                .map(|i| HostPort::parse(&format!("h{i}.example.com")).expect("entry"))
+                .collect(),
+            ..cant_proxy::Rules::default()
+        };
+        let err = endpoints(&many).expect_err("too many");
+        assert!(err.contains("at most 64 can have a TCP endpoint"), "{err}");
     }
 
     #[cfg(target_os = "linux")]
@@ -761,6 +998,48 @@ mod tests {
             .serve(1, std::time::Duration::from_millis(50))
             .expect_err("timeout");
         assert!(e.to_string().contains("never connected"), "{e}");
+    }
+
+    /// A child that sends a listener the supervisor didn't ask for (not an endpoint's address,
+    /// or a port it doesn't forward) is refused: nothing it chose is served.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn listeners_the_supervisor_didnt_ask_for_are_refused() {
+        use cant_manifest::net::UserHost;
+        use std::io::Read as _;
+        let me = i32::try_from(std::process::id()).expect("pid");
+        let user = vec![
+            UserHost::parse("db.example.com:5432").expect("host"),
+            UserHost::parse("localhost:3000").expect("host"),
+        ];
+        for (stray, why) in [
+            ("127.0.0.9:0", "which is no endpoint"),
+            ("127.0.0.1:0", "which isn't forwarded"),
+        ] {
+            let s = Supervisor::new("x", Vec::new(), user.clone(), true).expect("supervisor");
+            let path = s.path().to_path_buf();
+            let served =
+                std::thread::spawn(move || s.serve(me, std::time::Duration::from_secs(10)));
+            // The child's side by hand, in this process: read the line, send the proxy's
+            // listener and a stray one.
+            let mut c = std::os::unix::net::UnixStream::connect(&path).expect("connect");
+            let mut line = Vec::new();
+            let mut byte = [0u8; 1];
+            while c.read(&mut byte).expect("read") == 1 && byte[0] != b'\n' {
+                line.push(byte[0]);
+            }
+            assert_eq!(
+                String::from_utf8_lossy(&line),
+                "3000,127.0.0.2:5432=db.example.com"
+            );
+            let proxy = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            cant_launch::netns::send_listener(&c, &proxy).expect("send");
+            let l = std::net::TcpListener::bind(stray).expect("bind");
+            cant_launch::netns::send_listener(&c, &l).expect("send");
+            cant_launch::netns::send_end(&c).expect("end");
+            let e = served.join().expect("thread").expect_err(stray);
+            assert!(e.to_string().contains(why), "{stray}: {e}");
+        }
     }
 
     #[cfg(target_os = "linux")]

@@ -426,6 +426,101 @@ fn answering_server() -> u16 {
     port
 }
 
+/// TCP endpoints: a client that never uses the proxy (`curl --noproxy '*'`, as a database
+/// driver) connects to an allowed name, which the cant's own hosts file gives an address on its
+/// loopback; the supervisor tunnels the connection under the proxy's rules. The name is this
+/// machine's own (Debian and Ubuntu give it 127.0.1.1), so `--allow-loopback` lets it through.
+#[test]
+fn a_client_without_the_proxy_reaches_an_allowed_name_through_its_endpoint() {
+    use std::net::ToSocketAddrs as _;
+    if !supported() || !have("curl") || !hosts_enforced() {
+        return;
+    }
+    let name =
+        String::from_utf8_lossy(&Command::new("hostname").output().expect("hostname").stdout)
+            .trim()
+            .to_ascii_lowercase();
+    let Some(ip) = (name.as_str(), 0)
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut a| a.find(|a| a.ip().is_loopback()))
+        .map(|a| a.ip())
+        .filter(|_| name != "localhost" && !name.is_empty())
+    else {
+        eprintln!("skipped: this machine's name doesn't resolve to a loopback address");
+        return;
+    };
+    let listener = TcpListener::bind((ip, 0)).expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            use std::io::Write as _;
+            let _ = c.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        }
+    });
+    let f = Fixture::new();
+    let target = format!("{name}:{port}");
+    let url = format!("http://{target}/");
+    let m = curl_allow(&f, "");
+    let m = m.to_str().expect("utf8");
+    let direct = |flags: &[&str]| {
+        let mut a = vec!["run"];
+        a.extend_from_slice(flags);
+        a.extend_from_slice(&[m, "-sS", "--max-time", "5", "--noproxy", "*"]);
+        a.extend_from_slice(&["-w", " %{remote_ip}", &url]);
+        f.cant(&a)
+    };
+    let o = direct(&["--allow-host", &target, "--allow-loopback"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    // The name is the endpoint's own address inside the cant, not this machine's.
+    assert_eq!(stdout(&o), "ok 127.0.0.2");
+    // Not allowed: the name stays this machine's (its hosts line is kept), and the program
+    // can't connect there.
+    let o = direct(&[]);
+    assert!(!o.status.success(), "{}", stdout(&o));
+    // Allowed, but its address refused: the endpoint closes the connection and says why.
+    let o = direct(&["--allow-host", &target]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("; cant run --allow-loopback allows it"),
+        "{}",
+        stderr(&o)
+    );
+
+    // A database URL in allow_env, with a login: the same endpoint, the login never shown.
+    let db = f.manifest(
+        "db-client",
+        "[entrypoint]\npath = \"curl\"\n[capabilities]\n\
+         network = { allow = [], allow_env = [\"DATABASE_URI\"] }\n\
+         [env]\npass = [\"DATABASE_URI\"]\nset = { HOME = \"/nonexistent\" }\n",
+    );
+    let db = db.to_str().expect("utf8");
+    let uri = format!("postgresql://app:s3cret-pw@{target}/app");
+    let run_db = |args: &[&str]| {
+        let mut c = f.command(args);
+        c.env("DATABASE_URI", &uri);
+        c.output().expect("run cant")
+    };
+    let o = run_db(&[
+        "run",
+        "--allow-loopback",
+        db,
+        "-sS",
+        "--max-time",
+        "5",
+        "--noproxy",
+        "*",
+        &url,
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok");
+    let o = run_db(&["run", "--explain", "--allow-loopback", db]);
+    let text = stdout(&o);
+    assert!(text.contains(&format!("{target} (DATABASE_URI)")), "{text}");
+    assert!(text.contains("endpoints:"), "{text}");
+    assert!(!text.contains("s3cret"), "{text}");
+}
+
 /// Whether this system enforces allow lists' hosts (user + network namespaces work).
 fn hosts_enforced() -> bool {
     let out = Command::new(cant_exe())

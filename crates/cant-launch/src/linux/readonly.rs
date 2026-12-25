@@ -76,7 +76,7 @@ fn read_only(tree: &Path) -> Result<(), Failure> {
 
 /// The mount flags of `f` that a remount must keep. A remount that names no atime flag means
 /// `relatime`, so a `strictatime` mount (neither `noatime` nor `relatime`) says so.
-fn locked(f: StatVfsMountFlags) -> MountFlags {
+pub(super) fn locked(f: StatVfsMountFlags) -> MountFlags {
     let atime = if f.intersects(StatVfsMountFlags::NOATIME | StatVfsMountFlags::RELATIME) {
         MountFlags::empty()
     } else {
