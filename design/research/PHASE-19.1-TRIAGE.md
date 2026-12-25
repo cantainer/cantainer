@@ -1,0 +1,95 @@
+# Phase 19.1 triage (cantainer/cans#82), 2026-12-25
+
+The 29 servers of 19.1 still to build (Git, rank 5, is done), looked up in npm, PyPI and GitHub
+on 2026-12-25. Nothing here is built yet. Hosts and env vars come from the upstream READMEs and
+are checked again when each recipe is built.
+
+Every upstream is MIT, Apache-2.0 or BSD-3-Clause, with stdio transport, and all but the two
+in "Weak upstream" were pushed this month.
+
+## The finding that changes the batches: database drivers don't use the proxy
+
+A cant with an allow list reaches the network only through `cant`'s CONNECT proxy
+(`HTTPS_PROXY`). "A program that ignores the proxy can't connect at all"
+(docs/reference/manifest.md). HTTP clients honour the proxy. Database drivers open TCP
+connections directly and don't: libpq/psycopg, mysql-connector, redis-py, the Node MongoDB
+driver, and Go's pgx in MCP Toolbox.
+
+`allow_env` also takes only an `http(s)://` URL or `host[:port]`, and refuses a user name or
+password in the value (`UserHost::from_env_value`, cant-manifest/src/net.rs). The database
+servers are configured differently:
+- by DSNs with credentials (`DATABASE_URI=postgresql://u:p@host:5432/db`, `DBHUB_DSN`, a
+  MongoDB connection string, `REDIS_URL`);
+- or by a host variable and a port variable (`MYSQL_HOST`/`MYSQL_PORT`,
+  `CLICKHOUSE_HOST`/`CLICKHOUSE_PORT`, `OBSIDIAN_HOST`/`OBSIDIAN_PORT`).
+
+So with today's `cant`, a remote-database can works only with `network = true`. The plan's
+rules don't allow that where an allow list should do, so these servers need a `cant` feature.
+
+**Proposed (cantainer, would ship in 0.0.55):** "TCP endpoints" for allowed hosts.
+- For a host the user allows (`allow_env`, `--allow-host`), `cant` maps the name to a loopback
+  address in the cant's own hosts file (the mount namespace it already has).
+- That address and port are forwarded through `cant-proxy`'s CONNECT, as 0.0.21 already does
+  for loopback ports.
+- The driver connects as usual, the allow list stays enforced, and the name, so TLS SNI, is
+  kept.
+- `allow_env` would also read database URLs (`postgres(ql)://`, `mysql://`, `mongodb://`,
+  `redis(s)://`, `clickhouse://`), with each scheme's default port. A login in the value is
+  accepted and never printed.
+- A `{ host = "MYSQL_HOST", port = "MYSQL_PORT", default = 3306 }` form would cover the split
+  variables.
+- `mongodb+srv://` (DNS SRV) stays unsupported. Its targets aren't known until a lookup, so
+  Atlas users give the standard connection string.
+
+## Per server
+
+**Ready:** HTTP APIs or local files. Each goes in batch A, B or E.
+
+| Rank | Server | Package | Label sketch | Notes |
+|---|---|---|---|---|
+| 23 | Tavily | npm `tavily-mcp` 0.2.22 | `api.tavily.com` | |
+| 24 | Perplexity | npm `@perplexity-ai/mcp-server` 1.5.0 | `api.perplexity.ai`, `allow_env PERPLEXITY_BASE_URL` | |
+| 16 | Figma | npm `figma-developer-mcp` 0.13.3 | `api.figma.com` | |
+| 27 | Postman | npm `@postman/postman-mcp-server` 2.15.0 | Postman API host, `allow_env POSTMAN_API_BASE_URL` | its `preinstall` demands pnpm: check that the node preset doesn't run it |
+| 28 | SearXNG | npm `mcp-searxng` 2.15.0 | `allow_env SEARXNG_URL` | self-hosted; no key |
+| 15 | AWS Documentation | PyPI `awslabs.aws-documentation-mcp-server` 1.2.8 | AWS docs and search hosts | read-only; tool calls without an account |
+| 12 | MarkItDown | PyPI `markitdown-mcp` 0.0.1a9 | none (local files only) | alpha version numbers; URL conversion left off |
+| 19 | Excel | PyPI `excel-mcp-server` 2.5.8 | none; `EXCEL_FILES_PATH` directory | tool calls on a test workbook |
+| 26 | Home Assistant | PyPI `hass-mcp` 0.8.2 | `allow_env HA_URL` | PyPI license empty: an exception, read from the repo (MIT) |
+| 25 | Obsidian | PyPI `mcp-obsidian` 0.2.3 | the vault's REST API on loopback (`OBSIDIAN_HOST`/`PORT`) | split variables; loopback needs `--allow-loopback`. PyPI license empty (repo MIT) |
+| 9 | GitLab | npm `@zereight/mcp-gitlab` 3.5.1 | `gitlab.com`, `allow_env GITLAB_API_URL` | |
+| 8 | Atlassian | PyPI `mcp-atlassian` 0.24.11 | `allow_env JIRA_URL CONFLUENCE_URL` | 30 dependencies; PyPI license empty (repo MIT) |
+| 10 | Azure DevOps | npm `@azure-devops/mcp` 2.11.1 | `dev.azure.com`, Entra login hosts | check its sign-in: a browser flow can't open from a cant |
+| 17 | Microsoft 365 | npm `@softeria/ms-365-mcp-server` 0.208.0 | `graph.microsoft.com`, `login.microsoftonline.com` | device-code sign-in; a token cache in a `~/` data dir; `keytar` (optional, native) left out |
+| 14 | Slack | Go binaries on the GitHub release | `slack.com` hosts | the release has no checksums file: use npm's platform packages (registry integrity) or pin by hash; decide at build |
+
+**Needs the TCP-endpoints feature:** batches C and D, after 0.0.55.
+
+| Rank | Server | Package | Configured by |
+|---|---|---|---|
+| 4 | PostgreSQL (Postgres MCP Pro) | PyPI `postgres-mcp` 0.3.0 (last upload 2025-05, repo active) | `DATABASE_URI` DSN |
+| 7 | MySQL | PyPI `mysql-mcp-server` 0.5.1 | `MYSQL_HOST`/`MYSQL_PORT` |
+| 3 | MongoDB | npm `mongodb-mcp-server` 3.6.0 | connection string; Atlas API (HTTP) works today |
+| 13 | Redis | PyPI `redis-mcp-server` 0.5.1 | `REDIS_HOST`/`PORT` or URL |
+| 20 | DBHub | npm `@bytebase/dbhub` 2.6.0 | `DBHUB_DSN`; its SQLite mode works today (local file) |
+| 22 | MCP Toolbox | Go binary on storage.googleapis.com 1.21.0 | `tools.yaml` sources; **no linux/arm64 build** (amd64 and darwin only) |
+| 30 | ClickHouse | PyPI `mcp-clickhouse` 0.10.0 | `CLICKHOUSE_HOST`/`PORT` (HTTP, may honour the proxy: check); chDB (embedded) works offline |
+| 29 | Qdrant | PyPI `mcp-server-qdrant` 0.9.0 | `QDRANT_URL` (HTTP, works today) or `QDRANT_LOCAL_PATH`; the embedding model downloads at first use, so pin it as a resource |
+
+Qdrant and ClickHouse may work today over HTTP. They're built first in batch C to find out.
+
+**Weak upstream:** replace, with your OK.
+
+| Rank | Backlog's choice | Problem | Proposal |
+|---|---|---|---|
+| 6 | SQLite, `ofershap/mcp-server-sqlite` (npm `mcp-sqlite-server`) | 4 stars, one release (2026-03) | DBHub's SQLite mode (`@bytebase/dbhub`, rank 20), or drop rank 6 as covered by DBHub |
+| 18 | DuckDB, `ktanaka101/mcp-server-duckdb` | last push 2025-05 | MotherDuck's `mcp-server-motherduck` 1.1.1 (2026-11; local DuckDB files too; its license still to be read) |
+
+**Spikes, batch F:** each may end as a blocker.
+
+| Rank | Server | Package | Question |
+|---|---|---|---|
+| 1 | Playwright | npm `@playwright/mcp` 0.0.88 | browsers are downloaded separately: pin one (Chromium headless shell) as a resource; disposable profile |
+| 2 | Chrome DevTools | npm `chrome-devtools-mcp` 1.17.0 | launches the user's installed Chrome: a host program in a can (6.8) and the user's profile, or a pinned Chrome for Testing |
+| 11 | Google Workspace | PyPI `workspace-mcp` 2.11.0 | OAuth with a loopback callback server: can a cant listen on loopback? |
+| 21 | Azure MCP Server | GitHub release zips per platform (self-contained .NET), 4.0.0-beta.14 | `binary` preset with a zip and no checksums file; only beta versions |
