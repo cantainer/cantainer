@@ -686,17 +686,25 @@ fn forget_this_machine(site: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Every ELF file under `dir`.
-fn elfs_under(dir: &Path) -> Result<Vec<PathBuf>, String> {
+/// Every ELF file under `dir` that the can keeps: `dir` is `in_can` in the can, and a file
+/// whose path there matches one of `exclude` (`[build] exclude`) is dropped from the can, so
+/// it needs no libraries.
+fn elfs_under(dir: &Path, in_can: &str, exclude: &[String]) -> Result<Vec<PathBuf>, String> {
     Ok(archive::walk(dir)?
         .into_iter()
+        .filter(|rel| {
+            let path = format!("{}/{}", in_can.trim_end_matches('/'), rel.display());
+            !exclude.iter().any(|p| cant_pack::glob::matches(p, &path))
+        })
         .map(|rel| dir.join(rel))
         .filter(|p| super::make::elf_header(p).is_some())
         .collect())
 }
 
 /// For `--lock`: the interpreter and every native extension of `arch` (CPython's own and the
-/// wheels'), unpacked under `dest`, so their system libraries can be pinned.
+/// wheels'), unpacked under `dest` as the can has them (`python/`, the wheels in its
+/// `site-packages`), so their system libraries can be pinned. Files `[build] exclude` drops
+/// aren't returned.
 pub fn lock_elfs(
     r: &Recipe,
     lock: &Lock,
@@ -719,11 +727,10 @@ pub fn lock_elfs(
     let here = super::make::tools_key();
     let tools = tools(env, py, &lock.runtime[&here])?;
     let staged = Staged::new(env, &r.canfile.name)?;
-    let site = dest.join("site");
+    let site = python.join(format!("lib/python{minor}/site-packages"));
     install_wheels(lock, py, arch, env, &tools, &staged, &site)?;
-    let mut out = elfs_under(&python)?;
-    out.extend(elfs_under(&site)?);
-    Ok(out)
+    let in_can = format!("{}/python", super::canfile::stage_dir(&r.canfile.name));
+    elfs_under(&python, &in_can, &r.canfile.build.exclude)
 }
 
 /// Stages CPython and the package's wheels for `arch` under `staged.app`: `python/`, with the
@@ -1025,6 +1032,60 @@ pub fn sbom_packages(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn excluded_elf_files_need_no_libraries() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let python = dir.path();
+        // A 64-bit little-endian ELF header, enough for elf_header.
+        let elf = [b"\x7fELF\x02\x01".as_slice(), &[0u8; 14]].concat();
+        let site = python.join("lib/python3.13/site-packages");
+        for f in [
+            "bin/python3.13",
+            "speech_recognition/flac-linux-x86_64",
+            "x/_x.so",
+        ] {
+            let at = if f.starts_with("bin/") {
+                python.join(f)
+            } else {
+                site.join(f)
+            };
+            std::fs::create_dir_all(at.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&at, &elf).expect("write");
+        }
+        std::fs::write(site.join("x/__init__.py"), "").expect("write");
+        let in_can = "/opt/can/x/python/";
+        let names = |exclude: &[&str]| {
+            let exclude: Vec<String> = exclude.iter().map(|p| p.to_string()).collect();
+            let mut got: Vec<String> = super::elfs_under(python, in_can, &exclude)
+                .expect("walk")
+                .iter()
+                .map(|p| {
+                    p.strip_prefix(python)
+                        .expect("inside")
+                        .display()
+                        .to_string()
+                })
+                .collect();
+            got.sort();
+            got
+        };
+        let all = names(&[]);
+        assert_eq!(all.len(), 3, "{all:?}");
+        // A pattern anywhere in the can, and one anchored at the can's own path.
+        for pattern in [
+            "**/speech_recognition/flac-*",
+            "opt/can/x/python/lib/python3.13/site-packages/speech_recognition/**",
+        ] {
+            assert_eq!(
+                names(&[pattern]),
+                ["bin/python3.13", "lib/python3.13/site-packages/x/_x.so"],
+                "{pattern}"
+            );
+        }
+        // A pattern for another can's path drops nothing.
+        assert_eq!(names(&["opt/can/y/**"]), all);
+    }
 
     #[test]
     fn what_pip_records_about_this_machine_is_removed() {
