@@ -663,6 +663,11 @@ Scanner versions are pinned and their release attestations checked, like any oth
 
 ## Phase 8: package-manager install scripts as cants (generic; after the 0.0.21 release)
 
+**Shared with Phases 15 and 20** (maintainer, 2026-12-27): Phase 8 stays separate, and reuses
+their package identity, provenance, cache and resolution pieces where they fit; it is not a
+prerequisite for them (CAN-FACTORY.md, second brief, section 12). Its CLI must not change what
+`cant install` does today (it installs Cantainer itself).
+
 Maintainer, 2026-12-05: research first, adopt as a phase if it fits. The research
 ([design/research/PM-SCRIPTS-AS-CANS.md](research/PM-SCRIPTS-AS-CANS.md), experiments in
 `cant-ubuntu` with cant 0.0.20) found a **good match**: the existing primitives confined real
@@ -2014,38 +2019,55 @@ tested against a private catalog.
 - A website outside GitHub Pages of the `cantainer` organization (hosting, a domain or a
   service of its own). The hub on `cantainer/cans`'s Pages (14.4) shares the docs' host and look.
 
-## Phase 15: Can Factory, continuous ecosystem ingestion (maintainer, 2026-12-13)
+## Phase 15: Can Factory, continuous ecosystem ingestion (maintainer, 2026-12-13; re-scoped 2026-12-27)
 
-**Brief:** [design/CAN-FACTORY.md](CAN-FACTORY.md) (kept as written, with a first reading).
-**Goal.** A GitHub Actions-driven factory that discovers packages in external catalogs (MCP
-servers first), generates ordinary Canfiles, builds, qualifies, signs and publishes cans, lists
-them in Can Hub (Phase 14), and keeps them current. Measured by qualified cans maintained
-automatically, not by packages discovered. $0 infrastructure; no paid AI API; AI-assisted
-recipe generation optional and never a trust authority.
+**Briefs:** [design/CAN-FACTORY.md](CAN-FACTORY.md): the first (2026-12-13) and the second,
+"Deterministic Can Import and Can Factory" (2026-12-26), which holds where they differ; the
+decisions of 2026-12-27 are at the top of that file. Issue cantainer/cantainer#125.
+**Goal.** One deterministic import engine (`cant-import`, Rust, no AI) turns packages from
+existing ecosystems into ordinary Canfiles for the existing builder. A GitHub Actions factory
+in `cantainer/cans` feeds it from catalogs, qualifies the results through the existing gates,
+signs and publishes them, lists them on Can Hub and keeps them current. Measured by qualified
+cans kept current without per-package research, not by packages discovered. $0 infrastructure.
+**Build the factory, not the inventory.**
 
-**Depends on** Phase 14 (catalog format and `index.json`, at least 14.1-14.2). Its place in the
-order is decided at 15.1.
+**Order** (maintainer, 2026-12-27): after 19.1 batch C. Phase 19 from 19.2 on goes through
+`cant import` once 15.4 and 15.5 work; 19.1's servers are 15.4's real-world fixtures.
 
-**Steps** (the brief's phases A-F; propose each before building it; each with tests,
-`dev/check.sh`, CI green and docs):
-- [ ] 15.1 **Research and design** (brief phase A) → design/CAN-FACTORY.md. Catalogs and their
-  licenses (Official MCP Registry, ToolHive, Docker MCP Registry, MCPB, npm, PyPI, Cargo,
-  Nixpkgs, Wolfi); the normalised package record; the lifecycle states and the persistent
-  queue (where state lives, resumability, no retries of unchanged deterministic failures);
-  the trust split between untrusted builds and signing; quotas; which repository holds what.
-- [ ] 15.2 **One MCP catalog adapter, end to end** (B): several cans generated without manual
-  package research.
-- [ ] 15.3 **Scheduled discovery and reconciliation** (C): incremental, rate-limited,
-  checkpointed, deduplicated across catalogs, prioritised.
-- [ ] 15.4 **Qualification, signing, publishing, Can Hub** (D): MCP protocol-level checks,
-  review queue for broad permissions or uncertain licenses, publish only qualified cans.
-- [ ] 15.5 **Continuous maintenance and more adapters** (E): upstream updates, advisories,
-  rebuilds, quarantine, permission expansion needing renewed qualification and approval.
-- [ ] 15.6 **Beyond MCP servers** (F): general-purpose native software.
+**Steps** (the second brief's phases A-H; propose each before building it; each with tests,
+coverage, `dev/check.sh`, CI green and docs):
+- [ ] 15.1 **Research and ADR** (A): measure the builder's coupling to the CLI crate (Canfile
+  types, platform code, progress output, nested `cant` launches); check the npm, PyPI, MCP
+  Registry and GitHub release schemas and today's free-tier limits; threat model (brief
+  section 8); determinism and replay spec (7.1); CLI compatibility plan (`cant import`, the
+  reason codes); where the factory's queue lives. Ends with the maintainer's approval.
+- [ ] 15.2 **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
+  the builder moved out of the CLI crate in small steps. Same outputs, cache and digests for
+  the same inputs; one schema; no reverse dependency on the CLI.
+- [ ] 15.3 **`cant-import` skeleton** (B, 5): references, canonical identity, package
+  descriptor, import plan with statuses (`ready_for_lock`, `needs_review`, `unsupported`) and
+  stable reason codes, a fixture metadata source, golden Canfile and plan output; pure planning
+  separated from I/O.
+- [ ] 15.4 **npm adapter, end to end** (C): `cant import npm://NAME[@VERSION]` with `--plan
+  [--json]`, `--lock`, `--build`; `bin` and engine checks, pinned Node runtime table, refusals
+  for ambiguous or unsafe packages; the pilot is one plain CLI and one stdio MCP server.
+- [ ] 15.5 **PyPI adapter** (D): wheels only, console-script entry points read without
+  importing (`run = "module:function"` since 0.0.55), the whole closure as wheels or refused.
+- [ ] 15.6 **GitHub release binaries** (D): immutable releases, per-platform asset maps
+  (documented patterns or reviewed mappings), archive checks; the existing `binary` preset.
+- [ ] 15.7 **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
+  backlog as inputs; canonical deduplication; a durable, reviewed queue in `cantainer/cans`;
+  fingerprints, priority, bounded retries, resume; dry-run reports.
+- [ ] 15.8 **Qualification and controlled publishing** (F): recipe PRs through the existing
+  gates (test, lint, licenses, sources, scanners, rights diff); qualification reports and
+  levels; the existing signing and Can Hub; candidates, if shown, in a separate untrusted index.
+- [ ] 15.9 **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
+  metrics, more catalogs only once their reuse terms are checked.
+- [ ] 15.10 **Beyond MCP servers** (H): general command-line software.
 
-**Decisions for the maintainer (at 15.1's review):** the place in the order; the repository
-split (`cantainer/cans` vs `cantainer/cantainer`); where queue state lives; the qualification
-criteria for publishing without review; which catalogs to adapt first.
+**Decisions for the maintainer (at 15.1's review):** where the queue lives and its PR
+semantics; the qualification levels and which allow publishing without review; the pilot
+packages; the reason codes as a public contract.
 
 ## Phase 17: Can Hub discoverability and organic growth (maintainer, 2026-12-20)
 
@@ -2078,7 +2100,8 @@ maintainer's OK.
 
 **Goal.** Package 150 more MCP servers as cans and list each on Can Hub, in five steps by
 priority. Issue #173; steps cantainer/cans#82-#86, whose checklists (one line per server, by
-technology and domain) hold the status. **Source of truth:**
+technology and domain) hold the status; 19.1's servers are sub-issues of cantainer/cans#82
+(#98-#126 and MarkItDown's, since 2026-12-27). **Source of truth:**
 [research/Can-Hub-MCP-Backlog-150.json](research/Can-Hub-MCP-Backlog-150.json), a list of
 candidates: nothing in it has been built, tested or license-cleared.
 
@@ -2101,13 +2124,35 @@ Canfile and lock, licenses, narrowest label, `[test]` with `[[test.call]]`s, sca
 signed, published and pulled back by CI, with its generated Can Hub page live.
 
 **Automation.** Package lookup, draft Canfile, lock and `[about]` are generated where possible,
-and reviewed like any recipe; a script never widens rights. Shared with Phase 15 (Can Factory),
-whose scope doesn't change.
+and reviewed like any recipe; a script never widens rights. From 19.2 on, servers are built
+through Phase 15's `cant import` once 15.4 and 15.5 work (maintainer, 2026-12-27), not by hand.
 
 **Blockers** are recorded on the server's line in its checklist; a label, gate or license check
 is never loosened to publish. Known before starting: browsers (Playwright, Chrome DevTools; the
 backlog below had them out of scope), no Java or .NET preset (SonarQube, Druid, Azure MCP
 Server), servers documented only from source. `mcp-server-git` is step 6.8 (#18).
+
+## Phase 20: the local package runner (maintainer, 2026-12-27; brief: CAN-FACTORY.md, second brief, section 11)
+
+**Goal.** Run a supported upstream package that has no can on Can Hub: import it with Phase
+15's engine, lock and build it with the existing builder, show its rights and provenance, and
+run it only after an explicit approval bound to the built artifact and its rights. Locally
+imported cans are visibly distinct from published, signed ones and never borrow their trust.
+Plain `canx NAME` and every existing reference keep their meaning.
+
+**Depends on** 15.4 and 15.5.
+
+- [ ] 20.1 **Reference syntax and CLI design:** explicit upstream references (`npm://`,
+  `pypi://`, `github://`) in `canx`, or a `cant import --run` flow; must not collide with
+  existing can names and tags. Decided by the maintainer.
+- [ ] 20.2 **Local trust and cache:** a separate identity and approval namespace for local
+  imports, local provenance shown, a cache key bound to the resolved version, entry point,
+  inputs, runtime, platform and rules; atomic, locked, verified.
+- [ ] 20.3 **Prepare, approve, run:** first-use progress off the program's stdout; without a
+  terminal (agents, MCP, CI) refuse instead of hanging or assuming yes, with a reviewed
+  non-interactive policy; updates re-reviewed when rights change.
+- [ ] 20.4 **Benchmark:** cold import, cache hit and warm start against plain `npx` and `uvx`,
+  with the environment disclosed.
 
 ## Backlog touched by this plan
 
