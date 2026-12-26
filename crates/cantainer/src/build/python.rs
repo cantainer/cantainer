@@ -527,10 +527,27 @@ fn pip_manifest(tools: &Path, py: &str, rw: &[&Path], home: &Path, network: bool
         && !dir.is_empty()
     {
         m.push_str(&format!(", {}", toml_path(Path::new(&dir))));
+        // pip guesses a local file's type with Python's mimetypes, which opens every MIME
+        // table it finds on this list; a denied one that exists ends pip.
+        for t in MIME_TABLES {
+            m.push_str(&format!(", {}", toml_path(Path::new(t))));
+        }
     }
     m.push_str("]\n");
     m
 }
+
+/// Python's `mimetypes.knownfiles`: the MIME tables it reads where they exist.
+const MIME_TABLES: [&str; 8] = [
+    "/etc/mime.types",
+    "/etc/httpd/mime.types",
+    "/etc/httpd/conf/mime.types",
+    "/etc/apache/mime.types",
+    "/etc/apache2/mime.types",
+    "/usr/local/etc/httpd/conf/mime.types",
+    "/usr/local/lib/netscape/mime.types",
+    "/usr/local/etc/mime.types",
+];
 
 fn toml_path(p: &Path) -> String {
     toml::Value::String(p.to_string_lossy().into_owned()).to_string()

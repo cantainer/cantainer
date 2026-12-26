@@ -2020,6 +2020,91 @@ fn mcp_tools(child: &mut std::process::Child) -> String {
     text
 }
 
+/// A pure wheel in a directory, as `CANT_BUILD_PYPI_FIND_LINKS` reads them: `files` (path in the
+/// wheel, contents) plus its metadata (MIT) and license.
+fn local_wheel(dir: &Path, name: &str, version: &str, files: &[(&str, &str)]) {
+    use std::io::Write as _;
+    std::fs::create_dir_all(dir).expect("mkdir");
+    let info = format!("{name}-{version}.dist-info");
+    let path = dir.join(format!("{name}-{version}-py3-none-any.whl"));
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&path).expect("create"));
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let metadata = format!(
+        "Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n\
+         License-Expression: MIT\nLicense-File: LICENSE\n"
+    );
+    let wheel =
+        "Wheel-Version: 1.0\nGenerator: cant tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n";
+    let mut all: Vec<(String, String)> = files
+        .iter()
+        .map(|(p, c)| (p.to_string(), c.to_string()))
+        .collect();
+    all.push((format!("{info}/METADATA"), metadata));
+    all.push((format!("{info}/WHEEL"), wheel.into()));
+    all.push((format!("{info}/licenses/LICENSE"), "MIT License\n".into()));
+    let record: String = all
+        .iter()
+        .map(|(p, _)| format!("{p},,\n"))
+        .chain([format!("{info}/RECORD,,\n")])
+        .collect();
+    all.push((format!("{info}/RECORD"), record));
+    for (p, c) in &all {
+        z.start_file(p.as_str(), opts).expect("start");
+        z.write_all(c.as_bytes()).expect("write");
+    }
+    z.finish().expect("finish");
+}
+
+/// Needs the network for CPython (python-build-standalone on GitHub) and snapshot.debian.org; the
+/// wheels come from a local index (`CANT_BUILD_PYPI_FIND_LINKS`, debug builds only).
+#[test]
+#[ignore = "needs the network"]
+fn a_wheel_from_a_local_index_and_a_file_that_doesnt_compile() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::online();
+    let index = f.root.join("wheels");
+    local_wheel(
+        &index,
+        "cantest",
+        "1.0",
+        &[
+            ("cantest/__init__.py", ""),
+            ("cantest/__main__.py", "print('hello from the wheel')\n"),
+            // Python 2, as some packages still ship (olefile's olefile2.py): left as source.
+            ("cantest/old.py", "print 'python 2'\n"),
+        ],
+    );
+    let path = f.root.join("Canfile");
+    std::fs::write(
+        &path,
+        "canfile_version = 0\nname = \"cantest\"\nversion = \"1.0\"\n\
+         description = \"a test wheel\"\n\
+         [build]\nruntime = \"python@3.12.16+20261124\"\npypi = \"cantest==1.0\"\n\
+         run = \"cantest\"\n[capabilities]\nnetwork = false\n[test]\nrun = []\n",
+    )
+    .expect("write");
+    let canfile = path.to_str().expect("utf8");
+    let links = index.to_str().expect("utf8");
+    let vars = [("CANT_BUILD_PYPI_FIND_LINKS", links)];
+    let o = f.cant_with(&["build", "--lock", canfile], &vars);
+    assert!(o.status.success(), "{}", out(&o));
+    let locked = std::fs::read_to_string(&path).expect("read");
+    assert!(locked.contains("file://"), "{locked}");
+    let o = f.cant_with(&["build", canfile, "-o", "t.can"], &vars);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains("compileall: some files didn't compile") && out(&o).contains("old.py"),
+        "{}",
+        out(&o)
+    );
+    let o = f.cant(&["run", "t.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    assert!(out(&o).contains("hello from the wheel"), "{}", out(&o));
+}
+
 /// Needs the network (PyPI, python-build-standalone on GitHub, snapshot.debian.org):
 /// `cargo test -p cantainer --test build -- --ignored python`.
 #[test]
