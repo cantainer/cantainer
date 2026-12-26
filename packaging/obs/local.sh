@@ -9,8 +9,9 @@
 # ubuntu:24.04, ubuntu:26.04), built the way OBS builds a .dsc: obs-build's own debtransform
 # (pinned below) turns cantainer.dsc and the debian.* files into a source package, then
 # dpkg-source -x and dpkg-buildpackage. The build runs as an unprivileged user with no network
-# (--network none), like OBS's; the packages go to OUT_DIR (default SOURCES_DIR/out), then
-# rpmlint's or lintian's findings are printed (read, not gating). Needs docker or podman;
+# (--network none) and no CA certificates, like OBS's; the packages go to OUT_DIR (default
+# SOURCES_DIR/out), then rpmlint's or lintian's findings are printed (read, not gating). Needs
+# docker or podman;
 # obs-spec.yml runs it in CI.
 set -euo pipefail
 image=${1:?usage: packaging/obs/local.sh IMAGE SOURCES_DIR [OUT_DIR]}
@@ -48,14 +49,21 @@ trap '"$engine" rm -f "$name" >/dev/null 2>&1 || true; "$engine" rmi -f "$name-i
 "$engine" commit "$name" "$name-image" >/dev/null
 "$engine" rm -f "$name" >/dev/null
 chmod 0777 "$out"
+# No CA certificates either: OBS's Debian, Ubuntu and openSUSE builders install only the build
+# dependencies, so they have none (0.0.56's registry test failed there on that alone), and the
+# images (or the curl above) bring them. Empty directories over every place they're read from.
+nocerts=()
+for d in /etc/ssl /etc/pki /usr/share/ca-certificates /var/lib/ca-certificates; do
+  nocerts+=(--tmpfs "$d")
+done
 if [ "$kind" = rpm ]; then
-  "$engine" run --rm --network none --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
+  "$engine" run --rm --network none "${nocerts[@]}" --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
     rpmbuild -ba --define "_topdir /tmp/rpm" --define "_sourcedir /src" /src/cantainer.spec
     find /tmp/rpm/RPMS /tmp/rpm/SRPMS -name "*.rpm" -exec cp {} /out/ \;
     if command -v rpmlint >/dev/null; then rpmlint /out/*.rpm /src/cantainer.spec || true; fi
   '
 else
-  "$engine" run --rm --network none --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
+  "$engine" run --rm --network none "${nocerts[@]}" --user abuild -v "$src:/src:ro" -v "$out:/out" "$name-image" sh -ec '
     mkdir /tmp/pkg /tmp/dsc && cp /src/cantainer.dsc /src/debian.* /src/cantainer-*.tar.xz /tmp/pkg/
     debtransform /tmp/pkg /tmp/pkg/cantainer.dsc /tmp/dsc
     cd /tmp && dpkg-source -x /tmp/dsc/cantainer_*.dsc build
