@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.56] - 2026-12-26
+
 ### Added
 
 - TCP endpoints (Linux): behind the filtering proxy, a program that ignores `HTTPS_PROXY`
@@ -1232,7 +1234,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.55...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.56...HEAD
+[0.0.56]: https://github.com/cantainer/cantainer/compare/v0.0.55...v0.0.56
 [0.0.55]: https://github.com/cantainer/cantainer/compare/v0.0.54...v0.0.55
 [0.0.54]: https://github.com/cantainer/cantainer/compare/v0.0.53...v0.0.54
 [0.0.53]: https://github.com/cantainer/cantainer/compare/v0.0.52...v0.0.53
