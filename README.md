@@ -1,7 +1,6 @@
 # Cantainer
 
-![Cantainer. By default, you can't. Run native executables in lightweight, locked-down capsules with explicitly declared permissions: cant run cat notes.txt reaches notes.txt, and nothing in /etc, /home, /proc, /sys or the network.](misc/banner.png)
-
+[![Listed on Best MCP](https://bestmcp.it/badge/listed.svg)](https://bestmcp.it/security/cantainer/)
 [![CI](https://github.com/cantainer/cantainer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cantainer/cantainer/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/github/cantainer/cantainer/graph/badge.svg?token=5LIS944P4C)](https://codecov.io/github/cantainer/cantainer)
 [![openSUSE Build Service](https://build.opensuse.org/projects/home:arieradle:cantainer/packages/cantainer/badge.svg)](https://build.opensuse.org/package/show/home:arieradle:cantainer/cantainer)
@@ -12,8 +11,9 @@
 [![macOS 14+ on Apple silicon (experimental)](https://img.shields.io/badge/macOS-14%2B%20Apple%20silicon-blue)](https://cantainer.github.io/cantainer/latest/getting-started/macos/)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org)
 [![Docs](https://img.shields.io/badge/docs-cantainer.github.io-a3e635)](https://cantainer.github.io/cantainer/)
-[![Listed on Best MCP](https://bestmcp.it/badge/listed.svg)](https://bestmcp.it/security/cantainer/)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-red)](SECURITY.md)
+
+![Cantainer. By default, you can't. Run native executables in lightweight, locked-down capsules with explicitly declared permissions: cant run cat notes.txt reaches notes.txt, and nothing in /etc, /home, /proc, /sys or the network.](misc/banner.png)
 
 **By default, you can't.**
 
