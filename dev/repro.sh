@@ -10,10 +10,22 @@ out=${1:-digest.txt}
 dir=$(mktemp -d)
 set -- "$CANFILE" -o "$dir/repro.can"
 if [ -n "${PLATFORM:-}" ]; then set -- "$@" --platform "$PLATFORM"; fi
-"$CANT" build "$@" | tee "$dir/log"
-grep -o 'manifest sha256:[0-9a-f]*' "$dir/log" | cut -d' ' -f2 > "$out"
+# Not `| tee`: a pipeline's status is tee's, so a failed build would pass with no digest.
+status=0
+"$CANT" build "$@" > "$dir/log" || status=$?
+cat "$dir/log"
+if [ "$status" -ne 0 ]; then
+    echo "repro: the build failed (exit $status)" >&2
+    exit 1
+fi
 if grep -q 'not reproducible' "$dir/log"; then
     echo "repro: the build says it isn't reproducible" >&2
     exit 1
 fi
-echo "repro: $(cat "$out")"
+digest=$(grep -o 'manifest sha256:[0-9a-f]*' "$dir/log" | cut -d' ' -f2)
+if [ -z "$digest" ]; then
+    echo "repro: the build printed no manifest digest" >&2
+    exit 1
+fi
+printf '%s\n' "$digest" > "$out"
+echo "repro: $digest"
