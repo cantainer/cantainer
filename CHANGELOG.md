@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.57] - 2026-12-26
+
 ### Fixed
 
 - Files that `[build] exclude` drops are left alone by `cant build`: `--lock` no longer pins
@@ -1244,7 +1246,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.56...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.57...HEAD
+[0.0.57]: https://github.com/cantainer/cantainer/compare/v0.0.56...v0.0.57
 [0.0.56]: https://github.com/cantainer/cantainer/compare/v0.0.55...v0.0.56
 [0.0.55]: https://github.com/cantainer/cantainer/compare/v0.0.54...v0.0.55
 [0.0.54]: https://github.com/cantainer/cantainer/compare/v0.0.53...v0.0.54
