@@ -82,6 +82,10 @@ class Lifecycle(unittest.TestCase):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.remote = self.tmp / "remote.git"
         run("git", "init", "-q", "--bare", str(self.remote), cwd=self.tmp)
+        # No background gc after a push: a detached `git gc --auto` still writing into the
+        # remote made tearDown's rmtree fail ("Directory not empty") on 2026-12-26.
+        for key, value in [("receive.autogc", "false"), ("gc.auto", "0"), ("gc.autoDetach", "false")]:
+            run("git", "config", key, value, cwd=self.remote)
         self.repo = self.clone("repo")
         for name in ["mkdocs.yml", "docs", "overrides", "CHANGELOG.md"]:  # docs as last built
             src = ROOT / name
@@ -100,6 +104,7 @@ class Lifecycle(unittest.TestCase):
         run("git", "clone", "-q", str(self.remote), str(path), cwd=self.tmp)
         run("git", "config", "user.name", "docs test", cwd=path)
         run("git", "config", "user.email", "docs@example.invalid", cwd=path)
+        run("git", "config", "gc.auto", "0", cwd=path)
         return path
 
     def commit(self, repo, message):
