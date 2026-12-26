@@ -694,7 +694,7 @@ fn elfs_under(dir: &Path, in_can: &str, exclude: &[String]) -> Result<Vec<PathBu
         .into_iter()
         .filter(|rel| {
             let path = format!("{}/{}", in_can.trim_end_matches('/'), rel.display());
-            !exclude.iter().any(|p| cant_pack::glob::matches(p, &path))
+            !super::make::excluded(exclude, &path)
         })
         .map(|rel| dir.join(rel))
         .filter(|p| super::make::elf_header(p).is_some())

@@ -279,12 +279,15 @@ fn interpreter(path: &Path) -> Option<PathBuf> {
 /// Debian snapshot, unpacked at `tools`), started through the snapshot's own loader so no
 /// host library is involved, inside a cant: it may read `tools`, write the staging directory,
 /// and nothing else; no network. Executables lose all symbols (`--strip-all`); shared objects,
-/// which other code links against, keep what linking needs (`--strip-unneeded`).
+/// which other code links against, keep what linking needs (`--strip-unneeded`). Files whose
+/// path in the can matches one of `exclude` (`[build] exclude`) aren't packed, so they're left
+/// alone: they may be programs for another architecture, which this `strip` can't read.
 fn strip(
     staged: &Staged,
     tools: &Path,
     arch: &str,
     keep: &[String],
+    exclude: &[String],
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
     let (_, exe) = debian::strip_tool(arch)?;
     let exe = tools.join(exe);
@@ -322,6 +325,14 @@ fn strip(
             continue;
         }
         let file = staged.app.join(&rel);
+        let in_can = file
+            .strip_prefix(&staged.root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .into_owned();
+        if excluded(exclude, &in_can) {
+            continue;
+        }
         let Some((_, kind)) = elf_header(&file) else {
             continue;
         };
@@ -348,11 +359,6 @@ fn strip(
         if !out.status.success() {
             return Err(strip_failed(&rel, &String::from_utf8_lossy(&out.stderr)));
         }
-        let in_can = file
-            .strip_prefix(&staged.root)
-            .unwrap_or(&file)
-            .to_string_lossy()
-            .into_owned();
         pedigree.insert(in_can, upstream.hex().to_string());
     }
     Ok(pedigree)
@@ -455,6 +461,11 @@ pub fn check_listed(sums: &str, url: &str, sha256: &str) -> Result<(), String> {
         )),
         None => Err(format!("{file} isn't listed")),
     }
+}
+
+/// Whether `[build] exclude` drops the file at `in_can` (its path in the can) from the can.
+pub(crate) fn excluded(exclude: &[String], in_can: &str) -> bool {
+    exclude.iter().any(|p| cant_pack::glob::matches(p, in_can))
 }
 
 /// What to say when `strip` failed, from what `cant run` printed.
@@ -1033,7 +1044,13 @@ pub fn build(
         for name in sys.copyright.keys() {
             packages.push(deb(name, format!("usr/share/doc/{name}")));
         }
-        pedigree = strip(&staged, &tools.root, &arch, &resources)?;
+        pedigree = strip(
+            &staged,
+            &tools.root,
+            &arch,
+            &resources,
+            &r.canfile.build.exclude,
+        )?;
 
         // `[build] beside_loader`: after stripping, so each copy is its original's bytes (one
         // blob); in the can, by the SBOM, the program's package claims the copy too.

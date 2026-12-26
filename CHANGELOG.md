@@ -10,9 +10,10 @@ Security-relevant changes are listed under **Security**.
 
 ### Fixed
 
-- `cant build --lock` no longer pins system libraries for files that `[build] exclude` drops
-  from a Python can. A pure wheel that bundled a program for another architecture (an x86-64
-  `flac` in SpeechRecognition, which `markitdown[all]` pulls in) made the arm64 lock fail.
+- Files that `[build] exclude` drops are left alone by `cant build`: `--lock` no longer pins
+  system libraries for them (Python cans), and the build no longer strips them. A pure wheel
+  that bundled a program for another architecture (an x86-64 `flac` in SpeechRecognition,
+  which `markitdown[all]` pulls in) made the arm64 lock and build fail.
 - The OBS packages for Debian, Ubuntu and openSUSE build again: 0.0.56's registry timeout test
   needed the system's CA certificates, which those build machines don't have. It now skips
   there, and the pre-release OBS check builds without CA certificates too.

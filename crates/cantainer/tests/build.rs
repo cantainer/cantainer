@@ -1611,6 +1611,25 @@ fn other_architectures_broken_programs_and_pack_failures() {
     let o = f.cant(&["build", canfile, "-o", "b.can"]);
     assert!(out(&o).contains("strip tool:"), "{}", out(&o));
 
+    // The same file beside the program: stripped, so it fails the build, unless `exclude`
+    // drops it, as a wheel's program for another architecture is dropped (markitdown-mcp).
+    f.archive(&[
+        ("tool", Path::new(CANT)),
+        ("helper/extra", &broken),
+        ("LICENSE", &license),
+    ]);
+    let canfile = f.canfile("include = [\"helper\"]\n");
+    let canfile = canfile.to_str().expect("utf8");
+    assert!(f.cant(&["build", "--lock", canfile]).status.success());
+    let o = f.cant(&["build", canfile, "-o", "x.can"]);
+    assert!(out(&o).contains("strip helper/extra:"), "{}", out(&o));
+    let canfile = f.canfile("include = [\"helper\"]\nexclude = [\"**/helper/extra\"]\n");
+    let canfile = canfile.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", canfile, "-o", "x.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+
     // Excluding the program itself: the packer refuses, and leaves no half-made can.
     f.archive(&[("tool", Path::new(CANT)), ("LICENSE", &license)]);
     let canfile = f.canfile("exclude = [\"**/tool\"]\n");
