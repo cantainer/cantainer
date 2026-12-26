@@ -1411,6 +1411,14 @@ mod tests {
     /// timeout ends the request, as a failure worth trying again, instead of waiting forever.
     #[test]
     fn a_registry_that_stops_answering_times_out_and_is_retried() {
+        // oci-client builds a default HTTPS client inside every client (`..Default::default()`
+        // in its `TryFrom<ClientConfig>`), which needs the system's CA certificates: some
+        // package build machines (OBS's Debian, Ubuntu and openSUSE) have none.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        if reqwest::Client::builder().build().is_err() {
+            eprintln!("skipped: no CA certificates on this machine");
+            return;
+        }
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().expect("addr").port();
         let silent = std::thread::spawn(move || {
