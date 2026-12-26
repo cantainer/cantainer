@@ -20,14 +20,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install cant
         run: |
-          npx -y -p @cantainer/canx@0.0.27 cant install
+          npx -y -p @cantainer/canx@0.0.57 cant install
           sudo ~/.local/bin/cant install --system   # /usr/local/bin, with the AppArmor profile
           cant check
       - name: Run a tool confined to the checkout
         run: cant run git log --oneline -5
 ```
 
-- Pin the version (`@0.0.27`) so CI doesn't change under you. The static binary from the
+- Pin the version (`@0.0.57`) so CI doesn't change under you. The static binary from the
   [release](https://github.com/cantainer/cantainer/releases), checked against `SHA256SUMS`
   ([Install](../getting-started/install.md#static-binary)), works the same and needs no Node.
 - GitHub's Ubuntu runners restrict user namespaces with AppArmor. `cant install --system` copies
@@ -71,7 +71,7 @@ The image `ghcr.io/cantainer/cant` holds the static binary for amd64 and arm64:
 
 ```dockerfile
 FROM debian:trixie
-COPY --from=ghcr.io/cantainer/cant:0.0.27 /usr/bin/cant /usr/bin/cant
+COPY --from=ghcr.io/cantainer/cant:0.0.57 /usr/bin/cant /usr/bin/cant
 RUN ln -s cant /usr/bin/canx
 ```
 

@@ -281,7 +281,7 @@ arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless
 
 ```dockerfile
 FROM debian:trixie
-COPY --from=ghcr.io/cantainer/cant:0.0.27 /usr/bin/cant /usr/bin/cant
+COPY --from=ghcr.io/cantainer/cant:0.0.57 /usr/bin/cant /usr/bin/cant
 RUN ln -s cant /usr/bin/canx    # optional: COPY --from of /usr/bin/canx would copy the binary again
 ```
 
@@ -292,8 +292,8 @@ signed by the release workflow with Sigstore (keyless). To check one with
 doesn't read the newer signature format and says "no signatures found"):
 
 ```sh
-cosign verify ghcr.io/cantainer/cant:0.0.27 \
-  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27 \
+cosign verify ghcr.io/cantainer/cant:0.0.57 \
+  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.57 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -306,7 +306,7 @@ job's `PATH`:
 ```yaml
 steps:
   - uses: actions/checkout@v4
-  - uses: cantainer/setup-cant@v0        # @v0 follows every release; @v0.0.37 stays on one
+  - uses: cantainer/setup-cant@v0        # @v0 follows every release; @v0.0.57 stays on one
   - run: cant run cat README.md
 ```
 
