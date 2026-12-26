@@ -2036,34 +2036,34 @@ cans kept current without per-package research, not by packages discovered. $0 i
 
 **Steps** (the second brief's phases A-H; propose each before building it; each with tests,
 coverage, `dev/check.sh`, CI green and docs):
-- [ ] 15.1 **Research and ADR** (A): measure the builder's coupling to the CLI crate (Canfile
+- [ ] 15.1 (#126) **Research and ADR** (A): measure the builder's coupling to the CLI crate (Canfile
   types, platform code, progress output, nested `cant` launches); check the npm, PyPI, MCP
   Registry and GitHub release schemas and today's free-tier limits; threat model (brief
   section 8); determinism and replay spec (7.1); CLI compatibility plan (`cant import`, the
   reason codes); where the factory's queue lives. Ends with the maintainer's approval.
-- [ ] 15.2 **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
+- [ ] 15.2 (#174) **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
   the builder moved out of the CLI crate in small steps. Same outputs, cache and digests for
   the same inputs; one schema; no reverse dependency on the CLI.
-- [ ] 15.3 **`cant-import` skeleton** (B, 5): references, canonical identity, package
+- [ ] 15.3 (#175) **`cant-import` skeleton** (B, 5): references, canonical identity, package
   descriptor, import plan with statuses (`ready_for_lock`, `needs_review`, `unsupported`) and
   stable reason codes, a fixture metadata source, golden Canfile and plan output; pure planning
   separated from I/O.
-- [ ] 15.4 **npm adapter, end to end** (C): `cant import npm://NAME[@VERSION]` with `--plan
+- [ ] 15.4 (#127) **npm adapter, end to end** (C): `cant import npm://NAME[@VERSION]` with `--plan
   [--json]`, `--lock`, `--build`; `bin` and engine checks, pinned Node runtime table, refusals
   for ambiguous or unsafe packages; the pilot is one plain CLI and one stdio MCP server.
-- [ ] 15.5 **PyPI adapter** (D): wheels only, console-script entry points read without
+- [ ] 15.5 (#176) **PyPI adapter** (D): wheels only, console-script entry points read without
   importing (`run = "module:function"` since 0.0.55), the whole closure as wheels or refused.
-- [ ] 15.6 **GitHub release binaries** (D): immutable releases, per-platform asset maps
+- [ ] 15.6 (#177) **GitHub release binaries** (D): immutable releases, per-platform asset maps
   (documented patterns or reviewed mappings), archive checks; the existing `binary` preset.
-- [ ] 15.7 **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
+- [ ] 15.7 (#128) **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
   backlog as inputs; canonical deduplication; a durable, reviewed queue in `cantainer/cans`;
   fingerprints, priority, bounded retries, resume; dry-run reports.
-- [ ] 15.8 **Qualification and controlled publishing** (F): recipe PRs through the existing
+- [ ] 15.8 (#129) **Qualification and controlled publishing** (F): recipe PRs through the existing
   gates (test, lint, licenses, sources, scanners, rights diff); qualification reports and
   levels; the existing signing and Can Hub; candidates, if shown, in a separate untrusted index.
-- [ ] 15.9 **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
+- [ ] 15.9 (#130) **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
   metrics, more catalogs only once their reuse terms are checked.
-- [ ] 15.10 **Beyond MCP servers** (H): general command-line software.
+- [ ] 15.10 (#131) **Beyond MCP servers** (H): general command-line software.
 
 **Decisions for the maintainer (at 15.1's review):** where the queue lives and its PR
 semantics; the qualification levels and which allow publishing without review; the pilot
@@ -2140,18 +2140,18 @@ run it only after an explicit approval bound to the built artifact and its right
 imported cans are visibly distinct from published, signed ones and never borrow their trust.
 Plain `canx NAME` and every existing reference keep their meaning.
 
-**Depends on** 15.4 and 15.5.
+**Depends on** 15.4 and 15.5. Issue #178.
 
-- [ ] 20.1 **Reference syntax and CLI design:** explicit upstream references (`npm://`,
+- [ ] 20.1 (#179) **Reference syntax and CLI design:** explicit upstream references (`npm://`,
   `pypi://`, `github://`) in `canx`, or a `cant import --run` flow; must not collide with
   existing can names and tags. Decided by the maintainer.
-- [ ] 20.2 **Local trust and cache:** a separate identity and approval namespace for local
+- [ ] 20.2 (#180) **Local trust and cache:** a separate identity and approval namespace for local
   imports, local provenance shown, a cache key bound to the resolved version, entry point,
   inputs, runtime, platform and rules; atomic, locked, verified.
-- [ ] 20.3 **Prepare, approve, run:** first-use progress off the program's stdout; without a
+- [ ] 20.3 (#181) **Prepare, approve, run:** first-use progress off the program's stdout; without a
   terminal (agents, MCP, CI) refuse instead of hanging or assuming yes, with a reviewed
   non-interactive policy; updates re-reviewed when rights change.
-- [ ] 20.4 **Benchmark:** cold import, cache hit and warm start against plain `npx` and `uvx`,
+- [ ] 20.4 (#182) **Benchmark:** cold import, cache hit and warm start against plain `npx` and `uvx`,
   with the environment disclosed.
 
 ## Backlog touched by this plan
