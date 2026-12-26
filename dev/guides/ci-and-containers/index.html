@@ -2259,14 +2259,14 @@ may block the user namespaces that host allow lists need.</p>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Install cant</span>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">        </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">|</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">          </span><span class="no">npx -y -p @cantainer/canx@0.0.27 cant install</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">          </span><span class="no">npx -y -p @cantainer/canx@0.0.57 cant install</span>
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">          </span><span class="no">sudo ~/.local/bin/cant install --system   # /usr/local/bin, with the AppArmor profile</span>
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">          </span><span class="no">cant check</span>
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Run a tool confined to the checkout</span>
 <a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">        </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run git log --oneline -5</span>
 </code></pre></div>
 <ul>
-<li>Pin the version (<code>@0.0.27</code>) so CI doesn't change under you. The static binary from the
+<li>Pin the version (<code>@0.0.57</code>) so CI doesn't change under you. The static binary from the
   <a href="https://github.com/cantainer/cantainer/releases">release</a>, checked against <code>SHA256SUMS</code>
   (<a href="../../getting-started/install/#static-binary">Install</a>), works the same and needs no Node.</li>
 <li>GitHub's Ubuntu runners restrict user namespaces with AppArmor. <code>cant install --system</code> copies
@@ -2297,7 +2297,7 @@ and <code>CANT_REGISTRY_TOKEN</code>, which <code>cant</code> never passes to a 
 <h2 id="docker-and-other-containers">Docker and other containers<a class="headerlink" href="#docker-and-other-containers" title="Permanent link">&para;</a></h2>
 <p>The image <code>ghcr.io/cantainer/cant</code> holds the static binary for amd64 and arm64:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">debian:trixie</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.57<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx
 </code></pre></div>
 <p>Or install the release with the <a href="../../getting-started/install/#install-script">install script</a>

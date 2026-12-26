@@ -2725,7 +2725,7 @@ doesn't yet: <a href="../requirements/">Requirements</a>.</p>
 <p><code>ghcr.io/cantainer/cant:VERSION</code> (and <code>:latest</code>) holds only the static binary, for amd64 and
 arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless image:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">debian:trixie</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.57<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
 <a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx<span class="w">    </span>#<span class="w"> </span>optional:<span class="w"> </span>COPY<span class="w"> </span>--from<span class="w"> </span>of<span class="w"> </span>/usr/bin/canx<span class="w"> </span>would<span class="w"> </span>copy<span class="w"> </span>the<span class="w"> </span>binary<span class="w"> </span>again
 </code></pre></div>
 <p>The image also has <code>/usr/share/cantainer/cant-seccomp.json</code>; run the container with it to
@@ -2733,8 +2733,8 @@ enforce network allow lists (<a href="#network-allow-lists-apparmor-and-docker">
 signed by the release workflow with Sigstore (keyless). To check one with
 <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a> 3 or later (cosign 2
 doesn't read the newer signature format and says "no signatures found"):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/cantainer/cant:0.0.27<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.27<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/cantainer/cant:0.0.57<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.57<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com
 </code></pre></div>
 <h2 id="github-actions">GitHub Actions<a class="headerlink" href="#github-actions" title="Permanent link">&para;</a></h2>
@@ -2743,7 +2743,7 @@ doesn't read the newer signature format and says "no signatures found"):</p>
 job's <code>PATH</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nt">steps</span><span class="p">:</span>
 <a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.37 stays on one</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.57 stays on one</span>
 <a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
 </code></pre></div>
 <p>It checks <code>SHA256SUMS</code> against the package key and the download against it, installs the
