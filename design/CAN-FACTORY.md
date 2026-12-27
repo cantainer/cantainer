@@ -29,6 +29,10 @@ differ, the second one holds.
 
 ## First reading (to verify in 15.1)
 
+**Verified in 15.1 (2026-12-27):** [CAN-IMPORT.md](CAN-IMPORT.md) is the ADR: the measured
+builder coupling, the upstream schemas and terms, the free-tier limits, the threat model and
+the open decisions. Where it differs from this reading, it holds.
+
 What already exists and the factory builds on:
 
 - **Recipes and the build:** `cant build` turns a Canfile (`node`, `python`, `binary` presets)

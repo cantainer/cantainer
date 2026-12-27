@@ -1,0 +1,485 @@
+# Can import: ADR for Phase 15 (step 15.1)
+
+**Status: proposed 2026-12-27, waiting on the maintainer's approval.** Step 15.1
+(cantainer/cantainer#126), the second Can Factory brief's phase A. The brief and the
+decisions of 2026-12-27 are in [CAN-FACTORY.md](CAN-FACTORY.md); the plan is
+[PLAN-MCP-CANS.md](PLAN-MCP-CANS.md) Phase 15. This file is the research and the proposed
+architecture. Decisions move to [ARCHITECTURE.md](ARCHITECTURE.md) once approved. Section 9
+lists the open decisions.
+
+Every external fact was checked on 2026-12-27 against the URL given with it. Every claim about
+our code names its file and line at commit c1f32b6.
+
+## 1. Decision
+
+`cant import` is one deterministic engine in Rust, with no model, API or agent in it. It turns a
+package reference into an **ordinary Canfile** plus an **import plan**. The existing builder
+then locks, builds and packs that Canfile, exactly as it does a hand-written one.
+
+- **Two new library crates:**
+  - `cant-build` is the builder, moved out of the CLI crate, with the Canfile model inside it;
+  - `cant-import` holds the references, adapters, descriptor, rules and generator.
+- **Direction:** the CLI depends on both, and `cant-import` depends on `cant-build`. Neither
+  depends on the CLI.
+- **No new formats:** no second Canfile schema, dependency solver, artifact format, sandbox or
+  trust scheme.
+- **The factory** is GitHub Actions in `cantainer/cans` driving the `cant` binary. Its state is a
+  reviewed file there (section 8), and its output is recipe PRs through today's gates.
+
+```mermaid
+flowchart TD
+  CLI["cantainer (CLI: cant, canx)"] --> IMP["cant-import: refs, adapters, descriptor, plan, generator"]
+  CLI --> BUILD["cant-build: Canfile model, lock, build"]
+  IMP --> BUILD
+  IMP --> REG["cant-registry: verified fetch"]
+  BUILD --> REG
+  BUILD --> PACK["cant-pack: pack, SBOM, layout"]
+  BUILD --> MAN["cant-manifest / cant-policy"]
+  BUILD --> LAUNCH["cant-launch (via cant-pack today)"]
+  PACK --> STORE["cant-store"]
+```
+
+**Rejected alternatives:**
+- **An importer in Python under `cans/ci/`.** The brief forbids it (§3). Scripts would also
+  duplicate the Canfile's validation.
+- **Generating Canfiles from the CLI crate alone, without extraction.** `cant-import` would then
+  depend on the binary crate, or keep a second schema.
+- **A separate `cant-canfile` crate** (see 2.3).
+- **Calling `cant build --lock` as a subprocess from `cant-import`.** Planning would become
+  impure and slow to test. The factory may still drive the CLI, which is fine.
+
+## 2. The builder's coupling to the CLI crate (measured)
+
+### 2.1 What the builder is
+
+The builder is `crates/cantainer/src/build/`: 11,410 lines in 10 files, with 91 unit tests. A
+further 21 end-to-end tests are in `crates/cantainer/tests/build.rs`, which runs the `cant`
+binary (`CARGO_BIN_EXE_cant`, line 13).
+
+| File | Lines | Unit tests | Role |
+|---|---|---|---|
+| canfile.rs | 3,058 | 22 | the Canfile model, validation, lock types, `diff_inputs`, `preset_additions` |
+| python.rs | 1,922 | 14 | python preset, wheels, `[build.sources]`, own CPython |
+| make.rs | 1,792 | 11 | `Env`, fetch, `Staged`, `run_in_cant`, `strip`, packing |
+| archive.rs | 1,370 | 16 | tar/zip/xz/zstd/bzip2 extraction with limits |
+| node.rs | 937 | 8 | node preset, npm lock and install |
+| debian.rs | 841 | 7 | Debian snapshot indexes |
+| deb.rs | 531 | 5 | .deb reader |
+| gomod.rs | 420 | 4 | Go build info |
+| mod.rs | 415 | 4 | `read`, `explain`, `lock`, `build`, base pick |
+| binary.rs | 124 | 0 | binary preset |
+
+### 2.2 Its ties to the CLI crate
+
+The builder has exactly five ties to the CLI crate. Everything else it uses is workspace
+library crates and external crates.
+
+| Tie | Where | In `cant-build` |
+|---|---|---|
+| `crate::progress::duration` | make.rs:91 (retry line) | move the two formatting functions (progress.rs:54, :68) into `cant-build`, or a small `fmt` module the CLI re-exports |
+| `crate::progress::size` | make.rs:560 | the same |
+| `eprintln!` of retry lines | make.rs:69, the only output | a `Report` callback (`&dyn Fn(Event)`) passed in, which the CLI prints. That's the pattern `cant_registry::fetch::fetch_reporting` already uses (make.rs:72) |
+| the nested `cant run` | make.rs:196-215 `run_in_cant`, using `current_exe()` at :206; called from make.rs:358 (strip), node.rs:80 and :225 (npm), python.rs:176, :757, :943 (pip, compileall) | an explicit `Runner { cant: PathBuf }` in the build context. The CLI passes `current_exe()`, and tests pass `CARGO_BIN_EXE_cant`. The library never looks for `cant` itself. No shell; a manifest and argv as now |
+| `main.rs` calls | main.rs:3398-3532: `build::read`, `explain`, `lock`, `build`, `canfile::preset_additions`, `Recipe` | stays the public API |
+
+Inside `build/`, `crate::build::…` (node.rs:326, python.rs:195) becomes `crate::…`.
+
+**Environment read by the builder.** These become fields of a `BuildEnv` that the CLI fills
+from the environment. That keeps the library's behaviour explicit and testable:
+- `XDG_CACHE_HOME` (make.rs:20);
+- `SOURCE_DATE_EPOCH` (make.rs:1168);
+- the test-only mirrors `CANT_BUILD_DEBIAN_MIRROR` and `…_SECURITY_MIRROR` (debian.rs:44, :57);
+- `CANT_BUILD_PYPI_FIND_LINKS` (python.rs:326, :622);
+- `CANT_BUILD_ALLOW_FILE_URLS` (mod.rs:34, debug builds only);
+- the base override (mod.rs:42).
+
+**Workspace crates used:**
+- `cant_pack`: `sbom` 25 times, `layout` 6, `pack` 3, `glob` 3, `macho` 2;
+- `cant_registry::fetch` 21;
+- `cant_store::Digest` 3;
+- `cant_launch` 3;
+- `cant_manifest` and `cant_policy` 1-2 each.
+
+**External crates used:** serde_json 34, tar 27, flate2 18, toml 13, lzma_rust2 12,
+crc32fast 4, serde, ruzstd, bzip2 and zip.
+
+**Platform code:** `cfg(target_os = "linux")` appears only in make.rs tests (1580, 1595), so the
+builder is portable already. Since 12.13 it builds on macOS.
+
+### 2.3 One crate, not two
+
+`canfile.rs` needs only these: `cant_manifest`; `cant_pack::layout::Platform`
+(canfile.rs:40), whose crate already depends on `cant-launch`; `cant_policy::env_passes`
+(:231); and serde.
+
+`cant-import` will fetch metadata and artifacts through `cant_registry::fetch` anyway, which
+carries the heavy dependencies (tokio, reqwest, sigstore-verify). A schema-only crate would
+therefore save `cant-import` nothing. **Recommendation: one `cant-build` crate holds the model
+and the builder**, as the brief's default says.
+
+### 2.4 Steps for 15.2
+
+Each step is its own commit with the same tests. Each is checked by the digests of every
+`cantainer/cans` recipe built before and after it (`dev/repro.sh`), plus `dev/check.sh` on
+every target.
+
+1. **Inside the CLI crate:**
+   - `Runner`, `BuildEnv` and the `Report` callback replace `current_exe()`, the environment
+     reads and the `eprintln!`;
+   - the two formatting functions move into `build/`.
+2. **New crate:** `crates/cant-build` gets `build/` moved as it is, with `pub` items as today's
+   `pub mod canfile` plus the `mod.rs` API. The CLI re-exports or calls it, and the unit tests
+   move with their code.
+3. **`main.rs`** calls `cant_build::…`, and `tests/build.rs` stays in the CLI crate, unchanged.
+4. **Publishing:** `cant-build` needs Trusted Publishing set up by the maintainer before the
+   release that includes it. A first publish needs the `publish-new-crates` path and the
+   maintainer's OK.
+
+## 3. Upstream sources (checked 2026-12-27)
+
+### 3.1 npm
+
+- **Documents** (https://github.com/npm/registry/blob/main/docs/responses/package-metadata.md):
+  - **Full packument:** `GET /{name}` with no Accept header. It carries `license`, `repository`,
+    `time`, and `scripts` in each version.
+  - **Abbreviated:** sent with `Accept: application/vnd.npm.install-v1+json`. It carries `bin`,
+    `engines`, `os`, `cpu`, `dist`, `deprecated` and `hasInstallScript` (abbreviated only).
+  - npm asks clients to prefer the abbreviated document when it has what they need.
+  - **Live check** of `@modelcontextprotocol/server-memory`: 23 versions, latest 2.2.4.
+    - `bin {"mcp-server-memory": "dist/index.js"}`, `engines.node ">=24"`;
+    - `license "SEE LICENSE IN LICENSE"`: not SPDX, so it has to be read from the tarball;
+    - `dist.integrity` is sha512;
+    - `dist.attestations` point to SLSA provenance v1, and `_npmUser.trustedPublisher` is
+      GitHub.
+- **`bin`** (https://docs.npmjs.com/cli/v12/configuring-npm/package-json): a string means one
+  program named after the package, and an object maps names to paths. `engines`, `os`, `cpu`
+  and `libc` are advisory to npm, so `cant-import` treats them as constraints.
+- **Scripts** (https://docs.npmjs.com/cli/v12/using-npm/scripts):
+  - A dependency's `preinstall`, `install` and `postinstall` run on install.
+  - A `binding.gyp` with no `install` or `preinstall` script implies `node-gyp rebuild`.
+  - `prepare` runs for git dependencies and local installs, not for registry tarballs.
+  - The node preset already runs `npm ci --ignore-scripts` (node.rs:87, :218), so packages
+    that need their scripts (native addons) are `unsupported` unless a reviewed override says
+    otherwise.
+- **Terms:**
+  - The Open Source Terms (https://docs.npmjs.com/policies/open-source-terms, item 9) allow
+    replicating Public Registry data through the public APIs. Item 17 forbids straining the
+    service.
+  - The crawler policy (https://docs.npmjs.com/policies/crawlers) asks for one request per
+    second or less.
+  - **For the factory:** fetch only the candidates of a batch, one request at a time, with a
+    plain `cantainer` User-Agent. Never crawl.
+
+### 3.2 PyPI
+
+- **APIs** (https://docs.pypi.org/api/):
+  - The JSON API (`/pypi/NAME/json`) gives `info.license_expression`, `requires_python`,
+    `ownership` and per-file `digests.sha256`.
+  - The Simple API JSON (PEP 691; `Accept: application/vnd.pypi.simple.v1+json`, api-version
+    1.4) gives `hashes`, `requires-python`, `yanked`, `upload-time`, `provenance`, and
+    `core-metadata` (PEP 658/714, its own sha256) for wheels.
+  - PyPI recommends the JSON Simple API for new integrations. It has no edge rate limit, but asks
+    for a unique User-Agent and no bursts of thousands.
+  - **Live check** of `mcp-server-qdrant` 0.9.0: `license_expression: "Apache-2.0"`; the wheel's
+    `core-metadata` has its own sha256; and the wheel server answers `accept-ranges: bytes`.
+- **Entry points** (https://packaging.python.org/en/latest/specifications/entry-points/):
+  - They live in `*.dist-info/entry_points.txt` inside the wheel: INI with `name = module:attr`
+    and optional `[extras]`.
+  - Since 0.0.55 the preset takes `run = "module:function"`, so reading the wheel's zip (no
+    install, no import) gives every console script.
+  - Extras in an entry point make it `needs_review`.
+- **Wheels run no package code on install** (binary-distribution-format spec). Sdists do, which
+  is why the preset passes `--only-binary=:all:` (python.rs:92).
+- **Terms:**
+  - The PyPI Terms of Service (https://policies.python.org/pypi.org/Terms-of-Service/, effective
+    2025-02-25) warn that abusive or excessive API use can lead to suspension.
+  - They have no separate clause on reusing metadata.
+  - **For the factory:** the same one-request-at-a-time rule as npm, plus the recorded
+    package's own license file for what we redistribute (we already do this, 10.3).
+
+### 3.3 The official MCP Registry
+
+- **API** (https://modelcontextprotocol.io/registry/registry-aggregators.md, and the OpenAPI
+  file in github.com/modelcontextprotocol/registry):
+  - `GET /v0.1/servers`, `/v0.1/servers/{name}/versions[/{version|latest}]`.
+  - It has an opaque `cursor` and a `limit`. The live maximum is 100: 500 answered 422.
+  - Filters: `search` (a substring of the name), `updated_since` (RFC 3339, always including
+    deleted entries) and `version=latest`.
+  - The README says v0.1 is frozen (2025-10-24). The about page says the registry is a preview
+    with possible breaking changes or data resets.
+- **Guidance for aggregators:** poll infrequently ("e.g., once per hour"). Do a full download
+  first, then `updated_since` with one timestamp across the pages, checkpointing only after
+  every page. Dedupe by name and version, and expect no uptime guarantee.
+- **`server.json`** (schema `https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json`):
+  - `packages[]` has `registryType`, which is not a closed enum (npm, pypi, oci, nuget, mcpb,
+    cargo);
+  - `identifier`; `version`, exact (no ranges or `latest`); and `transport` (stdio,
+    streamable-http, sse);
+  - `runtimeHint`, `runtimeArguments`, `packageArguments`;
+  - `environmentVariables`, each with `isRequired`, `isSecret`, `format` and `default`;
+  - `fileSha256`, which is required only for mcpb.
+  - `_meta["io.modelcontextprotocol.registry/official"].status` is active, deprecated or deleted.
+- **Namespaces** (https://modelcontextprotocol.io/registry/authentication):
+  - `io.github.X/*` proves control of the GitHub account or organisation X, and a reverse-DNS
+    name proves control of the domain.
+  - Package ownership is claimed by `mcpName` in package.json (npm) or an `mcp-name:` line in
+    the README (PyPI).
+  - **This proves who published the entry, not that the software is safe or what it needs.**
+- **Live check:**
+  - A search for `github-mcp-server` returns the official `io.github.github/github-mcp-server`
+    as an **OCI image**. It also returns `io.github.crypto-ninja/github-mcp-server`, a **PyPI**
+    package of the same name from someone else.
+  - The registry has no entry for the official `mcp-server-qdrant`, only third-party
+    `*qdrant*` servers.
+  - So **names in catalogs aren't identities** (threat 5). Can Hub's own servers are matched by
+    canonical package identity and reviewed mappings, never by a search hit.
+- **Terms:** none found for the data. The repository's documentation is CC-BY-4.0 and its code
+  MIT/Apache-2.0. **To decide (9.5):** the factory treats entries as pointers that it verifies
+  against the package registry, and doesn't republish their descriptions until the terms are
+  asked about or found.
+
+### 3.4 GitHub releases
+
+- **REST:** `GET /repos/O/R/releases/latest`. Live check of `github/github-mcp-server` v2.4.2:
+  - `immutable: true`;
+  - each asset has `digest: "sha256:…"` (the REST reference lists `digest` but not its
+    algorithm; the live values are sha256);
+  - 9 assets, among them a `_checksums.txt`.
+  - Unauthenticated requests get 60 per hour per IP (`x-ratelimit-limit: 60`). In Actions,
+    `GITHUB_TOKEN` gets 1,000 per hour per repository.
+- **Immutable releases**
+  (https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases):
+  - The tag is locked to its commit, and assets can't be changed or deleted.
+  - The release attestation records the tag, commit and assets.
+  - 15.6 prefers immutable releases. A mutable release's asset is pinned by our own sha256 and
+    marked so in the plan.
+
+### 3.5 Free-tier limits (GitHub Free organisation, public repositories)
+
+| Item | Limit | Source |
+|---|---|---|
+| Standard hosted runners, macOS included | free and unlimited for public repositories | docs.github.com …/choose-the-runner-for-a-job |
+| Concurrent jobs | 20, of which **5 macOS** | docs.github.com/en/actions/reference/limits |
+| Job / run time | 6 h per job, 35 days per run | the same |
+| Matrix | 256 jobs per run | the same |
+| `GITHUB_TOKEN` API | 1,000 requests/h per repository | …/rate-limits-for-the-rest-api |
+| Actions cache | 10 GB per repository, evicted after 7 days unused | …/dependency-caching |
+| GHCR, public | storage and bandwidth free, with a month's notice before any change | …/product-billing/github-packages |
+| Pages | 1 GB site, 100 GB/month soft bandwidth; Actions deploys exempt from 10 builds/h | …/github-pages-limits |
+
+**What this means for the factory:**
+- The 5 macOS slots are the real bottleneck, as cans#127 and #128 showed again.
+- A factory batch should stay at most at **5 candidates**, each one PR, so one batch never
+  starves main's builds.
+- The schedule is at most daily, with manual runs for pilots.
+- Main's full rebuilds (any `ci/` change) already take one slot per can per platform. The
+  factory never edits `ci/`.
+
+## 4. Interfaces (15.3)
+
+```rust
+/// A canonical package identity. Parsed from a reference, never from a catalog name alone.
+pub enum PackageRef {
+    Npm { name: NpmName, version: Option<Version> },      // npm://@scope/name@1.2.3
+    Pypi { name: Pep503Name, version: Option<Version> },  // pypi://name==1.2.3
+    GithubRelease { owner: String, repo: String, tag: Option<String> }, // github://owner/repo@tag
+}
+
+/// Bounded, replayable metadata. Live and fixture implementations; the planner sees only this.
+pub trait MetadataSource {
+    fn get(&self, req: &MetaRequest) -> Result<MetaDocument, ImportError>; // bytes + sha256 + URL
+}
+
+pub struct PackageDescriptor { /* brief §5: schema_version, identity, resolved version,
+    artifacts (url, hash, platform), upstream project, runtime constraints, distribution model,
+    entry point candidates, declared env names, license evidence, provenance (each field
+    tagged with the MetaDocument it came from) */ }
+
+pub fn plan_import(d: &PackageDescriptor, rules: &Ruleset, overrides: &Overrides,
+                   targets: &TargetSet) -> ImportPlan;   // pure: no I/O, no clock, no env
+
+pub struct ImportPlan {
+    pub status: Status,              // ReadyForLock | NeedsReview | Unsupported
+    pub reasons: Vec<Reason>,        // stable codes, sorted
+    pub canfile: Option<String>,     // the draft, serialised canonically
+    pub proposals: Vec<Proposal>,    // rights proposed, each with its evidence and profile
+    pub inputs: PlanInputs,          // what determinism keys on (section 5)
+}
+```
+
+- **Live sources:** HTTPS only, through `cant_registry::fetch`'s client.
+  - Fixed hosts per adapter: registry.npmjs.org, pypi.org, files.pythonhosted.org,
+    api.github.com, registry.modelcontextprotocol.io.
+  - Metadata documents are capped (8 MiB proposed; the server-memory packument is 88 KiB).
+  - **Metadata redirects may not leave the adapter's hosts.** Artifact downloads keep today's
+    rule: redirects are followed over HTTPS and the bytes are checked against the pinned hash
+    (fetch.rs:288, :500).
+- **The planner** reads no files, environment, clock or network. It is the only code that
+  writes Canfile text, through the `cant-build` model's serialiser. Free text from upstream
+  (descriptions, names) goes only into fields the model validates and escapes.
+- **Reason codes** are SCREAMING_SNAKE_CASE, versioned with the ruleset:
+  - `ENTRYPOINT_AMBIGUOUS`, `ENTRYPOINT_MISSING`;
+  - `INSTALL_SCRIPTS_REQUIRED`, `NATIVE_ADDON`;
+  - `SDIST_ONLY`, `ENGINE_UNSUPPORTED`, `PLATFORM_UNSUPPORTED`;
+  - `LICENSE_UNKNOWN`, `LICENSE_COPYLEFT_NO_SOURCE`;
+  - `IDENTITY_MISMATCH`, `VERSION_YANKED`, `DEPRECATED`;
+  - `MUTABLE_RELEASE`, `RIGHTS_NEED_REVIEW`.
+
+## 5. Determinism and replay (brief §7.1)
+
+**Inputs**, recorded in `PlanInputs` and in the plan's JSON:
+- the exact version;
+- each `MetaDocument`'s URL and sha256;
+- the artifact hashes;
+- the `cant-import` version;
+- the ruleset version;
+- the overrides file's sha256;
+- the target set;
+- the base snapshot (`debian:trixie@…`) and the runtime table version.
+
+**Not inputs:** dist-tags or `latest`, catalog listings, `updated_since` windows, advisory data
+and the clock. These only *choose* what to plan, and the choice is recorded as the exact
+version.
+
+**Guarantees:**
+- **The same inputs give byte-identical Canfile text and plan JSON.** Keys and lists are sorted,
+  there are no timestamps or temporary paths, and the output is LF-terminated UTF-8.
+- **Replay** runs the planner on a recorded fixture directory (the `MetaDocument`s by sha256)
+  with the network off. The golden tests in 15.3 and 15.4 are replays, and CI fails if a golden
+  changes without the ruleset version changing.
+- **Locks are the builder's, unchanged:**
+  - `cant build --lock` writes them, and then the can's digest is reproducible, as today
+    (`repro-*` jobs).
+  - A re-import that resolves a new version writes a **new** Canfile proposal.
+  - An existing recipe's lock is changed only by the usual relock PR, never by the planner.
+- Scan and qualification results live beside the can (Phase 7 reports). They are never part of
+  its bytes, so they may change while the can stays byte-identical.
+
+## 6. Threat model (brief §8)
+
+**Stages:**
+
+| Stage | Who runs it | What it may do | Existing mechanism / gap |
+|---|---|---|---|
+| Discover | factory job, no write token | GET the catalog's API on fixed hosts | **gap:** host-pinned metadata client (15.3) |
+| Resolve | `cant import`, PR job | GET package metadata, hash-checked artifacts | `cant_registry::fetch` (https only, hashes, size caps fetch.rs:22) |
+| Plan | pure function | none | 15.3 enforces purity: the planner gets no `MetadataSource`, only documents |
+| Lock | `cant build --lock` | resolve inside cants (npm, pip) | npm `--ignore-scripts` (node.rs:87), pip `--only-binary=:all:` (python.rs:92), sandboxed `run_in_cant` |
+| Build | `cant build` | offline install, pack | pip `--no-index --no-deps` in a cant with no network (python.rs:9), `strip` in a cant |
+| Test | cans CI test jobs | run the can under its label | `cant run`, `[test]`, `db-test.py`, `cant lint` (evidence only) |
+| Qualify | cans CI gates | licenses, sources, scanners, rights diff | `ci/licenses.py`, `ci/gate.py`, `ci/rights.py`, OSV |
+| Publish | `build.yml` on main only | sign and push | cosign keyless, signing only on main after merge; PR jobs have no write token |
+| Local execute | the user | approved rights only | signature policy, approval prompt (11.3), `canx` fails closed |
+
+**Threats:**
+
+| # | Threat | Mitigation | Where |
+|---|---|---|---|
+| 1 | Metadata or workflow injection | typed parsers, the Canfile model's serialiser, no shell. The factory passes candidate data to steps through files, never `${{ }}` in `run:`. Can Hub escapes already (`hub.py` `clean`) | 15.3, 15.7 |
+| 2 | Archive or path traversal | `archive.rs` limits: 4 GiB, 100,000 files (:15-23), 40 link hops (:96), link targets ≤ 4 KiB (:389), xz memory cap (:76). The same code for wheels and tarballs | exists |
+| 3 | SSRF or network pivots | fixed hosts per adapter for metadata; artifacts only from URLs the metadata gives and hashes pin; https only | 15.3 |
+| 4 | Install-time execution | npm scripts off, wheels only, no git or sdist builds. Packages that need them are `unsupported` | exists, plus reason codes |
+| 5 | Dependency confusion or squatting | canonical `PackageRef`; catalog entries verified against the package registry (`mcpName` and the like); no fallback from short names; Can Hub names reviewed. Seen live: two `github-mcp-server`s (3.3) | 15.3, 15.7 |
+| 6 | Resource exhaustion | metadata caps, fetch caps, archive limits, Actions' 6 h job limit, batch ≤ 5 | 15.3, 15.7 |
+| 7 | Cache tampering | `cant-store` verified store, fetch cache keyed by hash (fetch.rs:322), no shared caches between factory candidates' builds | exists |
+| 8 | Credential or signing compromise | PR jobs: read-only `GITHUB_TOKEN`, no secrets. Signing only in `build.yml` on main after review. The factory's PR-opening job never runs candidate code | 15.7, 15.8 |
+| 9 | Log leakage | `allow_env` logins redacted (0.0.56); `db-test.py` checks `--explain`; `--json` only on stdout | exists, plus 15.4 |
+| 10 | Vulnerability changes | weekly OSV and relock PRs (bump-base). Quarantine = remove from Can Hub's index and mark it in the queue. Revocation of offline copies is **not** claimed | 15.9 |
+| 11 | Prompt injection or confused deputy | not solved by isolation; documented on the security page; credentials scoped by `allow_env` and the user | docs, 15.8 |
+
+**Gaps** the ADR assigns: the host-pinned metadata client and its caps (15.3); a test that the
+factory's workflow passes no `${{ }}` candidate data into shells (15.7); and quarantine
+semantics (15.9).
+
+## 7. CLI compatibility (15.4 onward)
+
+- **New subcommand:** `cant import REF [--plan] [--json] [--lock] [--build] [-o DIR]`.
+  - `REF` is `npm://NAME[@VERSION]`, `pypi://NAME[==VERSION]` or
+    `github://OWNER/REPO[@TAG]`. The scheme is required: there is no guessing from a bare name.
+    Phase 20 (20.1) may reuse these references.
+  - `--plan` (the default) writes nothing.
+  - Without `-o`, the Canfile goes to `./NAME/Canfile`, and an existing file is refused unless
+    `--force`.
+  - `--lock` and `--build` call the same code as `cant build --lock` and `cant build`.
+- **Exit codes**, following `cant`'s own (main.rs:60; `search`/`info` exit 1 for "no" and
+  "differ"):
+  - 0: `ready_for_lock`, or built;
+  - 1: `needs_review`, with the Canfile written only with `--force`;
+  - 3: `unsupported`;
+  - 2: usage (clap's);
+  - 125: an error of `cant` itself (network, I/O), as `EXIT_CANT`.
+- **`--json`** writes one JSON document to stdout (the plan, schema-versioned). Diagnostics go
+  to stderr.
+- **Unchanged:** `canx` and `cant x`, which stay registry-only, so an import is never runnable by
+  a short name; `cant install`, which installs Cantainer itself; `cant new`; and
+  `cant search`/`info`. `import` was a free subcommand name. It isn't one of `canx`'s reserved
+  words (main.rs:719), and it doesn't need to be: `canx` gets no `import`, so `canx import`
+  stays a request for a can named `import`.
+- **Docs:**
+  - the CLI reference is generated from clap;
+  - `docs/reference/import.md` lists the reason codes and the plan's JSON schema;
+  - `docs/guides/import-a-package.md`;
+  - all when 15.4 ships.
+
+## 8. Permission proposals and the factory's queue
+
+**Permissions:**
+- The brief's profiles (deny-all, explicit-input-ro, explicit-output-rw, private-state,
+  restricted-api-client, database-client, browser-automation) are **names for proposals**.
+- The generated label starts from deny-all. A proposal carries its evidence: an upstream claim
+  (for example `environmentVariables`), a `cant lint` observation from the cans CI, or a
+  reviewed override.
+- **Only a reviewed override, or a person editing the Canfile in the PR, grants a right.**
+- Overrides are TOML in `cantainer/cans`. Each is keyed by canonical identity and a version
+  range, with the targets, the rights, a rationale and the reviewer's PR. They have no commands
+  or free shell, and upstream metadata can't write them.
+
+**The queue** (recommended; decision 9.1):
+- **Where:** `factory/queue.json` in `cantainer/cans`, with the brief's schema (§10.3) and
+  states.
+- **How it changes:**
+  - It changes only through the factory's PRs: one PR per candidate, carrying its recipe and its
+    queue entry.
+  - Plus one bookkeeping PR per run, for entries that end without a recipe (`unsupported`,
+    `failed`, `retry_scheduled`).
+- **Runs** are serialised by a `concurrency: factory` group, so two runs never edit the file at
+  once. A PR whose entry changed on main is rebased by the next run.
+- **Fingerprints** (identity, version, metadata hashes, ruleset and generator versions,
+  overrides hash, targets) skip unchanged deterministic failures. Transient failures are
+  retried with bounded backoff, recorded as attempts.
+- **Actions caches are never state.**
+- **Rejected:**
+  - issues as the queue (unbounded API calls, not diffable);
+  - an orphan state branch (unreviewed writes);
+  - Actions artifacts (expire, not reviewed).
+
+## 9. Decisions for the maintainer
+
+1. **Where the queue lives:** `factory/queue.json` in `cantainer/cans`, changed only by
+   factory PRs (section 8). *Recommended.*
+2. **Qualification levels:**
+   - `built`: the can is reproducible.
+   - `tested`: its `[test]` passes, with tool calls for MCP servers.
+   - `qualified`: tested, plus licenses, sources, scanners and the rights diff accepted.
+   - Publishing needs `qualified` **and a human merge of the recipe PR**. No level publishes
+     without review at first. *Recommended.*
+3. **Pilot packages for 15.4:** a plain npm CLI (proposed: `prettier`; 3.10.3 has one `bin`,
+   no dependencies, no install script and `engines.node >=14`, checked live) and `@modelcontextprotocol/server-memory`.
+   Its hand-written recipe gives a golden comparison: the imported Canfile should match it, apart
+   from reviewed rights.
+4. **Reason codes as a public contract:** yes from 15.4, versioned with the ruleset and
+   documented. Codes are added, never renamed. *Recommended.*
+5. **MCP Registry metadata:** used only as pointers (identity, version, env names as evidence)
+   and verified against the package registry. Its descriptions aren't republished on Can Hub
+   until its terms are clear; Can Hub keeps writing its own. *Recommended.*
+6. **Batch size and schedule:** at most 5 candidates per run, at most daily, plus manual runs.
+   *Recommended*, because of the 5 macOS slots.
+
+## 10. What changes in the plan
+
+- **15.2:** the four steps in 2.4.
+- **15.3:** the host-pinned metadata client and its caps join the skeleton.
+- **15.4:** the pilots and exit codes from 9.3 and section 7.
+- **15.7:** the queue as in section 8, and the workflow-injection test.
+- **15.9:** quarantine semantics.
+- None of these steps is new work outside Phase 15; they are details of existing steps.

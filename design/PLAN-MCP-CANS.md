@@ -2041,6 +2041,7 @@ coverage, `dev/check.sh`, CI green and docs):
   Registry and GitHub release schemas and today's free-tier limits; threat model (brief
   section 8); determinism and replay spec (7.1); CLI compatibility plan (`cant import`, the
   reason codes); where the factory's queue lives. Ends with the maintainer's approval.
+  ADR proposed 2026-12-27: [CAN-IMPORT.md](CAN-IMPORT.md) (decisions in its section 9).
 - [ ] 15.2 (#174) **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
   the builder moved out of the CLI crate in small steps. Same outputs, cache and digests for
   the same inputs; one schema; no reverse dependency on the CLI.
