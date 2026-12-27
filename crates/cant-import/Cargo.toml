@@ -9,8 +9,6 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 readme = "README.md"
-# Not on crates.io until the CLI depends on it (15.4).
-publish = false
 
 [lints]
 workspace = true

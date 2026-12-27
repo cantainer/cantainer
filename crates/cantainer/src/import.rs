@@ -1,0 +1,235 @@
+//! `cant import` (design/CAN-IMPORT.md §7; docs/reference/import.md): a package reference to an
+//! import plan and, when asked, a draft Canfile that `cant build` then locks and builds.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use cant_import::plan::{ImportPlan, Overrides, Ruleset, RuntimeTable, Status, TargetSet};
+use cant_import::source::{FixtureSource, LiveSource, MetadataSource, RecordingSource};
+use cant_import::{PackageRef, plan_import};
+
+use crate::Failure;
+
+/// Exit status of a plan that needs review.
+const EXIT_NEEDS_REVIEW: u8 = 1;
+/// Exit status of a usage error (clap's own).
+const EXIT_USAGE: u8 = 2;
+/// Exit status of a plan this version can't import.
+const EXIT_UNSUPPORTED: u8 = 3;
+
+/// The targets a draft is for unless `--targets` names others.
+pub(crate) const DEFAULT_TARGETS: &[&str] = &["linux/amd64", "linux/arm64", "darwin/arm64"];
+
+#[derive(Debug)]
+pub(crate) struct ImportArgs {
+    pub reference: String,
+    pub json: bool,
+    pub output: Option<PathBuf>,
+    pub force: bool,
+    pub lock: bool,
+    pub build: bool,
+    pub targets: Vec<String>,
+    pub overrides: Option<PathBuf>,
+    pub replay: Option<PathBuf>,
+    pub record: Option<PathBuf>,
+}
+
+pub(crate) fn import_command(a: ImportArgs, out: &mut String) -> Result<ExitCode, Failure> {
+    let r = PackageRef::parse(&a.reference).map_err(|e| Failure {
+        message: e,
+        code: EXIT_USAGE,
+    })?;
+    if !matches!(r, PackageRef::Npm { .. }) {
+        return Err(Failure {
+            message: format!("{r}: only npm:// packages can be imported so far"),
+            code: EXIT_UNSUPPORTED,
+        });
+    }
+    let targets = TargetSet::parse(&a.targets.join(" ")).map_err(|e| Failure {
+        message: e,
+        code: EXIT_USAGE,
+    })?;
+    let overrides = match &a.overrides {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| Failure::new(format!("{}: {e}", path.display())))?;
+            Overrides::parse(&text)
+                .map_err(|e| Failure::new(format!("{}: {}", path.display(), e.join("; "))))?
+        }
+        None => Overrides::none(),
+    };
+    let plan = plan(&r, &a, &overrides, &targets)?;
+
+    if a.json {
+        out.push_str(&plan.to_json());
+        eprint!("{}", summary(&plan));
+    } else {
+        out.push_str(&summary(&plan));
+    }
+
+    let code = match plan.status {
+        Status::ReadyForLock => 0,
+        Status::NeedsReview => EXIT_NEEDS_REVIEW,
+        Status::Unsupported => EXIT_UNSUPPORTED,
+    };
+    let write = a.output.is_some() || a.lock || a.build;
+    if !write {
+        return Ok(ExitCode::from(code));
+    }
+    let Some(text) = plan.canfile.as_deref() else {
+        return Err(Failure {
+            message: format!("{r} can't be imported: nothing written"),
+            code,
+        });
+    };
+    if plan.status == Status::NeedsReview && !a.force {
+        return Err(Failure {
+            message: format!(
+                "{} needs review: nothing written (--force writes the draft anyway)",
+                plan.package
+            ),
+            code,
+        });
+    }
+    let dir = a
+        .output
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(r.short_name()));
+    let canfile = write_canfile(&dir, text, a.force)?;
+    outln!(out, "wrote {}", canfile.display());
+    if a.lock || a.build {
+        lock_and_build(&canfile, &dir, a.build, out)?;
+    }
+    Ok(ExitCode::from(code))
+}
+
+/// Describes and plans `r` from the registry, a fixture (`--replay`), or the registry recorded
+/// into a fixture (`--record`).
+fn plan(
+    r: &PackageRef,
+    a: &ImportArgs,
+    overrides: &Overrides,
+    targets: &TargetSet,
+) -> Result<ImportPlan, Failure> {
+    let failed = |e: String| Failure::new(format!("can't import {r}: {e}"));
+    let fixture;
+    let recording;
+    let source: &dyn MetadataSource = match (&a.replay, &a.record) {
+        (Some(dir), _) => {
+            fixture = FixtureSource::open(dir).map_err(|e| failed(e.0))?;
+            &fixture
+        }
+        (None, Some(dir)) => {
+            recording = RecordingSource::new(LiveSource::NPM, dir).map_err(|e| failed(e.0))?;
+            &recording
+        }
+        (None, None) => &LiveSource::NPM,
+    };
+    let scratch = tempfile::tempdir().map_err(|e| failed(format!("a scratch directory: {e}")))?;
+    let d = describe(r, source, scratch.path()).map_err(failed)?;
+    plan_import(
+        r,
+        &d,
+        &Ruleset::CURRENT,
+        overrides,
+        targets,
+        &RuntimeTable::builtin(),
+    )
+    .map_err(|e| failed(e.join("; ")))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn describe(
+    r: &PackageRef,
+    source: &dyn MetadataSource,
+    scratch: &Path,
+) -> Result<cant_import::PackageDescriptor, String> {
+    cant_import::npm::describe(r, source, scratch).map_err(|e| e.0)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn describe(
+    _r: &PackageRef,
+    _source: &dyn MetadataSource,
+    _scratch: &Path,
+) -> Result<cant_import::PackageDescriptor, String> {
+    Err("cant import works on Linux and macOS".into())
+}
+
+/// The plan for a person: status, choices and why, reasons, proposals.
+fn summary(p: &ImportPlan) -> String {
+    let status = match p.status {
+        Status::ReadyForLock => "ready for cant build --lock",
+        Status::NeedsReview => "needs review",
+        Status::Unsupported => "can't be imported",
+    };
+    let mut s = format!("{}: {status}\n", p.package);
+    if let Some(e) = &p.entry_point {
+        s += &format!("  program: {} ({}), {}\n", e.name, e.target, e.why);
+    }
+    if let Some(r) = &p.runtime {
+        s += &format!("  runtime: {}, {}\n", r.runtime, r.why);
+    }
+    let kind = serde_json::to_value(p.classification.kind)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    match &p.classification.evidence {
+        Some(why) => s += &format!("  kind: {kind} ({why})\n"),
+        None => s += &format!("  kind: {kind}\n"),
+    }
+    s += &format!("  targets: {}\n", p.targets.join(", "));
+    match &p.applied_override {
+        Some(o) => {
+            s += &format!(
+                "  rights: from the override reviewed in {} ({})\n",
+                o.reviewed_in, o.rationale
+            )
+        }
+        None => s += "  rights: none (no override applies; the draft is deny-all)\n",
+    }
+    for r in &p.reasons {
+        let code = serde_json::to_value(r.code)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        s += &format!("  {code}: {}\n", r.detail);
+    }
+    for pr in &p.proposals {
+        s += &format!("  proposed, not granted: {} ({})\n", pr.right, pr.profile);
+    }
+    s
+}
+
+/// Writes `dir/Canfile`; one already there is replaced only with `force`.
+fn write_canfile(dir: &Path, text: &str, force: bool) -> Result<PathBuf, Failure> {
+    let canfile = dir.join("Canfile");
+    if canfile.exists() && !force {
+        return Err(Failure::new(format!(
+            "{} already exists (--force replaces it)",
+            canfile.display()
+        )));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| Failure::new(format!("{}: {e}", dir.display())))?;
+    std::fs::write(&canfile, text)
+        .map_err(|e| Failure::new(format!("{}: {e}", canfile.display())))?;
+    Ok(canfile)
+}
+
+/// `cant build --lock` on the draft, then (with `build`) `cant build` into `dir/NAME.can`.
+fn lock_and_build(
+    canfile: &Path,
+    dir: &Path,
+    build: bool,
+    out: &mut String,
+) -> Result<(), Failure> {
+    let recipe = crate::build::read(canfile).map_err(Failure::new)?;
+    // Its status is success whenever it returns Ok; the plan's status is the import's.
+    let _ = crate::build_or_lock(canfile, &recipe, true, None, None, out)?;
+    if build {
+        let recipe = crate::build::read(canfile).map_err(Failure::new)?;
+        let can = dir.join(format!("{}.can", recipe.canfile.name));
+        let _ = crate::build_or_lock(canfile, &recipe, false, Some(can), None, out)?;
+    }
+    Ok(())
+}

@@ -347,6 +347,7 @@ name = "cantainer"
 version = "0.0.58"
 dependencies = [
  "cant-build",
+ "cant-import",
  "cant-launch",
  "cant-manifest",
  "cant-pack",

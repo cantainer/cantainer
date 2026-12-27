@@ -55,6 +55,9 @@ macro_rules! outln {
     }};
 }
 
+// After `outln!`, which it uses.
+mod import;
+
 /// Exit status for refusals and errors of `cant` itself (as `env`, `nohup` and container
 /// runtimes do), so they are distinguishable from the program's own exit status.
 const EXIT_CANT: u8 = 125;
@@ -132,6 +135,43 @@ enum Command {
         /// darwin/arm64 only (the default)
         #[arg(long, value_name = "OS/ARCH", conflicts_with_all = ["lock", "explain"])]
         platform: Option<String>,
+    },
+    /// Import a package from its registry as a Canfile (docs/reference/import.md;
+    /// experimental): `cant import npm://prettier@3.10.3`. Plans and writes nothing by
+    /// default; -o, --lock or --build write the draft Canfile, which grants nothing unless a
+    /// reviewed override (--overrides) does. Exits 0 when ready, 1 when the plan needs review,
+    /// 3 when it can't be imported
+    Import {
+        /// npm://NAME[@VERSION] (pypi:// and github:// come later); a version is exact or left
+        /// out, for the `latest` one
+        reference: String,
+        /// Write the plan as JSON on stdout (the summary goes to stderr)
+        #[arg(long)]
+        json: bool,
+        /// Write the draft to DIR/Canfile (default with --lock or --build: ./NAME)
+        #[arg(short = 'o', long = "output", value_name = "DIR")]
+        output: Option<PathBuf>,
+        /// Write a draft that needs review, or replace an existing Canfile
+        #[arg(long)]
+        force: bool,
+        /// Write the draft, then lock it as cant build --lock does
+        #[arg(long, conflicts_with = "build")]
+        lock: bool,
+        /// Write the draft, lock it, and build it for this machine into DIR/NAME.can
+        #[arg(long)]
+        build: bool,
+        /// The platforms the draft is for, separated by commas
+        #[arg(long, value_name = "OS/ARCH,...", value_delimiter = ',', default_values_t = import::DEFAULT_TARGETS.iter().map(|t| t.to_string()).collect::<Vec<_>>())]
+        targets: Vec<String>,
+        /// A reviewed overrides file ([[override]] tables) that may give the draft its rights
+        #[arg(long, value_name = "FILE")]
+        overrides: Option<PathBuf>,
+        /// Plan from a recorded fixture directory instead of the registry (offline)
+        #[arg(long, value_name = "DIR", conflicts_with = "record")]
+        replay: Option<PathBuf>,
+        /// Record what the registry sent into a fixture directory, for --replay
+        #[arg(long, value_name = "DIR")]
+        record: Option<PathBuf>,
     },
     /// Merge builds of one can for different platforms (from `cant pack` or `cant build` for
     /// each) into one multi-platform can: `cant merge grep-amd64.can grep-arm64.can -o
@@ -881,6 +921,32 @@ fn main() -> ExitCode {
             explain,
             output,
             platform.as_deref(),
+            &mut out,
+        ),
+        Command::Import {
+            reference,
+            json,
+            output,
+            force,
+            lock,
+            build,
+            targets,
+            overrides,
+            replay,
+            record,
+        } => import::import_command(
+            import::ImportArgs {
+                reference,
+                json,
+                output,
+                force,
+                lock,
+                build,
+                targets,
+                overrides,
+                replay,
+                record,
+            },
             &mut out,
         ),
         Command::Merge { cans, output } => merge(&cans, &output, &mut out),

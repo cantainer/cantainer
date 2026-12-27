@@ -25,7 +25,7 @@ BuildRequires:  rust >= 1.88
 # Line tables are enough for backtraces, and give both distributions' debuginfo split
 # something to keep; the package strips the binary itself.
 %global cargo_env export CARGO_HOME="$PWD/.cargo-home" CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_STRIP=none
-%global test_units --config profile.release.package.cantainer.codegen-units=16 --config profile.release.package.cant-build.codegen-units=16 --config profile.release.package.cant-launch.codegen-units=16 --config profile.release.package.cant-manifest.codegen-units=16 --config profile.release.package.cant-pack.codegen-units=16 --config profile.release.package.cant-policy.codegen-units=16 --config profile.release.package.cant-proxy.codegen-units=16 --config profile.release.package.cant-registry.codegen-units=16 --config profile.release.package.cant-store.codegen-units=16
+%global test_units --config profile.release.package.cantainer.codegen-units=16 --config profile.release.package.cant-build.codegen-units=16 --config profile.release.package.cant-import.codegen-units=16 --config profile.release.package.cant-launch.codegen-units=16 --config profile.release.package.cant-manifest.codegen-units=16 --config profile.release.package.cant-pack.codegen-units=16 --config profile.release.package.cant-policy.codegen-units=16 --config profile.release.package.cant-proxy.codegen-units=16 --config profile.release.package.cant-registry.codegen-units=16 --config profile.release.package.cant-store.codegen-units=16
 
 %description
 Cantainer runs a program as a "cant": it can touch only what its label
