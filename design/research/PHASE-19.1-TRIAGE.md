@@ -111,6 +111,24 @@ rules don't allow that where an allow list should do, so these servers need a `c
 
 Qdrant and ClickHouse may work today over HTTP. They're built first in batch C to find out.
 
+### Batch C built (2026-12-27, cantainer/cans#127, #128)
+
+All five are published for Linux (amd64, arm64), Qdrant also for darwin/arm64. Each is tested in
+CI against a real database through `ci/db-test.py`: an image pinned by digest, reached by the
+name `db.test` through the can's TCP endpoint, with the login checked to stay out of
+`cant run --explain`.
+
+| Server | Version | Network | Found |
+|---|---|---|---|
+| Qdrant | 0.9.0 | `allow_env = ["QDRANT_URL"]`; local mode offline | plain `http://` got 405 from the CONNECT-only proxy: fixed in cant 0.0.58 (no `HTTP_PROXY` where a cant has endpoints); the embedding model pinned as five `[[build.resources]]`, fastembed offline (`HF_HUB_OFFLINE=1`) |
+| ClickHouse | 0.10.0 | `{ host = CLICKHOUSE_HOST, port = CLICKHOUSE_PORT, default = 8443 }` | works over HTTP once 0.0.58 removed `HTTP_PROXY` |
+| PostgreSQL | 0.4.0 | `allow_env = ["DATABASE_URI"]` | psycopg-binary's bundled copyleft libraries need psycopg-c's sdist as their source: Canfile `[build.sources]` (0.0.58); `--access-mode=restricted` |
+| MySQL | 0.5.1 | `{ host = MYSQL_HOST, port = MYSQL_PORT, default = 3306 }` | |
+| Redis | 0.5.1 | `{ host = REDIS_HOST, port = REDIS_PORT, default = 6379 }` | entry point `src.main:main` (the `cli` one ignores `REDIS_HOST`); no license file in the wheel, so `build.license` from the repository at a pinned commit |
+
+The four database cans have no darwin build until macOS has TCP endpoints. Can Hub's
+`hub.py` didn't read `allow_env`'s split form, so the first deploy after #127 failed (#128).
+
 **Weak upstream:** replace, with your OK.
 
 | Rank | Backlog's choice | Problem | Proposal |
