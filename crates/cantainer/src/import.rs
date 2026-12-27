@@ -233,3 +233,45 @@ fn lock_and_build(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plan of one of cant-import's golden descriptors.
+    fn golden(case: &str) -> ImportPlan {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../cant-import/testdata/plans")
+            .join(case);
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).expect(f);
+        let d = cant_import::PackageDescriptor::from_json(read("descriptor.json").as_bytes())
+            .expect("descriptor");
+        plan_import(
+            &PackageRef::parse(read("ref.txt").trim()).expect("ref"),
+            &d,
+            &Ruleset::CURRENT,
+            &Overrides::none(),
+            &TargetSet::parse(&read("targets.txt")).expect("targets"),
+            &RuntimeTable::builtin(),
+        )
+        .expect("plan")
+    }
+
+    #[test]
+    fn the_summary_shows_proposals_and_leaves_out_what_a_plan_lacks() {
+        // Env names declared and no classification evidence: proposals, a bare kind.
+        let s = summary(&golden("pypi-yanked"));
+        assert!(s.contains("  kind: stdio_mcp\n"), "{s}");
+        assert!(
+            s.contains(
+                "  proposed, not granted: env.pass QDRANT_API_KEY (restricted-api-client)\n"
+            ),
+            "{s}"
+        );
+        assert!(s.contains("  VERSION_YANKED: 0.8.0 is yanked\n"), "{s}");
+        // A native binary: no program or runtime chosen.
+        let s = summary(&golden("github-native-binary"));
+        assert!(s.contains(": can't be imported\n"), "{s}");
+        assert!(!s.contains("program:") && !s.contains("runtime:"), "{s}");
+    }
+}
