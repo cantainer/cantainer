@@ -272,6 +272,19 @@ mod tests {
         let e = get(url, &github, &|_| panic!("no retry"))
             .expect_err("redirect off the pin")
             .to_string();
+        // With the assets' host pinned too, the redirect is followed.
+        let both = Pin {
+            hosts: &["github.com", "release-assets.githubusercontent.com"],
+            max_bytes: MAX_BYTES,
+        };
+        let d = get(url, &both, &|_| {}).expect("followed");
+        assert!(
+            d.final_url
+                .starts_with("https://release-assets.githubusercontent.com/"),
+            "{}",
+            d.final_url
+        );
+        assert!(String::from_utf8_lossy(&d.bytes).contains("github-mcp-server_Linux_arm64.tar.gz"));
         assert!(
             e.contains("redirected to") && e.contains("not one of the hosts"),
             "{e}"

@@ -604,7 +604,7 @@ fn draft(
     let (npm, pypi) = match pkg {
         PackageRef::Npm { name, .. } => (Some(format!("{name}@{version}")), None),
         PackageRef::Pypi { name, .. } => (None, Some(format!("{}=={version}", name.as_str()))),
-        // Native binaries have no draft (DISTRIBUTION_UNSUPPORTED) before this is reached.
+        // No coordinate for a release yet (15.6): the Canfile model refuses the draft.
         PackageRef::GithubRelease { .. } => (None, None),
     };
     let mcp = d.classification == Classification::StdioMcp;
@@ -878,6 +878,18 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_release_has_no_draft_yet() {
+        let entry = Choice {
+            name: "x".into(),
+            target: "x".into(),
+            why: "the only one".into(),
+        };
+        let pkg = PackageRef::parse("github://o/x").expect("ref");
+        let e = draft(&pkg, &npm_cli(), &entry, "binary", &[]).expect_err("no source");
+        assert!(e.iter().all(|l| l.starts_with("draft: ")), "{e:?}");
     }
 
     #[test]

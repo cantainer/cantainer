@@ -203,6 +203,22 @@ impl PackageDescriptor {
         }
         match self.package_ref() {
             Ok(r) => {
+                let fits = matches!(
+                    (&r, self.distribution),
+                    (
+                        PackageRef::Npm { .. },
+                        Distribution::NpmTarball | Distribution::SourceBuild
+                    ) | (
+                        PackageRef::Pypi { .. },
+                        Distribution::Wheel | Distribution::SourceBuild
+                    ) | (PackageRef::GithubRelease { .. }, Distribution::NativeBinary)
+                );
+                if !fits {
+                    bad.push(format!(
+                        "distribution {:?} doesn't fit {}",
+                        self.distribution, self.package
+                    ));
+                }
                 for v in self
                     .requested_version
                     .iter()
@@ -468,6 +484,14 @@ pub(crate) mod tests {
         has(&d, "lowercase");
         d.package = "pypi://Mcp_Server".into();
         has(&d, "canonical reference");
+
+        let mut d = npm_cli();
+        d.distribution = Distribution::Wheel;
+        has(&d, "distribution Wheel doesn't fit npm://prettier");
+        d.package = "github://o/r".into();
+        d.resolved_version = "v1".into();
+        d.requested_version = None;
+        has(&d, "distribution Wheel doesn't fit github://o/r");
 
         let mut d = npm_cli();
         d.resolved_version = "latest".into();
