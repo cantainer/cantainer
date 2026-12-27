@@ -1,0 +1,45 @@
+canfile_version = 0
+name = "postgres-mcp"
+version = "0.4.0"
+description = "Postgres MCP Pro (stdio): explore schemas, run SQL (read-only by default), explain queries and check health on the PostgreSQL database DATABASE_URI names; Linux"
+
+# How Can Hub files it (never part of the can's label).
+[about]
+title = "Postgres MCP Pro"
+category = "mcp-server"
+keywords = ["postgresql", "postgres", "sql", "database", "index-tuning"]
+homepage = "https://github.com/crystaldba/postgres-mcp"
+
+[about.env]
+DATABASE_URI = { required = true, description = "postgresql://USER:PASSWORD@HOST:PORT/DB (its host is allowed; the login is never shown)" }
+
+[build]
+runtime = "python@3.13.18+20261124"
+pypi = "postgres-mcp==0.4.0"
+run = "postgres_mcp:main"
+# Read-only by default (upstream's default is unrestricted): `--access-mode=unrestricted` after
+# the can's name lets it write.
+args = ["--access-mode=restricted"]
+# The label: no files, and the network only to the database DATABASE_URI names (port 5432 unless
+# the URL gives one); its driver (libpq, through psycopg) connects to the name through the can's
+# TCP endpoint for it (`cant` 0.0.56+). A URL given as an argument isn't allowed: use
+# DATABASE_URI. Its LLM-based features (through `instructor`) have no host to reach. Its HTTP
+# transports would listen on a port; this can is for stdio. Linux only for now: macOS has no TCP
+# endpoints yet.
+base = "debian:trixie@20261215T000000Z"
+
+# psycopg-binary (LGPL-3.0) has no source distribution of its own on PyPI: its wheels are built
+# from psycopg-c's, released with it at the same version, which is pinned as its source.
+[build.sources]
+"psycopg-binary" = "psycopg-c"
+
+[capabilities]
+network = { allow = [], allow_env = ["DATABASE_URI"] }
+
+[env]
+pass = ["DATABASE_URI"]
+
+[test]
+mcp = true
+env = { DATABASE_URI = "postgresql://ci:ci@db.invalid:5432/ci" }
+

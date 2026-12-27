@@ -1,0 +1,118 @@
+canfile_version = 0
+name = "qwen3-0.6b"
+# llama.cpp's build number: the engine changes, the weights don't.
+version = "13171"
+description = "Qwen3 0.6B (Q8_0) on llama.cpp: text in, text out; no network, files only when named"
+
+# llama.cpp's own CPU build (GGML_BACKEND_DL): llama-completion and the libraries it loads,
+# with every CPU variant; ggml picks the best for the machine from the directory of
+# /proc/self/exe. Where the program starts itself, that's its own directory; where it can't
+# (Docker, no user namespaces), it starts through the can's loader, so the variants are beside
+# the loader too (beside_loader, cant 0.0.36: the same files, stored once). Everything else in
+# the archive (other programs, the RPC backend, multimodal support) is left out.
+# How Can Hub files it (never part of the can's label).
+[about]
+title = "Qwen3 0.6B"
+category = "ai-model"
+keywords = ["llm", "qwen", "llama-cpp", "local", "offline", "gguf"]
+homepage = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF"
+
+[build]
+runtime = "binary"
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b{version}/llama-b{version}-bin-ubuntu-{arch}.tar.gz"
+arch = { amd64 = "x64", arm64 = "arm64" }
+run = "llama-b13171/llama-completion"
+include = ["llama-b13171"]
+beside_loader = ["llama-b13171/libggml-cpu-*.so"]
+exclude = [
+  # Other programs.
+  "**/llama-b13171/llama",
+  "**/llama-b13171/llama-*-*",
+  "**/llama-b13171/llama-bench",
+  "**/llama-b13171/llama-cli",
+  "**/llama-b13171/llama-connect",
+  "**/llama-b13171/llama-imatrix",
+  "**/llama-b13171/llama-perplexity",
+  "**/llama-b13171/llama-quantize",
+  "**/llama-b13171/llama-results",
+  "**/llama-b13171/llama-server",
+  "**/llama-b13171/llama-tokenize",
+  "**/llama-b13171/llama-tts",
+  "**/llama-b13171/ggml-rpc-server",
+  # Their libraries, the RPC backend (network) and multimodal support.
+  "**/llama-b13171/libllama-*-*-impl.so",
+  "**/llama-b13171/libllama-bench-impl.so",
+  "**/llama-b13171/libllama-cli-impl.so",
+  "**/llama-b13171/libllama-perplexity-impl.so",
+  "**/llama-b13171/libllama-quantize-impl.so",
+  "**/llama-b13171/libllama-server-impl.so",
+  "**/llama-b13171/libggml-rpc.so",
+  "**/llama-b13171/libmtmd.so*",
+  # The libraries under their soname only (the links become copies of these files):
+  # libllama.so.1, not libllama.so or libllama.so.1.1.1.
+  "**/llama-b13171/libggml.so",
+  "**/llama-b13171/libggml-base.so",
+  "**/llama-b13171/libllama.so",
+  "**/llama-b13171/libllama-common.so",
+  "**/llama-b13171/lib*.so.1.*",
+  # macOS (upstream's darwin archive): the same, as .dylib files, and Metal's tuning tool.
+  # libggml there links the RPC backend (libggml-rpc.1.dylib), so that one stays; the can has
+  # no network either way.
+  "**/llama-b13171/ggml-metal-tuning",
+  "**/llama-b13171/libllama-*-*-impl.dylib",
+  "**/llama-b13171/libllama-bench-impl.dylib",
+  "**/llama-b13171/libllama-cli-impl.dylib",
+  "**/llama-b13171/libllama-perplexity-impl.dylib",
+  "**/llama-b13171/libllama-quantize-impl.dylib",
+  "**/llama-b13171/libllama-server-impl.dylib",
+  "**/llama-b13171/libggml-rpc.dylib",
+  "**/llama-b13171/libmtmd*.dylib",
+  "**/llama-b13171/libggml.dylib",
+  "**/llama-b13171/libggml-base.dylib",
+  "**/llama-b13171/libggml-blas.dylib",
+  "**/llama-b13171/libggml-cpu.dylib",
+  "**/llama-b13171/libggml-metal.dylib",
+  "**/llama-b13171/libllama.dylib",
+  "**/llama-b13171/libllama-common.dylib",
+  "**/llama-b13171/lib*.1.*.dylib",
+]
+# The model, and plain completion: the prompt is printed back by default, and the chat mode
+# would wait for input.
+# `-dev none`: the CPU only, on every platform (Linux's build has no other device; on macOS
+# Metal would need the GPU's services, which no cant gets).
+args = ["-m", "$CAN/opt/can/qwen3-0.6b/models/Qwen3-0.6B-Q8_0.gguf", "-no-cnv", "--no-display-prompt", "-dev", "none"]
+spdx = "MIT"
+base = "debian:trixie@20261215T000000Z"
+
+[[build.resources]]
+name = "qwen3-0.6b-q8_0"
+url = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf"
+sha256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+path = "models/Qwen3-0.6B-Q8_0.gguf"
+spdx = "Apache-2.0"
+license = "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/LICENSE"
+
+# The options a user gives. A file is read only when named after -f (the prompt) or -m
+# (another model); any other option that names a file reaches nothing.
+# macOS on Apple silicon: upstream's macOS archive (Metal and the CPU backend linked in).
+[build.darwin]
+url = "https://github.com/ggml-org/llama.cpp/releases/download/b{version}/llama-b{version}-bin-macos-{arch}.tar.gz"
+
+[args.options]
+"-p" = "value"
+"-f" = "r"
+"-m" = "r"
+"-n" = "value"
+"--temp" = "value"
+"--seed" = "value"
+"-t" = "value"
+"-c" = "value"
+
+# Nothing else. llama.cpp's start-up tries two AF_UNIX sockets (glibc's name-service lookups)
+# and reads /etc/passwd; both are refused, harmlessly (cantainer design/AI-CANS.md, F5).
+[capabilities]
+network = false
+
+[test]
+run = ["-p", "The capital of France is", "-n", "8", "--temp", "0", "--seed", "1"]
+

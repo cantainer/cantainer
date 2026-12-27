@@ -1,0 +1,43 @@
+canfile_version = 0
+name = "mcp-clickhouse"
+version = "0.10.0"
+description = "ClickHouse's MCP server (stdio): list databases and tables and run read-only SQL on the ClickHouse server you name; Linux"
+
+# How Can Hub files it (never part of the can's label).
+[about]
+title = "ClickHouse MCP Server"
+category = "mcp-server"
+keywords = ["clickhouse", "sql", "analytics", "database"]
+homepage = "https://github.com/ClickHouse/mcp-clickhouse"
+
+[about.env]
+CLICKHOUSE_HOST = { required = true, description = "Your ClickHouse server's name (its host is allowed)" }
+CLICKHOUSE_PORT = { description = "Its HTTP(S) port: 8443 by default; set it (e.g. 8123) with CLICKHOUSE_SECURE=false" }
+CLICKHOUSE_USER = { required = true, description = "The user; a read-only one is best" }
+CLICKHOUSE_PASSWORD = { required = true, description = "Its password" }
+CLICKHOUSE_SECURE = { description = "false for plain HTTP (default true, HTTPS)" }
+CLICKHOUSE_DATABASE = { description = "The default database" }
+CLICKHOUSE_ALLOW_WRITE_ACCESS = { description = "true to allow statements that write (default: read-only)" }
+
+[build]
+runtime = "python@3.13.18+20261124"
+pypi = "mcp-clickhouse==0.10.0"
+run = "mcp_clickhouse.main:main"
+# The label: no files, and the network only to the ClickHouse server CLICKHOUSE_HOST and
+# CLICKHOUSE_PORT name (8443 when the port isn't set, the server's own default with HTTPS). Its
+# client connects to the name through the can's TCP endpoint for it (`cant` 0.0.56+), or over
+# HTTPS through `cant`'s proxy. chDB (an embedded ClickHouse) isn't in the can: CHDB_* aren't
+# passed. Its HTTP transport (CLICKHOUSE_MCP_SERVER_TRANSPORT) would listen on a port; this can
+# is for stdio. Linux only for now: macOS has no TCP endpoints yet.
+base = "debian:trixie@20261215T000000Z"
+
+[capabilities]
+network = { allow = [], allow_env = [{ host = "CLICKHOUSE_HOST", port = "CLICKHOUSE_PORT", default = 8443 }] }
+
+[env]
+pass = ["CLICKHOUSE_HOST", "CLICKHOUSE_PORT", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_SECURE", "CLICKHOUSE_VERIFY", "CLICKHOUSE_DATABASE", "CLICKHOUSE_ROLE", "CLICKHOUSE_CONNECT_TIMEOUT", "CLICKHOUSE_SEND_RECEIVE_TIMEOUT", "CLICKHOUSE_SERVER_HOST_NAME", "CLICKHOUSE_TLS_MODE", "CLICKHOUSE_ALLOW_WRITE_ACCESS", "CLICKHOUSE_ALLOW_DROP", "CLICKHOUSE_MCP_QUERY_TIMEOUT", "MCP_CLICKHOUSE_TRUSTSTORE_DISABLE"]
+
+[test]
+mcp = true
+env = { CLICKHOUSE_HOST = "db.invalid", CLICKHOUSE_USER = "ci", CLICKHOUSE_PASSWORD = "ci" }
+

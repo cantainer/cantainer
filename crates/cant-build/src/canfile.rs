@@ -140,7 +140,7 @@ impl Base {
 
 // ---- The file, as written ---------------------------------------------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Canfile {
     pub canfile_version: u32,
@@ -154,40 +154,51 @@ pub struct Canfile {
     pub capabilities: Capabilities,
     #[serde(default)]
     pub env: EnvSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<Test>,
     /// What a catalog shows about the can (`[about]`): words for finding it, never part of
     /// its label or manifest (spec/catalog-format.md).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "About::is_empty")]
     pub about: About,
 }
 
 /// `[about]`: how a catalog files the can. `cant build` checks it and otherwise ignores it.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct About {
     /// One of [`CATEGORIES`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     /// Search words: at most 10, each 1-32 of `a-z`, `0-9` and `-`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
     /// The upstream project's page, an https:// URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
     /// A display name ("GitHub MCP Server"): 1-60 characters, for catalogs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// What each variable it receives is for, and whether it's needed: catalog help, never
     /// part of the label (`[env] pass` is what it receives).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, AboutVar>,
 }
 
+impl About {
+    fn is_empty(&self) -> bool {
+        *self == About::default()
+    }
+}
+
 /// `[about.env] NAME = { required = true, description = "..." }`.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AboutVar {
     /// The program needs it to work (`false`: optional).
     #[serde(default)]
     pub required: bool,
     /// What it's for, 1-200 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
@@ -283,55 +294,64 @@ fn check_about(about: &About, pass: &[String], bad: &mut Vec<String>) {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
     pub runtime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub npm: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pypi: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub arch: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checksums: Option<String>,
     pub run: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
     /// The program's license as an SPDX expression (`binary` runtime; npm and PyPI packages
     /// declare their own).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spdx: Option<String>,
     /// Where the program's source is: an archive URL, `{version}` replaced (`binary` runtime),
     /// pinned by the lock and pointed to from the SBOM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
     /// The Debian snapshot the program's system libraries come from (default [`DEFAULT_BASE`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub include: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
     /// Extra pinned files for the can (model weights, dictionaries, data), each placed at its
     /// `path` under the app directory, byte for byte.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<Resource>,
     /// The program needs `/proc/self/exe` to be itself: the manifest's `entrypoint.own_exe`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_exe: bool,
     /// Files of the package or archive (`[pack] exclude` globs, relative to it) also placed in
     /// the directory of the program's loader in the can: plugins a program looks for next to
     /// `/proc/self/exe`, which is the loader where the program can't start itself.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beside_loader: Vec<String>,
     /// `[build.overrides]` (node preset): packages anywhere in the tree raised to an exact
     /// version, as npm's top-level `overrides` (an advisory's fixed version).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, String>,
     /// `[build.sources]` (python preset): packages whose source is another PyPI project's
     /// source distribution at the same version (`"psycopg-binary" = "psycopg-c"`), for a wheel
     /// whose own release has none and whose license needs its source pinned.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, String>,
     /// `[build.darwin]`: also build the can for macOS on Apple silicon ([`DARWIN`]), from
     /// upstream's darwin files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub darwin: Option<Darwin>,
 }
 
@@ -383,41 +403,43 @@ pub struct Resource {
     pub license: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Test {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mcp: bool,
     /// Arguments for the `mcp` test, run in a new empty directory: `["."]` gives a server that
     /// needs a directory (server-filesystem) that empty one.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<Vec<String>>,
     /// Files for a throwaway home directory the test runs with (`HOME`): relative path ->
     /// contents, `{ ".kube/config" = "..." }`, for a server that won't start without its
     /// configuration. Never in the can.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub home: BTreeMap<String, String>,
     /// `--grant` options the test runs with, as a user would give them (`["~/.kube/config"]`):
     /// a protected path can't be granted by the manifest alone.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grant: Vec<String>,
     /// With `mcp`: tools to call after `tools/list`, in order (`[[test.call]]`). Each must
     /// answer without an error, and with `expect` in its text if given.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub call: Vec<Call>,
 }
 
 /// One tool call of an MCP test.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Call {
     pub tool: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "toml::Table::is_empty")]
     pub arguments: toml::Table,
     /// Text the result must contain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expect: Option<String>,
 }
 
@@ -817,6 +839,18 @@ impl Recipe {
 pub struct Options {
     /// Accept `file://` sources (tests only; a published Canfile must name real URLs).
     pub allow_file_urls: bool,
+}
+
+/// Writes a Canfile's human part as canonical text: fields in the model's order, maps sorted,
+/// fields left unset left out, LF line ends, one final newline. The text is parsed back
+/// before it is returned, so this never gives what [`parse`] would refuse (`cant import`'s
+/// drafts, design/CAN-IMPORT.md §4).
+pub fn write(canfile: &Canfile) -> Result<String, Vec<String>> {
+    // Every line toml writes ends in "\n", the last one too.
+    let text =
+        toml::to_string(canfile).map_err(|e| vec![format!("Canfile: can't write it: {e}")])?;
+    parse(&text, Options::default())?;
+    Ok(text)
 }
 
 /// Parses and validates a Canfile. Every problem is reported, one per line.
@@ -3050,5 +3084,83 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
         let lock = r.lock.expect("locked");
         assert!(lock.resources.is_empty() && lock.inputs.resources.is_empty());
         assert_eq!(with_lock(text, &lock).expect("lock"), text);
+    }
+
+    /// The human parts of five cantainer/cans recipes (at 3e7be06): binary with darwin and
+    /// checksums, python with `[build.sources]` and a DSN, python with a split host, resources
+    /// and `beside_loader`, node with test calls.
+    const RECIPES: &[(&str, &str)] = &[
+        (
+            "github-mcp-server",
+            include_str!("testdata/recipes/github-mcp-server.Canfile"),
+        ),
+        (
+            "mcp-clickhouse",
+            include_str!("testdata/recipes/mcp-clickhouse.Canfile"),
+        ),
+        (
+            "postgres-mcp",
+            include_str!("testdata/recipes/postgres-mcp.Canfile"),
+        ),
+        (
+            "qwen3-0.6b",
+            include_str!("testdata/recipes/qwen3-0.6b.Canfile"),
+        ),
+        (
+            "server-memory",
+            include_str!("testdata/recipes/server-memory.Canfile"),
+        ),
+    ];
+
+    #[test]
+    fn a_written_canfile_reads_back_the_same() {
+        let mut all: Vec<(&str, &str)> = RECIPES.to_vec();
+        all.extend([("FETCH", FETCH), ("MEMORY", MEMORY), ("GITHUB", GITHUB)]);
+        for (name, text) in all {
+            let r = parse(text, Options::default()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let once = write(&r.canfile).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let again = parse(&once, Options::default()).expect("parses");
+            // The same model: the same label, and the same text when written again.
+            assert_eq!(again.manifest, r.manifest, "{name}");
+            assert_eq!(
+                write(&again.canfile).expect("write"),
+                once,
+                "{name}: not canonical"
+            );
+            assert!(once.ends_with('\n') && !once.contains('\r'), "{name}");
+            assert!(!once.contains(MARKER), "{name}: only the human part");
+        }
+    }
+
+    #[test]
+    fn written_canfiles_leave_unset_fields_out_and_escape_strings() {
+        let mut c = parse(FETCH, Options::default()).expect("valid").canfile;
+        c.description = "a newline\nin it".into();
+        assert!(write(&c).is_err(), "a description is one line");
+        c.description = "quotes \" ''' \"\"\" and \\ a backslash".into();
+        let text = write(&c).expect("write");
+        assert!(!text.contains("npm") && !text.contains("[about]"), "{text}");
+        assert!(
+            !text.contains("own_exe") && !text.contains("darwin"),
+            "{text}"
+        );
+        let back = parse(&text, Options::default()).expect("parses");
+        assert_eq!(back.canfile.description, c.description);
+        // An empty [build.darwin] is kept: it opts in.
+        let r = parse(RECIPES[4].1, Options::default()).expect("valid");
+        assert_eq!(r.canfile.build.darwin, Some(Darwin::default()));
+        assert!(write(&r.canfile).expect("write").contains("[build.darwin]"));
+    }
+
+    #[test]
+    fn a_canfile_cant_build_would_refuse_is_never_written() {
+        let mut c = parse(FETCH, Options::default()).expect("valid").canfile;
+        c.build.runtime = "node@24.22.3".into();
+        let e = write(&c).expect_err("node with a pypi source");
+        assert!(
+            e.iter()
+                .any(|l| l.contains("runtime `node@…` needs an `npm` source")),
+            "{e:?}"
+        );
     }
 }

@@ -1,0 +1,46 @@
+canfile_version = 0
+name = "github-mcp-server"
+version = "2.3.0"
+description = "GitHub's MCP server (stdio): GitHub's API (or your GitHub Enterprise) only, and none of your files"
+
+# How Can Hub files it (never part of the can's label).
+[about]
+title = "GitHub MCP Server"
+category = "mcp-server"
+keywords = ["github", "git", "issues", "pull-requests"]
+homepage = "https://github.com/github/github-mcp-server"
+
+[about.env]
+GITHUB_PERSONAL_ACCESS_TOKEN = { required = true, description = "A GitHub token, scoped to what it may do" }
+GITHUB_HOST = { description = "A GitHub Enterprise address; the can may reach its host" }
+GITHUB_TOOLSETS = { description = "Which tool sets to turn on (default: all)" }
+
+[build]
+runtime = "binary"
+url = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"
+arch = { amd64 = "x86_64", arm64 = "arm64" }
+checksums = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt"
+run = "github-mcp-server"
+spdx = "MIT"
+source_url = "https://github.com/github/github-mcp-server/archive/refs/tags/v{version}.tar.gz"
+args = ["stdio"]
+
+# The label: HTTPS to GitHub's API, uploads and raw-file hosts, nothing else on the network; no files. The CA certificates come with
+# every cant that has the network.
+# GITHUB_HOST adds a GitHub Enterprise Server host; GitHub Enterprise Cloud tenants live under
+# *.ghe.com (api., uploads. and raw. of the tenant).
+base = "debian:trixie@20261215T000000Z"
+# macOS on Apple silicon: upstream's own darwin build.
+[build.darwin]
+url = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Darwin_{arch}.tar.gz"
+
+[capabilities]
+network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] }
+
+[env]
+pass = ["GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST", "GITHUB_TOOLSETS", "GITHUB_MCP_*"]
+
+[test]
+mcp = true
+env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
+
