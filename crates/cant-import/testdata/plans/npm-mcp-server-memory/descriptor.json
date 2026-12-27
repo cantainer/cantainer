@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "package": "npm://@modelcontextprotocol/server-memory",
+  "requested_version": "2.2.4",
+  "resolved_version": "2.2.4",
+  "distribution": "npm_tarball",
+  "artifacts": [
+    {
+      "url": "https://registry.npmjs.org/@modelcontextprotocol/server-memory/-/server-memory-2.2.4.tgz",
+      "sha256": "74f1ab85e05aa7c2d86cddeddca5b9ef518d442fcb35cb7c6547a8c9202d507a",
+      "platform": "any"
+    }
+  ],
+  "license": {
+    "declared": "SEE LICENSE IN LICENSE"
+  },
+  "classification": "stdio_mcp",
+  "documents": [
+    {
+      "url": "https://registry.npmjs.org/@modelcontextprotocol/server-memory",
+      "sha256": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d"
+    }
+  ],
+  "provenance": {
+    "identity": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d",
+    "version": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d",
+    "artifacts": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d",
+    "entry_points": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d",
+    "license": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d",
+    "runtime": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d"
+  },
+  "description": "MCP server for enabling memory for Claude through a knowledge graph",
+  "upstream": {
+    "repository": "https://github.com/modelcontextprotocol/servers",
+    "homepage": "https://modelcontextprotocol.io"
+  },
+  "runtime": {
+    "node": ">=24"
+  },
+  "entry_points": [
+    {
+      "name": "mcp-server-memory",
+      "target": "dist/index.js",
+      "kind": "npm_bin"
+    }
+  ],
+  "env": [
+    {
+      "name": "MEMORY_FILE_PATH"
+    }
+  ]
+}

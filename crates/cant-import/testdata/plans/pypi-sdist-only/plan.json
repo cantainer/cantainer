@@ -1,0 +1,39 @@
+{
+  "plan_version": 1,
+  "package": "pypi://example-sdist-only==1.0.0",
+  "status": "unsupported",
+  "reasons": [
+    {
+      "code": "SDIST_ONLY",
+      "detail": "only a source build exists; sources are never built automatically"
+    }
+  ],
+  "targets": [
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "1.0.0",
+    "documents": [
+      {
+        "url": "https://pypi.org/pypi/example-sdist-only/1.0.0/json",
+        "sha256": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://files.pythonhosted.org/packages/source/e/example-sdist-only/example_sdist_only-1.0.0.tar.gz",
+        "sha256": "6ac1d9805787854a3a17f6d4897dfcd7bb3253336f6e9c827267c3dd7ab106c0",
+        "platform": "any"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 1,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261101T000000Z",
+    "runtime_table": "golden-1"
+  }
+}

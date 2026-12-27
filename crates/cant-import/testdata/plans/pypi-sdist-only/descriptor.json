@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "package": "pypi://example-sdist-only",
+  "requested_version": "1.0.0",
+  "resolved_version": "1.0.0",
+  "distribution": "source_build",
+  "artifacts": [
+    {
+      "url": "https://files.pythonhosted.org/packages/source/e/example-sdist-only/example_sdist_only-1.0.0.tar.gz",
+      "sha256": "6ac1d9805787854a3a17f6d4897dfcd7bb3253336f6e9c827267c3dd7ab106c0",
+      "platform": "any"
+    }
+  ],
+  "entry_points": [],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "stdio_mcp",
+  "documents": [
+    {
+      "url": "https://pypi.org/pypi/example-sdist-only/1.0.0/json",
+      "sha256": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e"
+    }
+  ],
+  "provenance": {
+    "identity": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e",
+    "version": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e",
+    "artifacts": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e",
+    "entry_points": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e",
+    "license": "8dd17f9136f0f483d459ab1cb951a377938130d30e8914d17ce1f002cddafc3e"
+  }
+}

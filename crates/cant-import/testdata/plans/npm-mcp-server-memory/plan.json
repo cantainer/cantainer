@@ -1,0 +1,60 @@
+{
+  "plan_version": 1,
+  "package": "npm://@modelcontextprotocol/server-memory@2.2.4",
+  "status": "needs_review",
+  "reasons": [
+    {
+      "code": "LICENSE_UNKNOWN",
+      "detail": "not an SPDX expression: `SEE LICENSE IN LICENSE`"
+    },
+    {
+      "code": "RIGHTS_NEED_REVIEW",
+      "detail": "environment variables declared: MEMORY_FILE_PATH"
+    }
+  ],
+  "entry_point": {
+    "name": "mcp-server-memory",
+    "target": "dist/index.js",
+    "why": "the only one"
+  },
+  "runtime": "node@24.22.3",
+  "targets": [
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "proposals": [
+    {
+      "right": "env.pass MEMORY_FILE_PATH",
+      "profile": "restricted-api-client",
+      "evidence": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d"
+    }
+  ],
+  "inputs": {
+    "version": "2.2.4",
+    "documents": [
+      {
+        "url": "https://registry.npmjs.org/@modelcontextprotocol/server-memory",
+        "sha256": "7f5efee7a110608fd51acaaec77ef078f00de05bf752b7ffcc481a5eab6c8e3d"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://registry.npmjs.org/@modelcontextprotocol/server-memory/-/server-memory-2.2.4.tgz",
+        "sha256": "74f1ab85e05aa7c2d86cddeddca5b9ef518d442fcb35cb7c6547a8c9202d507a",
+        "platform": "any"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 1,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261101T000000Z",
+    "runtime_table": "golden-1"
+  },
+  "canfile_sha256": "84a03628b39e5cddeabbc18beff019677f384e9b2d758f65b06f2ca08561ef3f"
+}

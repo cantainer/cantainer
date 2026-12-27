@@ -1,0 +1,43 @@
+{
+  "plan_version": 1,
+  "package": "npm://eslint@9.39.1",
+  "status": "ready_for_lock",
+  "reasons": [],
+  "entry_point": {
+    "name": "eslint",
+    "target": "bin/eslint.js",
+    "why": "named after the package"
+  },
+  "runtime": "node@24.22.3",
+  "targets": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "9.39.1",
+    "documents": [
+      {
+        "url": "https://registry.npmjs.org/eslint",
+        "sha256": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.1.tgz",
+        "sha256": "126bc7f9ddde0834283cbf7f5854c3c6d72719ba9d50896263687c401ec77b54",
+        "platform": "any"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 1,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261101T000000Z",
+    "runtime_table": "golden-1"
+  },
+  "canfile_sha256": "6e74ebae26e2b79a4981a680f1c445e197055403d943ea09ee83ca7145472dd6"
+}

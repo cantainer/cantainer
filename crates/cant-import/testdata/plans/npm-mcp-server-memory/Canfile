@@ -1,0 +1,29 @@
+canfile_version = 0
+name = "server-memory"
+version = "2.2.4"
+description = "MCP server for enabling memory for Claude through a knowledge graph"
+
+[build]
+runtime = "node@24.22.3"
+npm = "@modelcontextprotocol/server-memory@2.2.4"
+run = "dist/index.js"
+base = "debian:trixie@20261101T000000Z"
+
+[build.darwin]
+
+[args]
+operands = "none"
+
+[capabilities]
+network = false
+unix_sockets = false
+chmod_by_path = false
+
+[capabilities.fs]
+
+[test]
+mcp = true
+
+[about]
+category = "mcp-server"
+homepage = "https://modelcontextprotocol.io"

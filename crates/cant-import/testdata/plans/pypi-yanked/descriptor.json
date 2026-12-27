@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "package": "pypi://mcp-server-qdrant",
+  "requested_version": "0.8.0",
+  "resolved_version": "0.8.0",
+  "distribution": "wheel",
+  "artifacts": [
+    {
+      "url": "https://files.pythonhosted.org/packages/py3/m/mcp_server_qdrant/mcp_server_qdrant-0.8.0-py3-none-any.whl",
+      "sha256": "7437b02d11d8954e9e016ae1196d6ffef52db72f213fc21012e207b70acd1b6b",
+      "platform": "any"
+    }
+  ],
+  "entry_points": [
+    {
+      "name": "mcp-server-qdrant",
+      "target": "mcp_server_qdrant:main",
+      "kind": "console_script"
+    }
+  ],
+  "license": {
+    "spdx": "Apache-2.0"
+  },
+  "classification": "stdio_mcp",
+  "documents": [
+    {
+      "url": "https://pypi.org/pypi/mcp-server-qdrant/0.8.0/json",
+      "sha256": "6946aa66a41c39440b48610c848a6945a7041d55404794ff27bdd20dcbd552b3"
+    }
+  ],
+  "provenance": {
+    "identity": "6946aa66a41c39440b48610c848a6945a7041d55404794ff27bdd20dcbd552b3",
+    "env": "6946aa66a41c39440b48610c848a6945a7041d55404794ff27bdd20dcbd552b3"
+  },
+  "yanked": true,
+  "deprecated": true,
+  "env": [
+    {
+      "name": "QDRANT_URL"
+    },
+    {
+      "name": "QDRANT_API_KEY",
+      "secret": true
+    },
+    {
+      "name": "COLLECTION_NAME",
+      "required": true
+    }
+  ]
+}

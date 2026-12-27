@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "package": "npm://left-pad",
+  "requested_version": "1.3.0",
+  "resolved_version": "1.3.0",
+  "distribution": "npm_tarball",
+  "artifacts": [
+    {
+      "url": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+      "sha256": "0f72ef9657ad7176809cb66850ca8c7a988f1ba91b36291d690c59df11cc3b42",
+      "platform": "any"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://registry.npmjs.org/left-pad",
+      "sha256": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5"
+    }
+  ],
+  "provenance": {
+    "identity": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5",
+    "version": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5",
+    "artifacts": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5",
+    "entry_points": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5",
+    "license": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5",
+    "runtime": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5"
+  },
+  "entry_points": []
+}

@@ -3,16 +3,18 @@
 //! them into an import plan and a draft Canfile for the ordinary builder (`cant-build`).
 //!
 //! Since 15.3 the skeleton: references and canonical identity ([`reference`]), the descriptor
-//! ([`descriptor`]) and metadata sources, live and recorded ([`source`]). The planner and the
-//! adapters (npm, PyPI, GitHub releases) come next.
+//! ([`descriptor`]), metadata sources, live and recorded ([`source`]), and the planner
+//! ([`plan`]). The adapters (npm, PyPI, GitHub releases) come in 15.4–15.6.
 
 #![forbid(unsafe_code)]
 
 pub mod descriptor;
+pub mod plan;
 pub mod reference;
 pub mod source;
 
 pub use descriptor::PackageDescriptor;
+pub use plan::{ImportPlan, Status, plan_import};
 pub use reference::PackageRef;
 
 /// Lowercase hex SHA-256.

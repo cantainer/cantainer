@@ -152,7 +152,7 @@ pub struct Canfile {
     pub args: ArgSpec,
     #[serde(default)]
     pub capabilities: Capabilities,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub env: EnvSpec,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test: Option<Test>,
@@ -160,6 +160,11 @@ pub struct Canfile {
     /// its label or manifest (spec/catalog-format.md).
     #[serde(default, skip_serializing_if = "About::is_empty")]
     pub about: About,
+}
+
+/// Whether a value is its type's default: left out when a Canfile is written.
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 /// `[about]`: how a catalog files the can. `cant build` checks it and otherwise ignores it.
@@ -294,7 +299,7 @@ fn check_about(about: &About, pass: &[String], bad: &mut Vec<String>) {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
     pub runtime: String,
@@ -403,7 +408,7 @@ pub struct Resource {
     pub license: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Test {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "package": "npm://typescript",
+  "requested_version": "5.9.3",
+  "resolved_version": "5.9.3",
+  "distribution": "npm_tarball",
+  "artifacts": [
+    {
+      "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "sha256": "aa998600d64943ee1da238e9baa187fa4d034eb69b0135c9c2bfb683e93eb500",
+      "platform": "any"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://registry.npmjs.org/typescript",
+      "sha256": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89"
+    }
+  ],
+  "provenance": {
+    "identity": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89",
+    "version": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89",
+    "artifacts": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89",
+    "entry_points": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89",
+    "license": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89",
+    "runtime": "34d0b609b08f9110bbf45c82748a03e5833095a33bd879d09fcd7f1caf1eac89"
+  },
+  "entry_points": [
+    {
+      "name": "tsserver",
+      "target": "bin/tsserver",
+      "kind": "npm_bin"
+    },
+    {
+      "name": "tsc",
+      "target": "bin/tsc",
+      "kind": "npm_bin"
+    }
+  ]
+}

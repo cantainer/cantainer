@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "package": "npm://eslint",
+  "requested_version": "9.39.1",
+  "resolved_version": "9.39.1",
+  "distribution": "npm_tarball",
+  "artifacts": [
+    {
+      "url": "https://registry.npmjs.org/eslint/-/eslint-9.39.1.tgz",
+      "sha256": "126bc7f9ddde0834283cbf7f5854c3c6d72719ba9d50896263687c401ec77b54",
+      "platform": "any"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://registry.npmjs.org/eslint",
+      "sha256": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0"
+    }
+  ],
+  "provenance": {
+    "identity": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0",
+    "version": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0",
+    "artifacts": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0",
+    "entry_points": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0",
+    "license": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0",
+    "runtime": "a6b57b07b45968d7b2ccf531b8005caecd10801892f7253bb5404a8f86bb55e0"
+  },
+  "entry_points": [
+    {
+      "name": "eslint-config",
+      "target": "bin/config.js",
+      "kind": "npm_bin"
+    },
+    {
+      "name": "eslint",
+      "target": "bin/eslint.js",
+      "kind": "npm_bin"
+    }
+  ]
+}

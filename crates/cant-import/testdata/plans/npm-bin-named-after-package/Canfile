@@ -1,0 +1,20 @@
+canfile_version = 0
+name = "eslint"
+version = "9.39.1"
+description = "npm://eslint 9.39.1"
+
+[build]
+runtime = "node@24.22.3"
+npm = "eslint@9.39.1"
+run = "bin/eslint.js"
+base = "debian:trixie@20261101T000000Z"
+
+[args]
+operands = "none"
+
+[capabilities]
+network = false
+unix_sockets = false
+chmod_by_path = false
+
+[capabilities.fs]

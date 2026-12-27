@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "package": "npm://sharp",
+  "requested_version": "0.34.5",
+  "resolved_version": "0.34.5",
+  "distribution": "npm_tarball",
+  "artifacts": [
+    {
+      "url": "https://registry.npmjs.org/sharp/-/sharp-0.34.5.tgz",
+      "sha256": "bc11bbf020fb58d72da6bb9ea3ec5f2b308c1a0a1de4f3a9f7fe32631cefb51e",
+      "platform": "any"
+    }
+  ],
+  "license": {
+    "spdx": "Apache-2.0"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://registry.npmjs.org/sharp",
+      "sha256": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363"
+    }
+  ],
+  "provenance": {
+    "identity": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363",
+    "version": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363",
+    "artifacts": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363",
+    "entry_points": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363",
+    "license": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363",
+    "runtime": "1b3af8bf951299f1daace33395e353a1eb32c3ecb8c0f077148b735041654363"
+  },
+  "install_scripts": true,
+  "entry_points": [
+    {
+      "name": "sharp",
+      "target": "lib/index.js",
+      "kind": "npm_bin"
+    }
+  ]
+}

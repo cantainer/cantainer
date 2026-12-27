@@ -1,0 +1,4 @@
+# A stand-in runtime table for the goldens (the pinned one is 15.4's).
+version = "golden-1"
+node = "node@24.22.3"
+python = "python@3.12.16+20261124"

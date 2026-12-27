@@ -1,0 +1,40 @@
+{
+  "plan_version": 1,
+  "package": "npm://left-pad@1.3.0",
+  "status": "unsupported",
+  "reasons": [
+    {
+      "code": "ENTRYPOINT_MISSING",
+      "detail": "no program to run"
+    }
+  ],
+  "runtime": "node@24.22.3",
+  "targets": [
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "1.3.0",
+    "documents": [
+      {
+        "url": "https://registry.npmjs.org/left-pad",
+        "sha256": "a0625a3eef567f69ad7e5b0597f040d63abb165449d36ef7c0ef2d4bfec88cb5"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+        "sha256": "0f72ef9657ad7176809cb66850ca8c7a988f1ba91b36291d690c59df11cc3b42",
+        "platform": "any"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 1,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261101T000000Z",
+    "runtime_table": "golden-1"
+  }
+}
