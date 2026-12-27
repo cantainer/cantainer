@@ -94,6 +94,9 @@
         <loc>https://cantainer.github.io/cantainer/dev/guides/ci-and-containers/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/dev/guides/import-a-package/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/dev/guides/lint-a-label/</loc>
       </url>
       <url>
@@ -248,6 +251,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/environment/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/dev/reference/import/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/dev/reference/inspect-json/</loc>
