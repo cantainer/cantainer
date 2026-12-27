@@ -122,7 +122,9 @@ continues with the rest.
 
 New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4), `cant-proxy`
 (0.0.18, through publish-new-crates; Trusted Publishing added and `CRATES_TOKEN` deleted
-2026-12-03).
+2026-12-03). Next: `cant-build` (Phase 15.2, unreleased): the first release that includes it
+stops at it, and needs this section's first publish and its Trusted Publishing before the rest
+of the crates job can go on.
 
 ## npm
 
