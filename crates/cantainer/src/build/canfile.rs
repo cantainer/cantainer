@@ -325,6 +325,11 @@ pub struct Build {
     /// version, as npm's top-level `overrides` (an advisory's fixed version).
     #[serde(default)]
     pub overrides: BTreeMap<String, String>,
+    /// `[build.sources]` (python preset): packages whose source is another PyPI project's
+    /// source distribution at the same version (`"psycopg-binary" = "psycopg-c"`), for a wheel
+    /// whose own release has none and whose license needs its source pinned.
+    #[serde(default)]
+    pub sources: BTreeMap<String, String>,
     /// `[build.darwin]`: also build the can for macOS on Apple silicon ([`DARWIN`]), from
     /// upstream's darwin files.
     pub darwin: Option<Darwin>,
@@ -570,6 +575,9 @@ pub struct Inputs {
     /// `[build.overrides]`, as written.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, String>,
+    /// `[build.sources]`, as written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -879,6 +887,9 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         if !canfile.build.overrides.is_empty() && !matches!(s, Source::Npm { .. }) {
             bad.push("build.overrides: only for the node preset (npm packages)".into());
         }
+        if !canfile.build.sources.is_empty() && !matches!(s, Source::Pypi { .. }) {
+            bad.push("build.sources: only for the python preset (PyPI packages)".into());
+        }
     }
     check_relative("build.run", &canfile.build.run, &mut bad);
     for (i, p) in canfile.build.include.iter().enumerate() {
@@ -901,6 +912,17 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
         if !is_exact_version(v) {
             bad.push(format!(
                 "build.overrides.\"{name}\": `{v}` is not an exact version (no ranges or tags)"
+            ));
+        }
+    }
+    for (name, from) in &canfile.build.sources {
+        if !is_pypi_name(name) || !is_pypi_name(from) {
+            bad.push(format!(
+                "build.sources.\"{name}\": `{from}`: both must be PyPI project names"
+            ));
+        } else if name.eq_ignore_ascii_case(from) {
+            bad.push(format!(
+                "build.sources.\"{name}\": a package's own source needs no entry"
             ));
         }
     }
@@ -1535,6 +1557,7 @@ pub fn inputs(c: &Canfile, runtime: &Runtime, source: &Source) -> Inputs {
         resources: c.build.resources.clone(),
         darwin: c.build.darwin.clone(),
         overrides: c.build.overrides.clone(),
+        sources: c.build.sources.clone(),
     }
 }
 
@@ -1586,6 +1609,18 @@ fn diff_inputs(lock: &Inputs, now: &Inputs) -> Vec<String> {
             None => out.push(format!("overrides: {name} {v} added")),
             Some(l) if l != v => out.push(format!("overrides: {name} {l} -> {v}")),
             Some(_) => {}
+        }
+    }
+    for (name, from) in &now.sources {
+        match lock.sources.get(name) {
+            None => out.push(format!("sources: {name} from {from} added")),
+            Some(l) if l != from => out.push(format!("sources: {name} from {l} -> {from}")),
+            Some(_) => {}
+        }
+    }
+    for (name, l) in &lock.sources {
+        if !now.sources.contains_key(name) {
+            out.push(format!("sources: {name} from {l} removed"));
         }
     }
     for (name, l) in &lock.overrides {
@@ -1826,6 +1861,71 @@ mcp = true
             .expect_err("python")
             .join("\n");
         assert!(e.contains("only for the node preset"), "{e}");
+    }
+
+    #[test]
+    fn build_sources_are_python_only_and_part_of_the_lock() {
+        let with = |table: &str| format!("{FETCH}\n[build.sources]\n{table}\n");
+        let r = ok(&with("\"psycopg-binary\" = \"psycopg-c\""));
+        let i = inputs(&r.canfile, &r.runtime, &r.source);
+        assert_eq!(
+            i.sources,
+            BTreeMap::from([("psycopg-binary".to_string(), "psycopg-c".to_string())])
+        );
+        let lock = Lock {
+            inputs: i,
+            ..Lock::default()
+        };
+        let text = with_lock(&with("\"psycopg-binary\" = \"psycopg-c\""), &lock).expect("lock");
+        assert_eq!(ok(&text).lock_state, LockState::UpToDate);
+        let changed = ok(&text.replacen("\"psycopg-c\"", "\"psycopg\"", 1));
+        assert_eq!(
+            changed.lock_state,
+            LockState::Stale(vec![
+                "sources: psycopg-binary from psycopg-c -> psycopg".into()
+            ])
+        );
+        let added = ok(&text.replacen(
+            "\"psycopg-binary\" = \"psycopg-c\"",
+            "\"psycopg-binary\" = \"psycopg-c\"\nother = \"other-src\"",
+            1,
+        ));
+        assert_eq!(
+            added.lock_state,
+            LockState::Stale(vec!["sources: other from other-src added".into()])
+        );
+        let removed = ok(&text.replacen("\"psycopg-binary\" = \"psycopg-c\"\n", "", 1));
+        assert_eq!(
+            removed.lock_state,
+            LockState::Stale(vec![
+                "sources: psycopg-binary from psycopg-c removed".into()
+            ])
+        );
+        // A lock from before sources existed stays valid for a Canfile without them.
+        assert!(
+            inputs(&ok(FETCH).canfile, &r.runtime, &r.source)
+                .sources
+                .is_empty()
+        );
+        for (table, want) in [
+            (
+                "\"Bad Name\" = \"psycopg-c\"",
+                "both must be PyPI project names",
+            ),
+            ("psycopg = \"-x\"", "both must be PyPI project names"),
+            (
+                "psycopg = \"Psycopg\"",
+                "a package's own source needs no entry",
+            ),
+        ] {
+            let e = err(&with(table));
+            assert!(e.contains(want), "{table}: {e}");
+        }
+        let node = format!("{MEMORY}\n[build.sources]\na = \"b\"\n");
+        let e = parse(&node, Options::default())
+            .expect_err("node")
+            .join("\n");
+        assert!(e.contains("only for the python preset"), "{e}");
     }
 
     #[test]

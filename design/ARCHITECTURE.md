@@ -809,6 +809,19 @@ when it isn't a guess.
   (no version), the PSF license and the GPL family (no only/or-later). That's the same
   ambiguity this decision rejected. Free text is still never read.
 
+
+### A wheel's source may be another project's (2026-12-27)
+
+psycopg-binary (LGPL-3.0, pulled in by Postgres MCP Pro's `psycopg[binary]`) has no source
+distribution on PyPI: its wheels are built from psycopg-c's, released with it at the same
+version. `--lock` refused it (no source to pin), correctly. Decided (maintainer, 2026-12-27):
+Canfile `[build.sources]` (python preset) names, per package, the PyPI project whose source
+distribution at the same version is its source; `--lock` pins that one (by PyPI's SHA-256) and
+the SBOM points to it. The gate is unchanged: a source is still pinned, never skipped; the
+named project must have that version's source distribution (no fallback to the wheel), and an
+entry for no package that needs a source is refused as stale. Rejected: an arbitrary source URL
+per package (unverifiable against the release), and leaving such servers out.
+
 ### Overrides of npm packages (2026-12-25, 0.0.55)
 
 The latest releases of several MCP servers pin dependencies with high-severity advisories that

@@ -8,7 +8,18 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- Canfile `[build.sources]` (python preset): a package whose source is another PyPI project's
+  source distribution at the same version, `"psycopg-binary" = "psycopg-c"`. A copyleft wheel
+  whose own release has no source distribution (psycopg-binary, LGPL-3.0) can then be locked:
+  that project's source is pinned and the SBOM points to it. An entry that names no package
+  needing its source, or a project without that version's source distribution, is refused.
+
 ### Fixed
+
+- `cant build --lock` on a Mac no longer panics on a python Canfile without `[build.darwin]`:
+  the Mac's CPython, which runs pip, is fetched and checked for resolving without being pinned.
 
 - Plain `http://` from a cant with an allow list works on Linux: where the cant has TCP
   endpoints, `HTTP_PROXY` and `http_proxy` are no longer set, so a client that honours them

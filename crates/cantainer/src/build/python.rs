@@ -94,6 +94,34 @@ fn platform_args(arch: &str, version: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// This machine's CPython of the Canfile's build, which runs pip and compileall: the lock's,
+/// or, when the Canfile doesn't build for this machine (no `[build.darwin]`, locked on a Mac),
+/// fetched and checked against the build's SHA256SUMS, for `--lock` only (never pinned).
+/// `here` is [`super::make::tools_key`].
+fn own_cpython(
+    py: &str,
+    build: &str,
+    runtime: &BTreeMap<String, Pinned>,
+    here: &str,
+    env: &Env,
+) -> Result<Pinned, String> {
+    if let Some(p) = runtime.get(here) {
+        return Ok(p.clone());
+    }
+    let sums_url = format!(
+        "https://github.com/astral-sh/python-build-standalone/releases/download/{build}/SHA256SUMS"
+    );
+    let sums = env.fetch(&sums_url, &Expect::Anything)?;
+    let sums = std::fs::read_to_string(&sums.path).map_err(|e| format!("{sums_url}: {e}"))?;
+    let url = tarball_url(py, build, here)?;
+    let got = env.fetch(&url, &Expect::Anything)?;
+    check_listed(&sums, &url, &got.sha256).map_err(|e| format!("{sums_url}: {e}"))?;
+    Ok(Pinned {
+        url,
+        sha256: got.sha256,
+    })
+}
+
 /// Pins CPython for every architecture and resolves the package's wheels for each.
 pub fn lock(
     r: &Recipe,
@@ -123,8 +151,8 @@ pub fn lock(
         );
     }
     let bundled = lock_bundled(env, &r.canfile.name, py, build, &sums, &targets)?;
-    let here = super::make::tools_key();
-    let tools = tools(env, py, &runtime[&here])?;
+    let own = own_cpython(py, build, &runtime, &super::make::tools_key(), env)?;
+    let tools = tools(env, py, &own)?;
     let staged = Staged::new(env, &r.canfile.name)?;
     let home = staged.root.join("home");
     std::fs::create_dir_all(&home).map_err(|e| format!("{}: {e}", home.display()))?;
@@ -165,6 +193,7 @@ pub fn lock(
         &fetch,
         &pypi_base(),
         crate::build::allow_file_urls(),
+        &r.canfile.build.sources,
         &mut pypi,
     )?;
     Ok(Lock {
@@ -368,52 +397,96 @@ fn sdist(release: &Value) -> Option<(String, String)> {
     })
 }
 
-/// Where a copyleft (or unknown-license) wheel's source is (design/CANS.md §8): its source distribution on PyPI,
-/// downloaded and checked against the SHA-256 PyPI gives; or, when PyPI has none, the wheel
-/// itself if it is pure Python (`-none-any.whl`: its files are the source).
+/// A release's JSON on PyPI (`/pypi/<project>/<version>/json`).
+fn release_json(fetch: Fetch, base: &str, project: &str, version: &str) -> Result<Value, String> {
+    let url = format!("{base}/pypi/{project}/{version}/json");
+    let (path, _) = fetch(&url)?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{url}: {e}"))?;
+    serde_json::from_str(&text).map_err(|e| format!("{url}: {e}"))
+}
+
+/// A source distribution PyPI lists, downloaded and checked against the SHA-256 it gives.
+fn pinned_sdist(
+    fetch: Fetch,
+    allow_file_urls: bool,
+    project: &str,
+    (sdist_url, want): (String, String),
+) -> Result<SourceFile, String> {
+    let https =
+        sdist_url.starts_with("https://") || (allow_file_urls && sdist_url.starts_with("file:///"));
+    if !https {
+        return Err(format!(
+            "the source of {project} isn't on https: {sdist_url}"
+        ));
+    }
+    let (_, got) = fetch(&sdist_url)?;
+    if got != want {
+        return Err(format!("{sdist_url}: SHA-256 {got} but PyPI lists {want}"));
+    }
+    Ok(SourceFile {
+        url: sdist_url,
+        sha256: want,
+    })
+}
+
+/// Where a copyleft (or unknown-license) wheel's source is (design/CANS.md §8): its source
+/// distribution on PyPI, downloaded and checked against the SHA-256 PyPI gives; or, when PyPI
+/// has none, the wheel itself if it is pure Python (`-none-any.whl`: its files are the source).
+/// With `from` (`[build.sources]`), the source distribution of that other PyPI project at the
+/// same version, and nothing else: `psycopg-binary`'s wheels are built from `psycopg-c`'s.
 fn wheel_source(
     fetch: Fetch,
     base: &str,
     allow_file_urls: bool,
     name: &str,
+    from: Option<&str>,
     w: &Wheel,
 ) -> Result<SourceFile, String> {
-    let url = format!("{base}/pypi/{name}/{}/json", w.version);
-    let (path, _) = fetch(&url)?;
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{url}: {e}"))?;
-    let release: Value = serde_json::from_str(&text).map_err(|e| format!("{url}: {e}"))?;
+    let license = || match w.license.as_deref() {
+        Some(l) => format!("copyleft ({l})"),
+        None => "unknown (its metadata names no SPDX license)".to_string(),
+    };
+    if let Some(project) = from {
+        let release = release_json(fetch, base, project, &w.version)?;
+        return match sdist(&release) {
+            Some(found) => pinned_sdist(fetch, allow_file_urls, project, found),
+            None => Err(format!(
+                "build.sources: {name}'s source is {project}'s, but PyPI has no source \
+                 distribution of {project} {}",
+                w.version
+            )),
+        };
+    }
+    let release = release_json(fetch, base, name, &w.version)?;
     match sdist(&release) {
-        Some((sdist_url, want)) => {
-            let https = sdist_url.starts_with("https://")
-                || (allow_file_urls && sdist_url.starts_with("file:///"));
-            if !https {
-                return Err(format!(
-                    "{url}: the source of {name} isn't on https: {sdist_url}"
-                ));
-            }
-            let (_, got) = fetch(&sdist_url)?;
-            if got != want {
-                return Err(format!("{sdist_url}: SHA-256 {got} but PyPI lists {want}"));
-            }
-            Ok(SourceFile {
-                url: sdist_url,
-                sha256: want,
-            })
-        }
+        Some(found) => pinned_sdist(fetch, allow_file_urls, name, found),
         None if w.url.ends_with("-none-any.whl") => Ok(SourceFile {
             url: w.url.clone(),
             sha256: w.sha256.clone(),
         }),
         None => Err(format!(
             "{name} {}: its license is {}, so its source must be pinned, but PyPI has no \
-             source distribution for it and its wheel isn't pure Python",
+             source distribution for it and its wheel isn't pure Python (if another PyPI \
+             project's source distribution is its source, name it in [build.sources])",
             w.version,
-            match w.license.as_deref() {
-                Some(l) => format!("copyleft ({l})"),
-                None => "unknown (its metadata names no SPDX license)".to_string(),
-            }
+            license()
         )),
     }
+}
+
+/// A PyPI name as PEP 503 compares them: lowercase, each run of `-`, `_` and `.` one `-`.
+fn pep503(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        if matches!(c, '-' | '_' | '.') {
+            if !out.ends_with('-') {
+                out.push('-');
+            }
+        } else {
+            out.push(c.to_ascii_lowercase());
+        }
+    }
+    out
 }
 
 /// Downloads a URL (to the build cache): the file and its SHA-256.
@@ -421,23 +494,34 @@ type Fetch<'a> = &'a dyn Fn(&str) -> Result<(PathBuf, String), String>;
 
 /// Pins the source of every wheel whose license is copyleft or unknown
 /// ([`cant_pack::sbom::needs_source`]), each release looked up once for all architectures.
+/// `sources` is `[build.sources]`: packages whose source is another project's source
+/// distribution. Each must name such a wheel, or it is refused as stale.
 fn wheel_sources(
     fetch: Fetch,
     base: &str,
     allow_file_urls: bool,
+    sources: &BTreeMap<String, String>,
     pypi: &mut BTreeMap<String, BTreeMap<String, Wheel>>,
 ) -> Result<(), String> {
     let mut known: BTreeMap<(String, String), SourceFile> = BTreeMap::new();
+    let mut used = std::collections::BTreeSet::new();
     for wheels in pypi.values_mut() {
         for (name, w) in wheels.iter_mut() {
             if !cant_pack::sbom::needs_source(w.license.as_deref()) {
                 continue;
             }
+            let from = sources
+                .iter()
+                .find(|(k, _)| pep503(k) == pep503(name))
+                .map(|(k, v)| {
+                    used.insert(k.clone());
+                    v.as_str()
+                });
             let key = (name.clone(), w.version.clone());
             let source = match known.get(&key) {
                 Some(s) => s.clone(),
                 None => {
-                    let s = wheel_source(fetch, base, allow_file_urls, name, w)?;
+                    let s = wheel_source(fetch, base, allow_file_urls, name, from, w)?;
                     known.insert(key, s.clone());
                     s
                 }
@@ -445,7 +529,20 @@ fn wheel_sources(
             w.source = Some(source);
         }
     }
-    Ok(())
+    let stale: Vec<&str> = sources
+        .keys()
+        .filter(|k| !used.contains(*k))
+        .map(String::as_str)
+        .collect();
+    if stale.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "build.sources: {} names no package whose source must be pinned (a copyleft or \
+             unknown license) in the lock; remove it",
+            stale.join(", ")
+        ))
+    }
 }
 
 /// A package's license as an SPDX expression, if its metadata gives one: `License-Expression`,
@@ -741,8 +838,11 @@ pub fn lock_elfs(
         &python,
         |p| runtime_wanted(p, &minor),
     )?;
-    let here = super::make::tools_key();
-    let tools = tools(env, py, &lock.runtime[&here])?;
+    let super::canfile::Runtime::Python { build, .. } = &r.runtime else {
+        return Err("lock_elfs: not a python recipe".into());
+    };
+    let own = own_cpython(py, build, &lock.runtime, &super::make::tools_key(), env)?;
+    let tools = tools(env, py, &own)?;
     let staged = Staged::new(env, &r.canfile.name)?;
     let site = python.join(format!("lib/python{minor}/site-packages"));
     install_wheels(lock, py, arch, env, &tools, &staged, &site)?;
@@ -1422,7 +1522,14 @@ mod tests {
                 ]),
             );
         }
-        wheel_sources(&|u| fake.fetch(u), "https://pypi.test", false, &mut pypi).expect("sources");
+        wheel_sources(
+            &|u| fake.fetch(u),
+            "https://pypi.test",
+            false,
+            &BTreeMap::new(),
+            &mut pypi,
+        )
+        .expect("sources");
         for a in ["amd64", "arm64"] {
             let s = pypi[a]["certifi"].source.as_ref().expect("source");
             assert_eq!((s.url.as_str(), s.sha256.as_str()), (sdist, sha.as_str()));
@@ -1435,6 +1542,130 @@ mod tests {
         );
     }
 
+    /// A Canfile without [build.darwin] locked on a Mac: the Mac's CPython isn't in the lock,
+    /// so it is fetched and checked against the build's SHA256SUMS (and a wrong build fails).
+    #[test]
+    #[ignore = "needs the network"]
+    fn own_cpython_is_fetched_when_the_lock_has_none() {
+        let home = tempfile::tempdir().expect("home");
+        let env = Env::new(home.path());
+        let mine = Pinned {
+            url: "https://example.invalid/x.tar.gz".into(),
+            sha256: "a".repeat(64),
+        };
+        let runtime = BTreeMap::from([("arm64".to_string(), mine.clone())]);
+        // In the lock: taken from it, nothing fetched.
+        assert_eq!(
+            own_cpython("3.13.18", "20261124", &runtime, "arm64", &env).expect("lock's"),
+            mine
+        );
+        let p =
+            own_cpython("3.13.18", "20261124", &runtime, "darwin/arm64", &env).expect("fetched");
+        assert!(
+            p.url.ends_with(
+                "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz"
+            ),
+            "{}",
+            p.url
+        );
+        assert_eq!(p.sha256.len(), 64);
+        let e = own_cpython("3.13.18", "19000101", &runtime, "darwin/arm64", &env)
+            .expect_err("no such build");
+        assert!(e.contains("19000101"), "{e}");
+    }
+
+    #[test]
+    fn build_sources_name_another_projects_source_distribution() {
+        let fake = Fake::new();
+        // psycopg-binary has no source distribution; psycopg-c's, at the same version, is its
+        // source.
+        let sdist = "https://files.pythonhosted.org/s/psycopg_c-3.3.11.tar.gz";
+        let sha = fake.serve(sdist, b"psycopg-c's source");
+        fake.serve(
+            "https://pypi.test/pypi/psycopg-c/3.3.11/json",
+            serde_json::json!({"urls": [{"packagetype": "sdist", "url": sdist,
+                "digests": {"sha256": sha}}]})
+            .to_string()
+            .as_bytes(),
+        );
+        fake.serve(
+            "https://pypi.test/pypi/no-sdist/3.3.11/json",
+            br#"{"urls": []}"#,
+        );
+        fake.serve(
+            "https://pypi.test/pypi/psycopg-binary/3.3.11/json",
+            br#"{"urls": []}"#,
+        );
+        let binary = || {
+            let mut w = wheel(
+                "https://w/psycopg_binary-3.3.11-cp313-cp313-manylinux_2_17_x86_64.whl",
+                "LGPL-3.0-only",
+            );
+            w.version = "3.3.11".into();
+            w
+        };
+        let run = |sources: &[(&str, &str)], wheels: Vec<(&str, Wheel)>| {
+            let sources: BTreeMap<String, String> = sources
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            let mut pypi = BTreeMap::from([(
+                "amd64".to_string(),
+                wheels
+                    .into_iter()
+                    .map(|(n, w)| (n.to_string(), w))
+                    .collect::<BTreeMap<_, _>>(),
+            )]);
+            wheel_sources(
+                &|u| fake.fetch(u),
+                "https://pypi.test",
+                false,
+                &sources,
+                &mut pypi,
+            )
+            .map(|()| pypi)
+        };
+        // Named in any PEP 503 spelling: the other project's source distribution, checked.
+        let pypi = run(
+            &[("Psycopg_Binary", "psycopg-c")],
+            vec![("psycopg-binary", binary())],
+        )
+        .expect("sources");
+        let s = pypi["amd64"]["psycopg-binary"]
+            .source
+            .as_ref()
+            .expect("source");
+        assert_eq!((s.url.as_str(), s.sha256.as_str()), (sdist, sha.as_str()));
+        // The named project has no source distribution either: refused, never the wheel.
+        let err = run(
+            &[("psycopg-binary", "no-sdist")],
+            vec![("psycopg-binary", binary())],
+        )
+        .expect_err("no sdist");
+        assert!(
+            err.contains("psycopg-binary's source is no-sdist's, but PyPI has no source"),
+            "{err}"
+        );
+        // An entry for no package whose source is needed is stale: a permissive package, or
+        // one not in the lock.
+        let err = run(
+            &[("idna", "psycopg-c"), ("gone", "psycopg-c")],
+            vec![(
+                "idna",
+                wheel("https://w/idna-1.0-py3-none-any.whl", "BSD-3-Clause"),
+            )],
+        )
+        .expect_err("stale");
+        assert!(
+            err.contains("build.sources: gone, idna names no package whose source"),
+            "{err}"
+        );
+        // Without an entry, the message says where one would go.
+        let err = run(&[], vec![("psycopg-binary", binary())]).expect_err("none");
+        assert!(err.contains("name it in [build.sources]"), "{err}");
+        assert_eq!(pep503("Psycopg__Binary.x"), "psycopg-binary-x");
+    }
+
     #[test]
     fn a_copyleft_wheel_without_a_source_distribution() {
         let fake = Fake::new();
@@ -1444,8 +1675,14 @@ mod tests {
         let one = |name: &str, w: Wheel| {
             let mut pypi =
                 BTreeMap::from([("amd64".to_string(), BTreeMap::from([(name.to_string(), w)]))]);
-            wheel_sources(&|u| fake.fetch(u), "https://pypi.test", false, &mut pypi)
-                .map(|()| pypi["amd64"][name].source.clone())
+            wheel_sources(
+                &|u| fake.fetch(u),
+                "https://pypi.test",
+                false,
+                &BTreeMap::new(),
+                &mut pypi,
+            )
+            .map(|()| pypi["amd64"][name].source.clone())
         };
         // Pure Python: the wheel's files are the source.
         let pure = "https://w/pure-1.0-py3-none-any.whl";
@@ -1520,6 +1757,7 @@ mod tests {
                 &|u| fake.fetch(u),
                 "https://pypi.test",
                 allow_file_urls,
+                &BTreeMap::new(),
                 &mut pypi,
             )
             .map(|()| pypi["amd64"][name].source.clone().expect("source").url)

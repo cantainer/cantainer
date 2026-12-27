@@ -114,6 +114,12 @@ pub fn explain(path: &Path, r: &Recipe) -> String {
             &format!("{name} at {v}, wherever it is in the tree"),
         );
     }
+    for (name, from) in &c.build.sources {
+        line(
+            "source of:",
+            &format!("{name}: {from}'s source distribution, the same version"),
+        );
+    }
     let pinned = r
         .lock
         .as_ref()
@@ -311,6 +317,17 @@ mod tests {
         ] {
             assert!(f.contains(want), "{want}\n---\n{f}");
         }
+        assert!(!f.contains("source of:"), "{f}");
+        let s = explained(&format!(
+            "{}\n[build.sources]\n\"psycopg-binary\" = \"psycopg-c\"\n",
+            canfile::tests::FETCH
+        ));
+        assert!(
+            s.contains(
+                "source of:  psycopg-binary: psycopg-c's source distribution, the same version\n"
+            ),
+            "{s}"
+        );
         let none = explained(&MEMORY.replacen("\n[test]\nmcp = true\n", "\n", 1));
         assert!(
             none.contains("none (cantainer/cans requires one)"),
