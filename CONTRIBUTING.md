@@ -104,7 +104,7 @@ committed yet.
 ```
 crates/cantainer       the `cant` CLI (published as `cantainer`)
 crates/cantainer/cants built-in manifests
-crates/cantainer/src/build  `cant build`: Canfiles, presets, staging (Linux)
+crates/cant-build      `cant build`: Canfiles, locks, presets, staging (Linux, macOS)
 crates/cant-manifest   manifest types and validation
 crates/cant-policy     capability model, powerbox, protected paths, attenuation
 crates/cant-launch     ELF resolution, Landlock, seccomp, namespaces, exec

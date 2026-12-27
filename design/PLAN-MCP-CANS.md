@@ -1522,7 +1522,7 @@ CI green and docs):
     its path prefix. Found in the end-to-end check, where it was attributed to the program.
   - *`dev/repro/Canfile`* gained a small resource (the servers repository's README); its
     relock also moved two npm dependencies (2.4.0 -> 2.5.0). The published lock it was
-    copied from is kept as `crates/cantainer/src/build/testdata/server-memory.Canfile` for
+    copied from is kept as `crates/cant-build/src/testdata/server-memory.Canfile` (`crates/cantainer/src/build/` until 15.2) for
     the byte-for-byte round-trip test.
 
   *End to end (VM, arm64):* a `binary` Canfile with llama.cpp's `llama-completion` (built

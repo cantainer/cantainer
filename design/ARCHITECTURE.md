@@ -1306,7 +1306,9 @@ maintainer's approval (design/PLAN-MCP-CANS.md, Phase 3):
   everything below the marker and rewrites only that).
 - **Code in the `cantainer` crate** (`src/build/`), not a new crate: it needs the packer and the
   sandbox, which that crate already has, and a new crate needs a first manual publish. It can
-  move out if another tool needs it.
+  move out if another tool needs it. **Amended 2026-12-27 (Phase 15.2):** `cant import` needs
+  it, so it is the `cant-build` crate now (design/CAN-IMPORT.md §2); the caller passes the
+  `cant` that sandboxes package managers and `strip` (`cant_build::Context`).
 - **Labels with `$CAN` paths, staged under `/opt/can/<name>`** inside the can, so every can lays
   out its files the same way.
 
@@ -1502,5 +1504,6 @@ backend), ruzstd.
 | Content-addressed store | `crates/cant-store/src/fs.rs` |
 | Can format, packing, installing | `crates/cant-pack/src/{tree,layout,pack,install}.rs` |
 | Push and pull | `crates/cant-registry/src/lib.rs` |
+| `cant build`: Canfiles, locks, presets | `crates/cant-build/src/` |
 | CLI | `crates/cantainer/src/main.rs` |
 | `cant scan`: definitions, SARIF checks, reports | `crates/cantainer/src/scan.rs` |

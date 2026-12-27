@@ -72,6 +72,7 @@ crates/
   cant-store/              # content digests + FsStore (verified content-addressed store)
   cant-pack/               # cans: format, packing, installing
   cant-registry/           # cans: push/pull through OCI registries
+  cant-build/              # cant build: Canfiles, locks, presets (a library since 15.2)
 crates/cantainer/cants/    # built-in manifests (were examples/ until 0.0.2)
 docs/                      # the user documentation site only (published; step 6.9)
 design/                    # design notes, ADRs, plans, research (not published)
