@@ -2365,7 +2365,7 @@ differ from the can.</p>
 <tr>
 <td><code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>ALL_PROXY</code>, <code>NO_PROXY</code></td>
 <td>cants with a host allow list</td>
-<td><code>cant</code>'s own filtering proxy, reachable inside the cant's network namespace.</td>
+<td><code>cant</code>'s own filtering proxy, reachable inside the cant's network namespace. With TCP endpoints (Linux) there is no <code>HTTP_PROXY</code> (since 0.0.58): plain <code>http://</code> goes to each allowed name's endpoint.</td>
 </tr>
 </tbody>
 </table>
