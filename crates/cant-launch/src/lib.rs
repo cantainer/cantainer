@@ -319,6 +319,9 @@ pub const PROXY_VARS: &[&str] = &[
     "NODE_USE_ENV_PROXY",
 ];
 
+/// The variables that send plain `http://` to a proxy, which [`Plan::use_endpoints`] removes.
+pub const PLAIN_HTTP_PROXY_VARS: &[&str] = &["HTTP_PROXY", "http_proxy"];
+
 pub fn proxy_environment(port: u16, loopback: bool) -> Vec<(OsString, OsString)> {
     let url = format!("http://127.0.0.1:{port}");
     let local = if loopback {
@@ -371,10 +374,17 @@ impl Plan {
     /// Linux: TCP endpoints for programs that don't use a proxy: `hosts` is the cant's own
     /// hosts file, naming each endpoint's address, and Landlock also allows connects to
     /// `ports`. Nothing to do without endpoints.
+    ///
+    /// Plain `http://` then goes through the endpoints too: `HTTP_PROXY` and `http_proxy` are
+    /// removed (the user's as well as [`Plan::use_proxy`]'s). The proxy speaks only `CONNECT`,
+    /// and a client that honours `HTTP_PROXY` sends an `http://` request to it as a plain
+    /// request, which it refuses (405). `HTTPS_PROXY` stays: TLS goes through `CONNECT`.
     pub fn use_endpoints(&mut self, ports: Vec<u16>, hosts: String) {
         if ports.is_empty() {
             return;
         }
+        self.env
+            .retain(|(k, _)| !PLAIN_HTTP_PROXY_VARS.iter().any(|name| k == name));
         self.endpoint_ports = ports;
         self.hosts_file = Some(hosts);
     }
@@ -956,5 +966,20 @@ mod tests {
         assert_eq!(values(&plan, "NO_PROXY"), [""]);
         assert_eq!(values(&plan, "no_proxy"), [""]);
         assert_eq!(values(&plan, "HTTPS_PROXY"), ["http://127.0.0.1:41001"]);
+
+        // No endpoints: nothing changes.
+        plan.use_endpoints(Vec::new(), "ignored".into());
+        assert_eq!(values(&plan, "HTTP_PROXY"), ["http://127.0.0.1:41001"]);
+        assert_eq!(plan.hosts_file, None);
+        // Endpoints: plain http:// goes through them, not to the proxy (which speaks only
+        // CONNECT); TLS still uses the proxy.
+        plan.use_endpoints(vec![5432], "127.0.0.2 db.test\n".into());
+        assert!(values(&plan, "HTTP_PROXY").is_empty());
+        assert!(values(&plan, "http_proxy").is_empty());
+        assert_eq!(values(&plan, "HTTPS_PROXY"), ["http://127.0.0.1:41001"]);
+        assert_eq!(values(&plan, "https_proxy"), ["http://127.0.0.1:41001"]);
+        assert_eq!(values(&plan, "NODE_USE_ENV_PROXY"), ["1"]);
+        assert_eq!(plan.endpoint_ports, [5432]);
+        assert_eq!(plan.hosts_file.as_deref(), Some("127.0.0.2 db.test\n"));
     }
 }

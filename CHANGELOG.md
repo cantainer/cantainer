@@ -8,6 +8,15 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Plain `http://` from a cant with an allow list works on Linux: where the cant has TCP
+  endpoints, `HTTP_PROXY` and `http_proxy` are no longer set, so a client that honours them
+  (Python's httpx and requests, curl) connects by name to the host's endpoint. `cant`'s proxy
+  speaks only `CONNECT`, and such a client's plain HTTP request got `405` there, so cans
+  reaching an `http://` server (Qdrant, ClickHouse's HTTP port, Home Assistant, SearXNG or
+  Grafana at an `http://` URL) couldn't. `https://` is unchanged.
+
 ## [0.0.57] - 2026-12-26
 
 ### Fixed

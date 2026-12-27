@@ -514,6 +514,23 @@ fn a_client_without_the_proxy_reaches_an_allowed_name_through_its_endpoint() {
     ]);
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(stdout(&o), "ok");
+    // Plain http:// from a client that honours the proxy variables (curl without --noproxy,
+    // as Python's httpx and requests): with endpoints, HTTP_PROXY isn't set, so the request
+    // goes to the name's endpoint instead of the proxy, which answers anything but CONNECT
+    // with 405.
+    let o = run_db(&[
+        "run",
+        "--allow-loopback",
+        db,
+        "-sS",
+        "--max-time",
+        "5",
+        "-w",
+        " %{http_code}",
+        &url,
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(stdout(&o), "ok 200");
     let o = run_db(&["run", "--explain", "--allow-loopback", db]);
     let text = stdout(&o);
     assert!(text.contains(&format!("{target} (DATABASE_URI)")), "{text}");
@@ -636,8 +653,9 @@ fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
     ]);
     assert!(!o.status.success(), "reached the host: {}", stdout(&o));
     assert!(stderr(&o).contains("Failed to connect"), "{}", stderr(&o));
-    // Through the proxy: loopback is refused, and so is a host not in the list. Neither needs
-    // the network: the proxy refuses before it resolves or connects.
+    // Through the proxy (https, by CONNECT: with endpoints plain http:// has no proxy):
+    // loopback is refused, and so is a host not in the list. Neither needs the network: the
+    // proxy refuses before it resolves or connects.
     let o = f.cant(&[
         "run",
         m,
@@ -647,8 +665,7 @@ fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
         // NO_PROXY names localhost: an empty --noproxy overrides it.
         "--noproxy",
         "",
-        "-p",
-        &format!("http://localhost:{host}/"),
+        &format!("https://localhost:{host}/"),
     ]);
     assert!(!o.status.success());
     assert!(
@@ -676,11 +693,12 @@ fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
     let e = f.manifest(
         "env-allow",
         "[entrypoint]\npath = \"env\"\n[capabilities]\nnetwork = { allow = [\"example.com\"] }\n\
-         [env]\npass = [\"HTTPS_PROXY\"]\n",
+         [env]\npass = [\"HTTPS_PROXY\", \"HTTP_PROXY\"]\n",
     );
     let o = f
         .command(&["run", e.to_str().expect("utf8")])
         .env("HTTPS_PROXY", "http://corp.invalid:3128")
+        .env("HTTP_PROXY", "http://corp.invalid:3128")
         .output()
         .expect("run");
     assert!(o.status.success(), "{}", stderr(&o));
@@ -692,12 +710,15 @@ fn a_cant_with_an_allow_list_runs_behind_the_proxy() {
     assert!(port.parse::<u16>().is_ok(), "{out}");
     for var in [
         "https_proxy=",
-        "HTTP_PROXY=",
-        "http_proxy=",
         "NO_PROXY=localhost,127.0.0.1,::1",
         "NODE_USE_ENV_PROXY=1",
     ] {
         assert!(out.contains(var), "{var}: {out}");
+    }
+    // example.com has a TCP endpoint, so plain http:// goes there: no HTTP_PROXY (neither the
+    // user's, though the label passes it, nor the proxy, which speaks only CONNECT).
+    for var in ["HTTP_PROXY=", "http_proxy="] {
+        assert!(!out.lines().any(|l| l.starts_with(var)), "{var}: {out}");
     }
     assert!(!out.contains("corp.invalid"), "{out}");
     // The user's own proxy is chained, so the supervisor said nothing about it.
@@ -723,9 +744,9 @@ fn hosts_the_user_adds_and_loopback_on_request() {
     let local = format!("localhost:{server}");
     let m = curl_allow(&f, "\"example.com\"");
     let m = m.to_str().expect("utf8");
-    // Through the proxy to a server on this machine's loopback, with curl's own defaults: a
-    // loopback host the user added takes localhost out of NO_PROXY (it once stayed in, and
-    // proxy-aware clients dialled it directly and were refused).
+    // To a server on this machine's loopback, with curl's own defaults. The allow list has a
+    // name, so the cant has TCP endpoints and no HTTP_PROXY: plain http:// goes direct, to
+    // the port forwarded inside the namespace for a loopback host the user added.
     let get_at = |host: &str, flags: &[&str]| {
         let mut a = vec!["run"];
         a.extend_from_slice(flags);
@@ -738,13 +759,30 @@ fn hosts_the_user_adds_and_loopback_on_request() {
     // Not added: localhost is the cant's own loopback (NO_PROXY), where nothing listens.
     let o = get(&[]);
     assert!(!o.status.success());
-    // Through the proxy (a name that isn't loopback), the refusal says how to allow it.
-    let o = get_at(&format!("not-listed.invalid:{server}"), &[]);
+    // Through the proxy (https, by CONNECT), a name not in the list: the refusal says how to
+    // allow it.
+    let o = f.cant(&[
+        "run",
+        m,
+        "-sS",
+        "--max-time",
+        "5",
+        &format!("https://not-listed.invalid:{server}/"),
+    ]);
     assert!(!o.status.success());
     assert!(
         stderr(&o).contains(&format!(
             "to allow it: cant run --allow-host not-listed.invalid:{server} ..."
         )),
+        "{}",
+        stderr(&o)
+    );
+    // Plain http:// to it: not in the cant's hosts file, so it doesn't resolve (no proxy to
+    // explain; the proxy speaks only CONNECT).
+    let o = get_at(&format!("not-listed.invalid:{server}"), &[]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("Could not resolve host"),
         "{}",
         stderr(&o)
     );
@@ -874,13 +912,15 @@ fn a_cant_reaches_its_hosts_through_the_users_socks_proxy() {
             .output()
             .expect("run")
     };
-    // Allowed: the cant's proxy chains through the SOCKS proxy, sending the name.
+    // Allowed: plain http:// goes to the name's TCP endpoint, which chains through the SOCKS
+    // proxy like the cant's proxy does, sending the name.
     let o = run("http://example.com/");
     assert!(o.status.success(), "{}", stderr(&o));
     assert_eq!(stdout(&o), "ok");
     assert_eq!(*seen.lock().expect("seen"), ["example.com"]);
-    // Not allowed: refused before the SOCKS proxy hears of it.
-    let o = run("http://other.invalid/");
+    // Not allowed: refused before the SOCKS proxy hears of it (https, by CONNECT; plain
+    // http:// to it doesn't resolve in the cant).
+    let o = run("https://other.invalid:80/");
     assert!(!o.status.success());
     assert!(
         stderr(&o).contains("may not reach other.invalid:80"),

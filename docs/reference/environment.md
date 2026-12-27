@@ -38,7 +38,7 @@ differ from the can.
 | Variable | In | Meaning |
 |---|---|---|
 | `CANT_POLICY` | every cant | The rights this cant holds, so a `cant` run inside it can show the intersection. Informational: the kernel enforces the rights, not this variable. A manifest can't set it. |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | cants with a host allow list | `cant`'s own filtering proxy, reachable inside the cant's network namespace. |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | cants with a host allow list | `cant`'s own filtering proxy, reachable inside the cant's network namespace. With TCP endpoints (Linux) there is no `HTTP_PROXY` (since 0.0.58): plain `http://` goes to each allowed name's endpoint. |
 
 Variables a manifest sets (`[env] set`) and passes (`[env] pass`) are the program's environment;
 everything else is removed, and `LD_*` never passes. A few other `CANT_*` variables are internal

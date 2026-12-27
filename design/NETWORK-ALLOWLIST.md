@@ -460,6 +460,20 @@ Go's pgx). Phase 19.1's database servers (design/research/PHASE-19.1-TRIAGE.md) 
   exists on `lo0` without root. A macOS design (an env rewrite, decided explicitly) is left for
   later.
 
+
+**Plain `http://` (0.0.58, 2026-12-27).** The proxy speaks only `CONNECT`. A client that honours
+`HTTP_PROXY` (Python's httpx, requests and urllib3, curl, Go) sends an `http://` request to the
+proxy as a plain request with an absolute URL, which the proxy refuses (405), so before 0.0.58
+plain HTTP to an allowed host never worked through the proxy; it surfaced with Qdrant's client
+against `http://HOST:6333` (19.1 batch C) and affects published cans whose user-named host is
+often `http://` (hass-mcp, mcp-searxng, mcp-grafana). Decided (maintainer, 2026-12-27): where a
+cant has TCP endpoints, `HTTP_PROXY` and `http_proxy` are removed (`Plan::use_endpoints`), so
+the client connects by name to the endpoint, under the same rules. `HTTPS_PROXY` stays. Still
+not working, as before: `http://` to a wildcard entry (no endpoint), where mounts are refused
+(no endpoints), on macOS (no endpoints yet), and from nested cants (proxy only). Rejected for
+now: forwarding absolute-URL requests in `cant-proxy` (works everywhere, but a second HTTP
+parsing path in the security boundary: keep-alive, one host per request).
+
 ## 9. Sources
 
 Primary sources read during the research (others are cited inline above by name):

@@ -233,7 +233,8 @@ host with where it came from: `only api.github.com:443, ghe.corp.com:443 (GITHUB
 runs in its own network namespace with only loopback, and its one way out is a filtering
 `CONNECT` proxy that `cant` runs outside (design/NETWORK-ALLOWLIST.md). The program gets
 `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (both cases) and `NODE_USE_ENV_PROXY=1` whatever
-`[env] pass` says. The user's own proxy is chained through: an `http://` `HTTPS_PROXY`, or a
+`[env] pass` says; with TCP endpoints (below) it gets no `HTTP_PROXY` (since 0.0.58), so plain
+`http://` goes to the name's endpoint: the proxy speaks only `CONNECT`, which TLS uses. The user's own proxy is chained through: an `http://` `HTTPS_PROXY`, or a
 `socks5://`/`socks5h://` `ALL_PROXY` (the SOCKS server resolves the name), with a login in the URL
 if needed; hosts the user's `NO_PROXY` matches are dialed directly, after the same allow-list
 check. A program that
