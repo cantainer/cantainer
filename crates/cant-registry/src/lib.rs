@@ -27,6 +27,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod catalog;
 pub mod fetch;
+pub mod meta;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod signed;
 pub mod sigstore;
