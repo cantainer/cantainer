@@ -7,7 +7,7 @@ description = "MCP server for enabling memory for Claude through a knowledge gra
 runtime = "node@24.22.3"
 npm = "@modelcontextprotocol/server-memory@2.2.4"
 run = "dist/index.js"
-base = "debian:trixie@20261101T000000Z"
+base = "debian:trixie@20261215T000000Z"
 
 [build.darwin]
 

@@ -1,0 +1,1 @@
+npm://@modelcontextprotocol/server-memory@2.2.4

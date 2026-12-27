@@ -1,5 +1,6 @@
 //! Golden plans (design/CAN-IMPORT.md §5): each `testdata/plans/<case>/` holds a request
-//! (`ref.txt`), a descriptor (`descriptor.json`) and targets (`targets.txt`); the plan's JSON
+//! (`ref.txt`), a descriptor (`descriptor.json`), targets (`targets.txt`) and, if it has one,
+//! an overrides file (`overrides.toml`); the plan's JSON
 //! and draft Canfile must match `plan.json` and `Canfile` (absent when there is no draft) byte
 //! for byte. `CANT_IMPORT_BLESS=1 cargo test -p cant-import --test plans` rewrites them, and
 //! refuses to change an existing golden unless `RULESET_VERSION` moved past the version in
@@ -24,11 +25,15 @@ fn run(case: &Path, runtimes: &RuntimeTable) -> (String, Option<String>) {
     let d = PackageDescriptor::from_json(&bytes)
         .unwrap_or_else(|e| panic!("{}: {e:?}", case.display()));
     let targets = TargetSet::parse(&read(&case.join("targets.txt"))).expect("targets.txt");
+    let overrides = match std::fs::read_to_string(case.join("overrides.toml")) {
+        Ok(text) => Overrides::parse(&text).expect("overrides.toml"),
+        Err(_) => Overrides::none(),
+    };
     let plan = plan_import(
         &request,
         &d,
         &Ruleset::CURRENT,
-        &Overrides::none(),
+        &overrides,
         &targets,
         runtimes,
     )

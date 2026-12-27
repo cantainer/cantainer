@@ -7,7 +7,7 @@ description = "A Model Context Protocol server providing tools to fetch and conv
 runtime = "python@3.12.16+20261124"
 pypi = "mcp-server-fetch==2026.11.27"
 run = "mcp_server_fetch:main"
-base = "debian:trixie@20261101T000000Z"
+base = "debian:trixie@20261215T000000Z"
 
 [build.darwin]
 

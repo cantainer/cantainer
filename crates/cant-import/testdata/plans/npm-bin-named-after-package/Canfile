@@ -7,7 +7,7 @@ description = "npm://eslint 9.39.1"
 runtime = "node@24.22.3"
 npm = "eslint@9.39.1"
 run = "bin/eslint.js"
-base = "debian:trixie@20261101T000000Z"
+base = "debian:trixie@20261215T000000Z"
 
 [args]
 operands = "none"

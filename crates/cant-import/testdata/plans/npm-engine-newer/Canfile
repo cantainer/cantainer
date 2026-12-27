@@ -1,0 +1,23 @@
+canfile_version = 0
+name = "prettier"
+version = "3.10.3"
+description = "Prettier is an opinionated code formatter"
+
+[build]
+runtime = "node@26.15.1"
+npm = "prettier@3.10.3"
+run = "bin/prettier.cjs"
+base = "debian:trixie@20261215T000000Z"
+
+[args]
+operands = "none"
+
+[capabilities]
+network = false
+unix_sockets = false
+chmod_by_path = false
+
+[capabilities.fs]
+
+[about]
+homepage = "https://prettier.io"

@@ -18,7 +18,9 @@ workspace = true
 [dependencies]
 cant-build.workspace = true
 cant-manifest.workspace = true
+cant-policy.workspace = true
 cant-registry.workspace = true
+nodejs-semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

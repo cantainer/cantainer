@@ -1,0 +1,10 @@
+# As cantainer/cans recipes/server-memory grants it.
+[[override]]
+package = "npm://@modelcontextprotocol/server-memory"
+versions = "*"
+targets = ["linux/amd64", "linux/arm64", "darwin/arm64"]
+spdx = "MIT"
+capabilities = { network = false, fs = { ensure_dirs = ["~/.local/share/mcp-memory"] } }
+env = { set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" } }
+rationale = "its knowledge graph is one file in its own data directory; LICENSE is MIT"
+reviewed_in = "https://github.com/cantainer/cans/pull/34"

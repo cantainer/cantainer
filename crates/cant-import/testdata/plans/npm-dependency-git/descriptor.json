@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "package": "npm://prettier",
+  "requested_version": "3.10.3",
+  "resolved_version": "3.10.3",
+  "distribution": "npm_tarball",
+  "artifacts": [
+    {
+      "url": "https://registry.npmjs.org/prettier/-/prettier-3.10.3.tgz",
+      "sha256": "1266eebf6b2100e2e73f97a877e2157f1659382420150732387a24875ae2c491",
+      "platform": "any"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://registry.npmjs.org/prettier",
+      "sha256": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c"
+    }
+  ],
+  "provenance": {
+    "identity": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c",
+    "version": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c",
+    "artifacts": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c",
+    "entry_points": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c",
+    "license": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c",
+    "runtime": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c"
+  },
+  "description": "Prettier is an opinionated code formatter",
+  "upstream": {
+    "repository": "https://github.com/prettier/prettier",
+    "homepage": "https://prettier.io"
+  },
+  "runtime": {
+    "node": ">=14"
+  },
+  "entry_points": [
+    {
+      "name": "prettier",
+      "target": "bin/prettier.cjs",
+      "kind": "npm_bin"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "DEPENDENCY_UNSUPPORTED",
+      "detail": "dependency `left-pad`: `git+https://github.com/x/left-pad.git` is not a registry package"
+    }
+  ]
+}

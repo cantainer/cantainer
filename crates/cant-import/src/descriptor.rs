@@ -58,11 +58,25 @@ pub struct PackageDescriptor {
     pub deprecated: bool,
     #[serde(default)]
     pub classification: Classification,
+    /// What the classification rests on (`depends on @modelcontextprotocol/sdk`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classification_evidence: Option<String>,
+    /// What the adapter found that the planner must weigh: each a reason code and its detail.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
     /// Every document the facts came from.
     pub documents: Vec<DocRef>,
     /// For each group of facts (`identity`, `version`, `artifacts`, `entry_points`, `env`,
     /// `license`, `runtime`), the sha256 of the document it came from.
     pub provenance: BTreeMap<String, String>,
+}
+
+/// A finding of the adapter's, as a reason code and its detail.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Diagnostic {
+    pub code: crate::plan::Code,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -319,11 +333,20 @@ impl PackageDescriptor {
             ("license.declared", &self.license.declared),
             ("runtime.node", &self.runtime.node),
             ("runtime.python", &self.runtime.python),
+            ("classification_evidence", &self.classification_evidence),
         ] {
             if let Some(t) = text
                 && !one_line(t, 256)
             {
                 bad.push(format!("{what}: one line of 1 to 256 bytes"));
+            }
+        }
+        for g in &self.diagnostics {
+            if !one_line(&g.detail, 512) {
+                bad.push(format!(
+                    "diagnostic {:?}: one line of 1 to 512 bytes",
+                    g.code
+                ));
             }
         }
         let docs: BTreeSet<&str> = self.documents.iter().map(|d| d.sha256.as_str()).collect();
@@ -443,6 +466,8 @@ pub(crate) mod tests {
             yanked: false,
             deprecated: false,
             classification: Classification::Cli,
+            classification_evidence: None,
+            diagnostics: vec![],
             documents: vec![DocRef {
                 url: "https://registry.npmjs.org/prettier".into(),
                 sha256: DOC.into(),
@@ -548,6 +573,13 @@ pub(crate) mod tests {
         let mut d = npm_cli();
         d.license.declared = Some(" padded".into());
         has(&d, "license.declared");
+
+        let mut d = npm_cli();
+        d.diagnostics = vec![Diagnostic {
+            code: crate::plan::Code::NativeAddon,
+            detail: "two\nlines".into(),
+        }];
+        has(&d, "diagnostic NativeAddon");
 
         let mut d = npm_cli();
         d.documents.push(d.documents[0].clone());

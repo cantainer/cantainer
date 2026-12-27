@@ -17,7 +17,7 @@ pub const PLAN_VERSION: u32 = 1;
 
 /// The rules' version. Any change to what a plan says for the same inputs bumps it; the
 /// goldens record the version they were made with.
-pub const RULESET_VERSION: u32 = 1;
+pub const RULESET_VERSION: u32 = 2;
 
 /// The platforms a plan may target.
 pub const TARGETS: &[&str] = &["darwin/arm64", "linux/amd64", "linux/arm64"];
@@ -36,9 +36,11 @@ pub enum Status {
 
 /// Why a plan isn't simply ready. Codes are a public contract from 15.4: added, never renamed
 /// (CAN-IMPORT.md §9.4). Kept in alphabetical order, which is the order reasons sort in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Code {
+    /// A dependency from git, a file, a URL or a workspace: not a registry package (ruleset 2).
+    DependencyUnsupported,
     /// Upstream marked the version deprecated.
     Deprecated,
     /// This ruleset has no draft for the package's kind of distribution.
@@ -74,6 +76,7 @@ pub enum Code {
 impl Code {
     /// Every code, in order.
     pub const ALL: &[Code] = &[
+        Code::DependencyUnsupported,
         Code::Deprecated,
         Code::DistributionUnsupported,
         Code::EngineUnsupported,
@@ -94,7 +97,8 @@ impl Code {
     /// What the code makes of a plan.
     pub fn status(self) -> Status {
         match self {
-            Code::DistributionUnsupported
+            Code::DependencyUnsupported
+            | Code::DistributionUnsupported
             | Code::EngineUnsupported
             | Code::EntrypointMissing
             | Code::IdentityMismatch
@@ -139,6 +143,28 @@ pub struct Choice {
     pub why: String,
 }
 
+/// The runtime chosen from the table, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeChoice {
+    pub runtime: String,
+    pub why: String,
+}
+
+/// What kind of program the descriptor says it is, and the evidence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClassificationChoice {
+    pub kind: Classification,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+}
+
+/// An override that applied: where it was reviewed, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Applied {
+    pub reviewed_in: String,
+    pub rationale: String,
+}
+
 /// What determinism keys on (CAN-IMPORT.md §5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PlanInputs {
@@ -166,7 +192,11 @@ pub struct ImportPlan {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_point: Option<Choice>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub runtime: Option<String>,
+    pub runtime: Option<RuntimeChoice>,
+    pub classification: ClassificationChoice,
+    /// The reviewed override whose rights the draft has, if one applied.
+    #[serde(rename = "override", skip_serializing_if = "Option::is_none")]
+    pub applied_override: Option<Applied>,
     /// The requested targets the artifacts cover.
     pub targets: Vec<String>,
     pub proposals: Vec<Proposal>,
@@ -227,36 +257,57 @@ impl TargetSet {
     }
 }
 
-/// The runtimes a draft may name, pinned and versioned (the table itself is 15.4's).
+/// The runtimes a draft may name, pinned, in order of preference: the first that fits the
+/// package's declared range is chosen, so imported cans share runtimes.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeTable {
     /// The table's own version, recorded in the plan.
     pub version: String,
-    pub node: Option<String>,
-    pub python: Option<String>,
+    /// The Debian snapshot drafts name for their system libraries (`build.base`).
+    pub base: String,
+    #[serde(default)]
+    pub node: Vec<String>,
+    #[serde(default)]
+    pub python: Vec<String>,
 }
+
+/// The table `cant import` uses (`runtimes.toml`): a change gives it a new version.
+const BUILTIN_RUNTIMES: &str = include_str!("../runtimes.toml");
 
 impl RuntimeTable {
     pub fn parse(text: &str) -> Result<RuntimeTable, String> {
         let t: RuntimeTable =
             toml::from_str(text).map_err(|e| format!("runtime table: {}", e.message()))?;
-        let pinned = |v: &Option<String>, prefix: &str| {
-            v.as_ref()
-                .is_none_or(|v| v.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty()))
-        };
         if t.version.is_empty() || t.version.chars().any(|c| c.is_whitespace()) {
             return Err("runtime table: `version` is one word".into());
         }
-        if !pinned(&t.node, "node@") || !pinned(&t.python, "python@") {
-            return Err("runtime table: node@VERSION and python@VERSION+BUILD".into());
+        canfile::Base::parse(&t.base).map_err(|e| format!("runtime table: base: {e}"))?;
+        for n in &t.node {
+            let v = n.strip_prefix("node@").unwrap_or_default();
+            if nodejs_semver::Version::parse(v).is_err() {
+                return Err(format!("runtime table: `{n}` is not node@VERSION"));
+            }
+        }
+        if t.python
+            .iter()
+            .any(|p| p.strip_prefix("python@").is_none_or(str::is_empty))
+        {
+            return Err("runtime table: python@VERSION+BUILD".into());
         }
         Ok(t)
     }
+
+    /// The table this version of `cant import` uses.
+    pub fn builtin() -> RuntimeTable {
+        // Checked by a test; a table that doesn't parse can't be released.
+        RuntimeTable::parse(BUILTIN_RUNTIMES).expect("runtimes.toml")
+    }
 }
 
-/// Reviewed overrides (CAN-IMPORT.md §8): identity, versions, targets, rights, why and where
-/// reviewed. 15.3 reads and checks them and records their hash; applying them is 15.4's.
+/// Reviewed overrides (CAN-IMPORT.md §8): identity, versions, targets, rights, a reviewed
+/// license, why and where reviewed. Recorded by hash; the one matching a package and version
+/// gives the draft its rights.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Overrides {
     pub entries: Vec<Override>,
@@ -278,10 +329,16 @@ pub struct Override {
     /// `*`, or one exact version.
     pub versions: String,
     pub targets: Vec<String>,
+    /// The draft's `[args]`, `[capabilities]` and `[env]`, replaced as given.
+    #[serde(default)]
+    pub args: Option<cant_manifest::ArgSpec>,
     #[serde(default)]
     pub capabilities: Option<cant_manifest::Capabilities>,
     #[serde(default)]
-    pub env_pass: Vec<String>,
+    pub env: Option<cant_manifest::EnvSpec>,
+    /// The license, as a reviewer read it from the package (an SPDX expression).
+    #[serde(default)]
+    pub spdx: Option<String>,
     pub rationale: String,
     /// The pull request that reviewed it: `https://github.com/cantainer/cans/pull/N`.
     pub reviewed_in: String,
@@ -320,6 +377,11 @@ impl Overrides {
                     TARGETS.join(", ")
                 )));
             }
+            if let Some(s) = &o.spdx
+                && !canfile::is_spdx_expression(s)
+            {
+                bad.push(at(format!("spdx: `{s}` isn't an SPDX expression")));
+            }
             if o.rationale.trim().is_empty() {
                 bad.push(at("rationale: say why".into()));
             }
@@ -354,6 +416,20 @@ pub fn plan_import(
     runtimes: &RuntimeTable,
 ) -> Result<ImportPlan, Vec<String>> {
     let pkg = d.package_ref().map_err(|e| vec![e])?;
+    let matching: Vec<&Override> = overrides
+        .entries
+        .iter()
+        .filter(|o| {
+            o.package == pkg.to_string() && (o.versions == "*" || o.versions == d.resolved_version)
+        })
+        .collect();
+    if matching.len() > 1 {
+        return Err(vec![format!(
+            "overrides: {} entries match {pkg} {}; one may",
+            matching.len(),
+            d.resolved_version
+        )]);
+    }
     let mut reasons = BTreeSet::new();
     let mut reason = |code: Code, detail: String| {
         reasons.insert(Reason { code, detail });
@@ -368,6 +444,10 @@ pub fn plan_import(
                 d.resolved_version
             ),
         );
+    }
+
+    for found in &d.diagnostics {
+        reason(found.code, found.detail.clone());
     }
 
     let wanted = match d.distribution {
@@ -447,7 +527,25 @@ pub fn plan_import(
         );
     }
 
-    if d.license.spdx.is_none() {
+    // An override applies only if it covers every target the plan does: a can has the same
+    // rights on each.
+    let applied = matching
+        .first()
+        .copied()
+        .filter(|o| covered.iter().all(|t| o.targets.contains(t)));
+    if let (Some(o), None) = (matching.first(), applied) {
+        reason(
+            Code::RightsNeedReview,
+            format!(
+                "the override reviewed in {} covers {}, not every target ({})",
+                o.reviewed_in,
+                o.targets.join(", "),
+                covered.join(", ")
+            ),
+        );
+    }
+
+    if d.license.spdx.is_none() && applied.and_then(|o| o.spdx.as_ref()).is_none() {
         reason(
             Code::LicenseUnknown,
             match &d.license.declared {
@@ -475,32 +573,38 @@ pub fn plan_import(
         .or_else(|| d.provenance.get("identity"))
         .cloned()
         .unwrap_or_default();
-    let proposals: BTreeSet<Proposal> = d
+    // A variable the override passes or sets is settled; the rest stay proposals.
+    let settled = |name: &str| {
+        applied
+            .and_then(|o| o.env.as_ref())
+            .is_some_and(|e| cant_policy::env_passes(&e.pass, name) || e.set.contains_key(name))
+    };
+    let open: Vec<&str> = d
         .env
         .iter()
-        .map(|v| Proposal {
-            right: format!("env.pass {}", v.name),
+        .map(|v| v.name.as_str())
+        .filter(|n| !settled(n))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let proposals: BTreeSet<Proposal> = open
+        .iter()
+        .map(|name| Proposal {
+            right: format!("env.pass {name}"),
             profile: "restricted-api-client".into(),
             evidence: evidence.clone(),
         })
         .collect();
-    if !proposals.is_empty() {
-        let names: Vec<&str> = d
-            .env
-            .iter()
-            .map(|v| v.name.as_str())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+    if !open.is_empty() {
         reason(
             Code::RightsNeedReview,
-            format!("environment variables declared: {}", names.join(", ")),
+            format!("environment variables declared: {}", open.join(", ")),
         );
     }
 
     let runtime = match wanted {
-        Some(EntryKind::NpmBin) => pick(&runtimes.node, "node", runtimes, &mut reason),
-        Some(EntryKind::ConsoleScript) => pick(&runtimes.python, "python", runtimes, &mut reason),
+        Some(EntryKind::NpmBin) => pick_node(d.runtime.node.as_deref(), runtimes, &mut reason),
+        Some(EntryKind::ConsoleScript) => pick_python(runtimes, &mut reason),
         _ => None,
     };
 
@@ -513,9 +617,15 @@ pub fn plan_import(
     let resolved = with_version(&pkg, &d.resolved_version);
 
     let canfile = match (&entry_point, &runtime) {
-        (Some(entry), Some(runtime)) if status != Status::Unsupported => {
-            Some(draft(&pkg, d, entry, runtime, &covered)?)
-        }
+        (Some(entry), Some(runtime)) if status != Status::Unsupported => Some(draft(
+            &pkg,
+            d,
+            entry,
+            &runtime.runtime,
+            &runtimes.base,
+            &covered,
+            applied,
+        )?),
         _ => None,
     };
 
@@ -530,6 +640,14 @@ pub fn plan_import(
         reasons,
         entry_point,
         runtime,
+        classification: ClassificationChoice {
+            kind: d.classification,
+            evidence: d.classification_evidence.clone(),
+        },
+        applied_override: applied.map(|o| Applied {
+            reviewed_in: o.reviewed_in.clone(),
+            rationale: o.rationale.clone(),
+        }),
         targets: covered,
         proposals: proposals.into_iter().collect(),
         inputs: PlanInputs {
@@ -540,7 +658,7 @@ pub fn plan_import(
             ruleset: rules.version,
             overrides_sha256: overrides.sha256.clone(),
             targets: targets.0.iter().cloned().collect(),
-            base: canfile::DEFAULT_BASE.into(),
+            base: runtimes.base.clone(),
             runtime_table: runtimes.version.clone(),
         },
         canfile_sha256: canfile.as_deref().map(|c| crate::sha256_hex(c.as_bytes())),
@@ -556,20 +674,80 @@ fn choice(e: &EntryPoint, why: &str) -> Choice {
     }
 }
 
-/// The table's runtime for `kind`, or a reason.
-fn pick(
-    pinned: &Option<String>,
-    kind: &str,
+/// The table's first Node runtime that `engines.node` allows (any, without one), or a reason.
+fn pick_node(
+    range: Option<&str>,
     table: &RuntimeTable,
     reason: &mut impl FnMut(Code, String),
-) -> Option<String> {
-    if pinned.is_none() {
+) -> Option<RuntimeChoice> {
+    let Some(range) = range.filter(|_| !table.node.is_empty()) else {
+        return first(
+            &table.node,
+            "node",
+            "no engines.node; the table's first",
+            table,
+            reason,
+        );
+    };
+    let Ok(parsed) = nodejs_semver::Range::parse(range) else {
         reason(
             Code::EngineUnsupported,
-            format!("the runtime table {} has no {kind} runtime", table.version),
+            format!("engines.node `{range}` is not a range npm reads"),
         );
+        return None;
+    };
+    // The table's entries parsed when it was read.
+    let fits = |n: &&String| {
+        nodejs_semver::Version::parse(n.trim_start_matches("node@"))
+            .is_ok_and(|v| v.satisfies(&parsed))
+    };
+    match table.node.iter().find(fits) {
+        Some(n) => Some(RuntimeChoice {
+            runtime: n.clone(),
+            why: format!("the table's first that engines.node `{range}` allows"),
+        }),
+        None => {
+            reason(
+                Code::EngineUnsupported,
+                format!(
+                    "engines.node `{range}` allows none of the runtime table {} ({})",
+                    table.version,
+                    table.node.join(", ")
+                ),
+            );
+            None
+        }
     }
-    pinned.clone()
+}
+
+/// The table's first Python runtime (`requires_python` is read from 15.5).
+fn pick_python(
+    table: &RuntimeTable,
+    reason: &mut impl FnMut(Code, String),
+) -> Option<RuntimeChoice> {
+    first(&table.python, "python", "the table's first", table, reason)
+}
+
+fn first(
+    list: &[String],
+    kind: &str,
+    why: &str,
+    table: &RuntimeTable,
+    reason: &mut impl FnMut(Code, String),
+) -> Option<RuntimeChoice> {
+    match list.first() {
+        Some(r) => Some(RuntimeChoice {
+            runtime: r.clone(),
+            why: why.into(),
+        }),
+        None => {
+            reason(
+                Code::EngineUnsupported,
+                format!("the runtime table {} has no {kind} runtime", table.version),
+            );
+            None
+        }
+    }
 }
 
 fn with_version(r: &PackageRef, v: &str) -> PackageRef {
@@ -590,15 +768,18 @@ fn with_version(r: &PackageRef, v: &str) -> PackageRef {
     }
 }
 
-/// The draft: deny-all capabilities, the package's source and program, the pinned runtime and
-/// base, `[build.darwin]` when darwin is a target, and an MCP test for a stdio MCP server.
+/// The draft: the package's source and program, the pinned runtime and base, `[build.darwin]`
+/// when darwin is a target, an MCP test for a stdio MCP server, and deny-all rights unless a
+/// reviewed override gives them.
 /// Written through the Canfile model, which refuses what `cant build` would.
 fn draft(
     pkg: &PackageRef,
     d: &PackageDescriptor,
     entry: &Choice,
     runtime: &str,
+    base: &str,
     targets: &[String],
+    applied: Option<&Override>,
 ) -> Result<String, Vec<String>> {
     let version = &d.resolved_version;
     let (npm, pypi) = match pkg {
@@ -621,16 +802,19 @@ fn draft(
             npm,
             pypi,
             run: entry.target.clone(),
-            base: Some(canfile::DEFAULT_BASE.into()),
+            base: Some(base.into()),
             darwin: targets
                 .iter()
                 .any(|t| t == "darwin/arm64")
                 .then(Darwin::default),
             ..Build::default()
         },
-        args: Default::default(),
-        capabilities: Default::default(),
-        env: Default::default(),
+        // Deny-all unless a reviewed override says otherwise.
+        args: applied.and_then(|o| o.args.clone()).unwrap_or_default(),
+        capabilities: applied
+            .and_then(|o| o.capabilities.clone())
+            .unwrap_or_default(),
+        env: applied.and_then(|o| o.env.clone()).unwrap_or_default(),
         test: mcp.then(|| Test {
             mcp: true,
             ..Test::default()
@@ -652,7 +836,7 @@ mod tests {
 
     fn runtimes() -> RuntimeTable {
         RuntimeTable::parse(
-            "version = \"test-1\"\nnode = \"node@24.22.3\"\npython = \"python@3.12.16+20261124\"\n",
+            "version = \"test-1\"\nbase = \"debian:trixie@20261215T000000Z\"\nnode = [\"node@24.22.3\", \"node@22.24.0\"]\npython = [\"python@3.12.16+20261124\"]\n",
         )
         .expect("table")
     }
@@ -830,7 +1014,9 @@ mod tests {
 
     #[test]
     fn a_runtime_missing_from_the_table_is_unsupported() {
-        let table = RuntimeTable::parse("version = \"t\"\n").expect("table");
+        let table =
+            RuntimeTable::parse("version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\n")
+                .expect("table");
         let p = plan_import(
             &PackageRef::parse("npm://prettier").expect("ref"),
             &npm_cli(),
@@ -880,6 +1066,199 @@ mod tests {
         );
     }
 
+    fn with_table(d: &PackageDescriptor, table: &str) -> ImportPlan {
+        plan_import(
+            &PackageRef::parse("npm://prettier").expect("ref"),
+            d,
+            &Ruleset::CURRENT,
+            &Overrides::none(),
+            &TargetSet::parse("linux/arm64").expect("targets"),
+            &RuntimeTable::parse(table).expect("table"),
+        )
+        .expect("plan")
+    }
+
+    #[test]
+    fn the_first_runtime_engines_allow_is_chosen() {
+        let table = "version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\nnode = [\"node@24.22.3\", \"node@26.15.1\", \"node@22.24.0\"]\n";
+        let mut d = npm_cli();
+        for (range, want) in [
+            (">=14", "node@24.22.3"),
+            ("<24", "node@22.24.0"),
+            (">=26", "node@26.15.1"),
+            ("^22 || ^26", "node@26.15.1"),
+        ] {
+            d.runtime.node = Some(range.into());
+            let p = with_table(&d, table);
+            let r = p.runtime.expect(range);
+            assert_eq!(r.runtime, want, "{range}");
+            assert!(r.why.contains(range), "{}", r.why);
+        }
+        d.runtime.node = None;
+        let r = with_table(&d, table).runtime.expect("first");
+        assert_eq!(
+            (r.runtime.as_str(), r.why.as_str()),
+            ("node@24.22.3", "no engines.node; the table's first")
+        );
+        d.runtime.node = Some(">=30".into());
+        let p = with_table(&d, table);
+        assert_eq!(codes(&p), [Code::EngineUnsupported]);
+        assert!(
+            p.reasons[0]
+                .detail
+                .contains("allows none of the runtime table t"),
+            "{:?}",
+            p.reasons
+        );
+        d.runtime.node = Some("not ! a range".into());
+        let p = with_table(&d, table);
+        assert!(
+            p.reasons[0].detail.contains("is not a range npm reads"),
+            "{:?}",
+            p.reasons
+        );
+    }
+
+    #[test]
+    fn a_wheel_takes_the_tables_first_python() {
+        let mut d = npm_cli();
+        d.package = "pypi://mcp-server-fetch".into();
+        d.resolved_version = "2026.11.27".into();
+        d.requested_version = None;
+        d.distribution = Distribution::Wheel;
+        d.entry_points = vec![EntryPoint {
+            name: "mcp-server-fetch".into(),
+            target: "mcp_server_fetch:main".into(),
+            kind: EntryKind::ConsoleScript,
+        }];
+        let p = plan("pypi://mcp-server-fetch", &d);
+        assert_eq!(
+            p.runtime.expect("python").runtime,
+            "python@3.12.16+20261124"
+        );
+        let empty = plan_import(
+            &PackageRef::parse("pypi://mcp-server-fetch").expect("ref"),
+            &d,
+            &Ruleset::CURRENT,
+            &Overrides::none(),
+            &TargetSet::parse("linux/arm64").expect("targets"),
+            &RuntimeTable::parse("version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"")
+                .expect("table"),
+        )
+        .expect("plan");
+        assert_eq!(codes(&empty), [Code::EngineUnsupported]);
+    }
+
+    #[test]
+    fn diagnostics_become_reasons() {
+        let mut d = npm_cli();
+        d.diagnostics = vec![crate::descriptor::Diagnostic {
+            code: Code::NativeAddon,
+            detail: "binding.gyp: built at install time".into(),
+        }];
+        let p = plan("npm://prettier", &d);
+        assert_eq!(codes(&p), [Code::NativeAddon]);
+        assert_eq!(p.status, Status::Unsupported);
+    }
+
+    fn overrides(body: &str) -> Overrides {
+        Overrides::parse(&format!(
+            "[[override]]\npackage = \"npm://prettier\"\n{body}\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n"
+        ))
+        .expect("overrides")
+    }
+
+    fn with_overrides(d: &PackageDescriptor, o: &Overrides) -> Result<ImportPlan, Vec<String>> {
+        plan_import(
+            &PackageRef::parse("npm://prettier").expect("ref"),
+            d,
+            &Ruleset::CURRENT,
+            o,
+            &TargetSet::parse("linux/amd64 linux/arm64").expect("targets"),
+            &runtimes(),
+        )
+    }
+
+    #[test]
+    fn a_reviewed_override_gives_the_draft_its_rights() {
+        let mut d = npm_cli();
+        d.license = License {
+            spdx: None,
+            declared: Some("SEE LICENSE IN LICENSE".into()),
+        };
+        d.env = vec![
+            EnvVar {
+                name: "A_URL".into(),
+                required: false,
+                secret: false,
+            },
+            EnvVar {
+                name: "B_TOKEN".into(),
+                required: false,
+                secret: true,
+            },
+        ];
+        let o = overrides(
+            "versions = \"3.10.3\"\ntargets = [\"linux/amd64\", \"linux/arm64\"]\nspdx = \"MIT\"\nargs = { operands = \"rw\" }\nenv = { pass = [\"A_URL\"] }\ncapabilities = { network = false }",
+        );
+        let p = with_overrides(&d, &o).expect("plan");
+        assert_eq!(codes(&p), [Code::RightsNeedReview], "B_TOKEN is still open");
+        assert_eq!(
+            p.reasons[0].detail,
+            "environment variables declared: B_TOKEN"
+        );
+        assert_eq!(p.proposals.len(), 1);
+        let applied = p.applied_override.expect("applied");
+        assert_eq!(
+            applied.reviewed_in,
+            "https://github.com/cantainer/cans/pull/7"
+        );
+        let text = p.canfile.expect("draft");
+        assert!(text.contains("operands = \"rw\""), "{text}");
+        assert!(text.contains("pass = [\"A_URL\"]"), "{text}");
+
+        // Every variable settled: ready.
+        let all = overrides(
+            "versions = \"*\"\ntargets = [\"linux/amd64\", \"linux/arm64\"]\nspdx = \"MIT\"\nenv = { pass = [\"A_URL\"], set = { B_TOKEN = \"x\" } }",
+        );
+        assert_eq!(
+            with_overrides(&d, &all).expect("plan").status,
+            Status::ReadyForLock
+        );
+
+        // Another version: no match, deny-all draft.
+        let other = overrides("versions = \"1.0.0\"\ntargets = [\"linux/arm64\"]");
+        let p = with_overrides(&npm_cli(), &other).expect("plan");
+        assert_eq!(p.applied_override, None);
+        assert_eq!(p.status, Status::ReadyForLock);
+    }
+
+    #[test]
+    fn an_override_must_cover_every_target_and_be_the_only_match() {
+        let narrow =
+            overrides("versions = \"*\"\ntargets = [\"linux/arm64\"]\nargs = { operands = \"r\" }");
+        let p = with_overrides(&npm_cli(), &narrow).expect("plan");
+        assert_eq!(codes(&p), [Code::RightsNeedReview]);
+        assert!(
+            p.reasons[0]
+                .detail
+                .contains("covers linux/arm64, not every target"),
+            "{:?}",
+            p.reasons
+        );
+        assert_eq!(p.applied_override, None);
+        assert!(!p.canfile.expect("draft").contains("operands = \"r\""));
+
+        let text = "[[override]]\npackage = \"npm://prettier\"\nversions = \"*\"\ntargets = [\"linux/arm64\"]\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/1\"\n";
+        let twice = Overrides::parse(&format!("{text}{}", text.replace("\"*\"", "\"3.10.3\"")))
+            .expect("parse");
+        let e = with_overrides(&npm_cli(), &twice).expect_err("two match");
+        assert!(
+            e[0].contains("2 entries match npm://prettier 3.10.3"),
+            "{e:?}"
+        );
+    }
+
     #[test]
     fn a_release_has_no_draft_yet() {
         let entry = Choice {
@@ -888,7 +1267,16 @@ mod tests {
             why: "the only one".into(),
         };
         let pkg = PackageRef::parse("github://o/x").expect("ref");
-        let e = draft(&pkg, &npm_cli(), &entry, "binary", &[]).expect_err("no source");
+        let e = draft(
+            &pkg,
+            &npm_cli(),
+            &entry,
+            "binary",
+            canfile::DEFAULT_BASE,
+            &[],
+            None,
+        )
+        .expect_err("no source");
         assert!(e.iter().all(|l| l.starts_with("draft: ")), "{e:?}");
     }
 
@@ -901,7 +1289,7 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted, "codes stay in alphabetical order");
-        assert_eq!(names[0], "\"DEPRECATED\"");
+        assert_eq!(names[0], "\"DEPENDENCY_UNSUPPORTED\"");
         assert!(names.contains(&"\"ENTRYPOINT_AMBIGUOUS\"".to_string()));
         let mut statuses: Vec<Status> = Code::ALL.iter().map(|c| c.status()).collect();
         statuses.dedup();
@@ -928,18 +1316,51 @@ mod tests {
                 .contains("not one of")
         );
 
-        assert!(RuntimeTable::parse("version = \"\"").is_err());
-        assert!(RuntimeTable::parse("version = \"a b\"").is_err());
-        assert!(RuntimeTable::parse("version = \"t\"\nnode = \"24\"").is_err());
-        assert!(RuntimeTable::parse("version = \"t\"\npython = \"python@\"").is_err());
-        assert!(RuntimeTable::parse("version = \"t\"\nruby = \"x\"").is_err());
+        assert!(
+            RuntimeTable::parse("version = \"\"\nbase = \"debian:trixie@20261215T000000Z\"")
+                .expect_err("empty")
+                .contains("one word")
+        );
+        let e = RuntimeTable::parse("version = \"t\"\nbase = \"trixie\"").expect_err("base");
+        assert!(e.contains("runtime table: base:"), "{e}");
+        assert!(
+            RuntimeTable::parse("version = \"a b\"\nbase = \"debian:trixie@20261215T000000Z\"")
+                .expect_err("two")
+                .contains("one word")
+        );
+        assert!(
+            RuntimeTable::parse(
+                "version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\nnode = \"node@24.0.0\""
+            )
+            .is_err()
+        );
+        let e = RuntimeTable::parse(
+            "version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\nnode = [\"node@24\"]",
+        )
+        .expect_err("x");
+        assert!(e.contains("`node@24` is not node@VERSION"), "{e}");
+        let e = RuntimeTable::parse(
+            "version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\npython = [\"python@\"]",
+        )
+        .expect_err("x");
+        assert!(e.contains("python@VERSION+BUILD"), "{e}");
+        let builtin = RuntimeTable::builtin();
+        assert_eq!(builtin.node[0], "node@24.22.3");
+        assert!(!builtin.python.is_empty() && !builtin.version.is_empty());
+        assert!(
+            RuntimeTable::parse(
+                "version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\nruby = \"x\""
+            )
+            .is_err()
+        );
 
         let good = r#"[[override]]
 package = "npm://@modelcontextprotocol/server-memory"
 versions = "2.2.4"
 targets = ["linux/amd64", "linux/arm64"]
-env_pass = ["MEMORY_FILE_PATH"]
+env = { set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" } }
 capabilities = { fs = { ensure_dirs = ["~/.local/share/mcp-memory"] } }
+spdx = "MIT"
 rationale = "its knowledge graph lives in one file"
 reviewed_in = "https://github.com/cantainer/cans/pull/34"
 "#;
@@ -961,6 +1382,7 @@ reviewed_in = "https://example.test/pull/1"
 [[override]]
 package = "npm://y"
 versions = "^1"
+spdx = "SEE LICENSE IN LICENSE; rm"
 targets = ["windows/amd64"]
 rationale = "r"
 reviewed_in = "https://github.com/cantainer/cans/pull/"
@@ -978,6 +1400,7 @@ reviewed_in = "https://github.com/cantainer/cans/pull/9"
             "override 1: rationale",
             "override 1: reviewed_in",
             "override 2: versions",
+            "override 2: spdx",
             "override 2: targets",
             "override 2: reviewed_in",
             "override 3: `nope`",

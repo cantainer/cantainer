@@ -35,6 +35,8 @@ signal-hook = "0.4.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
+# npm version ranges (`engines.node`) for `cant import`.
+nodejs-semver = { version = "8.0.1", default-features = false }
 # Release archives for `cant build` (verified 2026-11-29 on crates.io).
 tar = { version = "0.4.46", default-features = false }
 flate2 = "1.1.11"

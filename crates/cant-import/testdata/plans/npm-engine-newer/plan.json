@@ -1,0 +1,47 @@
+{
+  "plan_version": 1,
+  "package": "npm://prettier@3.10.3",
+  "status": "ready_for_lock",
+  "reasons": [],
+  "entry_point": {
+    "name": "prettier",
+    "target": "bin/prettier.cjs",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "node@26.15.1",
+    "why": "the table's first that engines.node `>=26` allows"
+  },
+  "classification": {
+    "kind": "cli"
+  },
+  "targets": [
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "3.10.3",
+    "documents": [
+      {
+        "url": "https://registry.npmjs.org/prettier",
+        "sha256": "27beb84a10e11eb84b837634f03dc79a029dbb75cef0e995cdd92f999111094c"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://registry.npmjs.org/prettier/-/prettier-3.10.3.tgz",
+        "sha256": "1266eebf6b2100e2e73f97a877e2157f1659382420150732387a24875ae2c491",
+        "platform": "any"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 2,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-2"
+  },
+  "canfile_sha256": "deb2ca7f9dc6ced098db8c22cf91b8eff384e21635eaff921406485fd92e1ae1"
+}

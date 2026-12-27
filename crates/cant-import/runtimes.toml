@@ -1,0 +1,10 @@
+# The runtimes `cant import` drafts name, in order of preference: the first that a package's
+# declared range allows is chosen, so imported cans share runtimes (design/CAN-IMPORT.md §5).
+# Any change is a new `version`, recorded in every plan.
+version = "2026-12-27"
+# The snapshot every cantainer/cans recipe names (bump-base moves both).
+base = "debian:trixie@20261215T000000Z"
+# 24 first: the line every node recipe in cantainer/cans uses; then the newer and older LTS.
+node = ["node@24.22.3", "node@26.15.1", "node@22.24.0"]
+# The recipes' newest; requires_python is read from 15.5.
+python = ["python@3.13.18+20261124", "python@3.12.16+20261124"]

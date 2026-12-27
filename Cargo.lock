@@ -224,7 +224,9 @@ version = "0.0.58"
 dependencies = [
  "cant-build",
  "cant-manifest",
+ "cant-policy",
  "cant-registry",
+ "nodejs-semver",
  "serde",
  "serde_json",
  "sha2",
@@ -1474,6 +1476,16 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "memoffset",
+]
+
+[[package]]
+name = "nodejs-semver"
+version = "8.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63379122a1a60f1e944550c098caadfdb3f102e651c91f652aec9453a905dd18"
+dependencies = [
+ "smallvec",
+ "thiserror",
 ]
 
 [[package]]

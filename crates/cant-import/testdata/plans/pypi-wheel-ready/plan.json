@@ -8,7 +8,13 @@
     "target": "mcp_server_fetch:main",
     "why": "the only one"
   },
-  "runtime": "python@3.12.16+20261124",
+  "runtime": {
+    "runtime": "python@3.12.16+20261124",
+    "why": "the table's first"
+  },
+  "classification": {
+    "kind": "stdio_mcp"
+  },
   "targets": [
     "darwin/arm64",
     "linux/amd64",
@@ -31,15 +37,15 @@
       }
     ],
     "generator": "cant-import VERSION",
-    "ruleset": 1,
+    "ruleset": 2,
     "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "targets": [
       "darwin/arm64",
       "linux/amd64",
       "linux/arm64"
     ],
-    "base": "debian:trixie@20261101T000000Z",
-    "runtime_table": "golden-1"
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-2"
   },
-  "canfile_sha256": "ae79568768e1b3b343ebe7c87b8337cb07332359df23e1283cf3227f8a41c01a"
+  "canfile_sha256": "9b0dd96269f1624ee1879cd26f446af49a2c19322a7b50c402dfb2c950e6be66"
 }
