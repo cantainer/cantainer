@@ -2044,9 +2044,12 @@ coverage, `dev/check.sh`, CI green and docs):
   Done 2026-12-27: [CAN-IMPORT.md](CAN-IMPORT.md), approved with every decision as recommended
   (queue file, levels, pilots `prettier` and server-memory, reason codes, MCP Registry as
   pointers, batches of 5). Its section 10 details 15.2-15.9.
-- [ ] 15.2 (#174) **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
+- [x] 15.2 (#174) **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
   the builder moved out of the CLI crate in small steps. Same outputs, cache and digests for
-  the same inputs; one schema; no reverse dependency on the CLI.
+  the same inputs; one schema; no reverse dependency on the CLI. Done 2026-12-27
+  (CAN-IMPORT.md §2.4): `crates/cant-build`, every cans recipe's digest identical on
+  linux/arm64 and darwin/arm64, coverage 97.44% -> 97.45%; unreleased until its first
+  crates.io publish and Trusted Publishing (the maintainer's).
 - [ ] 15.3 (#175) **`cant-import` skeleton** (B, 5): references, canonical identity, package
   descriptor, import plan with statuses (`ready_for_lock`, `needs_review`, `unsupported`) and
   stable reason codes, a fixture metadata source, golden Canfile and plan output; pure planning

@@ -104,7 +104,15 @@ from the environment. That keeps the library's behaviour explicit and testable:
 crc32fast 4, serde, ruzstd, bzip2 and zip.
 
 **Platform code:** `cfg(target_os = "linux")` appears only in make.rs tests (1580, 1595), so the
-builder is portable already. Since 12.13 it builds on macOS.
+builder is portable already. Since 12.13 it builds on macOS. *Corrected at 15.2:* `mod.rs` also
+compiles the build modules only on Linux and macOS (`cfg(any(target_os = "linux", target_os =
+"macos"))`), and the crate keeps that gating; elsewhere only the Canfile model and `fmt` compile.
+
+*Also missed in the count above, found at 15.2:* the CLI uses more of the builder than
+`main.rs`'s build command. `publish.rs` uses `canfile::{About, Source, AboutVar}` (Can Hub
+fields), and `main.rs` also calls `canfile::parse` and `Options` (4219), `allow_file_urls`
+(3642, 4222) and `service_base` (3799). They are `pub` in `cant-build`. None of them is a tie
+back to the CLI.
 
 ### 2.3 One crate, not two
 
@@ -134,6 +142,20 @@ every target.
 4. **Publishing:** `cant-build` needs Trusted Publishing set up by the maintainer before the
    release that includes it. A first publish needs the `publish-new-crates` path and the
    maintainer's OK.
+
+**Done 2026-12-27** (32b5da0, f725317, b035262, 3f06149):
+- **The ties:** `Context { cant, report }` replaces `current_exe()` and the `eprintln!`. Its
+  `report` has cant-registry's `Report` signature, so it is passed straight to the fetch. The
+  formatters are `cant_build::fmt`, and `progress::retry_line` is shared with push and pull.
+- **The environment reads stayed as they were.** They are test hooks and long-standing user
+  variables, and moving them gains `cant-import` nothing. 15.3 can revisit this if the
+  planner's purity tests need it.
+- **Digests:** every `cantainer/cans` recipe was built with released 0.0.58 and with the new
+  `cant`, and every manifest digest was identical: 34 for linux/arm64 (in the VM) and 30 for
+  darwin/arm64 (on the Mac).
+- **Output:** `cant build --explain` was byte-identical for server-memory, mcp-server-fetch
+  and github-mcp-server.
+- **Coverage:** 97.44% → 97.45%.
 
 ## 3. Upstream sources (checked 2026-12-27)
 
