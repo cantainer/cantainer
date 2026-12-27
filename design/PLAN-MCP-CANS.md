@@ -2050,10 +2050,12 @@ coverage, `dev/check.sh`, CI green and docs):
   (CAN-IMPORT.md §2.4): `crates/cant-build`, every cans recipe's digest identical on
   linux/arm64 and darwin/arm64, coverage 97.44% -> 97.45%; unreleased until its first
   crates.io publish and Trusted Publishing (the maintainer's).
-- [ ] 15.3 (#175) **`cant-import` skeleton** (B, 5): references, canonical identity, package
+- [x] 15.3 (#175) **`cant-import` skeleton** (B, 5): references, canonical identity, package
   descriptor, import plan with statuses (`ready_for_lock`, `needs_review`, `unsupported`) and
   stable reason codes, a fixture metadata source, golden Canfile and plan output; pure planning
-  separated from I/O.
+  separated from I/O. Done 2026-12-27 (CAN-IMPORT.md §4 "Built in 15.3"): `crates/cant-import`
+  (unpublished until 15.4), `cant_build::canfile::write`, the host-pinned
+  `cant_registry::meta`, eleven golden plans; coverage 97.45% -> 97.48%.
 - [ ] 15.4 (#127) **npm adapter, end to end** (C): `cant import npm://NAME[@VERSION]` with `--plan
   [--json]`, `--lock`, `--build`; `bin` and engine checks, pinned Node runtime table, refusals
   for ambiguous or unsafe packages; the pilot is one plain CLI and one stdio MCP server.

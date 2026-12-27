@@ -105,6 +105,7 @@ committed yet.
 crates/cantainer       the `cant` CLI (published as `cantainer`)
 crates/cantainer/cants built-in manifests
 crates/cant-build      `cant build`: Canfiles, locks, presets, staging (Linux, macOS)
+crates/cant-import     `cant import`'s engine: references, descriptors, the pure planner
 crates/cant-manifest   manifest types and validation
 crates/cant-policy     capability model, powerbox, protected paths, attenuation
 crates/cant-launch     ELF resolution, Landlock, seccomp, namespaces, exec

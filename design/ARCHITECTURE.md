@@ -1505,5 +1505,7 @@ backend), ruzstd.
 | Can format, packing, installing | `crates/cant-pack/src/{tree,layout,pack,install}.rs` |
 | Push and pull | `crates/cant-registry/src/lib.rs` |
 | `cant build`: Canfiles, locks, presets | `crates/cant-build/src/` |
+| `cant import`: references, descriptor, sources, planner | `crates/cant-import/src/` |
+| Host-pinned metadata GETs | `crates/cant-registry/src/meta.rs` |
 | CLI | `crates/cantainer/src/main.rs` |
 | `cant scan`: definitions, SARIF checks, reports | `crates/cantainer/src/scan.rs` |

@@ -347,6 +347,36 @@ pub struct ImportPlan {
   - `IDENTITY_MISMATCH`, `VERSION_YANKED`, `DEPRECATED`;
   - `MUTABLE_RELEASE`, `RIGHTS_NEED_REVIEW`.
 
+**Built in 15.3 (2026-12-27):**
+- **The crate:** `crates/cant-import`, with `publish = false` until the CLI depends on it in
+  15.4. It has `reference`, `descriptor`, `source` and `plan`, as sketched above, with these
+  differences:
+  - `plan_import` also takes a `RuntimeTable`, since the pinned runtimes are an input (§5). It
+    returns `Err` only for a draft `cant build` would refuse, such as a package name over 64
+    characters, which can't be a can's.
+  - The plan's JSON carries the draft's sha256, and the draft is its own text file.
+  - One more reason code, `DISTRIBUTION_UNSUPPORTED`, for a kind of package the ruleset has no
+    draft for (native binaries until 15.6).
+  - `ENGINE_UNSUPPORTED` is used already, for a runtime missing from the table.
+  - `NATIVE_ADDON`, `MUTABLE_RELEASE` and `LICENSE_COPYLEFT_NO_SOURCE` are defined and wait for
+    their adapters.
+- **References are stricter than the registries:**
+  - npm names are limited to `[a-z0-9._-]` starting with a letter or digit, as every can name
+    is;
+  - PyPI versions must be in PEP 440's normal form, and normalising other spellings is 15.5's.
+- **The serialiser** is `cant_build::canfile::write`. It parses its own text back, so the
+  planner can't emit a Canfile the builder refuses.
+- **The metadata client** is `cant_registry::meta`: exact hosts per pin, re-checked on every
+  redirect (at most 5), the default port, no login, 8 MiB.
+- **Goldens:** eleven cases in `crates/cant-import/testdata/plans`, each planned twice and
+  compared byte for byte. A changed golden needs a new `RULESET_VERSION`.
+- **Checked live:**
+  - the ready npm and wheel drafts lock with `cant build --lock`;
+  - the npm one (prettier 3.10.3) builds and runs on a Mac;
+  - as a deny-all draft, it is refused the file it was given, until a reviewed override grants
+    it.
+- **Coverage:** 97.45% → 97.48% of lines (the VM, network tests included).
+
 ## 5. Determinism and replay (brief §7.1)
 
 **Inputs**, recorded in `PlanInputs` and in the plan's JSON:
