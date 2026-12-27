@@ -1,0 +1,25 @@
+//! The engine behind `cant import` (design/CAN-IMPORT.md, Phase 15): a package reference, the
+//! descriptor an adapter builds from the registry's documents, and a pure planner that turns
+//! them into an import plan and a draft Canfile for the ordinary builder (`cant-build`).
+//!
+//! Since 15.3 the skeleton: references and canonical identity ([`reference`]), the descriptor
+//! ([`descriptor`]) and metadata sources, live and recorded ([`source`]). The planner and the
+//! adapters (npm, PyPI, GitHub releases) come next.
+
+#![forbid(unsafe_code)]
+
+pub mod descriptor;
+pub mod reference;
+pub mod source;
+
+pub use descriptor::PackageDescriptor;
+pub use reference::PackageRef;
+
+/// Lowercase hex SHA-256.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}

@@ -219,6 +219,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cant-import"
+version = "0.0.58"
+dependencies = [
+ "cant-build",
+ "cant-manifest",
+ "cant-registry",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "cant-launch"
 version = "0.0.58"
 dependencies = [
