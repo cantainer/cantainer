@@ -5,8 +5,9 @@
 
 #![forbid(unsafe_code)]
 
+/// Unpacking untrusted archives with limits (also `cant import`'s npm tarballs).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-mod archive;
+pub mod archive;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod binary;
 pub mod canfile;

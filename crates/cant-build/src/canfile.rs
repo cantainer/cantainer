@@ -1748,7 +1748,7 @@ fn check_resources(resources: &[Resource], opts: Options, bad: &mut Vec<String>)
 }
 
 /// Characters an SPDX expression is made of; not a full parser.
-fn is_spdx_expression(e: &str) -> bool {
+pub fn is_spdx_expression(e: &str) -> bool {
     !e.trim().is_empty()
         && e.chars()
             .all(|c| c.is_ascii_alphanumeric() || " -.+():".contains(c))
