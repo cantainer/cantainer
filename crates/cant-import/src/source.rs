@@ -14,10 +14,21 @@ pub use cant_registry::meta::Document;
 #[error("{0}")]
 pub struct ImportError(pub String);
 
-/// A request for one document.
+/// A request for one document, and the most bytes it may have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetaRequest {
     pub url: String,
+    pub max_bytes: u64,
+}
+
+impl MetaRequest {
+    /// A metadata document: at most [`meta::MAX_BYTES`].
+    pub fn document(url: impl Into<String>) -> MetaRequest {
+        MetaRequest {
+            url: url.into(),
+            max_bytes: meta::MAX_BYTES,
+        }
+    }
 }
 
 /// Bounded, replayable metadata.
@@ -57,7 +68,11 @@ impl LiveSource {
 
 impl MetadataSource for LiveSource {
     fn get(&self, req: &MetaRequest) -> Result<Document, ImportError> {
-        meta::get(&req.url, &self.pin, &|_| {}).map_err(|e| ImportError(e.to_string()))
+        let pin = Pin {
+            max_bytes: req.max_bytes,
+            ..self.pin
+        };
+        meta::get(&req.url, &pin, &|_| {}).map_err(|e| ImportError(e.to_string()))
     }
 }
 
@@ -106,12 +121,63 @@ impl MetadataSource for FixtureSource {
                 req.url
             )));
         }
+        if bytes.len() as u64 > req.max_bytes {
+            return Err(ImportError(format!(
+                "{} is larger than {} bytes",
+                req.url, req.max_bytes
+            )));
+        }
         Ok(Document {
             url: req.url.clone(),
             final_url: req.url.clone(),
             bytes,
             sha256: got,
         })
+    }
+}
+
+/// A source that writes what another reads as a fixture directory ([`FixtureSource`]'s
+/// layout), so a live run can be replayed offline.
+#[derive(Debug)]
+pub struct RecordingSource<S> {
+    inner: S,
+    dir: PathBuf,
+    index: std::sync::Mutex<BTreeMap<String, String>>,
+}
+
+impl<S: MetadataSource> RecordingSource<S> {
+    /// Records into `dir` (created), adding to an index already there.
+    pub fn new(inner: S, dir: &Path) -> Result<RecordingSource<S>, ImportError> {
+        let docs = dir.join("documents");
+        std::fs::create_dir_all(&docs)
+            .map_err(|e| ImportError(format!("{}: {e}", docs.display())))?;
+        let index = match std::fs::read(dir.join("index.json")) {
+            Ok(_) => FixtureSource::open(dir)?.index,
+            Err(_) => BTreeMap::new(),
+        };
+        Ok(RecordingSource {
+            inner,
+            dir: dir.to_path_buf(),
+            index: std::sync::Mutex::new(index),
+        })
+    }
+}
+
+impl<S: MetadataSource> MetadataSource for RecordingSource<S> {
+    fn get(&self, req: &MetaRequest) -> Result<Document, ImportError> {
+        let d = self.inner.get(req)?;
+        let write = |path: &Path, bytes: &[u8]| {
+            std::fs::write(path, bytes).map_err(|e| ImportError(format!("{}: {e}", path.display())))
+        };
+        write(&self.dir.join("documents").join(&d.sha256), &d.bytes)?;
+        // A poisoned lock means another get panicked mid-write; the index is still a map.
+        let mut index = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        index.insert(req.url.clone(), d.sha256.clone());
+        // Sorted keys (a BTreeMap), so the same documents give the same index.
+        let mut text = serde_json::to_string_pretty(&*index).expect("a map of strings");
+        text.push('\n');
+        write(&self.dir.join("index.json"), text.as_bytes())?;
+        Ok(d)
     }
 }
 
@@ -147,7 +213,7 @@ mod tests {
             &[(&h, TEXT)],
         );
         let src = FixtureSource::open(dir.path()).expect("open");
-        let req = |u: &str| MetaRequest { url: u.into() };
+        let req = |u: &str| MetaRequest::document(u);
         let d = src.get(&req(url)).expect("document");
         assert_eq!((d.bytes.as_slice(), d.sha256.as_str()), (TEXT, h.as_str()));
         assert_eq!(d.final_url, url);
@@ -158,6 +224,30 @@ mod tests {
         assert!(e.0.contains("not in the fixture's index"), "{e}");
         let e = src.get(&req("https://x.test/gone")).expect_err("no file");
         assert!(e.0.contains("documents"), "{e}");
+
+        // Over the request's cap.
+        let small = MetaRequest {
+            max_bytes: 4,
+            ..req(url)
+        };
+        let e = src.get(&small).expect_err("too large");
+        assert!(e.0.contains("larger than 4 bytes"), "{e}");
+
+        // Recorded again through a recording source: the same index and document.
+        let copy = tempfile::tempdir().expect("tempdir");
+        let rec = RecordingSource::new(src.clone(), copy.path()).expect("recorder");
+        rec.get(&req(url)).expect("recorded");
+        assert!(rec.get(&req("https://x.test/none")).is_err());
+        let again = FixtureSource::open(copy.path()).expect("replay");
+        assert_eq!(again.get(&req(url)).expect("replayed").bytes, TEXT);
+        // A second recorder adds to the index already there.
+        let rec = RecordingSource::new(src.clone(), copy.path()).expect("recorder");
+        assert_eq!(rec.index.lock().expect("lock").len(), 1);
+        std::fs::write(copy.path().join("index.json"), "{}x").expect("write");
+        assert!(RecordingSource::new(src.clone(), copy.path()).is_err());
+        let file = copy.path().join("documents/plain");
+        std::fs::write(&file, b"a file").expect("write");
+        assert!(RecordingSource::new(src.clone(), &file.join("sub")).is_err());
 
         // Changed after recording: refused.
         std::fs::write(dir.path().join("documents").join(&h), b"tampered").expect("write");
@@ -190,9 +280,7 @@ mod tests {
             ["registry.modelcontextprotocol.io"]
         );
         let e = LiveSource::NPM
-            .get(&MetaRequest {
-                url: "https://pypi.org/pypi/x/json".into(),
-            })
+            .get(&MetaRequest::document("https://pypi.org/pypi/x/json"))
             .expect_err("another adapter's host");
         assert!(e.0.contains("not one of the hosts"), "{e}");
     }
@@ -202,9 +290,9 @@ mod tests {
     #[ignore = "needs the network"]
     fn live_npm_reads_a_packument() {
         let d = LiveSource::NPM
-            .get(&MetaRequest {
-                url: "https://registry.npmjs.org/prettier".into(),
-            })
+            .get(&MetaRequest::document(
+                "https://registry.npmjs.org/prettier",
+            ))
             .expect("packument");
         assert_eq!(d.sha256, hash(&d.bytes));
     }

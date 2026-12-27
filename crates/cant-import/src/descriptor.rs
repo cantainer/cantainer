@@ -15,7 +15,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const PLATFORMS: &[&str] = &["any", "linux/amd64", "linux/arm64", "darwin/arm64"];
 
 /// The longest description kept from upstream, in bytes (a manifest's own limit is 512).
-const MAX_DESCRIPTION: usize = 200;
+pub(crate) const MAX_DESCRIPTION: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,7 +207,8 @@ impl PackageDescriptor {
         Ok(r)
     }
 
-    fn check(&self) -> Result<(), Vec<String>> {
+    /// Every problem with it, one per line (what [`PackageDescriptor::from_json`] checks).
+    pub fn check(&self) -> Result<(), Vec<String>> {
         let mut bad = Vec::new();
         if self.schema_version != SCHEMA_VERSION {
             bad.push(format!(
@@ -384,7 +385,7 @@ impl PackageDescriptor {
     }
 }
 
-fn https(u: &str) -> bool {
+pub(crate) fn https(u: &str) -> bool {
     u.len() <= 2048
         && u.strip_prefix("https://")
             .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
@@ -397,11 +398,11 @@ pub(crate) fn sha256(h: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn one_line(s: &str, max: usize) -> bool {
+pub(crate) fn one_line(s: &str, max: usize) -> bool {
     (1..=max).contains(&s.len()) && !s.chars().any(char::is_control) && s.trim() == s
 }
 
-fn command_name(s: &str) -> bool {
+pub(crate) fn command_name(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.starts_with(|c: char| c.is_ascii_alphanumeric())
         && s.bytes()
@@ -416,7 +417,7 @@ fn env_name(s: &str) -> bool {
 }
 
 /// A plain relative path: no `..`, `.`, root or empty component.
-fn inside(p: &str) -> bool {
+pub(crate) fn inside(p: &str) -> bool {
     !p.is_empty()
         && p.len() <= 1024
         && !p.contains('\0')

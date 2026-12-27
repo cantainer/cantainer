@@ -222,14 +222,17 @@ dependencies = [
 name = "cant-import"
 version = "0.0.58"
 dependencies = [
+ "base64 0.22.1",
  "cant-build",
  "cant-manifest",
  "cant-policy",
  "cant-registry",
+ "flate2",
  "nodejs-semver",
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
  "thiserror",
  "toml",

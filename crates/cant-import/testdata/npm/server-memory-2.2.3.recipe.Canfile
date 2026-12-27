@@ -1,0 +1,43 @@
+canfile_version = 0
+name = "server-memory"
+version = "2.2.3"
+description = "MCP knowledge-graph memory server (stdio)"
+
+# How Can Hub files it (never part of the can's label).
+[about]
+title = "Memory MCP Server"
+category = "mcp-server"
+keywords = ["memory", "knowledge-graph", "reference-server"]
+homepage = "https://github.com/modelcontextprotocol/servers"
+
+[build]
+runtime = "node@24.22.3"
+npm = "@modelcontextprotocol/server-memory@2.2.3"
+run = "dist/index.js"
+base = "debian:trixie@20261215T000000Z"
+
+# macOS on Apple silicon: the same packages, on the runtime's macOS build.
+[build.darwin]
+
+[capabilities]
+network = false
+fs.ensure_dirs = ["~/.local/share/mcp-memory"]
+
+[env]
+set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" }
+
+[test]
+mcp = true
+
+[[test.call]]
+tool = "create_entities"
+arguments = { entities = [{ name = "cans-ci", entityType = "test", observations = ["called by the cans CI"] }] }
+# A second save: it replaces the file the first one wrote (2.2.1 chmodded by path there).
+[[test.call]]
+tool = "add_observations"
+arguments = { observations = [{ entityName = "cans-ci", contents = ["saved twice"] }] }
+[[test.call]]
+tool = "search_nodes"
+arguments = { query = "cans-ci" }
+expect = "saved twice"
+
