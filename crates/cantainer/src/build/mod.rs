@@ -12,6 +12,8 @@ pub mod canfile;
 mod deb;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod debian;
+/// Sizes and durations as `cant` prints them.
+pub mod fmt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod gomod;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -24,7 +26,7 @@ mod python;
 use std::path::Path;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use make::{build, lock};
+pub use make::{Context, build, lock};
 
 use canfile::{Addition, LockState, Options, Recipe, Runtime, Source};
 

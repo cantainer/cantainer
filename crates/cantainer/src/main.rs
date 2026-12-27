@@ -3483,9 +3483,16 @@ fn build_or_lock(
     out: &mut String,
 ) -> Result<ExitCode, Failure> {
     let home = canonical_home()?;
+    // npm, pip and `strip` run sandboxed by this same `cant`; retries are printed as push and
+    // pull print them.
+    let ctx = build::Context {
+        cant: std::env::current_exe()
+            .map_err(|e| Failure::new(format!("can't find cant itself: {e}")))?,
+        report: progress::report_build,
+    };
     if lock {
-        let pinned =
-            build::lock(canfile, &home).map_err(|e| Failure::new(format!("can't lock: {e}")))?;
+        let pinned = build::lock(canfile, &home, &ctx)
+            .map_err(|e| Failure::new(format!("can't lock: {e}")))?;
         outln!(out, "locked {}: pinned {pinned}", canfile.display());
         return Ok(ExitCode::SUCCESS);
     }
@@ -3496,7 +3503,7 @@ fn build_or_lock(
             output.display()
         )));
     }
-    let built = build::build(canfile, &home, &output, platform)
+    let built = build::build(canfile, &home, &output, platform, &ctx)
         .map_err(|e| Failure::new(format!("can't build {}: {e}", recipe.canfile.name)))?;
     outln!(
         out,

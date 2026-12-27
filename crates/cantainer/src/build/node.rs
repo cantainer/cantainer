@@ -620,6 +620,7 @@ mod tests {
         let home = tempfile::tempdir().expect("tempdir");
         let env = Env {
             cache: home.path().join("cache"),
+            ctx: super::super::make::tests::test_context(),
         };
         let staged = Staged::new(&env, "node-test").expect("staged");
         let r = super::super::canfile::parse(

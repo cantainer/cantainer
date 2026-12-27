@@ -1548,7 +1548,7 @@ mod tests {
     #[ignore = "needs the network"]
     fn own_cpython_is_fetched_when_the_lock_has_none() {
         let home = tempfile::tempdir().expect("home");
-        let env = Env::new(home.path());
+        let env = Env::new(home.path(), &super::super::make::tests::test_context());
         let mine = Pinned {
             url: "https://example.invalid/x.tar.gz".into(),
             sha256: "a".repeat(64),
@@ -1811,6 +1811,7 @@ mod tests {
             root: dir.path().into(),
             app: dir.path().join("app"),
             notes: Default::default(),
+            cant: "/nonexistent/cant".into(),
         };
         let site = staged.app.join("python/lib/python3.12/site-packages");
         for (dist, file) in [

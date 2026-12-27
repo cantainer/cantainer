@@ -50,31 +50,23 @@ impl State {
     }
 }
 
-/// `1.2 GB`, `230.1 MB`, `512 kB`, `12 B` (powers of 1000, like the summary sizes in `cant`).
-pub fn size(bytes: u64) -> String {
-    let b = bytes as f64;
-    if bytes >= 1_000_000_000 {
-        format!("{:.1} GB", b / 1e9)
-    } else if bytes >= 1_000_000 {
-        format!("{:.1} MB", b / 1e6)
-    } else if bytes >= 1_000 {
-        format!("{:.0} kB", b / 1e3)
-    } else {
-        format!("{bytes} B")
+pub use crate::build::fmt::{duration, size};
+
+/// What `cant push`, `pull` and `build` print when a transfer is retried.
+pub fn retry_line(e: &Event) -> Option<String> {
+    match e {
+        Event::Retry { what, error, wait } => Some(format!(
+            "cant: {what}: {error}; retrying in {}",
+            duration(*wait)
+        )),
+        _ => None,
     }
 }
 
-/// `0.4 s`, `40 s`, `3 min`, `1 h 5 min`.
-pub fn duration(d: Duration) -> String {
-    let s = d.as_secs();
-    if s < 10 {
-        format!("{:.1} s", d.as_secs_f64())
-    } else if s < 60 {
-        format!("{s} s")
-    } else if s < 3600 {
-        format!("{} min", s.div_ceil(60))
-    } else {
-        format!("{} h {} min", s / 3600, (s % 3600) / 60)
+/// The builder's report: retries on stderr, as `cant push` and `pull` print them.
+pub fn report_build(e: Event) {
+    if let Some(line) = retry_line(&e) {
+        eprintln!("{line}");
     }
 }
 
@@ -144,16 +136,14 @@ impl Meter {
         inner.state.apply(&e);
         let mut err = std::io::stderr().lock();
         match &e {
-            Event::Retry { what, error, wait } => {
+            Event::Retry { .. } => {
                 if inner.drawn {
                     let _ = write!(err, "\r\x1b[K");
                     inner.drawn = false;
                 }
-                let _ = writeln!(
-                    err,
-                    "cant: {what}: {error}; retrying in {}",
-                    duration(*wait)
-                );
+                if let Some(line) = retry_line(&e) {
+                    let _ = writeln!(err, "{line}");
+                }
                 return;
             }
             Event::Start { blobs, bytes } if !self.quiet => {
@@ -200,15 +190,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_and_durations_read_plainly() {
-        assert_eq!(size(12), "12 B");
-        assert_eq!(size(512_000), "512 kB");
-        assert_eq!(size(230_100_000), "230.1 MB");
-        assert_eq!(size(1_200_000_000), "1.2 GB");
-        assert_eq!(duration(Duration::from_millis(412)), "0.4 s");
-        assert_eq!(duration(Duration::from_secs(40)), "40 s");
-        assert_eq!(duration(Duration::from_secs(61)), "2 min");
-        assert_eq!(duration(Duration::from_secs(3900)), "1 h 5 min");
+    fn build_retries_are_printed_like_registry_retries() {
+        let retry = Event::Retry {
+            what: "https://example.com/x.tar.gz".into(),
+            error: "HTTP 618 <unknown status code>".into(),
+            wait: std::time::Duration::from_secs(2),
+        };
+        assert_eq!(
+            retry_line(&retry).as_deref(),
+            Some(
+                "cant: https://example.com/x.tar.gz: HTTP 618 <unknown status code>; retrying in 2.0 s"
+            )
+        );
+        let other = Event::Blob {
+            bytes: 1,
+            reused: false,
+        };
+        assert_eq!(retry_line(&other), None);
+        // What cant build passes the builder: prints the first, ignores the second.
+        report_build(retry);
+        report_build(other);
     }
 
     #[test]

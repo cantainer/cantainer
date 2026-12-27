@@ -9,25 +9,35 @@ use super::{allow_file_urls, archive, binary, debian, gomod, node, python, read}
 
 pub use super::canfile::is_license_name;
 
-/// Where downloads are cached and builds are staged.
+/// What the caller gives the builder: the `cant` that runs npm, pip and `strip` sandboxed
+/// (the CLI passes itself), and where download retries are reported (the CLI prints them).
+#[derive(Debug, Clone)]
+pub struct Context {
+    pub cant: PathBuf,
+    pub report: fn(cant_registry::Event),
+}
+
+/// Where downloads are cached and builds are staged, and the caller's [`Context`].
 pub struct Env {
     pub cache: PathBuf,
+    pub ctx: Context,
 }
 
 impl Env {
     /// `$XDG_CACHE_HOME/cantainer/build`, or `~/.cache/cantainer/build`.
-    pub fn new(home: &Path) -> Self {
-        Env::with(home, std::env::var_os("XDG_CACHE_HOME"))
+    pub fn new(home: &Path, ctx: &Context) -> Self {
+        Env::with(home, std::env::var_os("XDG_CACHE_HOME"), ctx)
     }
 
     /// The cache for `home` and a value of `XDG_CACHE_HOME`, which counts only when absolute.
-    fn with(home: &Path, xdg_cache_home: Option<std::ffi::OsString>) -> Self {
+    fn with(home: &Path, xdg_cache_home: Option<std::ffi::OsString>, ctx: &Context) -> Self {
         let base = xdg_cache_home
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .unwrap_or_else(|| home.join(".cache"));
         Env {
             cache: base.join("cantainer/build"),
+            ctx: ctx.clone(),
         }
     }
 
@@ -64,17 +74,12 @@ impl Env {
             allow_file_urls: allow_file_urls(),
             max_bytes,
         };
-        let report = |e: cant_registry::Event| {
-            if let Some(line) = retry_line(&e) {
-                eprintln!("{line}");
-            }
-        };
         cant_registry::fetch::fetch_reporting(
             url,
             expect,
             &self.cache.join("downloads"),
             opts,
-            &report,
+            &self.ctx.report,
         )
         .map_err(|e| e.to_string())
     }
@@ -83,23 +88,14 @@ impl Env {
 /// Largest resource file `cant build` downloads (`build.resources`).
 pub const MAX_RESOURCE: u64 = 64 << 30;
 
-/// What `cant build` prints when a download is retried (as `cant push` and `pull` do).
-fn retry_line(e: &cant_registry::Event) -> Option<String> {
-    match e {
-        cant_registry::Event::Retry { what, error, wait } => Some(format!(
-            "cant: {what}: {error}; retrying in {}",
-            crate::progress::duration(*wait)
-        )),
-        _ => None,
-    }
-}
-
 /// A build's staging root, removed when dropped. `app` is where the can's own files go:
 /// `<root>/opt/can/<name>`, which is `/opt/can/<name>` in the can.
 pub struct Staged {
     pub root: PathBuf,
     pub app: PathBuf,
     pub notes: RefCell<Vec<String>>,
+    /// The `cant` that [`run_in_cant`] runs (the caller's [`Context`]).
+    pub cant: PathBuf,
 }
 
 impl Staged {
@@ -119,6 +115,7 @@ impl Staged {
             root,
             app,
             notes: RefCell::new(Vec::new()),
+            cant: env.ctx.cant.clone(),
         })
     }
 }
@@ -203,8 +200,7 @@ pub fn run_in_cant(
     let manifest = staged.root.join(format!("{name}.toml"));
     let text = format!("manifest_version = 1\nname = \"{name}\"\nversion = \"1\"\n{body}");
     std::fs::write(&manifest, text).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let cant = std::env::current_exe().map_err(|e| format!("can't find cant itself: {e}"))?;
-    std::process::Command::new(&cant)
+    std::process::Command::new(&staged.cant)
         .arg("run")
         .arg(&manifest)
         .args(args)
@@ -484,9 +480,9 @@ fn toml_string(s: &str) -> String {
 
 /// `cant build --lock`: resolves and downloads the Canfile's sources, pins them, and rewrites
 /// the part of the file below the marker. Returns what was pinned, for the user.
-pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
+pub fn lock(path: &Path, home: &Path, ctx: &Context) -> Result<String, String> {
     let r = read(path)?;
-    let env = Env::new(home);
+    let env = Env::new(home, ctx);
     let mut lock = match (&r.runtime, &r.source) {
         (Runtime::Binary, Source::Url { .. }) => binary::lock(&r, &env)?,
         (Runtime::Node { version }, Source::Npm { package, .. }) => {
@@ -557,7 +553,7 @@ pub fn lock(path: &Path, home: &Path) -> Result<String, String> {
             "{} resource{} ({})",
             lock.resources.len(),
             if lock.resources.len() == 1 { "" } else { "s" },
-            crate::progress::size(bytes)
+            super::fmt::size(bytes)
         ));
     }
     for (a, libs) in &lock.libs {
@@ -847,6 +843,7 @@ pub fn build(
     home: &Path,
     out: &Path,
     platform: Option<&str>,
+    ctx: &Context,
 ) -> Result<Built, String> {
     let r = read(path)?;
     let lock = match (&r.lock_state, &r.lock) {
@@ -869,7 +866,7 @@ pub fn build(
     };
     let arch = target(&r, platform)?;
     let darwin = canfile::is_darwin(&arch);
-    let env = Env::new(home);
+    let env = Env::new(home, ctx);
     let staged = Staged::new(&env, &r.canfile.name)?;
     let exclude = r.canfile.build.exclude.clone();
     let app_in_can = canfile::stage_dir(&r.canfile.name)
@@ -1473,7 +1470,7 @@ fn refuse_case_twins(name: &str, app: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// github-mcp-server's Canfile, with `[build.darwin]` when `darwin`.
@@ -1545,24 +1542,28 @@ mod tests {
         }
     }
 
+    /// A context for unit tests: no `cant` to run (end-to-end builds are in tests/build.rs),
+    /// and retries ignored.
+    pub fn test_context() -> Context {
+        Context {
+            cant: PathBuf::from("/nonexistent/cant"),
+            report: |_| {},
+        }
+    }
+
     #[test]
-    fn download_retries_are_printed_like_registry_retries() {
-        let retry = cant_registry::Event::Retry {
-            what: "https://example.com/x.tar.gz".into(),
-            error: "HTTP 618 <unknown status code>".into(),
-            wait: std::time::Duration::from_secs(2),
-        };
-        assert_eq!(
-            retry_line(&retry).as_deref(),
-            Some(
-                "cant: https://example.com/x.tar.gz: HTTP 618 <unknown status code>; retrying in 2.0 s"
-            )
-        );
-        let other = cant_registry::Event::Blob {
+    fn the_cant_to_run_is_the_callers() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let env = Env::with(home.path(), None, &test_context());
+        let staged = Staged::new(&env, "ctx-test").expect("staged");
+        assert_eq!(staged.cant, PathBuf::from("/nonexistent/cant"));
+        let e = run_in_cant(&staged, "strip", "", &["x"], home.path()).expect_err("no cant");
+        assert!(e.starts_with("running strip: "), "{e}");
+        // Retries go to the caller's report (here: ignored).
+        (env.ctx.report)(cant_registry::Event::Blob {
             bytes: 1,
             reused: false,
-        };
-        assert_eq!(retry_line(&other), None);
+        });
     }
 
     /// A 64-bit little-endian ELF header with this machine and type, padded to 64 bytes.
@@ -1771,16 +1772,16 @@ mod tests {
         // XDG_CACHE_HOME can't be set from a test without `unsafe`: Env::with takes its value.
         let home = Path::new("/home/u");
         assert_eq!(
-            Env::with(home, Some("/xdg".into())).cache,
+            Env::with(home, Some("/xdg".into()), &test_context()).cache,
             Path::new("/xdg/cantainer/build")
         );
         for relative in [Some("xdg".into()), None] {
             assert_eq!(
-                Env::with(home, relative).cache,
+                Env::with(home, relative, &test_context()).cache,
                 home.join(".cache/cantainer/build")
             );
         }
-        let _ = Env::new(home);
+        let _ = Env::new(home, &test_context());
         // Any path survives the trip into the strip manifest and back.
         for p in ["/tmp/a\"b", "/tmp/it's", "/tmp/a'b\"c", "/tmp/plain"] {
             let v: toml::Table = toml::from_str(&format!("x = {}", toml_string(p))).expect("toml");
