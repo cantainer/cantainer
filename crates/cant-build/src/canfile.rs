@@ -413,10 +413,6 @@ pub struct Test {
 /// One tool call of an MCP test.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the cans CI's test runner, not by cant")
-)]
 pub struct Call {
     pub tool: String,
     #[serde(default)]

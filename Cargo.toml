@@ -19,6 +19,7 @@ cant-store = { path = "crates/cant-store", version = "=0.0.58" }
 cant-pack = { path = "crates/cant-pack", version = "=0.0.58" }
 cant-registry = { path = "crates/cant-registry", version = "=0.0.58" }
 cant-proxy = { path = "crates/cant-proxy", version = "=0.0.58" }
+cant-build = { path = "crates/cant-build", version = "=0.0.58" }
 
 libc = "0.2.191"
 # `cant lint`'s tracer: safe wrappers for ptrace and process_vm_readv (no unsafe code here).

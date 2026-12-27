@@ -21,6 +21,7 @@ path = "src/main.rs"
 
 [dependencies]
 cant-launch.workspace = true
+cant-build.workspace = true
 cant-proxy.workspace = true
 cant-manifest.workspace = true
 cant-pack.workspace = true
@@ -32,26 +33,22 @@ clap_complete.workspace = true
 clap_mangen.workspace = true
 rustix = { workspace = true, features = ["net", "process"] }
 libc.workspace = true
-flate2.workspace = true
-lzma-rust2.workspace = true
-zip.workspace = true
-bzip2.workspace = true
-ruzstd.workspace = true
-crc32fast.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Times in `cant search`/`info` (already a dependency of cant-registry).
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 signal-hook.workspace = true
-tar.workspace = true
 toml.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix.workspace = true
 
 [dev-dependencies]
-# The encoder, to make .tar.xz fixtures.
+# Fixtures for the end-to-end builds in tests/build.rs: .tar.gz, .tar.xz (the encoder) and .zip.
+flate2.workspace = true
 lzma-rust2 = { workspace = true, features = ["encoder"] }
+tar.workspace = true
+zip.workspace = true
 tempfile.workspace = true
 
 # `cargo binstall cantainer` downloads the static binary from the GitHub release

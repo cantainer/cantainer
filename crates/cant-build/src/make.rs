@@ -775,6 +775,7 @@ fn program_for_lock(
 }
 
 /// What [`build`] made.
+#[derive(Debug)]
 pub struct Built {
     pub packed: cant_pack::pack::Packed,
     /// The platform it was built for, `linux/amd64` or `darwin/arm64`.

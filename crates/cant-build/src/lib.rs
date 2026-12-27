@@ -1,7 +1,9 @@
-//! `cant build`: makes a can from a Canfile (docs/reference/canfile.md, design/PLAN-MCP-CANS.md Phase 3).
-//!
-//! Reading and explaining a Canfile, `--lock`, and building with the `binary` preset. The
-//! `node` preset follows (Phase 3e).
+//! The builder behind `cant build` (docs/reference/canfile.md; design/PLAN-MCP-CANS.md Phase 3):
+//! reading and explaining a Canfile, `--lock`, and building with the `binary`, `node` and
+//! `python` presets. A library since Phase 15.2 (design/CAN-IMPORT.md §2): the caller passes a
+//! [`Context`] with the `cant` that runs package managers and `strip` sandboxed.
+
+#![forbid(unsafe_code)]
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod archive;
@@ -32,7 +34,7 @@ use canfile::{Addition, LockState, Options, Recipe, Runtime, Source};
 
 /// Whether `file://` sources are accepted: only in debug builds, and only when asked, so tests
 /// can build from local files and a released `cant` never does.
-pub(crate) fn allow_file_urls() -> bool {
+pub fn allow_file_urls() -> bool {
     cfg!(debug_assertions) && std::env::var_os("CANT_BUILD_ALLOW_FILE_URLS").is_some()
 }
 
@@ -40,7 +42,7 @@ pub(crate) fn allow_file_urls() -> bool {
 /// environment variable `var` (a local `file:///…` directory, so tests don't need the network).
 /// A released `cant` always asks the real service.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn service_base(var: &str, default: &str) -> String {
+pub fn service_base(var: &str, default: &str) -> String {
     pick_base(std::env::var(var).ok(), cfg!(debug_assertions), default)
 }
 

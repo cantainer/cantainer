@@ -196,6 +196,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "cant-build"
+version = "0.0.58"
+dependencies = [
+ "bzip2",
+ "cant-launch",
+ "cant-manifest",
+ "cant-pack",
+ "cant-policy",
+ "cant-registry",
+ "cant-store",
+ "crc32fast",
+ "flate2",
+ "lzma-rust2",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "toml",
+ "zip",
+]
+
+[[package]]
 name = "cant-launch"
 version = "0.0.58"
 dependencies = [
@@ -303,7 +326,7 @@ dependencies = [
 name = "cantainer"
 version = "0.0.58"
 dependencies = [
- "bzip2",
+ "cant-build",
  "cant-launch",
  "cant-manifest",
  "cant-pack",
@@ -314,14 +337,12 @@ dependencies = [
  "clap",
  "clap_complete",
  "clap_mangen",
- "crc32fast",
  "flate2",
  "jiff",
  "libc",
  "lzma-rust2",
  "nix",
  "rustix",
- "ruzstd",
  "serde",
  "serde_json",
  "signal-hook",

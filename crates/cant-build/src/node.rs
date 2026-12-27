@@ -322,9 +322,7 @@ fn prune(node_modules: &Path, package: &str) -> Result<(), String> {
             .strip_prefix(&own)
             .is_some_and(|rest| !rest.split('/').any(|c| c == "node_modules"));
         let dropped: &[&str] = if in_own { &[".map"] } else { DROPPED };
-        if dropped.iter().any(|ext| path.ends_with(ext))
-            && !crate::build::make::is_license_name(&path)
-        {
+        if dropped.iter().any(|ext| path.ends_with(ext)) && !crate::make::is_license_name(&path) {
             let file = node_modules.join(&rel);
             std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         }

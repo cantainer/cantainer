@@ -192,7 +192,7 @@ pub fn lock(
     wheel_sources(
         &fetch,
         &pypi_base(),
-        crate::build::allow_file_urls(),
+        crate::allow_file_urls(),
         &r.canfile.build.sources,
         &mut pypi,
     )?;

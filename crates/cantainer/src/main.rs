@@ -7,7 +7,7 @@
 mod apparmor;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod approve;
-mod build;
+use cant_build as build;
 mod canx;
 mod catalog;
 mod compose;

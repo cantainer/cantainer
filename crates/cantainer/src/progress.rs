@@ -50,7 +50,7 @@ impl State {
     }
 }
 
-pub use crate::build::fmt::{duration, size};
+pub use cant_build::fmt::{duration, size};
 
 /// What `cant push`, `pull` and `build` print when a transfer is retried.
 pub fn retry_line(e: &Event) -> Option<String> {
