@@ -1,0 +1,165 @@
+---
+description: >-
+  Reference for cant import: package references, the import plan and its statuses, every reason code, the plan's JSON, reviewed overrides, and exit statuses.
+---
+
+# cant import
+
+`cant import` turns a package in its own registry into a [Canfile](canfile.md) that
+`cant build` locks and builds like a hand-written one. It never runs the package: it reads the
+registry's metadata, checks the package's tarball against the registry's hash, and plans. The
+guide is [Importing a package](../guides/import-a-package.md).
+
+> **Status: experimental** (`cant` 0.0.59). npm packages only; PyPI and GitHub releases come
+> next ([the plan](https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md),
+> Phase 15).
+
+```console
+$ cant import npm://prettier@3.10.3
+npm://prettier@3.10.3: ready for cant build --lock
+  program: prettier (bin/prettier.cjs), the only one
+  runtime: node@24.22.3, the table's first that engines.node `>=14` allows
+  kind: cli (no mcpName and no MCP SDK dependency)
+  targets: darwin/arm64, linux/amd64, linux/arm64
+  rights: none (no override applies; the draft is deny-all)
+```
+
+## References
+
+| Form | Example |
+|---|---|
+| `npm://NAME[@VERSION]` | `npm://prettier@3.10.3`, `npm://@modelcontextprotocol/server-memory` |
+| `pypi://NAME[==VERSION]` | read, not imported yet (exit 3) |
+| `github://OWNER/REPO[@TAG]` | read, not imported yet (exit 3) |
+
+The scheme is required, so a bare name never resolves to whatever a registry has under it. A
+version is exact or left out: ranges (`^3`), dist-tags and `latest` are refused. Without one,
+the registry's `latest` *chooses* the version, and the plan records the exact version chosen.
+npm names keep their scope and are `[a-z0-9._-]`, starting with a letter or digit.
+
+## What is read
+
+For `npm://NAME@VERSION`, two documents from `registry.npmjs.org`, and nothing from any other
+host (a redirect elsewhere is refused):
+
+- the version's document, `https://registry.npmjs.org/NAME/VERSION` (at most 8 MiB);
+- its tarball, `dist.tarball` (at most 256 MiB), which must match `dist.integrity` (sha512).
+  A tarball that doesn't is an error, not a plan.
+
+The tarball is unpacked with `cant build`'s own limits (no paths outside it, no links out of
+it, no devices), and its `package.json` is what counts:
+
+- `bin`: the programs. A path outside the package, or that isn't a file in the tarball, is
+  left out (`ENTRYPOINT_MISSING`). With several programs, the one named after the package is
+  chosen; otherwise the plan needs review. The first by order is never taken.
+- `engines.node`: the Node runtime, the first in the runtime table that the range allows.
+- `scripts` (`preinstall`, `install`, `postinstall`), `binding.gyp`, `gypfile`: code that would
+  run when installed. `cant build` installs with no scripts, so these can't be imported.
+- `dependencies`, `optionalDependencies`: each must come from the registry (a version, range,
+  tag or `npm:` alias), not git, a file, a link, a URL or a workspace.
+- `os`, `cpu`: which targets the package is for.
+- `license`: an SPDX expression, or the plan needs review.
+- `mcpName` or a dependency on `@modelcontextprotocol/sdk` or `@modelcontextprotocol/server`:
+  an MCP server (the draft gets `[test] mcp = true`).
+
+## The draft
+
+The Canfile names the package, its program, the chosen runtime and the Debian snapshot from
+the runtime table, `[build.darwin]` when darwin/arm64 is a target, and **no rights**: no
+network, no files, no environment. A program that needs any gets them only from a reviewed
+override, or from a person editing the Canfile, never from what the package or a catalog says
+it needs.
+
+## Statuses and exit statuses
+
+| Status | Exit | Meaning |
+|---|---|---|
+| `ready_for_lock` | 0 | The draft can go to `cant build --lock` as it is. |
+| `needs_review` | 1 | A person should look first; the draft is written only with `--force`. |
+| `unsupported` | 3 | This version of `cant` can't import it; nothing is written. |
+| | 2 | A usage error: a bad reference or option. |
+| | 125 | An error of `cant`: the network, a 404, a tarball that doesn't match its hash. |
+
+## Reason codes
+
+The worst reason decides the status. Codes are a stable contract: new ones are added, none are
+renamed. The rules that give them are versioned (the plan's `inputs.ruleset`, 2 in 0.0.59).
+
+| Code | Status | When |
+|---|---|---|
+| `DEPENDENCY_UNSUPPORTED` | unsupported | A dependency from git, a file, a link, a URL or a workspace. |
+| `DEPRECATED` | needs review | The registry marks the version deprecated. |
+| `DISTRIBUTION_UNSUPPORTED` | unsupported | No draft for this kind of package yet (native binaries). |
+| `ENGINE_UNSUPPORTED` | unsupported | No runtime in the table fits the declared range, or the range can't be read. |
+| `ENTRYPOINT_AMBIGUOUS` | needs review | Several programs, none named after the package. |
+| `ENTRYPOINT_MISSING` | unsupported | No program to run (each one left out says why). |
+| `IDENTITY_MISMATCH` | unsupported | The documents or tarball are of another package or version than the one asked for. |
+| `INSTALL_SCRIPTS_REQUIRED` | unsupported | The package runs code when installed. |
+| `LICENSE_COPYLEFT_NO_SOURCE` | needs review | A copyleft license without a source to point to (from PyPI and GitHub releases). |
+| `LICENSE_UNKNOWN` | needs review | No SPDX license (`SEE LICENSE IN LICENSE`, `UNLICENSED`, none). |
+| `MUTABLE_RELEASE` | needs review | A release whose files may change (GitHub releases). |
+| `NATIVE_ADDON` | unsupported | A native addon built at install time (`binding.gyp`). |
+| `PLATFORM_UNSUPPORTED` | unsupported | Nothing for any of the targets. |
+| `RIGHTS_NEED_REVIEW` | needs review | Rights are claimed that no override settles, or an override doesn't cover every target. |
+| `SDIST_ONLY` | unsupported | Only a source build exists; sources are never built automatically. |
+| `VERSION_YANKED` | needs review | The registry withdrew the version. |
+
+## Options
+
+| Option | |
+|---|---|
+| `--json` | The plan as JSON on stdout; the summary goes to stderr. |
+| `-o DIR` | Write the draft to `DIR/Canfile`. |
+| `--lock` | Write the draft (to `./NAME` without `-o`) and lock it, as `cant build --lock` does. |
+| `--build` | Write, lock, and build it for this machine into `DIR/NAME.can`. |
+| `--force` | Write a draft that needs review, or replace an existing `Canfile`. |
+| `--targets OS/ARCH,...` | The platforms the draft is for (default: linux/amd64, linux/arm64, darwin/arm64). |
+| `--overrides FILE` | A reviewed overrides file. |
+| `--record DIR` | Record what the registry sent into a fixture directory. |
+| `--replay DIR` | Plan from a recorded fixture instead of the registry, offline. |
+
+Without `-o`, `--lock` or `--build`, nothing is written.
+
+## The plan's JSON
+
+`cant import --json` writes one document, the same bytes for the same inputs:
+
+| Field | |
+|---|---|
+| `plan_version` | 1. |
+| `package` | The reference at its exact version. |
+| `status` | `ready_for_lock`, `needs_review` or `unsupported`. |
+| `reasons` | `{code, detail}`, sorted by code. |
+| `entry_point` | `{name, target, why}`: the program chosen, and the rule that chose it. |
+| `runtime` | `{runtime, why}`. |
+| `classification` | `{kind, evidence}`: `cli`, `stdio_mcp`, ... |
+| `override` | `{reviewed_in, rationale}` of the override that gave the draft its rights. |
+| `targets` | The requested targets the package covers. |
+| `proposals` | `{right, profile, evidence}`: rights claimed and not granted. |
+| `inputs` | What the plan depends on: the exact version, each document's URL and sha256, the artifacts, `generator`, `ruleset`, `overrides_sha256`, the requested targets, `base` and `runtime_table`. |
+| `canfile_sha256` | The draft's sha256, when there is one. |
+
+The same inputs give byte-identical plans and drafts: `--record DIR` keeps the documents, and
+`--replay DIR` plans from them again without the network.
+
+## Overrides
+
+An overrides file is reviewed TOML, one `[[override]]` per package:
+
+```toml
+[[override]]
+package = "npm://@modelcontextprotocol/server-memory"   # a reference without a version
+versions = "*"                                            # or one exact version
+targets = ["linux/amd64", "linux/arm64", "darwin/arm64"]  # must cover the plan's targets
+spdx = "MIT"                                              # the license, as the reviewer read it
+capabilities = { network = false, fs = { ensure_dirs = ["~/.local/share/mcp-memory"] } }
+env = { set = { MEMORY_FILE_PATH = "~/.local/share/mcp-memory/memory.jsonl" } }
+# args = { operands = "r" }
+rationale = "its knowledge graph is one file in its own data directory; LICENSE is MIT"
+reviewed_in = "https://github.com/cantainer/cans/pull/34"
+```
+
+The override matching the package and version gives the draft its `[args]`, `[capabilities]`
+and `[env]` as written ([manifest](manifest.md) syntax) and may settle `LICENSE_UNKNOWN`. More
+than one matching is an error. It holds no commands, and nothing from the package or a catalog
+ever writes one.

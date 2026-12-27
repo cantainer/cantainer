@@ -124,6 +124,7 @@ nav:
       - Pipes, exit codes and the terminal: guides/pipelines.md
       - Using cans: guides/using-cans.md
       - Publishing cans: guides/publishing-cans.md
+      - Importing a package: guides/import-a-package.md
       - Scanning a can: guides/scan-a-can.md
       - Checking a label: guides/lint-a-label.md
       - CI and containers: guides/ci-and-containers.md
@@ -135,6 +136,7 @@ nav:
       - Command line: reference/cli/index.md
       - Manifest: reference/manifest.md
       - Canfile: reference/canfile.md
+      - cant import: reference/import.md
       - Can format: reference/can-format.md
       - Catalog format: reference/catalog-format.md
       - Inspect JSON: reference/inspect-json.md

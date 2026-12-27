@@ -843,6 +843,24 @@ ADR: measurements, sources, threat model).
   - `cant-import` calling `cant build` as a subprocess;
   - issues, an orphan branch or Actions artifacts as the queue.
 
+**Decided with the 15.4 plan (maintainer, 2026-12-27):**
+- **The runtime table** is a crate file, ordered by preference: node 24.22.3 (what every node
+  recipe in cans uses), 26.15.1, 22.24.0, plus the Debian base drafts name. The first runtime
+  `engines.node` allows wins, so imported cans share runtimes. Any change gives the table a new
+  version, which every plan records.
+- **Overrides apply from 15.4.** The one matching the package and version gives the draft its
+  `args`, `capabilities` and `env`, and may settle an unknown license with a reviewed `spdx`.
+  It must cover every planned target. Without an override, a draft is deny-all.
+- **Classification:** `stdio_mcp` when the package declares `mcpName` or depends on an MCP
+  SDK, with the evidence in the plan. `[test] mcp = true` then proves it, or fails in CI.
+- **One new code:** `DEPENDENCY_UNSUPPORTED`, in ruleset 2.
+- **`cant-import` is published** with the CLI. Like `cant-build`, its first crates.io publish
+  and Trusted Publishing are the maintainer's.
+- **The npm document:** the per-version one (`/NAME/VERSION`), never the full packument. The
+  tarball, checked against `dist.integrity`, is the authority.
+  - *Rejected:* the abbreviated packument. It is 228 KB for prettier, and it lacks `license`
+    and `scripts`.
+
 ### A wheel's source may be another project's (2026-12-27)
 
 psycopg-binary (LGPL-3.0, pulled in by Postgres MCP Pro's `psycopg[binary]`) has no source

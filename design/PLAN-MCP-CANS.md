@@ -2056,9 +2056,12 @@ coverage, `dev/check.sh`, CI green and docs):
   separated from I/O. Done 2026-12-27 (CAN-IMPORT.md §4 "Built in 15.3"): `crates/cant-import`
   (unpublished until 15.4), `cant_build::canfile::write`, the host-pinned
   `cant_registry::meta`, eleven golden plans; coverage 97.45% -> 97.48%.
-- [ ] 15.4 (#127) **npm adapter, end to end** (C): `cant import npm://NAME[@VERSION]` with `--plan
+- [x] 15.4 (#127) **npm adapter, end to end** (C): `cant import npm://NAME[@VERSION]` with `--plan
   [--json]`, `--lock`, `--build`; `bin` and engine checks, pinned Node runtime table, refusals
-  for ambiguous or unsafe packages; the pilot is one plain CLI and one stdio MCP server.
+  for ambiguous or unsafe packages; the pilot is one plain CLI and one stdio MCP server. Done
+  2026-12-27 (CAN-IMPORT.md §7 "Built in 15.4", docs/reference/import.md): prettier 3.10.3
+  imported, built and run; server-memory's import has its recipe's label; ruleset 2;
+  coverage 97.48% -> 97.51%; unreleased (`cant-build` and `cant-import` need their first publish).
 - [ ] 15.5 (#176) **PyPI adapter** (D): wheels only, console-script entry points read without
   importing (`run = "module:function"` since 0.0.55), the whole closure as wheels or refused.
 - [ ] 15.6 (#177) **GitHub release binaries** (D): immutable releases, per-platform asset maps

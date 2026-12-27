@@ -20,7 +20,8 @@ description: >-
 there are unreviewed changes; `cant scan` exits 1 when the scan failed (the scanner didn't
 finish, or its report isn't SARIF), and 0 when the report was stored, whatever it found;
 `cant search` exits 1 when no can matches, and `cant info` exits 1 when the catalog's claims
-differ from the can.
+differ from the can; `cant import` exits 1 when its plan needs review and 3 when the package
+can't be imported ([cant import](import.md#statuses-and-exit-statuses)).
 
 ## Environment variables `cant` reads
 

@@ -473,6 +473,37 @@ semantics (15.9).
   - `docs/guides/import-a-package.md`;
   - all when 15.4 ships.
 
+**Built in 15.4 (2026-12-27):**
+- **The command** is as above, with these differences:
+  - there is no `--plan` flag: planning is what happens without `-o`, `--lock` or `--build`;
+  - `--targets` takes a comma-separated list;
+  - `--overrides`, `--record` and `--replay` were added, and `--lock` and `--build` exclude each
+    other.
+  - pypi:// and github:// exit 3 until 15.5 and 15.6.
+- **The npm adapter** reads the per-version document (`/NAME/VERSION`, 3–6 KB) rather than the
+  packument (764 KB for prettier). `/NAME/latest` only chooses the version.
+  - The tarball must match `dist.integrity`, and is unpacked with `cant_build::archive`.
+  - Its `package.json` is the authority for `bin`, scripts, `binding.gyp`, dependencies,
+    `os`/`cpu`, `engines` and the license.
+- **Ruleset 2:**
+  - the runtime table (`crates/cant-import/runtimes.toml`, version 2026-12-27) is ordered by
+    preference and holds the Debian base;
+  - `engines.node` is evaluated with nodejs-semver 8.0.1;
+  - overrides are applied: `args`, `capabilities`, `env` and a reviewed `spdx`. An override
+    must cover every planned target, and two matching ones are an error.
+  - One new code, `DEPENDENCY_UNSUPPORTED`.
+  - Adapters report diagnostics that become reasons.
+- **Classification:** `stdio_mcp` from `mcpName` or a dependency on an MCP SDK.
+  server-memory declares `mcpName`.
+- **The pilots:**
+  - prettier 3.10.3 imports, builds and runs on Linux and on a Mac.
+  - server-memory 2.2.3, recorded in `testdata/npm` and imported with the override its
+    recipe's rights amount to, has the cans recipe's label (the description aside), runtime,
+    source, base and darwin build. 2.2.4 locks live.
+- **Not covered:** a dependency's own install scripts never run (`--ignore-scripts`). A package
+  that needs them fails its `[test]` in cans CI; reading them from the lock is 15.8's.
+- **Coverage:** 97.48% → 97.51% of lines (the VM, network tests included).
+
 ## 8. Permission proposals and the factory's queue
 
 **Permissions:**

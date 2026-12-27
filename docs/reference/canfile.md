@@ -13,6 +13,8 @@ A **Canfile** is the recipe for a can: where its program comes from, pinned by h
 may do. `cant build` turns it into a can (the same OCI layout `cant pack` writes, see
 [spec/can-format.md](https://github.com/cantainer/cantainer/blob/main/spec/can-format.md)). One Canfile builds the can for every
 architecture; CI builds each on its own machine and `cant merge` joins them.
+For an npm package, `cant import` writes the Canfile for you
+([Importing a package](../guides/import-a-package.md)).
 
 ```console
 $ cant build recipes/server-memory/Canfile          # build for this machine
