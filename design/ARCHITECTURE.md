@@ -810,6 +810,39 @@ when it isn't a guess.
   ambiguity this decision rejected. Free text is still never read.
 
 
+### Can import: one engine, ordinary Canfiles (2026-12-27, Phase 15.1)
+
+Approved by the maintainer 2026-12-27, as recommended in [CAN-IMPORT.md](CAN-IMPORT.md) (the
+ADR: measurements, sources, threat model).
+
+- `cant import` is one deterministic Rust engine (`cant-import`), with no model, API or agent.
+  Its output is an ordinary Canfile and an import plan for the existing builder.
+- The builder moves out of the CLI crate into **one** `cant-build` crate, which holds the
+  Canfile model too. The CLI passes in what the library used to find itself: the `cant` to
+  sandbox with, the environment, and a progress callback. Neither crate depends on the CLI.
+- References carry their ecosystem (`npm://`, `pypi://`, `github://`) and nothing is guessed
+  from a bare name. Catalog entries are pointers, verified against the package registry. The
+  MCP Registry's descriptions aren't republished until its terms are clear.
+- Planning is pure. The same recorded metadata, ruleset and overrides give byte-identical
+  Canfile text and plan JSON, and the golden tests are offline replays. Locks stay the
+  builder's, so a re-import never changes an existing lock.
+- Rights are proposals with evidence: an upstream claim, a `cant lint` observation, or a
+  reviewed override. Only a reviewed override or a person editing the recipe grants one.
+- Reason codes are a public contract from 15.4, versioned with the ruleset; codes are added,
+  never renamed. The exit codes are 0 ready, 1 needs review, 3 unsupported, 2 usage, 125 an
+  error of `cant` itself.
+- **The factory:**
+  - its queue is `factory/queue.json` in `cantainer/cans`, changed only through factory PRs
+    (one per candidate);
+  - runs are serialised, with at most 5 candidates per run and at most one run a day;
+  - the qualification levels are built, tested and qualified, and publishing takes
+    "qualified" plus a human merge.
+- **Rejected:**
+  - an importer in Python under `cans/ci/`;
+  - a separate schema crate;
+  - `cant-import` calling `cant build` as a subprocess;
+  - issues, an orphan branch or Actions artifacts as the queue.
+
 ### A wheel's source may be another project's (2026-12-27)
 
 psycopg-binary (LGPL-3.0, pulled in by Postgres MCP Pro's `psycopg[binary]`) has no source

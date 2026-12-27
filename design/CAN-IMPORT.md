@@ -1,6 +1,6 @@
 # Can import: ADR for Phase 15 (step 15.1)
 
-**Status: proposed 2026-12-27, waiting on the maintainer's approval.** Step 15.1
+**Status: approved by the maintainer 2026-12-27, every decision in section 9 as recommended.** Step 15.1
 (cantainer/cantainer#126), the second Can Factory brief's phase A. The brief and the
 decisions of 2026-12-27 are in [CAN-FACTORY.md](CAN-FACTORY.md); the plan is
 [PLAN-MCP-CANS.md](PLAN-MCP-CANS.md) Phase 15. This file is the research and the proposed
@@ -453,7 +453,7 @@ semantics (15.9).
   - an orphan state branch (unreviewed writes);
   - Actions artifacts (expire, not reviewed).
 
-## 9. Decisions for the maintainer
+## 9. Decisions (approved 2026-12-27, as recommended)
 
 1. **Where the queue lives:** `factory/queue.json` in `cantainer/cans`, changed only by
    factory PRs (section 8). *Recommended.*

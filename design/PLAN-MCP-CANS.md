@@ -2036,12 +2036,14 @@ cans kept current without per-package research, not by packages discovered. $0 i
 
 **Steps** (the second brief's phases A-H; propose each before building it; each with tests,
 coverage, `dev/check.sh`, CI green and docs):
-- [ ] 15.1 (#126) **Research and ADR** (A): measure the builder's coupling to the CLI crate (Canfile
+- [x] 15.1 (#126) **Research and ADR** (A): measure the builder's coupling to the CLI crate (Canfile
   types, platform code, progress output, nested `cant` launches); check the npm, PyPI, MCP
   Registry and GitHub release schemas and today's free-tier limits; threat model (brief
   section 8); determinism and replay spec (7.1); CLI compatibility plan (`cant import`, the
   reason codes); where the factory's queue lives. Ends with the maintainer's approval.
-  ADR proposed 2026-12-27: [CAN-IMPORT.md](CAN-IMPORT.md) (decisions in its section 9).
+  Done 2026-12-27: [CAN-IMPORT.md](CAN-IMPORT.md), approved with every decision as recommended
+  (queue file, levels, pilots `prettier` and server-memory, reason codes, MCP Registry as
+  pointers, batches of 5). Its section 10 details 15.2-15.9.
 - [ ] 15.2 (#174) **One Canfile model, then `cant-build`** (4.3): the typed Canfile shared first, then
   the builder moved out of the CLI crate in small steps. Same outputs, cache and digests for
   the same inputs; one schema; no reverse dependency on the CLI.
@@ -2066,9 +2068,7 @@ coverage, `dev/check.sh`, CI green and docs):
   metrics, more catalogs only once their reuse terms are checked.
 - [ ] 15.10 (#131) **Beyond MCP servers** (H): general command-line software.
 
-**Decisions for the maintainer (at 15.1's review):** where the queue lives and its PR
-semantics; the qualification levels and which allow publishing without review; the pilot
-packages; the reason codes as a public contract.
+**Decided at 15.1 (2026-12-27):** see CAN-IMPORT.md section 9 and ARCHITECTURE.md "Can import".
 
 ## Phase 17: Can Hub discoverability and organic growth (maintainer, 2026-12-20)
 
