@@ -209,7 +209,7 @@ pub(crate) fn code_name(c: cant_import::plan::Code) -> String {
         .unwrap_or_default()
 }
 
-fn summary(p: &ImportPlan) -> String {
+pub(crate) fn summary(p: &ImportPlan) -> String {
     let status = match p.status {
         Status::ReadyForLock => "ready for cant build --lock",
         Status::NeedsReview => "needs review",

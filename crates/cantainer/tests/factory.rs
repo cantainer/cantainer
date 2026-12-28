@@ -431,3 +431,318 @@ fn bad_input_is_a_usage_error_or_an_error() {
     let help = ok(&cant(t, &["--help"]));
     assert!(!help.contains("factory"), "{help}");
 }
+
+/// A queue of two ready new packages: yamllint (its recording plans it) and one no recording
+/// has, which a draft leaves ready for the next run.
+fn ready_queue(t: &Path) {
+    let item = |id: &str, version: &str| {
+        serde_json::json!({"candidate_id": id, "version": version, "source_refs": ["backlog:x"],
+            "priority": "P1", "state": "ready", "planned_version": version})
+    };
+    let q = serde_json::json!({"schema_version": 1, "items": [
+        item("npm://@o/elsewhere", "1.0.0"), item("pypi://yamllint", "1.38.0")]});
+    std::fs::write(t.join("queue.json"), q.to_string()).expect("queue");
+}
+
+/// `text` locked as `cant build --lock` would leave it (the inputs only).
+fn locked(text: &str) -> String {
+    use cant_build::canfile;
+    let r = canfile::parse(text, canfile::Options::default()).expect("canfile");
+    let lock = canfile::Lock {
+        inputs: canfile::inputs(&r.canfile, &r.runtime, &r.source),
+        ..canfile::Lock::default()
+    };
+    canfile::with_lock(text, &lock).expect("lock")
+}
+
+#[test]
+fn new_packages_are_drafted_checked_and_synced() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let t = tmp.path();
+    ready_queue(t);
+    std::fs::create_dir_all(t.join("recipes")).expect("recipes");
+    let fx = repo()
+        .join("crates/cant-import/testdata/pypi/yamllint-1.38.0")
+        .display()
+        .to_string();
+    let draft = [
+        "factory",
+        "draft",
+        "--queue",
+        "queue.json",
+        "--out",
+        "drafts",
+        "--recipes",
+        "recipes",
+        "--replay",
+        &fx,
+        "--no-lock",
+    ];
+    let out = ok(&cant(t, &draft));
+    assert!(out.contains("pypi://yamllint: testing"), "{out}");
+    assert!(out.contains("npm://@o/elsewhere: ready ("), "{out}");
+    let canfile = text(&std::fs::read(t.join("drafts/yamllint/Canfile")).expect("Canfile"));
+    assert!(
+        canfile.starts_with("# Drafted by the Can Factory: `cant import pypi://yamllint==1.38.0`"),
+        "{canfile}"
+    );
+    assert!(canfile.contains("name = \"yamllint\""), "{canfile}");
+    let body = text(&std::fs::read(t.join("drafts/yamllint/pr.md")).expect("pr.md"));
+    for want in [
+        "Drafted by the Can Factory from `pypi://yamllint==1.38.0`",
+        "### The plan",
+        "None: the draft is deny-all",
+        "`built` at most: the draft has no `[test]`",
+        "- [ ] The license, read from the package",
+    ] {
+        assert!(body.contains(want), "{want}: {body}");
+    }
+    assert_eq!(
+        text(&std::fs::read(t.join("drafts/yamllint/title.txt")).expect("title")),
+        "yamllint: pypi://yamllint==1.38.0 (Can Factory)\n"
+    );
+    let queue = text(&std::fs::read(t.join("queue.json")).expect("queue"));
+    assert!(queue.contains("\"draft\": \"yamllint\""), "{queue}");
+
+    // Unlocked: refused. Locked: the name is listed.
+    let check = ["factory", "check-draft", "drafts"];
+    let o = cant(t, &check);
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("yamllint/Canfile: not locked"),
+        "{}",
+        text(&o.stderr)
+    );
+    std::fs::write(t.join("drafts/yamllint/Canfile"), locked(&canfile)).expect("lock");
+    assert_eq!(ok(&cant(t, &check)), "yamllint\n");
+    for (what, broken) in [
+        ("holds", "drafts/yamllint/extra"),
+        ("not a draft", "drafts/Not_A_Name"),
+    ] {
+        let p = t.join(broken);
+        std::fs::write(&p, "x").expect("write");
+        let o = cant(t, &check);
+        assert!(
+            text(&o.stderr).contains(what),
+            "{what}: {}",
+            text(&o.stderr)
+        );
+        std::fs::remove_file(&p).expect("rm");
+    }
+    std::fs::write(t.join("drafts/yamllint/title.txt"), "a\nb\n").expect("title");
+    assert!(text(&cant(t, &check).stderr).contains("title.txt: one line"));
+    std::fs::write(t.join("drafts/yamllint/title.txt"), "").expect("title");
+    assert!(text(&cant(t, &check).stderr).contains("title.txt: not a file of 1 to 200 bytes"));
+    std::fs::write(t.join("drafts/yamllint/title.txt"), "t\n").expect("title");
+    let renamed = canfile.replace("name = \"yamllint\"", "name = \"other\"");
+    std::fs::write(t.join("drafts/yamllint/Canfile"), locked(&renamed)).expect("rename");
+    assert!(text(&cant(t, &check).stderr).contains("is named `other`"));
+
+    // Its pull request: checks running, then every one passed with a tool call in its test.
+    let prs = |checks: serde_json::Value| {
+        serde_json::json!([
+            {"number": 7, "headRefName": "factory/recipe/yamllint", "state": "OPEN",
+             "statusCheckRollup": checks},
+            {"number": 3, "headRefName": "bump-base", "state": "MERGED", "statusCheckRollup": []}
+        ])
+        .to_string()
+    };
+    let sync = [
+        "factory",
+        "sync",
+        "--queue",
+        "queue.json",
+        "--prs",
+        "prs.json",
+        "--canfiles",
+        "heads",
+    ];
+    std::fs::write(
+        t.join("prs.json"),
+        prs(serde_json::json!([
+            {"__typename": "CheckRun", "name": "can (yamllint) / build (amd64)", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"__typename": "CheckRun", "name": "test (yamllint, amd64)", "status": "IN_PROGRESS", "conclusion": ""},
+            {"__typename": "StatusContext", "context": "cla", "state": "PENDING"}
+        ])),
+    )
+    .expect("prs");
+    assert_eq!(ok(&cant(t, &sync)), "queue.json: 1 recipe pull requests\n");
+    assert!(
+        text(&std::fs::read(t.join("queue.json")).expect("q")).contains("\"level\": \"built\"")
+    );
+    std::fs::create_dir_all(t.join("heads")).expect("heads");
+    std::fs::write(
+        t.join("heads/yamllint.Canfile"),
+        format!("{canfile}\n[test]\nmcp = true\n\n[[test.call]]\ntool = \"x\"\n"),
+    )
+    .expect("head");
+    std::fs::write(
+        t.join("prs.json"),
+        prs(serde_json::json!([
+            {"name": "can (yamllint) / build (amd64)", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": "test (yamllint, amd64)", "status": "COMPLETED", "conclusion": "SKIPPED"},
+            {"context": "cla", "state": "SUCCESS"}
+        ])),
+    )
+    .expect("prs");
+    ok(&cant(t, &sync));
+    let queue = text(&std::fs::read(t.join("queue.json")).expect("q"));
+    assert!(queue.contains("\"state\": \"qualified\""), "{queue}");
+    let report = ok(&cant(
+        t,
+        &[
+            "factory",
+            "report",
+            "--queue",
+            "queue.json",
+            "--today",
+            "2026-12-28",
+        ],
+    ));
+    assert!(
+        report.contains("| #7 | `pypi://yamllint` | qualified | qualified | - |"),
+        "{report}"
+    );
+    // A failed check and a status that errored.
+    std::fs::write(
+        t.join("prs.json"),
+        prs(serde_json::json!([
+            {"name": "test (yamllint, arm64)", "status": "COMPLETED", "conclusion": "CANCELLED"},
+            {"context": "cla", "state": "ERROR"}
+        ])),
+    )
+    .expect("prs");
+    ok(&cant(t, &sync));
+    let queue = text(&std::fs::read(t.join("queue.json")).expect("q"));
+    assert!(queue.contains("\"test (yamllint, arm64)\""), "{queue}");
+    assert!(queue.contains("checks_failed: #7"), "{queue}");
+
+    // A name another recipe has.
+    ready_queue(t);
+    std::fs::create_dir_all(t.join("recipes/yamllint")).expect("taken");
+    let out = ok(&cant(t, &draft));
+    assert!(
+        out.contains("pypi://yamllint: review_required (name_taken"),
+        "{out}"
+    );
+}
+
+#[test]
+fn draft_and_sync_refuse_bad_input() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let t = tmp.path();
+    ready_queue(t);
+    for (args, code, want) in [
+        (
+            vec![
+                "factory",
+                "draft",
+                "--queue",
+                "queue.json",
+                "--out",
+                "d",
+                "--recipes",
+                "r",
+                "--limit",
+                "9",
+            ],
+            2,
+            "--limit: 1 to 5",
+        ),
+        (
+            vec![
+                "factory",
+                "sync",
+                "--queue",
+                "queue.json",
+                "--prs",
+                "prs.json",
+            ],
+            125,
+            "prs.json",
+        ),
+        (vec!["factory", "check-draft", "nowhere"], 125, "nowhere"),
+    ] {
+        let o = cant(t, &args);
+        assert_eq!(o.status.code(), Some(code), "{args:?}: {}", text(&o.stderr));
+        assert!(
+            text(&o.stderr).contains(want),
+            "{args:?}: {}",
+            text(&o.stderr)
+        );
+    }
+    std::fs::write(
+        t.join("prs.json"),
+        r#"[{"number": 1, "headRefName": "x", "state": "DRAFT"}]"#,
+    )
+    .expect("prs");
+    let o = cant(
+        t,
+        &[
+            "factory",
+            "sync",
+            "--queue",
+            "queue.json",
+            "--prs",
+            "prs.json",
+        ],
+    );
+    assert!(
+        text(&o.stderr).contains("#1: state `DRAFT`"),
+        "{}",
+        text(&o.stderr)
+    );
+    // Nothing ready: nothing to draft.
+    std::fs::write(
+        t.join("queue.json"),
+        r#"{"schema_version": 1, "items": []}"#,
+    )
+    .expect("q");
+    let o = cant(
+        t,
+        &[
+            "factory",
+            "draft",
+            "--queue",
+            "queue.json",
+            "--out",
+            "d",
+            "--recipes",
+            "r",
+        ],
+    );
+    assert_eq!(text(&o.stdout), "nothing to draft\n");
+}
+
+/// Needs the network: yamllint drafted and locked live (pip in a cant), so its draft passes
+/// `check-draft`; the package no registry has stays ready for the next run.
+#[test]
+#[ignore = "needs the network"]
+fn a_draft_is_locked_live() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let t = tmp.path();
+    ready_queue(t);
+    std::fs::create_dir_all(t.join("recipes")).expect("recipes");
+    let mut c = Command::new(CANT);
+    c.args([
+        "factory",
+        "draft",
+        "--queue",
+        "queue.json",
+        "--out",
+        "drafts",
+        "--recipes",
+        "recipes",
+    ])
+    .current_dir(t);
+    if let Some(v) = std::env::var_os("LLVM_PROFILE_FILE") {
+        c.env("LLVM_PROFILE_FILE", v);
+    }
+    let out = ok(&c.output().expect("run cant"));
+    assert!(out.contains("pypi://yamllint: testing"), "{out}");
+    assert_eq!(
+        ok(&cant(t, &["factory", "check-draft", "drafts"])),
+        "yamllint\n"
+    );
+    assert!(out.contains("npm://@o/elsewhere: ready ("), "{out}");
+}

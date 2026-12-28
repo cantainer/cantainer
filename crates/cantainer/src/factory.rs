@@ -1,12 +1,17 @@
 //! `cant factory` (hidden; design/CAN-FACTORY-OPS.md; 15.7): the Can Factory's steps, driven by
 //! cantainer/cans's `factory.yml`. Discovery from the MCP Registry and the backlog, the queue
-//! reconciled with cans's recipes, a small batch planned as a dry run, a report. The queue and
-//! its rules are `cant_import::queue`; this is files and the network.
+//! reconciled with cans's recipes, a small batch planned as a dry run, a report; since 15.8,
+//! drafts of new packages as recipe pull requests, checked before they're opened, and those
+//! pull requests' checks read back. The queue and its rules are `cant_import::queue`; this is
+//! files and the network.
 
 use std::path::{Path, PathBuf};
 
 use cant_import::plan::{Overrides, RULESET_VERSION, RuntimeTable, TargetSet};
-use cant_import::queue::{self, Discovery, Item, Outcome, Queue, Recipe, RunInputs};
+use cant_import::queue::{
+    self, CheckOutcome, Discovery, Drafted, Item, Outcome, Pull, PullState, Queue, Recipe,
+    RunInputs,
+};
 use cant_import::source::{FixtureSource, LiveSource, MetadataSource, RecordingSource};
 use cant_import::{PackageRef, catalog};
 
@@ -72,6 +77,45 @@ pub(crate) enum FactoryAction {
         /// Plan from a recorded fixture (the same for every item)
         #[arg(long, value_name = "DIR")]
         replay: Option<PathBuf>,
+    },
+    /// Draft the next new ready packages as recipes (DIR/NAME/Canfile, locked, with the pull
+    /// request's title.txt and pr.md), saving the queue after each
+    Draft {
+        #[arg(long, value_name = "FILE")]
+        queue: PathBuf,
+        /// Where the drafts go, one directory per recipe
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
+        /// cans's recipes directory: a name one of them has is taken
+        #[arg(long, value_name = "DIR")]
+        recipes: PathBuf,
+        /// How many (at most 5, and at most 5 pull requests open)
+        #[arg(long, default_value_t = MAX_BATCH)]
+        limit: usize,
+        #[command(flatten)]
+        inputs: InputArgs,
+        /// Plan from a recorded fixture (the same for every item)
+        #[arg(long, value_name = "DIR")]
+        replay: Option<PathBuf>,
+        /// Don't lock the drafts (tests)
+        #[arg(long, hide = true)]
+        no_lock: bool,
+    },
+    /// Check drafts before their pull requests are opened: names, files, sizes, Canfiles
+    CheckDraft {
+        /// The drafts' directory (`draft --out`)
+        dir: PathBuf,
+    },
+    /// Read the factory's recipe pull requests and their checks into the queue
+    Sync {
+        #[arg(long, value_name = "FILE")]
+        queue: PathBuf,
+        /// `gh pr list --state all --json number,headRefName,state,statusCheckRollup`
+        #[arg(long, value_name = "FILE")]
+        prs: PathBuf,
+        /// Each open pull request's Canfile as NAME.Canfile (for its tool calls)
+        #[arg(long, value_name = "DIR")]
+        canfiles: Option<PathBuf>,
     },
     /// The queue's report, Markdown (or the queue as JSON)
     Report {
@@ -206,6 +250,86 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
             }
             Ok(())
         }
+        FactoryAction::Draft {
+            queue,
+            out: dir,
+            recipes,
+            limit,
+            inputs,
+            replay,
+            no_lock,
+        } => {
+            if !(1..=MAX_BATCH).contains(&limit) {
+                return Err(Failure {
+                    message: format!("--limit: 1 to {MAX_BATCH} (CAN-IMPORT.md §9.6)"),
+                    code: 2,
+                });
+            }
+            let (overrides, targets, _) = inputs.read()?;
+            let mut q = load(&queue)?;
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| Failure::new(format!("{}: {e}", dir.display())))?;
+            let batch = q.drafts(limit);
+            for id in &batch {
+                let item = q
+                    .items
+                    .iter()
+                    .find(|i| &i.candidate_id == id)
+                    .expect("in the queue")
+                    .clone();
+                let result = draft_item(
+                    &item,
+                    &DraftPlace {
+                        dir: &dir,
+                        recipes: &recipes,
+                        lock: !no_lock,
+                    },
+                    replay.as_deref(),
+                    &overrides,
+                    &targets,
+                    out,
+                );
+                q.drafted(id, result).map_err(Failure::new)?;
+                write_atomic(&queue, &q.to_json())?;
+                let i = q
+                    .items
+                    .iter()
+                    .find(|i| &i.candidate_id == id)
+                    .expect("drafted");
+                outln!(out, "{id}: {}", state_name(i));
+            }
+            if batch.is_empty() {
+                outln!(out, "nothing to draft");
+            }
+            Ok(())
+        }
+        FactoryAction::CheckDraft { dir } => {
+            for name in check_drafts(&dir)? {
+                outln!(out, "{name}");
+            }
+            Ok(())
+        }
+        FactoryAction::Sync {
+            queue,
+            prs,
+            canfiles,
+        } => {
+            let pulls = read_pulls(&read_text(&prs)?, canfiles.as_deref())
+                .map_err(|e| Failure::new(format!("{}: {e}", prs.display())))?;
+            let mut q = load(&queue)?;
+            q.sync(&pulls).map_err(Failure::new)?;
+            write_atomic(&queue, &q.to_json())?;
+            outln!(
+                out,
+                "{}: {} recipe pull requests",
+                queue.display(),
+                pulls
+                    .iter()
+                    .filter(|p| p.branch.starts_with(queue::RECIPE_BRANCH))
+                    .count()
+            );
+            Ok(())
+        }
         FactoryAction::Report {
             queue,
             limit,
@@ -304,6 +428,366 @@ fn plan_item(
     }
 }
 
+/// A recipe name: what `cant build` and cans accept, and a branch can hold.
+fn recipe_name(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+}
+
+/// The recipe name the factory gives a package: its short name, a scoped npm package's scope
+/// first unless the name has it already (`@playwright/mcp` is `playwright-mcp`,
+/// `@supabase/mcp-server-supabase` is `mcp-server-supabase`). Not a recipe name: none.
+fn factory_name(r: &PackageRef) -> Option<String> {
+    let name = match r {
+        PackageRef::Npm { name, .. } => match &name.scope {
+            Some(scope) if !name.name.contains(scope.as_str()) => {
+                format!("{scope}-{}", name.name)
+            }
+            _ => name.name.clone(),
+        },
+        other => other.short_name().to_ascii_lowercase(),
+    };
+    let name = name.replace(['.', '_'], "-");
+    recipe_name(&name).then_some(name)
+}
+
+/// The files of one draft, and their size limits (a pull request's body is at most 65,536
+/// characters).
+const DRAFT_FILES: [(&str, u64); 3] = [("Canfile", 8 << 20), ("pr.md", 60_000), ("title.txt", 200)];
+
+/// Where drafts go and how they're made.
+struct DraftPlace<'a> {
+    dir: &'a Path,
+    recipes: &'a Path,
+    lock: bool,
+}
+
+/// Drafts one item: plans it again at its planned version, writes `NAME/Canfile` (with the
+/// factory's header), locks it, and writes the pull request's `title.txt` and `pr.md`.
+fn draft_item(
+    i: &Item,
+    place: &DraftPlace,
+    replay: Option<&Path>,
+    overrides: &Overrides,
+    targets: &TargetSet,
+    out: &mut String,
+) -> Drafted {
+    let version = i.planned_version.as_ref().or(i.version.as_ref());
+    let reference = match (version, i.candidate_id.split_once("://")) {
+        (Some(v), Some(("pypi", _))) => format!("{}=={v}", i.candidate_id),
+        (Some(v), _) => format!("{}@{v}", i.candidate_id),
+        (None, _) => i.candidate_id.clone(),
+    };
+    let r = match PackageRef::parse(&reference) {
+        Ok(r) => r,
+        Err(e) => return Drafted::Transient(e),
+    };
+    let plan = match crate::import::plan_from(&r, replay, None, overrides, targets, &i.declared_env)
+    {
+        Ok(p) => p,
+        Err(f) => return Drafted::Transient(f.message),
+    };
+    let codes: Vec<_> = plan.reasons.iter().map(|r| r.code).collect();
+    let Some(text) = plan.canfile.as_deref() else {
+        return Drafted::Review {
+            name: String::new(),
+            codes,
+            note: "the plan has no draft any more".into(),
+        };
+    };
+    let Some(name) = factory_name(&r) else {
+        return Drafted::Review {
+            name: String::new(),
+            codes,
+            note: format!("no recipe name for `{r}`"),
+        };
+    };
+    // The draft under the factory's name (it was generated: no comments to keep).
+    let text = match cant_build::canfile::parse(text, cant_build::canfile::Options::default())
+        .and_then(|mut recipe| {
+            recipe.canfile.name = name.clone();
+            cant_build::canfile::write(&recipe.canfile)
+        }) {
+        Ok(t) => t,
+        Err(e) => {
+            return Drafted::Review {
+                name,
+                codes,
+                note: format!("the draft doesn't read: {}", e.join("; ")),
+            };
+        }
+    };
+    if place.recipes.join(&name).exists() {
+        return Drafted::NameTaken(name);
+    }
+    if plan.status != cant_import::Status::ReadyForLock {
+        return Drafted::Review {
+            name,
+            codes,
+            note: "its plan isn't ready any more".into(),
+        };
+    }
+    let dir = place.dir.join(&name);
+    let canfile = dir.join("Canfile");
+    let header = format!(
+        "# Drafted by the Can Factory: `cant import {r}` (cant-import {}, ruleset {}).\n\
+         # Review it before merging (cantainer/cans CONTRIBUTING.md, \"Reviewing a factory PR\").\n",
+        env!("CARGO_PKG_VERSION"),
+        RULESET_VERSION
+    );
+    let write = |path: &Path, text: &str| {
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(path, text))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    if let Err(e) = write(&canfile, &format!("{header}{text}")) {
+        return Drafted::Transient(e);
+    }
+    let mut found = Vec::new();
+    if place.lock {
+        let mut log = String::new();
+        match crate::import::lock_and_build(&canfile, &dir, false, &mut log) {
+            Ok(reasons) => found = reasons,
+            Err(f) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Drafted::Review {
+                    name,
+                    codes,
+                    note: format!("the lock failed: {}", f.message),
+                };
+            }
+        }
+    }
+    let title = format!("{name}: {r} (Can Factory)");
+    let body = pull_body(&plan, &r, &found);
+    if let Err(e) = write(&dir.join("title.txt"), &(queue::cap(&title, 190) + "\n"))
+        .and_then(|()| write(&dir.join("pr.md"), &body))
+    {
+        return Drafted::Transient(e);
+    }
+    outln!(out, "drafted {}", dir.display());
+    if found.is_empty() {
+        Drafted::Ok(name)
+    } else {
+        let _ = std::fs::remove_dir_all(&dir);
+        Drafted::Review {
+            name,
+            codes: found.iter().map(|r| r.code).collect(),
+            note: found
+                .iter()
+                .map(|r| r.detail.as_str())
+                .collect::<Vec<_>>()
+                .join("; "),
+        }
+    }
+}
+
+/// A draft's pull request body: the plan, the rights and their evidence, and what a reviewer
+/// checks. Everything from the package is in a fenced block or a code span.
+fn pull_body(
+    plan: &cant_import::ImportPlan,
+    r: &PackageRef,
+    lock: &[cant_import::plan::Reason],
+) -> String {
+    let fence = |s: &str| s.replace("~~~", "~ ~ ~");
+    let mut s = format!(
+        "Drafted by the Can Factory from `{r}` (`cant factory draft`, cant-import {}, ruleset {}). \
+         Nothing here is published until a person reviews and merges it; the checks below are \
+         its qualification (cantainer design/CAN-IMPORT.md §9.2).\n\n### The plan\n\n~~~\n{}~~~\n",
+        env!("CARGO_PKG_VERSION"),
+        RULESET_VERSION,
+        fence(&crate::import::summary(plan))
+    );
+    if !lock.is_empty() {
+        s += "\n### The lock\n\n~~~\n";
+        for x in lock {
+            s += &fence(&format!(
+                "{}: {}\n",
+                crate::import::code_name(x.code),
+                x.detail
+            ));
+        }
+        s += "~~~\n";
+    }
+    s += "\n### Rights\n\n";
+    s += &match &plan.applied_override {
+        Some(o) => format!(
+            "From the override reviewed in {} (`factory/overrides.toml`).\n",
+            queue::cap(&o.reviewed_in, 200).replace('`', "'")
+        ),
+        None => "None: the draft is deny-all (no override applies).\n".into(),
+    };
+    if !plan.proposals.is_empty() {
+        s += "\nProposed, **not granted** (evidence only):\n\n~~~\n";
+        for p in &plan.proposals {
+            s += &fence(&format!("{} ({}): {}\n", p.right, p.profile, p.evidence));
+        }
+        s += "~~~\n";
+    }
+    s += "\n### Level as drafted\n\n";
+    s += if plan
+        .canfile
+        .as_deref()
+        .is_some_and(|c| c.contains("[test]"))
+    {
+        "`startup_tested` at most: the test starts the server and lists its tools, but calls none. \
+         Add a `[[test.call]]` to reach `qualified`.\n"
+    } else {
+        "`built` at most: the draft has no `[test]`. Add one.\n"
+    };
+    s += "\n### Before merging\n\n\
+          - [ ] A `[[test.call]]` (or a `[test]`) that shows the program does its job, with no real credentials\n\
+          - [ ] The license, read from the package\n\
+          - [ ] The rights: what it needs, nothing more (an override in `factory/overrides.toml`, or here)\n\
+          - [ ] The name, the upstream and the `description`/`[about]`\n\
+          - [ ] Every check green\n\n\
+          The factory reads this pull request's checks on its next run (`factory/queue.json`).\n";
+    s
+}
+
+/// Checks every draft in `dir`: recipe names, exactly its files, their sizes, a Canfile that
+/// reads, is named after its directory and is locked. The names, sorted.
+fn check_drafts(dir: &Path) -> Result<Vec<String>, Failure> {
+    let bad = |m: String| Failure::new(format!("{}: {m}", dir.display()));
+    let mut names = Vec::new();
+    for e in std::fs::read_dir(dir).map_err(|e| bad(e.to_string()))? {
+        let e = e.map_err(|e| bad(e.to_string()))?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        let t = e.file_type().map_err(|e| bad(e.to_string()))?;
+        if !t.is_dir() || !recipe_name(&name) {
+            return Err(bad(format!("`{}` is not a draft", queue::cap(&name, 80))));
+        }
+        let mut files: Vec<String> = std::fs::read_dir(e.path())
+            .map_err(|e| bad(e.to_string()))?
+            .filter_map(Result::ok)
+            .map(|f| f.file_name().to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        let want: Vec<String> = {
+            let mut w: Vec<String> = DRAFT_FILES.iter().map(|(f, _)| f.to_string()).collect();
+            w.sort();
+            w
+        };
+        if files != want {
+            return Err(bad(format!("{name}: holds {files:?}, not {want:?}")));
+        }
+        for (f, max) in DRAFT_FILES {
+            let p = e.path().join(f);
+            let m = std::fs::symlink_metadata(&p).map_err(|e| bad(e.to_string()))?;
+            if !m.file_type().is_file() || m.len() > max || m.len() == 0 {
+                return Err(bad(format!("{name}/{f}: not a file of 1 to {max} bytes")));
+            }
+        }
+        let title = read_text(&e.path().join("title.txt"))?;
+        if title.trim_end_matches('\n').contains(['\n', '\r']) {
+            return Err(bad(format!("{name}/title.txt: one line")));
+        }
+        let text = read_text(&e.path().join("Canfile"))?;
+        let recipe = cant_build::canfile::parse(&text, cant_build::canfile::Options::default())
+            .map_err(|e| bad(format!("{name}/Canfile: {}", e.join("; "))))?;
+        if recipe.canfile.name != name {
+            return Err(bad(format!(
+                "{name}/Canfile: is named `{}`",
+                recipe.canfile.name
+            )));
+        }
+        if recipe.lock_state != cant_build::canfile::LockState::UpToDate {
+            return Err(bad(format!(
+                "{name}/Canfile: not locked, or its lock is stale"
+            )));
+        }
+        names.push(name);
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// The pull requests in `gh pr list --json number,headRefName,state,statusCheckRollup`'s
+/// output, with whether each open one's Canfile (`DIR/NAME.Canfile`) has a tool call.
+fn read_pulls(json: &str, canfiles: Option<&Path>) -> Result<Vec<Pull>, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Gh {
+        number: u32,
+        head_ref_name: String,
+        state: String,
+        #[serde(default)]
+        status_check_rollup: Vec<GhCheck>,
+    }
+    #[derive(serde::Deserialize)]
+    struct GhCheck {
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        context: Option<String>,
+        #[serde(default)]
+        status: Option<String>,
+        #[serde(default)]
+        conclusion: Option<String>,
+        #[serde(default)]
+        state: Option<String>,
+    }
+    let list: Vec<Gh> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for g in list {
+        let state = match g.state.as_str() {
+            "OPEN" => PullState::Open,
+            "MERGED" => PullState::Merged,
+            "CLOSED" => PullState::Closed,
+            other => return Err(format!("#{}: state `{}`", g.number, queue::cap(other, 20))),
+        };
+        let checks = g
+            .status_check_rollup
+            .into_iter()
+            .map(|c| {
+                let name = c.name.or(c.context).unwrap_or_default();
+                // A check run: its conclusion once completed; a status: its state.
+                let outcome = match (
+                    c.status.as_deref(),
+                    c.conclusion.as_deref(),
+                    c.state.as_deref(),
+                ) {
+                    (Some("COMPLETED"), Some("SUCCESS" | "SKIPPED" | "NEUTRAL"), _) => {
+                        CheckOutcome::Pass
+                    }
+                    (Some("COMPLETED"), _, _) => CheckOutcome::Fail,
+                    (Some(_), _, _) => CheckOutcome::Pending,
+                    (None, _, Some("SUCCESS")) => CheckOutcome::Pass,
+                    (None, _, Some("PENDING" | "EXPECTED")) => CheckOutcome::Pending,
+                    (None, _, _) => CheckOutcome::Fail,
+                };
+                (name, outcome)
+            })
+            .collect();
+        let name = g.head_ref_name.strip_prefix(queue::RECIPE_BRANCH);
+        let test_calls = match (state, name, canfiles) {
+            (PullState::Open, Some(n), Some(dir)) if recipe_name(n) => {
+                match std::fs::read_to_string(dir.join(format!("{n}.Canfile"))) {
+                    Ok(text) => {
+                        cant_build::canfile::parse(&text, cant_build::canfile::Options::default())
+                            .ok()
+                            .and_then(|r| r.canfile.test)
+                            .is_some_and(|t| !t.call.is_empty())
+                    }
+                    Err(_) => false,
+                }
+            }
+            _ => false,
+        };
+        out.push(Pull {
+            number: g.number,
+            branch: g.head_ref_name,
+            state,
+            checks,
+            test_calls,
+        });
+    }
+    Ok(out)
+}
+
 fn read_text(p: &Path) -> Result<String, Failure> {
     std::fs::read_to_string(p).map_err(|e| Failure::new(format!("{}: {e}", p.display())))
 }
@@ -356,4 +840,76 @@ fn read_recipes(dir: &Path) -> Result<Vec<Recipe>, Failure> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cant_import::plan::{Applied, Code, Reason, Ruleset};
+
+    fn golden(case: &str) -> cant_import::ImportPlan {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../cant-import/testdata/plans")
+            .join(case);
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).expect(f);
+        let d = cant_import::PackageDescriptor::from_json(read("descriptor.json").as_bytes())
+            .expect("descriptor");
+        cant_import::plan_import(
+            &PackageRef::parse(read("ref.txt").trim()).expect("ref"),
+            &d,
+            &Ruleset::CURRENT,
+            &Overrides::none(),
+            &TargetSet::parse(&read("targets.txt")).expect("targets"),
+            &RuntimeTable::builtin(),
+        )
+        .expect("plan")
+    }
+
+    #[test]
+    fn the_factory_names_packages_as_recipes() {
+        for (r, want) in [
+            ("npm://@playwright/mcp", Some("playwright-mcp")),
+            (
+                "npm://@supabase/mcp-server-supabase",
+                Some("mcp-server-supabase"),
+            ),
+            ("npm://prettier", Some("prettier")),
+            ("pypi://Mcp_Server.Time", Some("mcp-server-time")),
+            (
+                "github://github/github-mcp-server",
+                Some("github-mcp-server"),
+            ),
+            ("github://o/Tool_X", Some("tool-x")),
+        ] {
+            let r = PackageRef::parse(r).expect("ref");
+            assert_eq!(factory_name(&r).as_deref(), want, "{r}");
+        }
+        assert!(recipe_name("a-b9") && !recipe_name("-a") && !recipe_name("a-"));
+        assert!(!recipe_name("") && !recipe_name(&"a".repeat(65)) && !recipe_name("a/b"));
+    }
+
+    #[test]
+    fn the_pull_request_body_says_what_the_plan_and_lock_found() {
+        let mut p = golden("pypi-yanked");
+        p.applied_override = Some(Applied {
+            reviewed_in: "https://github.com/cantainer/cans/pull/`9`".into(),
+            rationale: "r".into(),
+        });
+        let r = PackageRef::parse("pypi://x==1.0.0").expect("ref");
+        let lock = [Reason {
+            code: Code::DependencyInstallScript,
+            detail: "esbuild@0.25.0 has ~~~ an install script".into(),
+        }];
+        let b = pull_body(&p, &r, &lock);
+        for want in [
+            "### The lock\n\n~~~\nDEPENDENCY_INSTALL_SCRIPT: esbuild@0.25.0 has ~ ~ ~ an install script\n~~~",
+            "From the override reviewed in https://github.com/cantainer/cans/pull/'9'",
+            "Proposed, **not granted** (evidence only):",
+            "env.pass QDRANT_API_KEY (restricted-api-client)",
+            "`startup_tested` at most",
+        ] {
+            assert!(b.contains(want), "{want}: {b}");
+        }
+        assert!(b.len() < 60_000);
+    }
 }

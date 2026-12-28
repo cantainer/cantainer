@@ -181,8 +181,14 @@ pub enum Drafted {
     Ok(String),
     /// Another identity's recipe has the name.
     NameTaken(String),
-    /// Locking found reasons a person must look at (`DEPENDENCY_INSTALL_SCRIPT`).
-    Review(String, Vec<Code>),
+    /// Written as recipe `NAME`, but a person must look first: the plan changed, the lock
+    /// failed, or it found reasons (`DEPENDENCY_INSTALL_SCRIPT`). Not drafted again until its
+    /// plan changes.
+    Review {
+        name: String,
+        codes: Vec<Code>,
+        note: String,
+    },
     /// The network or a registry: drafted again on a later run.
     Transient(String),
 }
@@ -787,7 +793,7 @@ impl Queue {
                 item.go(State::ReviewRequired)?;
                 item.note = Some(format!("name_taken: recipes/{name} is another package's"));
             }
-            Drafted::Review(name, codes) => {
+            Drafted::Review { name, codes, note } => {
                 item.go(State::ReviewRequired)?;
                 item.draft = Some(name);
                 for c in codes {
@@ -796,7 +802,7 @@ impl Queue {
                     }
                 }
                 item.reason_codes.sort();
-                item.note = Some("the lock needs review".into());
+                item.note = Some(cap(&note, 300));
             }
             Drafted::Transient(why) => {
                 item.note = Some(cap(&why, 300));
@@ -1839,10 +1845,11 @@ mod tests {
         );
         q.drafted(
             "npm://c",
-            Drafted::Review(
-                "c".into(),
-                vec![Code::DependencyUnsupported, Code::DependencyUnsupported],
-            ),
+            Drafted::Review {
+                name: "c".into(),
+                codes: vec![Code::DependencyUnsupported, Code::DependencyUnsupported],
+                note: "the lock\nneeds review".into(),
+            },
         )
         .expect("review");
         let c = item(&q, "npm://c");
