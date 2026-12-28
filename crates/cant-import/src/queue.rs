@@ -46,6 +46,10 @@ pub struct Checkpoint {
 #[serde(deny_unknown_fields)]
 pub struct SourceStats {
     pub candidates: u32,
+    /// Candidates not let into the queue: `unverified_namespace`, `over_cap` (see
+    /// [`Queue::reconcile`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub held: BTreeMap<String, u32>,
     /// Entries left out, by why (`remote_only`, `registry_type:oci`, `deleted`, ...).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skipped: BTreeMap<String, u32>,
@@ -223,6 +227,10 @@ pub struct Candidate {
     /// Why no reference could be made (the backlog names no package `cant import` reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why_not: Option<String>,
+    /// The catalog's namespace is its publisher's own (MCP Registry: `io.github.OWNER/...`
+    /// with its repository under github.com/OWNER).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verified: bool,
 }
 
 /// A cans recipe's package: its identity and version.
@@ -305,12 +313,17 @@ impl Queue {
     ///   `queued` again;
     /// - an identity no source lists any more is `stale`.
     ///
+    /// A new identity that only a catalog lists, with no backlog entry or recipe, is let in only
+    /// when its namespace is verified ([`Candidate::verified`]), at most `max_new` of them a
+    /// run (by id); the rest are counted as held, and may come in on a later run.
+    ///
     /// Every source of the queue must be among `discoveries`, or its items would go stale.
     pub fn reconcile(
         &mut self,
         discoveries: &[Discovery],
         recipes: &[Recipe],
         inputs: &RunInputs,
+        max_new: usize,
     ) -> Result<(), String> {
         let mut found: BTreeMap<String, Vec<&Candidate>> = BTreeMap::new();
         for d in discoveries {
@@ -321,6 +334,7 @@ impl Queue {
                 d.source.clone(),
                 SourceStats {
                     candidates: u32::try_from(d.candidates.len()).unwrap_or(u32::MAX),
+                    held: BTreeMap::new(),
                     skipped: d.skipped.clone(),
                 },
             );
@@ -334,6 +348,37 @@ impl Queue {
             }
         }
         let recipes: BTreeMap<&str, &Recipe> = recipes.iter().map(|r| (r.id.as_str(), r)).collect();
+
+        // Who may come in: what the backlog lists or cans has, then verified catalog entries.
+        let known: BTreeSet<String> = self.items.iter().map(|i| i.candidate_id.clone()).collect();
+        let mut admitted_new = 0usize;
+        let mut held: Vec<(String, &str)> = Vec::new();
+        found.retain(|id, cs| {
+            let matched = known.contains(id)
+                || recipes.contains_key(id.as_str())
+                || cs
+                    .iter()
+                    .any(|c| !c.source_ref.starts_with("mcp-registry:"));
+            if matched {
+                return true;
+            }
+            let why = if !cs.iter().any(|c| c.verified) {
+                "unverified_namespace"
+            } else if admitted_new >= max_new {
+                "over_cap"
+            } else {
+                admitted_new += 1;
+                return true;
+            };
+            held.push((id.clone(), why));
+            false
+        });
+        for (_, why) in &held {
+            if let Some(stats) = self.sources.get_mut("mcp-registry") {
+                *stats.held.entry((*why).to_string()).or_default() += 1;
+            }
+        }
+        let held_ids: BTreeSet<String> = held.into_iter().map(|(id, _)| id).collect();
 
         for (id, mut cs) in found {
             cs.sort();
@@ -430,6 +475,7 @@ impl Queue {
         let listed: BTreeSet<String> = discoveries
             .iter()
             .flat_map(|d| d.candidates.iter().map(|c| c.id.clone()))
+            .filter(|id| !held_ids.contains(id))
             .collect();
         for item in &mut self.items {
             if !listed.contains(&item.candidate_id) {
@@ -549,6 +595,11 @@ impl Queue {
                     .map(|(k, n)| format!("{k} {n}"))
                     .collect();
                 s += &format!("; left out: {}", left.join(", "));
+            }
+            if !stats.held.is_empty() {
+                let held: Vec<String> =
+                    stats.held.iter().map(|(k, n)| format!("{k} {n}")).collect();
+                s += &format!("; held: {}", held.join(", "));
             }
             s += "\n";
         }
@@ -715,6 +766,7 @@ mod tests {
             rank: None,
             env: Vec::new(),
             why_not: None,
+            verified: true,
         }
     }
 
@@ -782,6 +834,7 @@ mod tests {
             ],
             &[],
             &inputs(),
+            usize::MAX,
         )
         .expect("reconcile");
         assert_eq!(q.items.len(), 1);
@@ -805,6 +858,57 @@ mod tests {
     }
 
     #[test]
+    fn catalog_only_candidates_need_a_verified_namespace_and_room() {
+        let unverified = |id: &str| Candidate {
+            verified: false,
+            ..cand(id, Some("1.0.0"), &format!("mcp-registry:{id}"))
+        };
+        let ds = [
+            registry(vec![
+                cand("npm://a", Some("1.0.0"), "mcp-registry:a"),
+                cand("npm://b", Some("1.0.0"), "mcp-registry:b"),
+                cand("npm://c", Some("1.0.0"), "mcp-registry:c"),
+                unverified("npm://spam"),
+                // Unverified, but the backlog lists it, and cans has the other.
+                unverified("npm://listed"),
+                unverified("npm://canned"),
+            ]),
+            backlog(vec![ranked(
+                cand("npm://listed", None, "backlog:listed"),
+                Priority::P2,
+                50,
+            )]),
+        ];
+        let canned = Recipe {
+            path: "recipes/canned/Canfile".into(),
+            id: "npm://canned".into(),
+            version: "1.0.0".into(),
+        };
+        let mut q = Queue::new();
+        q.reconcile(&ds, std::slice::from_ref(&canned), &inputs(), 2)
+            .expect("reconcile");
+        let ids: Vec<&str> = q.items.iter().map(|i| i.candidate_id.as_str()).collect();
+        assert_eq!(ids, ["npm://a", "npm://b", "npm://canned", "npm://listed"]);
+        let held = &q.sources["mcp-registry"].held;
+        assert_eq!((held["over_cap"], held["unverified_namespace"]), (1, 1));
+        // The next run lets the one over the cap in; what is in stays in (not stale).
+        q.reconcile(&ds, &[canned], &inputs(), 2).expect("again");
+        let ids: Vec<&str> = q.items.iter().map(|i| i.candidate_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "npm://a",
+                "npm://b",
+                "npm://c",
+                "npm://canned",
+                "npm://listed"
+            ]
+        );
+        assert!(q.items.iter().all(|i| i.state != State::Stale));
+        assert_eq!(q.sources["mcp-registry"].held.get("over_cap"), None);
+    }
+
+    #[test]
     fn the_same_inputs_write_the_same_bytes() {
         let ds = [
             registry(vec![cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0")]),
@@ -817,9 +921,10 @@ mod tests {
             ]),
         ];
         let mut q = Queue::new();
-        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+            .expect("reconcile");
         let once = q.to_json();
-        q.reconcile(&ds, &[], &inputs()).expect("again");
+        q.reconcile(&ds, &[], &inputs(), usize::MAX).expect("again");
         assert_eq!(q.to_json(), once, "idempotent");
         let read = Queue::from_json(once.as_bytes()).expect("reads back");
         assert_eq!(read.to_json(), once);
@@ -870,6 +975,7 @@ mod tests {
             ],
             &[],
             &inputs(),
+            usize::MAX,
         )
         .expect("reconcile");
         assert_eq!(
@@ -937,11 +1043,13 @@ mod tests {
                 ),
             ]),
         ];
-        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+            .expect("reconcile");
         assert_eq!(state(&q, "npm://first"), State::Ready);
         let mut newer = inputs();
         newer.ruleset = 5;
-        q.reconcile(&ds, &[], &newer).expect("new rules");
+        q.reconcile(&ds, &[], &newer, usize::MAX)
+            .expect("new rules");
         assert_eq!(state(&q, "npm://first"), State::Queued);
         assert_eq!(state(&q, "npm://second"), State::Queued);
     }
@@ -954,7 +1062,8 @@ mod tests {
             Some("1.0.0"),
             "mcp-registry:flaky@1.0.0",
         )])];
-        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+            .expect("reconcile");
         let mut down = |_: &Item| Outcome::Transient("HTTP 503\nService Unavailable".into());
         let mut today = "2026-12-28".to_string();
         for attempt in 1..MAX_ATTEMPTS {
@@ -977,7 +1086,8 @@ mod tests {
         assert!(q.next(5, "2030-01-01").is_empty());
         // A failure that keeps failing the first time: straight to failed.
         let mut q = Queue::new();
-        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+            .expect("reconcile");
         q.items[0].attempts = MAX_ATTEMPTS - 1;
         q.run(5, "2026-12-28", &inputs(), &mut down, &mut |_| Ok(()))
             .expect("run");
@@ -988,7 +1098,8 @@ mod tests {
             Some("1.0.1"),
             "mcp-registry:flaky@1.0.1",
         )])];
-        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+            .expect("reconcile");
         let i = item(&q, "npm://flaky");
         assert_eq!(
             (i.state, i.attempts, i.next_attempt.clone()),
@@ -1011,12 +1122,12 @@ mod tests {
             )])]
         };
         let mut q = Queue::new();
-        q.reconcile(&ds("v2.4.2"), &[recipe("2.4.2")], &inputs())
+        q.reconcile(&ds("v2.4.2"), &[recipe("2.4.2")], &inputs(), usize::MAX)
             .expect("reconcile");
         let i = item(&q, "github://o/tool");
         assert_eq!(i.state, State::Published, "a tag's v aside");
         assert_eq!(i.recipe.as_deref(), Some("recipes/tool/Canfile"));
-        q.reconcile(&ds("v2.5.0"), &[recipe("2.4.2")], &inputs())
+        q.reconcile(&ds("v2.5.0"), &[recipe("2.4.2")], &inputs(), usize::MAX)
             .expect("newer");
         assert_eq!(state(&q, "github://o/tool"), State::UpdateAvailable);
         // Updates come first.
@@ -1026,7 +1137,7 @@ mod tests {
             Priority::P0,
             1,
         )]));
-        q.reconcile(&both, &[recipe("2.4.2")], &inputs())
+        q.reconcile(&both, &[recipe("2.4.2")], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(q.next(2, "2026-12-28"), ["github://o/tool", "npm://p0"]);
         // Planned, the update keeps its outcome; once the recipe is bumped, it's published.
@@ -1039,14 +1150,15 @@ mod tests {
         )
         .expect("run");
         assert_eq!(state(&q, "github://o/tool"), State::Ready);
-        q.reconcile(&both, &[recipe("2.4.2")], &inputs())
+        q.reconcile(&both, &[recipe("2.4.2")], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(state(&q, "github://o/tool"), State::Ready);
-        q.reconcile(&both, &[recipe("2.5.0")], &inputs())
+        q.reconcile(&both, &[recipe("2.5.0")], &inputs(), usize::MAX)
             .expect("bumped");
         assert_eq!(state(&q, "github://o/tool"), State::Published);
         // The recipe removed: queued again.
-        q.reconcile(&both, &[], &inputs()).expect("removed");
+        q.reconcile(&both, &[], &inputs(), usize::MAX)
+            .expect("removed");
         let i = item(&q, "github://o/tool");
         assert_eq!((i.state, i.recipe.clone()), (State::Queued, None));
         // Unversioned (the backlog's): any recipe counts as published.
@@ -1058,6 +1170,7 @@ mod tests {
                 version: "3.0.0".into(),
             }],
             &inputs(),
+            usize::MAX,
         )
         .expect("reconcile");
         assert_eq!(state(&q, "npm://p0"), State::Published);
@@ -1071,23 +1184,25 @@ mod tests {
             Some("1.0.0"),
             "mcp-registry:gone@1.0.0",
         )])];
-        q.reconcile(&one, &[], &inputs()).expect("reconcile");
-        q.reconcile(&[registry(vec![])], &[], &inputs())
+        q.reconcile(&one, &[], &inputs(), usize::MAX)
+            .expect("reconcile");
+        q.reconcile(&[registry(vec![])], &[], &inputs(), usize::MAX)
             .expect("gone");
         assert_eq!(state(&q, "npm://gone"), State::Stale);
-        q.reconcile(&one, &[], &inputs()).expect("back");
+        q.reconcile(&one, &[], &inputs(), usize::MAX).expect("back");
         assert_eq!(state(&q, "npm://gone"), State::Queued);
         // A backlog entry without a package, later given one.
         let mut q = Queue::new();
         let mut c = cand("npm://later", None, "backlog:later");
         c.why_not = Some("no package".into());
-        q.reconcile(&[backlog(vec![c])], &[], &inputs())
+        q.reconcile(&[backlog(vec![c])], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(state(&q, "npm://later"), State::Discovered);
         q.reconcile(
             &[backlog(vec![cand("npm://later", None, "backlog:later")])],
             &[],
             &inputs(),
+            usize::MAX,
         )
         .expect("given one");
         let i = item(&q, "npm://later");
@@ -1176,9 +1291,14 @@ mod tests {
             &[registry(vec![
                 cand("npm://a", Some("1.0.0"), "mcp-registry:a"),
                 cand("npm://b", Some("1.0.0"), "mcp-registry:b"),
+                Candidate {
+                    verified: false,
+                    ..cand("npm://spam", Some("1.0.0"), "mcp-registry:spam")
+                },
             ])],
             &[],
             &inputs(),
+            usize::MAX,
         )
         .expect("reconcile");
         let mut reasons = |i: &Item| Outcome::Planned {
@@ -1197,7 +1317,7 @@ mod tests {
             "## Can Factory queue: 2 items",
             "| queued | 1 |",
             "| review_required | 1 |",
-            "**mcp-registry:** 2 candidates; left out: remote_only 96",
+            "**mcp-registry:** 3 candidates; left out: remote_only 96; held: unverified_namespace 1",
             "**Next 1:** `npm://b`",
             "**LICENSE_UNKNOWN** (1): `npm://a`",
         ] {

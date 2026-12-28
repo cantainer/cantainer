@@ -120,6 +120,7 @@ fn registry_entry(entry: &Value) -> Result<Vec<Candidate>, String> {
             },
         );
     }
+    let verified = verified_namespace(name, server["repository"]["url"].as_str());
     let mut found = Vec::new();
     let mut why = None;
     for p in packages {
@@ -132,6 +133,7 @@ fn registry_entry(entry: &Value) -> Result<Vec<Candidate>, String> {
                 rank: None,
                 env: env_names(p),
                 why_not: None,
+                verified,
             }),
             Err(k) => {
                 why.get_or_insert(k);
@@ -142,6 +144,23 @@ fn registry_entry(entry: &Value) -> Result<Vec<Candidate>, String> {
         return Err(why.unwrap_or_else(|| "no_package".into()));
     }
     Ok(found)
+}
+
+/// Whether a registry name's namespace is its repository's owner: `io.github.OWNER/...` with
+/// the repository at `https://github.com/OWNER/...` (the registry checked the GitHub login
+/// when it was published; the repository says the code is that owner's too).
+fn verified_namespace(name: &str, repository: Option<&str>) -> bool {
+    let Some(owner) = name
+        .strip_prefix("io.github.")
+        .and_then(|n| n.split_once('/'))
+        .map(|(o, _)| o)
+    else {
+        return false;
+    };
+    repository
+        .and_then(|u| u.strip_prefix("https://github.com/"))
+        .and_then(|rest| rest.split('/').next())
+        .is_some_and(|o| !o.is_empty() && o.eq_ignore_ascii_case(owner))
 }
 
 /// A package entry as a reference at its exact version: npm or PyPI, stdio.
@@ -253,6 +272,7 @@ pub fn backlog(bytes: &[u8]) -> Result<Discovery, String> {
             rank,
             env: Vec::new(),
             why_not,
+            verified: false,
         });
     }
     candidates.sort();
@@ -425,6 +445,30 @@ mod tests {
         );
         // Descriptions are never kept.
         assert!(!serde_json::to_string(&d).expect("json").contains("rm -rf"));
+    }
+
+    #[test]
+    fn a_namespace_is_verified_by_its_repository() {
+        for (name, repo, want) in [
+            ("io.github.o/tool", Some("https://github.com/o/tool"), true),
+            ("io.github.O/tool", Some("https://github.com/o/other"), true),
+            (
+                "io.github.o/tool",
+                Some("https://github.com/someone/tool"),
+                false,
+            ),
+            ("io.github.o/tool", Some("https://gitlab.com/o/tool"), false),
+            ("io.github.o/tool", None, false),
+            (
+                "com.example/tool",
+                Some("https://github.com/example/tool"),
+                false,
+            ),
+            ("io.github.o", Some("https://github.com/o/tool"), false),
+            ("io.github.o/tool", Some("https://github.com/"), false),
+        ] {
+            assert_eq!(verified_namespace(name, repo), want, "{name} {repo:?}");
+        }
     }
 
     #[test]

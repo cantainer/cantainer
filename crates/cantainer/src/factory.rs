@@ -51,6 +51,9 @@ pub(crate) enum FactoryAction {
         /// cans's recipes directory
         #[arg(long, value_name = "DIR")]
         recipes: Option<PathBuf>,
+        /// The most new catalog-only candidates (verified namespaces) let in this run
+        #[arg(long, default_value_t = 500)]
+        max_new: usize,
         #[command(flatten)]
         inputs: InputArgs,
     },
@@ -147,6 +150,7 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
             queue,
             discoveries,
             recipes,
+            max_new,
             inputs,
         } => {
             let (_, _, inputs) = inputs.read()?;
@@ -162,7 +166,8 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
                 Some(dir) => read_recipes(dir)?,
                 None => Vec::new(),
             };
-            q.reconcile(&ds, &recipes, &inputs).map_err(Failure::new)?;
+            q.reconcile(&ds, &recipes, &inputs, max_new)
+                .map_err(Failure::new)?;
             write_atomic(&queue, &q.to_json())?;
             outln!(out, "{}: {} items", queue.display(), q.items.len());
             Ok(())

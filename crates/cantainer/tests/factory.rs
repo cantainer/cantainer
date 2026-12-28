@@ -48,10 +48,12 @@ fn ok(o: &Output) -> String {
 fn registry(dir: &Path) {
     let page = serde_json::json!({"servers": [
         {"server": {"name": "io.github.modelcontextprotocol/server-fetch", "version": "2026.12.25",
+          "repository": {"url": "https://github.com/modelcontextprotocol/servers", "source": "github"},
           "packages": [{"registryType": "pypi", "identifier": "mcp-server-fetch",
             "version": "2026.12.25", "transport": {"type": "stdio"},
             "environmentVariables": [{"name": "FETCH_USER_AGENT"}]}]}},
         {"server": {"name": "io.github.o/elsewhere", "version": "1.0.0",
+          "repository": {"url": "https://github.com/o/elsewhere", "source": "github"},
           "packages": [{"registryType": "npm", "identifier": "elsewhere", "version": "1.0.0",
             "transport": {"type": "stdio"}}]}},
         {"server": {"name": "com.example/remote", "version": "1",
