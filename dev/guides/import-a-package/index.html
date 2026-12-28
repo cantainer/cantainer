@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="Import an npm or PyPI package as a can: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.">
+    <meta name="description" content="Import an npm or PyPI package or a GitHub release as a can: plan it, write a deny-all Canfile, lock and build it, and give rights by review.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="Importing a package - Cantainer">
-  <meta property="og:description" content="Import an npm or PyPI package as a can: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.">
+  <meta property="og:description" content="Import an npm or PyPI package or a GitHub release as a can: plan it, write a deny-all Canfile, lock and build it, and give rights by review.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/guides/import-a-package/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -1000,6 +1000,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         PyPI packages
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#github-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GitHub releases
       </span>
     </span>
   </a>
@@ -2231,6 +2242,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#github-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GitHub releases
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#offline-and-reproducible" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2352,12 +2374,13 @@
 
 
 <h1 id="importing-a-package">Importing a package<a class="headerlink" href="#importing-a-package" title="Permanent link">&para;</a></h1>
-<p><code>cant import</code> writes the <a href="../../reference/canfile/">Canfile</a> for an npm or PyPI package, so you don't
+<p><code>cant import</code> writes the <a href="../../reference/canfile/">Canfile</a> for an npm or PyPI package or a
+GitHub release, so you don't
 have to: it reads the registry, checks the tarball, and drafts a recipe that <code>cant build</code> locks
 and builds. The draft grants nothing. What a program may do is still decided by a person.</p>
 <blockquote>
-<p><strong>Status: experimental</strong> (npm packages since <code>cant</code> 0.0.59, PyPI packages since 0.0.60). The
-full reference is <a href="../../reference/import/">cant import</a>.</p>
+<p><strong>Status: experimental</strong> (npm packages since <code>cant</code> 0.0.59, PyPI packages and GitHub releases
+since 0.0.60). The full reference is <a href="../../reference/import/">cant import</a>.</p>
 </blockquote>
 <h2 id="plan-first">Plan first<a class="headerlink" href="#plan-first" title="Permanent link">&para;</a></h2>
 <p>A plan reads the package and writes nothing:</p>
@@ -2451,13 +2474,50 @@ fetch server needs the network to fetch pages, which an override grants:</p>
 <a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>pypi://mcp-server-fetch<span class="w"> </span>--overrides<span class="w"> </span>overrides.toml<span class="w"> </span>--build
 </code></pre></div>
 <p>with an <code>[[override]]</code> for <code>pypi://mcp-server-fetch</code> that has <code>capabilities = { network = true }</code>.</p>
+<h2 id="github-releases">GitHub releases<a class="headerlink" href="#github-releases" title="Permanent link">&para;</a></h2>
+<p>A program that ships its own builds on GitHub is imported from its release assets: one per
+platform, by the name's OS and architecture, checked against the release's digests and opened
+without running anything:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>github://cli/cli@v2.108.0<span class="w"> </span>--build<span class="w"> </span>-o<span class="w"> </span>gh
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">github://cli/cli@v2.108.0: ready for cant build --lock</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="go">  program: gh (bin/gh), the only one</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="go">  runtime: binary, a native program from the release's assets</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="go">  kind: cli (a release doesn't say; a reviewed override can (mcp = true))</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="go">  targets: darwin/arm64, linux/amd64, linux/arm64</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="go">  rights: none (no override applies; the draft is deny-all)</span>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="go">wrote gh/Canfile</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="go">...</span>
+<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="gp">$ </span>cant<span class="w"> </span>run<span class="w"> </span>./gh/gh.can<span class="w"> </span>--version
+<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="go">gh version 2.108.0 (2026-12-16)</span>
+</code></pre></div>
+<p>The draft is a <a href="../../reference/canfile/"><code>binary</code></a> Canfile: one URL pattern per OS, upstream's
+checksums, the repository's license and the tag's source. gh's archives keep their files in a
+directory named after the version and platform, so the draft has <code>strip_top_dir = true</code> and
+<code>run = "bin/gh"</code>.</p>
+<p>A release can't say that its program is an MCP server or how it starts, so an override does.
+GitHub's MCP server, with the override that gives it the rights of its
+<a href="https://cantainer.github.io/cans/">Can Hub can</a>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">[[override]]</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">package</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"github://github/github-mcp-server"</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">versions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"*"</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">targets</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"linux/amd64"</span><span class="p">,</span><span class="w"> </span><span class="s2">"linux/arm64"</span><span class="p">,</span><span class="w"> </span><span class="s2">"darwin/arm64"</span><span class="p">]</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="n">program_args</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"stdio"</span><span class="p">]</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">mcp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">capabilities</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">network</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">allow</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"api.github.com"</span><span class="p">,</span><span class="w"> </span><span class="s2">"uploads.github.com"</span><span class="p">,</span><span class="w"> </span><span class="s2">"raw.githubusercontent.com"</span><span class="p">,</span><span class="w"> </span><span class="s2">"*.ghe.com"</span><span class="p">],</span><span class="w"> </span><span class="n">allow_env</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"GITHUB_HOST"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="n">env</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">pass</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"GITHUB_PERSONAL_ACCESS_TOKEN"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_HOST"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_TOOLSETS"</span><span class="p">,</span><span class="w"> </span><span class="s2">"GITHUB_MCP_*"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="n">rationale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"GitHub's API and its token; no files"</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="n">reviewed_in</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"https://github.com/cantainer/cans/pull/38"</span>
+</code></pre></div>
+<p>When several assets fit a platform (a <code>gnu</code> and a <code>musl</code> build), the plan says
+<code>ASSET_AMBIGUOUS</code> and leaves it out until the override's <code>assets</code> names one. Without a token,
+GitHub allows 60 API requests an hour; an import makes three or four.</p>
 <h2 id="offline-and-reproducible">Offline and reproducible<a class="headerlink" href="#offline-and-reproducible" title="Permanent link">&para;</a></h2>
 <p>The same package, version, overrides and targets give the same plan and Canfile, byte for
 byte. <code>--record DIR</code> keeps what the registry sent, and <code>--replay DIR</code> plans from it again
 without the network:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--record<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>a.json
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--replay<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>b.json
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="gp">$ </span>cmp<span class="w"> </span>a.json<span class="w"> </span>b.json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--record<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>a.json
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--replay<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>b.json
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="gp">$ </span>cmp<span class="w"> </span>a.json<span class="w"> </span>b.json
 </code></pre></div>
 
 

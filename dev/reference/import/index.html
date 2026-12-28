@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="Reference for cant import: npm and PyPI references, what is read, plan statuses and reason codes, the plan&#x27;s JSON, reviewed overrides and exit statuses.">
+    <meta name="description" content="Reference for cant import: npm, PyPI and GitHub references, what is read, statuses and reason codes, the plan&#x27;s JSON, reviewed overrides, exit statuses.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="cant import - Cantainer">
-  <meta property="og:description" content="Reference for cant import: npm and PyPI references, what is read, plan statuses and reason codes, the plan&#x27;s JSON, reviewed overrides and exit statuses.">
+  <meta property="og:description" content="Reference for cant import: npm, PyPI and GitHub references, what is read, statuses and reason codes, the plan&#x27;s JSON, reviewed overrides, exit statuses.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/reference/import/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -1354,6 +1354,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#github-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GitHub releases
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2270,6 +2281,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#github-releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        GitHub releases
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2463,9 +2485,9 @@
 registry's metadata, checks the package's tarball against the registry's hash, and plans. The
 guide is <a href="../../guides/import-a-package/">Importing a package</a>.</p>
 <blockquote>
-<p><strong>Status: experimental</strong> (npm packages since <code>cant</code> 0.0.59, PyPI packages since 0.0.60).
-GitHub releases come next
-(<a href="https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md">the plan</a>,
+<p><strong>Status: experimental</strong> (npm packages since <code>cant</code> 0.0.59; PyPI packages and GitHub
+releases since 0.0.60;
+<a href="https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md">the plan</a>,
 Phase 15).</p>
 </blockquote>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>npm://prettier@3.10.3
@@ -2495,7 +2517,7 @@ Phase 15).</p>
 </tr>
 <tr>
 <td><code>github://OWNER/REPO[@TAG]</code></td>
-<td>read, not imported yet (exit 3)</td>
+<td><code>github://cli/cli@v2.108.0</code>, <code>github://github/github-mcp-server</code></td>
 </tr>
 </tbody>
 </table>
@@ -2563,9 +2585,44 @@ can't be imported: building one runs its code.</p>
 <p><strong>Dependencies are checked by <code>--lock</code>.</strong> The plan reads the package's own wheel; its
 dependencies are resolved by <code>cant build --lock</code>, which takes wheels only. A ready plan whose
 dependency has no wheel for a target fails at <code>--lock</code>, with pip's message.</p>
+<h3 id="github-releases">GitHub releases<a class="headerlink" href="#github-releases" title="Permanent link">&para;</a></h3>
+<p>For <code>github://OWNER/REPO@TAG</code>, from <code>api.github.com</code>, with no login (60 requests an hour from
+one address; an import makes three or four):</p>
+<ul>
+<li>the release, <code>/repos/OWNER/REPO/releases/tags/TAG</code>: its assets with their digests, and
+  whether it is immutable or a prerelease. Without a tag, <code>/releases/latest</code> only <em>chooses</em> it;</li>
+<li>the repository, <code>/repos/OWNER/REPO</code>, and, when it has a license, <code>/license?ref=TAG</code>: its
+  SPDX id (<code>NOASSERTION</code> is unknown) and where its text is.</li>
+</ul>
+<p>Then one asset per target (at most 256 MiB each, from <code>github.com</code> and
+<code>release-assets.githubusercontent.com</code>), which must match the release's digest.</p>
+<p><strong>Which asset</strong> is a documented pattern of its name:
+- the OS: <code>linux</code>; <code>darwin</code>, <code>macos</code>, <code>osx</code> or <code>apple-darwin</code>;
+- the architecture: <code>x86_64</code>, <code>amd64</code> or <code>x64</code>; <code>aarch64</code> or <code>arm64</code> (a macOS <code>universal</code>
+  build when there is no arm64 one);
+- never another platform (Windows, the BSDs, 32-bit, armv6/7, ...), and never a package,
+  installer, signature, checksum, SBOM or text file (<code>.deb</code>, <code>.rpm</code>, <code>.msi</code>, <code>.pkg</code>, <code>.sig</code>,
+  <code>.txt</code>, ...).</p>
+<p>Exactly one asset must fit a target. When several do (<code>_gnu</code> and <code>_musl</code> builds), the target
+is left out with <code>ASSET_AMBIGUOUS</code>, and a reviewed override's <code>assets</code> names one.</p>
+<p><strong>Each asset is opened</strong> with <code>cant build</code>'s limits, its one top directory left out when every
+file is in one (<code>gh_2.108.0_linux_amd64/bin/gh</code> is <code>bin/gh</code>; the draft gets
+<a href="../canfile/"><code>strip_top_dir</code></a>). Its programs are the files <code>cant build</code> takes for the target:
+an ELF executable for the architecture, or a signed arm64 Mach-O. The program is the
+override's <code>program</code>, the one named after the repository, or the only one; every Linux target
+must have it at the same path, macOS under the same name. The can is named after it
+(<code>cli/cli</code> imports as <code>gh</code>).</p>
+<p><strong>The draft's URL</strong> is one pattern per OS, with <code>{version}</code> (the tag, <code>v</code> left out) and
+<code>{arch}</code> (upstream's spelling), checked against every asset it stands for; a release whose
+names no one pattern fits leaves those targets out. A checksums file listing every chosen
+asset becomes <code>checksums</code>. <code>source_url</code> is the tag's source archive; <code>license</code> points to the
+repository's license text only when an archive ships no license file. A binary can is built
+for Linux, so a release with only macOS assets can't be imported.</p>
+<p>A release doesn't say what a program is or how to start it: a draft is a <code>cli</code> until a
+reviewed override says <code>mcp = true</code> and gives its <code>program_args</code> (<code>["stdio"]</code>).</p>
 <h2 id="the-draft">The draft<a class="headerlink" href="#the-draft" title="Permanent link">&para;</a></h2>
-<p>The Canfile names the package (<code>npm</code> or <code>pypi</code>), its program (<code>run</code>), the chosen runtime and
-the Debian snapshot from the runtime table, <code>[build.darwin]</code> when darwin/arm64 is a target, and <strong>no rights</strong>: no
+<p>The Canfile names the package (<code>npm</code>, <code>pypi</code>, or a release's <code>url</code> for the <code>binary</code> preset),
+its program (<code>run</code>), the chosen runtime and the Debian snapshot from the runtime table, <code>[build.darwin]</code> when darwin/arm64 is a target, and <strong>no rights</strong>: no
 network, no files, no environment. A program that needs any gets them only from a reviewed
 override, or from a person editing the Canfile, never from what the package or a catalog says
 it needs.</p>
@@ -2608,7 +2665,7 @@ it needs.</p>
 </table>
 <h2 id="reason-codes">Reason codes<a class="headerlink" href="#reason-codes" title="Permanent link">&para;</a></h2>
 <p>The worst reason decides the status. Codes are a stable contract: new ones are added, none are
-renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset</code>: 2 in 0.0.59, 3
+renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset</code>: 2 in 0.0.59, 4
 since 0.0.60).</p>
 <table>
 <thead>
@@ -2619,6 +2676,11 @@ since 0.0.60).</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>ASSET_AMBIGUOUS</code></td>
+<td>needs review</td>
+<td>Several release assets fit a target, no one URL pattern fits them, or an asset lacks the program; that target is left out.</td>
+</tr>
 <tr>
 <td><code>DEPENDENCY_UNSUPPORTED</code></td>
 <td>unsupported</td>
@@ -2632,7 +2694,7 @@ since 0.0.60).</p>
 <tr>
 <td><code>DISTRIBUTION_UNSUPPORTED</code></td>
 <td>unsupported</td>
-<td>No draft for this kind of package yet (native binaries).</td>
+<td>No draft for this kind of package (a native program without the layout of its release's assets).</td>
 </tr>
 <tr>
 <td><code>ENGINE_UNSUPPORTED</code></td>
@@ -2672,7 +2734,7 @@ since 0.0.60).</p>
 <tr>
 <td><code>MUTABLE_RELEASE</code></td>
 <td>needs review</td>
-<td>A release whose files may change (GitHub releases).</td>
+<td>A GitHub release that isn't immutable: its assets may change (the lock pins them by SHA-256).</td>
 </tr>
 <tr>
 <td><code>NATIVE_ADDON</code></td>
@@ -2682,7 +2744,12 @@ since 0.0.60).</p>
 <tr>
 <td><code>PLATFORM_UNSUPPORTED</code></td>
 <td>unsupported</td>
-<td>Nothing for any of the targets (PyPI: no wheel <code>cant build</code> would take).</td>
+<td>Nothing for any of the targets (PyPI: no wheel <code>cant build</code> would take; GitHub: no Linux asset).</td>
+</tr>
+<tr>
+<td><code>PRERELEASE</code></td>
+<td>needs review</td>
+<td>The GitHub release is a prerelease.</td>
 </tr>
 <tr>
 <td><code>RIGHTS_NEED_REVIEW</code></td>
@@ -2827,7 +2894,33 @@ since 0.0.60).</p>
 <p>The override matching the package and version gives the draft its <code>[args]</code>, <code>[capabilities]</code>
 and <code>[env]</code> as written (<a href="../manifest/">manifest</a> syntax) and may settle <code>LICENSE_UNKNOWN</code>. More
 than one matching is an error. It holds no commands, and nothing from the package or a catalog
-ever writes one.</p>
+ever writes one. Since 0.0.60 it may also say:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>program_args</code></td>
+<td>Fixed arguments after the program, the draft's <code>[build] args</code> (<code>["stdio"]</code>): at most 32 words, shown in the label, never a shell.</td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td><code>true</code>: the program is a stdio MCP server (the draft gets <code>[test] mcp = true</code>); <code>false</code>: it isn't.</td>
+</tr>
+<tr>
+<td><code>program</code></td>
+<td>GitHub releases: the program's path in the archive, when the repository's name doesn't say.</td>
+</tr>
+<tr>
+<td><code>assets</code></td>
+<td>GitHub releases: the asset for a target, by file name: <code>{ "linux/amd64" = "tool_linux_amd64_musl.tar.gz" }</code>.</td>
+</tr>
+</tbody>
+</table>
 
 
 
