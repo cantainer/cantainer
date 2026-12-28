@@ -39,12 +39,6 @@ pub(crate) fn import_command(a: ImportArgs, out: &mut String) -> Result<ExitCode
         message: e,
         code: EXIT_USAGE,
     })?;
-    if matches!(r, PackageRef::GithubRelease { .. }) {
-        return Err(Failure {
-            message: format!("{r}: only npm:// and pypi:// packages can be imported so far"),
-            code: EXIT_UNSUPPORTED,
-        });
-    }
     let targets = TargetSet::parse(&a.targets.join(" ")).map_err(|e| Failure {
         message: e,
         code: EXIT_USAGE,
@@ -115,8 +109,9 @@ fn plan(
     let fixture;
     let recording;
     let live = match r {
+        PackageRef::Npm { .. } => LiveSource::NPM,
         PackageRef::Pypi { .. } => LiveSource::PYPI,
-        _ => LiveSource::NPM,
+        PackageRef::GithubRelease { .. } => LiveSource::GITHUB,
     };
     let source: &dyn MetadataSource = match (&a.replay, &a.record) {
         (Some(dir), _) => {
@@ -130,7 +125,7 @@ fn plan(
         (None, None) => &live,
     };
     let scratch = tempfile::tempdir().map_err(|e| failed(format!("a scratch directory: {e}")))?;
-    let d = describe(r, source, scratch.path()).map_err(failed)?;
+    let d = describe(r, source, scratch.path(), overrides).map_err(failed)?;
     plan_import(
         r,
         &d,
@@ -147,10 +142,14 @@ fn describe(
     r: &PackageRef,
     source: &dyn MetadataSource,
     scratch: &Path,
+    overrides: &Overrides,
 ) -> Result<cant_import::PackageDescriptor, String> {
     match r {
+        PackageRef::Npm { .. } => cant_import::npm::describe(r, source, scratch),
         PackageRef::Pypi { .. } => cant_import::pypi::describe(r, source, scratch),
-        _ => cant_import::npm::describe(r, source, scratch),
+        PackageRef::GithubRelease { .. } => {
+            cant_import::github::describe(r, source, scratch, overrides)
+        }
     }
     .map_err(|e| e.0)
 }
@@ -160,6 +159,7 @@ fn describe(
     _r: &PackageRef,
     _source: &dyn MetadataSource,
     _scratch: &Path,
+    _overrides: &Overrides,
 ) -> Result<cant_import::PackageDescriptor, String> {
     Err("cant import works on Linux and macOS".into())
 }

@@ -1,0 +1,7 @@
+{
+  "https://api.github.com/repos/o/tool": "288f5b4f57c0c459020bd129b63becbdeae4a89a2a8859a5079eebbce5e6f962",
+  "https://api.github.com/repos/o/tool/license?ref=v1.0.0": "fbd142d1bcc5f0edd9fa96e286a0bc64e88cefcee795aa4614b81e6534ff12d7",
+  "https://api.github.com/repos/o/tool/releases/tags/v1.0.0": "99da95a82d59de39ef4142968bbcb8475f04a6021a5df9e322e658bc56e03e91",
+  "https://github.com/o/tool/releases/download/v1.0.0/tool_Linux_arm64.tar.gz": "0696a994a84966e67571262ae176cc98b8a5850f11e8fde7546357bd2d4d2734",
+  "https://github.com/o/tool/releases/download/v1.0.0/tool_Linux_x86_64.tar.gz": "61d48daf493d8834f2d5b38a221c4da1f17ad4c95acb7a9b1dc184727b332b78"
+}

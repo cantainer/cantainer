@@ -220,10 +220,6 @@ fn what_cant_be_imported_exits_3_and_writes_nothing() {
     assert_eq!(code(&o), 3);
     assert!(text(&o.stderr).contains("can't be imported: nothing written"));
     assert!(entries(tmp.path()).is_empty());
-
-    let o = cant(tmp.path(), &["import", "github://github/github-mcp-server"]);
-    assert_eq!(code(&o), 3);
-    assert!(text(&o.stderr).contains("only npm:// and pypi:// packages can be imported so far"));
 }
 
 #[test]
@@ -376,6 +372,138 @@ fn a_pypi_server_is_planned_and_drafted_with_its_reviewed_rights() {
     let o = cant(tmp.path(), &["import", "pypi://yamllint==1.*"]);
     assert_eq!(code(&o), 2);
     assert!(text(&o.stderr).contains("not an exact PEP 440 version"));
+}
+
+/// A synthetic GitHub release of `o/tool` v1.0.0: Linux programs in goreleaser's layout.
+fn github_fixture() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/testdata/import/github-tool-1.0.0")
+        .display()
+        .to_string()
+}
+
+#[test]
+fn a_release_is_planned_and_drafted_with_what_its_override_says() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fx = github_fixture();
+    let linux = "linux/amd64,linux/arm64";
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--replay",
+            &fx,
+            "--targets",
+            linux,
+            "github://o/tool@v1.0.0",
+        ],
+    );
+    let out = text(&o.stdout);
+    assert_eq!(code(&o), 0, "{out}{}", text(&o.stderr));
+    for want in [
+        "github://o/tool@v1.0.0: ready for cant build --lock\n",
+        "  program: tool (tool), the only one\n",
+        "  runtime: binary, a native program from the release's assets\n",
+        "  kind: cli (a release doesn't say; a reviewed override can (mcp = true))\n",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    // A reviewed override: an MCP server, started with `stdio`.
+    let ov = tmp.path().join("overrides.toml");
+    std::fs::write(
+        &ov,
+        "[[override]]\npackage = \"github://o/tool\"\nversions = \"v1.0.0\"\ntargets = [\"linux/amd64\", \"linux/arm64\"]\nprogram_args = [\"stdio\"]\nmcp = true\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n",
+    )
+    .expect("write");
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--replay",
+            &fx,
+            "--targets",
+            linux,
+            "--overrides",
+            "overrides.toml",
+            "-o",
+            "tool",
+            "github://o/tool@v1.0.0",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("kind: stdio_mcp (the override reviewed in"));
+    let canfile = std::fs::read_to_string(tmp.path().join("tool/Canfile")).expect("Canfile");
+    for want in [
+        "runtime = \"binary\"",
+        "url = \"https://github.com/o/tool/releases/download/v{version}/tool_Linux_{arch}.tar.gz\"",
+        "args = [\"stdio\"]",
+        "spdx = \"MIT\"",
+        "amd64 = \"x86_64\"",
+        "mcp = true",
+    ] {
+        assert!(canfile.contains(want), "{want}: {canfile}");
+    }
+    let o = cant(tmp.path(), &["build", "--explain", "tool/Canfile"]);
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    // With macOS among the targets, there's no asset for it: the plan covers Linux.
+    let o = cant(
+        tmp.path(),
+        &["import", "--replay", &fx, "github://o/tool@v1.0.0"],
+    );
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("targets: linux/amd64, linux/arm64\n"));
+}
+
+/// Needs the network: gh, from its wrapped archives, imported, built and run.
+#[test]
+#[ignore = "needs the network"]
+fn gh_is_imported_built_and_run() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let o = cant(
+        tmp.path(),
+        &["import", "--build", "-o", "gh", "github://cli/cli@v2.108.0"],
+    );
+    assert_eq!(code(&o), 0, "{}{}", text(&o.stdout), text(&o.stderr));
+    let canfile = std::fs::read_to_string(tmp.path().join("gh/Canfile")).expect("Canfile");
+    assert!(canfile.contains("strip_top_dir = true") && canfile.contains("run = \"bin/gh\""));
+    let o = cant(tmp.path(), &["run", "./gh/gh.can", "--version"]);
+    assert!(
+        text(&o.stdout).starts_with("gh version 2.108.0"),
+        "{}",
+        text(&o.stderr)
+    );
+    // A repository that isn't there: an error, not a plan.
+    let o = cant(
+        tmp.path(),
+        &["import", "github://cantainer/no-such-repository-15-6"],
+    );
+    assert_eq!(code(&o), 125);
+    assert!(text(&o.stderr).contains("404"), "{}", text(&o.stderr));
+}
+
+/// Needs the network: github-mcp-server v2.4.2 with the override its cans recipe amounts to,
+/// planned ready and locked.
+#[test]
+#[ignore = "needs the network"]
+fn github_mcp_server_is_imported_and_locked() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let ov = repo()
+        .join("crates/cant-import/testdata/plans/github-mcp-override/overrides.toml")
+        .display()
+        .to_string();
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--overrides",
+            &ov,
+            "--lock",
+            "github://github/github-mcp-server@v2.4.2",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stdout).contains("locked github-mcp-server/Canfile"));
+    assert!(text(&o.stdout).contains("kind: stdio_mcp"));
 }
 
 /// Needs the network: records yamllint from PyPI, replays it offline to the same plan, then
