@@ -1,5 +1,5 @@
 {
- "version": "0.0.58",
+ "version": "0.0.59",
  "programs": [
   {
    "about": "Run executables as least-privilege capsules. By default, you can't.",
@@ -28,7 +28,7 @@
      ],
      [
       "import",
-      "Import a package from its registry as a Canfile (docs/reference/import.md; experimental): `cant import npm://prettier@3.10.3`. Plans and writes nothing by default; -o, --lock or --build write the draft Canfile, which grants nothing unless a reviewed override (--overrides) does. Exits 0 when ready, 1 when the plan needs review, 3 when it can't be imported"
+      "Import a package from its registry as a Canfile (docs/reference/import.md; experimental): `cant import npm://prettier@3.10.3`, `cant import pypi://yamllint`. Plans and writes nothing by default; -o, --lock or --build write the draft Canfile, which grants nothing unless a reviewed override (--overrides) does. Exits 0 when ready, 1 when the plan needs review, 3 when it can't be imported"
      ],
      [
       "merge",
@@ -367,13 +367,13 @@
      "children": []
     },
     {
-     "about": "Import a package from its registry as a Canfile (docs/reference/import.md; experimental): `cant import npm://prettier@3.10.3`. Plans and writes nothing by default; -o, --lock or --build write the draft Canfile, which grants nothing unless a reviewed override (--overrides) does. Exits 0 when ready, 1 when the plan needs review, 3 when it can't be imported",
+     "about": "Import a package from its registry as a Canfile (docs/reference/import.md; experimental): `cant import npm://prettier@3.10.3`, `cant import pypi://yamllint`. Plans and writes nothing by default; -o, --lock or --build write the draft Canfile, which grants nothing unless a reviewed override (--overrides) does. Exits 0 when ready, 1 when the plan needs review, 3 when it can't be imported",
      "usage": "cant import [OPTIONS] <REFERENCE>",
      "sections": {
       "Arguments": [
        [
         "<REFERENCE>",
-        "npm://NAME[@VERSION] (pypi:// and github:// come later); a version is exact or left out, for the `latest` one"
+        "npm://NAME[@VERSION] or pypi://NAME[==VERSION] (github:// comes later); a version is exact or left out, for the registry's latest one"
        ]
       ],
       "Options": [
