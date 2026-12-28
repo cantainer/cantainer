@@ -137,13 +137,13 @@ enum Command {
         platform: Option<String>,
     },
     /// Import a package from its registry as a Canfile (docs/reference/import.md;
-    /// experimental): `cant import npm://prettier@3.10.3`. Plans and writes nothing by
-    /// default; -o, --lock or --build write the draft Canfile, which grants nothing unless a
-    /// reviewed override (--overrides) does. Exits 0 when ready, 1 when the plan needs review,
-    /// 3 when it can't be imported
+    /// experimental): `cant import npm://prettier@3.10.3`, `cant import pypi://yamllint`.
+    /// Plans and writes nothing by default; -o, --lock or --build write the draft Canfile,
+    /// which grants nothing unless a reviewed override (--overrides) does. Exits 0 when ready,
+    /// 1 when the plan needs review, 3 when it can't be imported
     Import {
-        /// npm://NAME[@VERSION] (pypi:// and github:// come later); a version is exact or left
-        /// out, for the `latest` one
+        /// npm://NAME[@VERSION] or pypi://NAME[==VERSION] (github:// comes later); a version is
+        /// exact or left out, for the registry's latest one
         reference: String,
         /// Write the plan as JSON on stdout (the summary goes to stderr)
         #[arg(long)]

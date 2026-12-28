@@ -1,0 +1,10 @@
+# The override cantainer/cans's mcp-server-fetch recipe amounts to (its label at 7479b81): the
+# network, which fetching pages is its job, and no files. The label came with the recipe
+# (4a19fa9, pushed without a pull request); cans#38 reviewed it for all three targets.
+[[override]]
+package = "pypi://mcp-server-fetch"
+versions = "*"
+targets = ["linux/amd64", "linux/arm64", "darwin/arm64"]
+capabilities = { network = true }
+rationale = "fetches the web pages it is asked for; no files"
+reviewed_in = "https://github.com/cantainer/cans/pull/38"

@@ -37,6 +37,17 @@ fn scripts_fixture() -> String {
         .to_string()
 }
 
+const FETCH: &str = "pypi://mcp-server-fetch==2026.12.25";
+
+/// A PyPI release as PyPI served it (cant-import's fixtures).
+fn pypi_fixture(name: &str) -> String {
+    repo()
+        .join("crates/cant-import/testdata/pypi")
+        .join(name)
+        .display()
+        .to_string()
+}
+
 fn cant(dir: &Path, args: &[&str]) -> Output {
     let mut c = Command::new(CANT);
     c.args(args)
@@ -210,9 +221,9 @@ fn what_cant_be_imported_exits_3_and_writes_nothing() {
     assert!(text(&o.stderr).contains("can't be imported: nothing written"));
     assert!(entries(tmp.path()).is_empty());
 
-    let o = cant(tmp.path(), &["import", "pypi://mcp-server-fetch"]);
+    let o = cant(tmp.path(), &["import", "github://github/github-mcp-server"]);
     assert_eq!(code(&o), 3);
-    assert!(text(&o.stderr).contains("only npm:// packages can be imported so far"));
+    assert!(text(&o.stderr).contains("only npm:// and pypi:// packages can be imported so far"));
 }
 
 #[test]
@@ -286,6 +297,148 @@ fn bad_input_is_a_usage_error_or_a_refusal() {
         "{}",
         text(&o.stderr)
     );
+}
+
+#[test]
+fn a_pypi_server_is_planned_and_drafted_with_its_reviewed_rights() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fx = pypi_fixture("mcp-server-fetch-2026.12.25");
+    let o = cant(tmp.path(), &["import", "--replay", &fx, FETCH]);
+    let out = text(&o.stdout);
+    assert_eq!(code(&o), 0, "{out}{}", text(&o.stderr));
+    for want in [
+        "pypi://mcp-server-fetch==2026.12.25: ready for cant build --lock\n",
+        "  program: mcp-server-fetch (mcp_server_fetch:main), the only one\n",
+        "  runtime: python@3.13.18+20261124, the table's first that requires_python `>=3.11.5` allows\n",
+        "  kind: stdio_mcp (declares mcp-name `io.github.modelcontextprotocol/server-fetch`)\n",
+        "rights: none (no override applies; the draft is deny-all)",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    // A spelling PyPI normalises is the same request.
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--json",
+            "--replay",
+            &fx,
+            "pypi://MCP_Server.Fetch==2026.12.25",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    let plan: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON on stdout");
+    assert_eq!(plan["package"], FETCH);
+
+    // With the override its recipe amounts to: the network, written to the Canfile.
+    let ov = pypi_fixture("mcp-server-fetch.overrides.toml");
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--replay",
+            &fx,
+            "--overrides",
+            &ov,
+            "-o",
+            "fetch",
+            FETCH,
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains(
+        "rights: from the override reviewed in https://github.com/cantainer/cans/pull/38"
+    ));
+    let canfile = std::fs::read_to_string(tmp.path().join("fetch/Canfile")).expect("Canfile");
+    for want in [
+        "pypi = \"mcp-server-fetch==2026.12.25\"",
+        "run = \"mcp_server_fetch:main\"",
+        "network = true",
+        "mcp = true",
+    ] {
+        assert!(canfile.contains(want), "{want}: {canfile}");
+    }
+    let o = cant(tmp.path(), &["build", "--explain", "fetch/Canfile"]);
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+
+    // A plain CLI; a version that isn't one.
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--replay",
+            &pypi_fixture("yamllint-1.38.0"),
+            "pypi://yamllint==1.38.0",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("kind: cli (no mcp-name and no MCP SDK dependency)"));
+    let o = cant(tmp.path(), &["import", "pypi://yamllint==1.*"]);
+    assert_eq!(code(&o), 2);
+    assert!(text(&o.stderr).contains("not an exact PEP 440 version"));
+}
+
+/// Needs the network: records yamllint from PyPI, replays it offline to the same plan, then
+/// imports, locks and builds it, and runs the can.
+#[test]
+#[ignore = "needs the network"]
+fn yamllint_is_imported_built_and_run() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let args = |extra: &[&'static str]| {
+        let mut v = vec!["import", "--json"];
+        v.extend_from_slice(extra);
+        v.push("pypi://yamllint==1.38.0");
+        v
+    };
+    let live = cant(tmp.path(), &args(&["--record", "rec"]));
+    assert_eq!(code(&live), 0, "{}", text(&live.stderr));
+    let replayed = cant(tmp.path(), &args(&["--replay", "rec"]));
+    assert_eq!(
+        replayed.stdout, live.stdout,
+        "a recording replays to the same plan"
+    );
+
+    let o = cant(
+        tmp.path(),
+        &["import", "--build", "-o", "out", "pypi://yamllint==1.38.0"],
+    );
+    assert_eq!(code(&o), 0, "{}{}", text(&o.stdout), text(&o.stderr));
+    let o = cant(tmp.path(), &["run", "./out/yamllint.can", "--version"]);
+    assert_eq!(
+        text(&o.stdout).trim(),
+        "yamllint 1.38.0",
+        "{}",
+        text(&o.stderr)
+    );
+
+    // A project that isn't there: an error, not a plan.
+    let o = cant(
+        tmp.path(),
+        &["import", "pypi://cantainer-no-such-project-15-5"],
+    );
+    assert_eq!(code(&o), 125);
+    assert!(text(&o.stderr).contains("404"), "{}", text(&o.stderr));
+}
+
+/// Needs the network: today's mcp-server-fetch (PyPI's latest), with its reviewed rights,
+/// planned and locked.
+#[test]
+#[ignore = "needs the network"]
+fn mcp_server_fetch_is_imported_and_locked() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let ov = pypi_fixture("mcp-server-fetch.overrides.toml");
+    let o = cant(
+        tmp.path(),
+        &[
+            "import",
+            "--overrides",
+            &ov,
+            "--lock",
+            "pypi://mcp-server-fetch",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stdout).contains("locked mcp-server-fetch/Canfile"));
 }
 
 /// Needs the network: records prettier from the registry, replays it offline to the same plan,

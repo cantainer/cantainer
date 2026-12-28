@@ -679,6 +679,42 @@ mod tests {
         );
     }
 
+    /// The pilot: mcp-server-fetch imported with the override its recipe's rights amount to
+    /// has the rights of the hand-written cantainer/cans recipe (at 7479b81); the recipe is of
+    /// an older version, on CPython 3.12, run as a module.
+    #[test]
+    fn the_imported_fetch_server_has_the_recipes_rights() {
+        use crate::plan::{Overrides, Ruleset, RuntimeTable, Status, TargetSet, plan_import};
+        let r = PackageRef::parse("pypi://mcp-server-fetch==2026.12.25").expect("ref");
+        let src = FixtureSource::open(&fixture("mcp-server-fetch-2026.12.25")).expect("fixture");
+        let scratch = tempfile::tempdir().expect("scratch");
+        let d = describe(&r, &src, scratch.path()).expect("descriptor");
+        let read = |f: &str| std::fs::read_to_string(fixture(f)).expect(f);
+        let overrides =
+            Overrides::parse(&read("../pypi/mcp-server-fetch.overrides.toml")).expect("parse");
+        let plan = plan_import(
+            &r,
+            &d,
+            &Ruleset::CURRENT,
+            &overrides,
+            &TargetSet::parse("linux/amd64 linux/arm64 darwin/arm64").expect("targets"),
+            &RuntimeTable::builtin(),
+        )
+        .expect("plan");
+        assert_eq!(plan.status, Status::ReadyForLock, "{:?}", plan.reasons);
+        let opts = cant_build::canfile::Options::default();
+        let draft = cant_build::canfile::parse(&plan.canfile.expect("draft"), opts).expect("draft");
+        let recipe =
+            cant_build::canfile::parse(&read("../pypi/mcp-server-fetch.recipe.Canfile"), opts)
+                .expect("recipe");
+        assert_eq!(draft.manifest.capabilities, recipe.manifest.capabilities);
+        assert_eq!(draft.manifest.args, recipe.manifest.args);
+        assert_eq!(draft.manifest.env, recipe.manifest.env);
+        assert_eq!(draft.canfile.build.base, recipe.canfile.build.base);
+        assert_eq!(draft.canfile.build.darwin, recipe.canfile.build.darwin);
+        assert_eq!(draft.canfile.test.map(|t| t.mcp), Some(true));
+    }
+
     /// A release on a fake index: its version document (`info` merged in) and wheels, each a
     /// file name and its members (a wheel name of `!` stands for a broken zip).
     struct Release {

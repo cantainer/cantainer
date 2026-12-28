@@ -39,9 +39,9 @@ pub(crate) fn import_command(a: ImportArgs, out: &mut String) -> Result<ExitCode
         message: e,
         code: EXIT_USAGE,
     })?;
-    if !matches!(r, PackageRef::Npm { .. }) {
+    if matches!(r, PackageRef::GithubRelease { .. }) {
         return Err(Failure {
-            message: format!("{r}: only npm:// packages can be imported so far"),
+            message: format!("{r}: only npm:// and pypi:// packages can be imported so far"),
             code: EXIT_UNSUPPORTED,
         });
     }
@@ -114,16 +114,20 @@ fn plan(
     let failed = |e: String| Failure::new(format!("can't import {r}: {e}"));
     let fixture;
     let recording;
+    let live = match r {
+        PackageRef::Pypi { .. } => LiveSource::PYPI,
+        _ => LiveSource::NPM,
+    };
     let source: &dyn MetadataSource = match (&a.replay, &a.record) {
         (Some(dir), _) => {
             fixture = FixtureSource::open(dir).map_err(|e| failed(e.0))?;
             &fixture
         }
         (None, Some(dir)) => {
-            recording = RecordingSource::new(LiveSource::NPM, dir).map_err(|e| failed(e.0))?;
+            recording = RecordingSource::new(live, dir).map_err(|e| failed(e.0))?;
             &recording
         }
-        (None, None) => &LiveSource::NPM,
+        (None, None) => &live,
     };
     let scratch = tempfile::tempdir().map_err(|e| failed(format!("a scratch directory: {e}")))?;
     let d = describe(r, source, scratch.path()).map_err(failed)?;
@@ -144,7 +148,11 @@ fn describe(
     source: &dyn MetadataSource,
     scratch: &Path,
 ) -> Result<cant_import::PackageDescriptor, String> {
-    cant_import::npm::describe(r, source, scratch).map_err(|e| e.0)
+    match r {
+        PackageRef::Pypi { .. } => cant_import::pypi::describe(r, source, scratch),
+        _ => cant_import::npm::describe(r, source, scratch),
+    }
+    .map_err(|e| e.0)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
