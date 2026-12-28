@@ -8,6 +8,26 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant import pypi://NAME[==VERSION]` (experimental): drafts a Canfile for a PyPI package from
+  the version's JSON and one wheel's `METADATA` and `entry_points.txt`, nothing run. The Python
+  is chosen by `requires_python` and the wheels' platform tags; a copyleft package without a
+  source to pin is `LICENSE_COPYLEFT_NO_SOURCE`. The dependency closure is checked at `--lock`.
+- `cant import github://OWNER/REPO[@TAG]` (experimental): drafts a `binary` Canfile from a GitHub
+  release, without a token. One asset per target, by documented name patterns or an override's
+  `assets`, checked against the release's digest and opened with the builder's limits; its
+  program found by the builder's checks. Mutable releases and prereleases need review
+  (`MUTABLE_RELEASE`, `PRERELEASE`); several matching assets are `ASSET_AMBIGUOUS`.
+- `cant import --overrides` files take `program_args`, `mcp`, and for GitHub releases `program`
+  and `assets`.
+- Canfile `[build] strip_top_dir` (and `[build.darwin] strip_top_dir`) for `binary` archives
+  wrapped in one top-level directory, such as gh's and cargo-dist's.
+
+### Changed
+
+- `cant import` plans with ruleset 4 and writes descriptor schema 2 (reads schema 1).
+
 ## [0.0.59] - 2026-12-28
 
 ### Added
