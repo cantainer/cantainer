@@ -122,10 +122,10 @@ continues with the rest.
 
 New crates so far: `cant-pack` and `cant-registry` (first published with 0.0.4), `cant-proxy`
 (0.0.18, through publish-new-crates; Trusted Publishing added and `CRATES_TOKEN` deleted
-2026-12-03). Next: `cant-build` (Phase 15.2) and `cant-import` (Phase 15.4), both unreleased: the first
-release that includes them stops at them, and needs this section's first publish and Trusted
-Publishing for each (`cant-build` first: `cant-import` depends on it) before the rest of the
-crates job can go on.
+2026-12-03). `cant-build` (Phase 15.2) and `cant-import` (Phase 15.4): 0.0.0 placeholders published by hand
+2026-12-28 (an empty library, from outside the workspace), then Trusted Publishing added and the
+token revoked, so their first real version (0.0.59) goes through the release workflow like the
+others. A placeholder is the simpler way for later new crates too.
 
 ## npm
 

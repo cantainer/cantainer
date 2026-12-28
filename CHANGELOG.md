@@ -8,6 +8,21 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant import npm://NAME[@VERSION]` (experimental): drafts a Canfile for an npm package without
+  running any of its code. It reads the version's registry document, checks the tarball against
+  `dist.integrity`, and prints a plan: the program, the Node runtime (the first of the runtime
+  table that `engines.node` allows), the kind (CLI or stdio MCP server) and the rights, each with
+  why. Statuses are exit statuses: 0 ready for `cant build --lock`, 1 needs review, 3 can't be
+  imported (install scripts, native addons, git or file dependencies), 2 usage, 125 errors.
+  Nothing is written without `-o DIR`, `--lock` or `--build`; the draft grants no rights, which
+  come only from a reviewed `--overrides` file or a person editing the Canfile. `--json` gives
+  the plan; `--record DIR` and `--replay DIR` plan again offline, byte for byte. See
+  docs/reference/import.md and docs/guides/import-a-package.md.
+- Two new crates: `cant-build` (the builder behind `cant build`, now a library) and
+  `cant-import` (references, descriptors, the planner and the npm adapter).
+
 ## [0.0.58] - 2026-12-27
 
 ### Added
