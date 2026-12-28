@@ -1,0 +1,1272 @@
+//! The Can Factory's queue (design/CAN-IMPORT.md §8; the second brief §10.3; 15.7): one item
+//! per canonical package identity, with its sources, priority, state and the outcome of its
+//! last plan. Kept as `factory/queue.json` in cantainer/cans and changed only by pull requests.
+//!
+//! Everything here is pure: reconciling takes the run's candidates, cans's recipes and an
+//! explicit date (never the clock), and writes the same bytes for the same inputs. Planning is
+//! the caller's (`cant factory run`), through a closure, so one item's failure is that item's
+//! state, never the run's.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::plan::Code;
+
+/// The queue file's schema.
+pub const QUEUE_SCHEMA: u32 = 1;
+
+/// Attempts after which a transient failure is `failed` for good.
+pub const MAX_ATTEMPTS: u32 = 5;
+
+/// The queue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Queue {
+    pub schema_version: u32,
+    /// Per source: where its next incremental discovery starts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub checkpoints: BTreeMap<String, Checkpoint>,
+    /// Per source: what its last discovery found and left out, by kind.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, SourceStats>,
+    /// Sorted by `candidate_id`.
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Checkpoint {
+    /// RFC 3339: the time the last complete discovery started.
+    pub updated_since: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceStats {
+    pub candidates: u32,
+    /// Entries left out, by why (`remote_only`, `registry_type:oci`, `deleted`, ...).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skipped: BTreeMap<String, u32>,
+}
+
+/// One package, by canonical identity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Item {
+    /// The canonical reference without a version (`npm://@scope/name`).
+    pub candidate_id: String,
+    /// The exact version a source names; none means the registry's latest, chosen when planned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Where it was found (`mcp-registry:NAME@VERSION`, `backlog:ID`), sorted.
+    pub source_refs: Vec<String>,
+    pub priority: Priority,
+    /// Its rank in the backlog, when it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<u32>,
+    pub state: State,
+    /// Transient failures in a row.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempts: u32,
+    /// `YYYY-MM-DD`: when a `retry_scheduled` item is due.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attempt: Option<String>,
+    /// What the last plan depended on (see [`fingerprint`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    /// The last plan's reasons.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reason_codes: Vec<Code>,
+    /// The version the last plan was of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_version: Option<String>,
+    /// Environment variables a catalog says it reads: evidence for proposals, never rights.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub declared_env: Vec<String>,
+    /// The last transient failure, or why it can't be planned at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// cans's recipe for it, when there is one (`recipes/NAME/Canfile`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
+    /// The version that recipe is at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_version: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// P0-P4 from the backlog; P5 for what only a catalog lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Priority {
+    P0,
+    P1,
+    P2,
+    P3,
+    P4,
+    P5,
+}
+
+/// Where an item is. `planning` exists only during a run; `building`, `testing`, `qualified` and
+/// `quarantined` come with 15.8 and 15.9.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Known from a source, without a reference `cant import` can plan.
+    Discovered,
+    /// Waiting to be planned.
+    Queued,
+    /// Planned: the draft can go to `cant build --lock`.
+    Ready,
+    /// Planned: a person must look first.
+    ReviewRequired,
+    /// Planned: this `cant` can't import it.
+    Unsupported,
+    /// Failed transiently [`MAX_ATTEMPTS`] times.
+    Failed,
+    /// Failed transiently; planned again from `next_attempt`.
+    RetryScheduled,
+    /// cans has a recipe at this version.
+    Published,
+    /// cans has a recipe at an older version.
+    UpdateAvailable,
+    /// No source lists it any more (kept for history).
+    Stale,
+}
+
+impl State {
+    /// A plan's outcome that only changes when what it depended on changes.
+    fn settled(self) -> bool {
+        matches!(
+            self,
+            State::Ready | State::ReviewRequired | State::Unsupported | State::Failed
+        )
+    }
+}
+
+/// Whether an item may move from `from` to `to`. Every move the factory makes is one of these.
+pub fn allowed(from: State, to: State) -> bool {
+    use State::*;
+    if from == to {
+        return true;
+    }
+    match to {
+        // Reconciling: a recipe, a source gone, a new version or new rules.
+        Published | UpdateAvailable | Stale => true,
+        Queued => matches!(
+            from,
+            Discovered
+                | Ready
+                | ReviewRequired
+                | Unsupported
+                | Failed
+                | Stale
+                | Published
+                | UpdateAvailable
+        ),
+        Discovered => matches!(from, Queued | Stale),
+        // Planning.
+        Ready | ReviewRequired | Unsupported => {
+            matches!(from, Queued | RetryScheduled | UpdateAvailable)
+        }
+        RetryScheduled => matches!(from, Queued | RetryScheduled | UpdateAvailable),
+        Failed => matches!(from, RetryScheduled),
+    }
+}
+
+impl Item {
+    fn go(&mut self, to: State) -> Result<(), String> {
+        if !allowed(self.state, to) {
+            return Err(format!(
+                "{}: {:?} can't become {:?}",
+                self.candidate_id, self.state, to
+            ));
+        }
+        self.state = to;
+        Ok(())
+    }
+}
+
+/// One source's discovery: what `cant factory discover` writes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Discovery {
+    /// `mcp-registry` or `backlog`.
+    pub source: String,
+    pub candidates: Vec<Candidate>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skipped: BTreeMap<String, u32>,
+    /// Where the next incremental discovery starts, when this one read every page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Candidate {
+    /// The canonical reference without a version; for a [`Candidate::why_not`] one, the
+    /// source's own id.
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub source_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// Why no reference could be made (the backlog names no package `cant import` reads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why_not: Option<String>,
+}
+
+/// A cans recipe's package: its identity and version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recipe {
+    pub path: String,
+    pub id: String,
+    pub version: String,
+}
+
+/// What a plan depends on besides the item: the same for every item of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunInputs {
+    pub targets: Vec<String>,
+    pub generator: String,
+    pub ruleset: u32,
+    pub overrides_sha256: String,
+    pub runtime_table: String,
+}
+
+/// The fingerprint of an item's next plan: its identity, version and sources and the run's
+/// inputs. A settled outcome with the same fingerprint isn't planned again.
+pub fn fingerprint(item: &Item, inputs: &RunInputs) -> String {
+    let key = serde_json::json!({
+        "id": item.candidate_id,
+        "version": item.version,
+        "sources": item.source_refs,
+        "inputs": inputs,
+    });
+    format!("sha256:{}", crate::sha256_hex(key.to_string().as_bytes()))
+}
+
+/// Versions compared as the factory sees them: a GitHub tag's `v` aside (`v2.4.2` is `2.4.2`).
+fn same_version(a: &str, b: &str) -> bool {
+    let bare = |s: &str| s.strip_prefix('v').unwrap_or(s).to_string();
+    bare(a) == bare(b)
+}
+
+impl Queue {
+    /// An empty queue.
+    pub fn new() -> Queue {
+        Queue {
+            schema_version: QUEUE_SCHEMA,
+            ..Queue::default()
+        }
+    }
+
+    /// Reads a queue file. Unknown fields, another schema or unsorted items are refused.
+    pub fn from_json(bytes: &[u8]) -> Result<Queue, String> {
+        let q: Queue = serde_json::from_slice(bytes).map_err(|e| format!("queue: {e}"))?;
+        if q.schema_version != QUEUE_SCHEMA {
+            return Err(format!(
+                "queue: schema_version {} is not supported (this reads {QUEUE_SCHEMA})",
+                q.schema_version
+            ));
+        }
+        let ids: Vec<&str> = q.items.iter().map(|i| i.candidate_id.as_str()).collect();
+        if ids.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("queue: items must be sorted by candidate_id, each once".into());
+        }
+        Ok(q)
+    }
+
+    /// The file: sorted, two-space indented, a final newline. The same queue, the same bytes.
+    pub fn to_json(&self) -> String {
+        let mut s = serde_json::to_string_pretty(self).expect("a queue serialises");
+        s.push('\n');
+        s
+    }
+
+    fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
+        self.items.iter_mut().find(|i| i.candidate_id == id)
+    }
+
+    /// Merges this run's discoveries and cans's recipes into the queue:
+    /// - a new identity is `queued` (`discovered` when no reference could be made);
+    /// - sources, priority, rank and declared env are replaced by this run's;
+    /// - a recipe makes it `published` (`update_available` at another version);
+    /// - a settled plan whose fingerprint changed (a new version, new rules or overrides) is
+    ///   `queued` again;
+    /// - an identity no source lists any more is `stale`.
+    ///
+    /// Every source of the queue must be among `discoveries`, or its items would go stale.
+    pub fn reconcile(
+        &mut self,
+        discoveries: &[Discovery],
+        recipes: &[Recipe],
+        inputs: &RunInputs,
+    ) -> Result<(), String> {
+        let mut found: BTreeMap<String, Vec<&Candidate>> = BTreeMap::new();
+        for d in discoveries {
+            for c in &d.candidates {
+                found.entry(c.id.clone()).or_default().push(c);
+            }
+            self.sources.insert(
+                d.source.clone(),
+                SourceStats {
+                    candidates: u32::try_from(d.candidates.len()).unwrap_or(u32::MAX),
+                    skipped: d.skipped.clone(),
+                },
+            );
+            if let Some(since) = &d.checkpoint {
+                self.checkpoints.insert(
+                    d.source.clone(),
+                    Checkpoint {
+                        updated_since: since.clone(),
+                    },
+                );
+            }
+        }
+        let recipes: BTreeMap<&str, &Recipe> = recipes.iter().map(|r| (r.id.as_str(), r)).collect();
+
+        for (id, mut cs) in found {
+            cs.sort();
+            let version = cs.iter().find_map(|c| c.version.clone());
+            let why_not = cs.iter().find_map(|c| c.why_not.clone());
+            let refs: Vec<String> = cs
+                .iter()
+                .map(|c| c.source_ref.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let priority = cs
+                .iter()
+                .filter_map(|c| c.priority)
+                .min()
+                .unwrap_or(Priority::P5);
+            let rank = cs.iter().filter_map(|c| c.rank).min();
+            let env: Vec<String> = cs
+                .iter()
+                .flat_map(|c| c.env.iter().cloned())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let fresh = if why_not.is_some() {
+                State::Discovered
+            } else {
+                State::Queued
+            };
+            if self.item_mut(&id).is_none() {
+                self.items.push(Item {
+                    candidate_id: id.clone(),
+                    version: None,
+                    source_refs: Vec::new(),
+                    priority,
+                    rank,
+                    state: fresh,
+                    attempts: 0,
+                    next_attempt: None,
+                    fingerprint: None,
+                    reason_codes: Vec::new(),
+                    planned_version: None,
+                    declared_env: Vec::new(),
+                    note: None,
+                    recipe: None,
+                    published_version: None,
+                });
+            }
+            let item = self.item_mut(&id).expect("added");
+            item.version = version;
+            item.source_refs = refs;
+            item.priority = priority;
+            item.rank = rank;
+            item.declared_env = env;
+            if let Some(why) = why_not {
+                item.note = Some(why);
+                item.go(State::Discovered)?;
+                continue;
+            }
+            if item.state == State::Stale || item.state == State::Discovered {
+                item.note = None;
+                item.go(State::Queued)?;
+            }
+            match recipes.get(id.as_str()) {
+                Some(r) => {
+                    item.recipe = Some(r.path.clone());
+                    item.published_version = Some(r.version.clone());
+                    let current = item
+                        .version
+                        .as_deref()
+                        .is_none_or(|v| same_version(v, &r.version));
+                    if current {
+                        item.go(State::Published)?;
+                    } else if matches!(item.state, State::Published | State::Queued) {
+                        // An update to plan; one already planned or retrying keeps its state.
+                        item.go(State::UpdateAvailable)?;
+                    }
+                }
+                None => {
+                    item.recipe = None;
+                    item.published_version = None;
+                    if matches!(item.state, State::Published | State::UpdateAvailable) {
+                        item.go(State::Queued)?;
+                    }
+                }
+            }
+            if item.state.settled()
+                && item.fingerprint.as_deref() != Some(&fingerprint(item, inputs))
+            {
+                item.attempts = 0;
+                item.next_attempt = None;
+                item.go(State::Queued)?;
+            }
+        }
+        let listed: BTreeSet<String> = discoveries
+            .iter()
+            .flat_map(|d| d.candidates.iter().map(|c| c.id.clone()))
+            .collect();
+        for item in &mut self.items {
+            if !listed.contains(&item.candidate_id) {
+                item.go(State::Stale)?;
+            }
+        }
+        self.items
+            .sort_by(|a, b| a.candidate_id.cmp(&b.candidate_id));
+        Ok(())
+    }
+
+    /// The next batch: queued, update-available and due retry-scheduled items, by priority
+    /// (updates first, then P0-P5 and rank, then id), at most `limit`.
+    pub fn next(&self, limit: usize, today: &str) -> Vec<String> {
+        let due = |i: &Item| i.next_attempt.as_deref().is_none_or(|d| d <= today);
+        let mut eligible: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| {
+                matches!(i.state, State::Queued | State::UpdateAvailable)
+                    || (i.state == State::RetryScheduled && due(i))
+            })
+            .collect();
+        eligible.sort_by_key(|i| {
+            (
+                i.state != State::UpdateAvailable,
+                i.priority,
+                i.rank.unwrap_or(u32::MAX),
+                i.candidate_id.clone(),
+            )
+        });
+        eligible
+            .into_iter()
+            .take(limit)
+            .map(|i| i.candidate_id.clone())
+            .collect()
+    }
+
+    /// Plans the next batch with `planner`, saving the queue after each item, so a run that
+    /// stops resumes where it stopped. An item the planner can't plan for a transient reason
+    /// is retried later (backoff `2^attempts` days), up to [`MAX_ATTEMPTS`].
+    pub fn run(
+        &mut self,
+        limit: usize,
+        today: &str,
+        inputs: &RunInputs,
+        planner: &mut dyn FnMut(&Item) -> Outcome,
+        save: &mut dyn FnMut(&Queue) -> Result<(), String>,
+    ) -> Result<Vec<String>, String> {
+        let batch = self.next(limit, today);
+        for id in &batch {
+            let item = self.item_mut(id).expect("in the queue").clone();
+            let outcome = planner(&item);
+            let fp = fingerprint(&item, inputs);
+            let item = self.item_mut(id).expect("in the queue");
+            match outcome {
+                Outcome::Planned {
+                    status,
+                    version,
+                    reasons,
+                } => {
+                    item.go(match status {
+                        crate::plan::Status::ReadyForLock => State::Ready,
+                        crate::plan::Status::NeedsReview => State::ReviewRequired,
+                        crate::plan::Status::Unsupported => State::Unsupported,
+                    })?;
+                    item.planned_version = Some(version);
+                    item.reason_codes = reasons;
+                    item.fingerprint = Some(fp);
+                    item.attempts = 0;
+                    item.next_attempt = None;
+                    item.note = None;
+                }
+                Outcome::Transient(why) => {
+                    item.attempts += 1;
+                    item.note = Some(cap(&why, 300));
+                    if item.attempts >= MAX_ATTEMPTS {
+                        if item.state != State::RetryScheduled {
+                            item.go(State::RetryScheduled)?;
+                        }
+                        item.next_attempt = None;
+                        item.fingerprint = Some(fp);
+                        item.go(State::Failed)?;
+                    } else {
+                        item.go(State::RetryScheduled)?;
+                        item.next_attempt = Some(add_days(today, 1 << item.attempts)?);
+                    }
+                }
+            }
+            save(self)?;
+        }
+        Ok(batch)
+    }
+
+    /// A report for a person: counts by state and by what each source left out, the next
+    /// batch, and the items of each reason code. Markdown.
+    pub fn report(&self, limit: usize, today: &str) -> String {
+        let mut by_state: BTreeMap<State, u32> = BTreeMap::new();
+        let mut by_code: BTreeMap<Code, Vec<&str>> = BTreeMap::new();
+        for i in &self.items {
+            *by_state.entry(i.state).or_default() += 1;
+            for c in &i.reason_codes {
+                by_code.entry(*c).or_default().push(&i.candidate_id);
+            }
+        }
+        let mut s = format!("## Can Factory queue: {} items\n\n", self.items.len());
+        s += "| State | Items |\n|---|---|\n";
+        for (state, n) in &by_state {
+            s += &format!("| {} | {n} |\n", name(state));
+        }
+        for (source, stats) in &self.sources {
+            s += &format!("\n**{source}:** {} candidates", stats.candidates);
+            if !stats.skipped.is_empty() {
+                let left: Vec<String> = stats
+                    .skipped
+                    .iter()
+                    .map(|(k, n)| format!("{k} {n}"))
+                    .collect();
+                s += &format!("; left out: {}", left.join(", "));
+            }
+            s += "\n";
+        }
+        let next = self.next(limit, today);
+        s += &format!("\n**Next {}:** ", next.len());
+        s += &if next.is_empty() {
+            "nothing to plan".to_string()
+        } else {
+            next.iter()
+                .map(|i| format!("`{i}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        s += "\n";
+        for (code, items) in &by_code {
+            s += &format!(
+                "\n**{}** ({}): {}\n",
+                name(code),
+                items.len(),
+                items
+                    .iter()
+                    .map(|i| format!("`{i}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+        s
+    }
+}
+
+/// What planning one item gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Planned {
+        status: crate::plan::Status,
+        version: String,
+        reasons: Vec<Code>,
+    },
+    /// The network, a registry's error, a rate limit: worth another try later.
+    Transient(String),
+}
+
+/// A value's JSON spelling (`review_required`, `ENTRYPOINT_AMBIGUOUS`).
+fn name(v: &impl Serialize) -> String {
+    serde_json::to_value(v)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// At most `max` bytes of one line (on a character boundary).
+pub fn cap(s: &str, max: usize) -> String {
+    let line: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut end = line.len().min(max);
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    line[..end].trim().to_string()
+}
+
+/// Days since 1970-01-01 of a `YYYY-MM-DD` date (the proleptic Gregorian calendar).
+fn days(date: &str) -> Result<i64, String> {
+    let bad = || format!("`{date}` is not a YYYY-MM-DD date");
+    let parts: Vec<&str> = date.split('-').collect();
+    let [y, m, d] = parts[..] else {
+        return Err(bad());
+    };
+    let num = |s: &str, len: usize| {
+        (s.len() == len && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<i64>().ok())
+            .flatten()
+    };
+    let (Some(y), Some(m), Some(d)) = (num(y, 4), num(m, 2), num(d, 2)) else {
+        return Err(bad());
+    };
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return Err(bad());
+    }
+    // Howard Hinnant's days_from_civil.
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let out = era * 146_097 + doe - 719_468;
+    // A date like 2026-02-31 doesn't round-trip.
+    (civil(out) == date).then_some(out).ok_or_else(bad)
+}
+
+/// The `YYYY-MM-DD` of days since 1970-01-01.
+fn civil(z: i64) -> String {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// `date` plus `n` days.
+pub fn add_days(date: &str, n: i64) -> Result<String, String> {
+    Ok(civil(days(date)? + n))
+}
+
+/// Checks a `YYYY-MM-DD` date.
+pub fn check_date(date: &str) -> Result<(), String> {
+    days(date).map(|_| ())
+}
+
+/// A cans Canfile's package: `npm://NAME` at `@VERSION`, `pypi://NAME` at `==VERSION`, or
+/// `github://OWNER/REPO` for a `binary` recipe whose `url` is a GitHub release download, at
+/// the Canfile's version.
+pub fn recipe_package(c: &cant_build::canfile::Canfile) -> Option<(String, String)> {
+    let b = &c.build;
+    if let Some(spec) = &b.npm {
+        let at = spec.get(1..)?.find('@')? + 1;
+        let r = crate::PackageRef::parse(&format!("npm://{}", &spec[..at])).ok()?;
+        return Some((r.unversioned().to_string(), spec[at + 1..].to_string()));
+    }
+    if let Some(spec) = &b.pypi {
+        let (name, version) = spec.split_once("==")?;
+        let r = crate::PackageRef::parse(&format!("pypi://{name}")).ok()?;
+        return Some((r.unversioned().to_string(), version.to_string()));
+    }
+    let rest = b.url.as_deref()?.strip_prefix("https://github.com/")?;
+    let mut parts = rest.splitn(4, '/');
+    let (owner, repo, what) = (parts.next()?, parts.next()?, parts.next()?);
+    if what != "releases" {
+        return None;
+    }
+    let r = crate::PackageRef::parse(&format!("github://{owner}/{repo}")).ok()?;
+    Some((r.unversioned().to_string(), c.version.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::Status;
+
+    fn inputs() -> RunInputs {
+        RunInputs {
+            targets: vec!["linux/amd64".into()],
+            generator: "cant-import test".into(),
+            ruleset: 4,
+            overrides_sha256: "0".repeat(64),
+            runtime_table: "t".into(),
+        }
+    }
+
+    fn cand(id: &str, version: Option<&str>, source_ref: &str) -> Candidate {
+        Candidate {
+            id: id.into(),
+            version: version.map(str::to_string),
+            source_ref: source_ref.into(),
+            priority: None,
+            rank: None,
+            env: Vec::new(),
+            why_not: None,
+        }
+    }
+
+    fn registry(cs: Vec<Candidate>) -> Discovery {
+        Discovery {
+            source: "mcp-registry".into(),
+            candidates: cs,
+            skipped: [("remote_only".to_string(), 96)].into(),
+            checkpoint: Some("2026-12-28T00:00:00Z".into()),
+        }
+    }
+
+    fn backlog(cs: Vec<Candidate>) -> Discovery {
+        Discovery {
+            source: "backlog".into(),
+            candidates: cs,
+            skipped: BTreeMap::new(),
+            checkpoint: None,
+        }
+    }
+
+    fn ranked(mut c: Candidate, p: Priority, rank: u32) -> Candidate {
+        c.priority = Some(p);
+        c.rank = Some(rank);
+        c
+    }
+
+    fn state(q: &Queue, id: &str) -> State {
+        q.items
+            .iter()
+            .find(|i| i.candidate_id == id)
+            .expect(id)
+            .state
+    }
+
+    fn item<'a>(q: &'a Queue, id: &str) -> &'a Item {
+        q.items.iter().find(|i| i.candidate_id == id).expect(id)
+    }
+
+    fn planned(status: Status) -> impl FnMut(&Item) -> Outcome {
+        move |i: &Item| Outcome::Planned {
+            status,
+            version: i.version.clone().unwrap_or_else(|| "1.0.0".into()),
+            reasons: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn two_sources_of_one_package_are_one_item() {
+        let mut q = Queue::new();
+        let mut env = cand(
+            "npm://tool",
+            Some("1.2.0"),
+            "mcp-registry:io.github.o/tool@1.2.0",
+        );
+        env.env = vec!["TOOL_TOKEN".into()];
+        q.reconcile(
+            &[
+                registry(vec![env]),
+                backlog(vec![ranked(
+                    cand("npm://tool", None, "backlog:github:o/tool"),
+                    Priority::P1,
+                    40,
+                )]),
+            ],
+            &[],
+            &inputs(),
+        )
+        .expect("reconcile");
+        assert_eq!(q.items.len(), 1);
+        let i = &q.items[0];
+        assert_eq!(i.state, State::Queued);
+        assert_eq!(i.version.as_deref(), Some("1.2.0"));
+        assert_eq!(
+            i.source_refs,
+            [
+                "backlog:github:o/tool",
+                "mcp-registry:io.github.o/tool@1.2.0"
+            ]
+        );
+        assert_eq!((i.priority, i.rank), (Priority::P1, Some(40)));
+        assert_eq!(i.declared_env, ["TOOL_TOKEN"]);
+        assert_eq!(q.sources["mcp-registry"].skipped["remote_only"], 96);
+        assert_eq!(
+            q.checkpoints["mcp-registry"].updated_since,
+            "2026-12-28T00:00:00Z"
+        );
+    }
+
+    #[test]
+    fn the_same_inputs_write_the_same_bytes() {
+        let ds = [
+            registry(vec![cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0")]),
+            backlog(vec![
+                ranked(cand("pypi://a", None, "backlog:a"), Priority::P0, 1),
+                Candidate {
+                    why_not: Some("packaging_route `docker`".into()),
+                    ..cand("backlog:github:o/c", None, "backlog:github:o/c")
+                },
+            ]),
+        ];
+        let mut q = Queue::new();
+        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        let once = q.to_json();
+        q.reconcile(&ds, &[], &inputs()).expect("again");
+        assert_eq!(q.to_json(), once, "idempotent");
+        let read = Queue::from_json(once.as_bytes()).expect("reads back");
+        assert_eq!(read.to_json(), once);
+        assert!(once.ends_with("}\n"));
+        assert_eq!(state(&q, "backlog:github:o/c"), State::Discovered);
+        assert_eq!(
+            item(&q, "backlog:github:o/c").note.as_deref(),
+            Some("packaging_route `docker`")
+        );
+
+        // Refused: another schema, unsorted or doubled items, unknown fields.
+        let mut bad = q.clone();
+        bad.schema_version = 2;
+        assert!(
+            Queue::from_json(bad.to_json().as_bytes())
+                .expect_err("refused")
+                .contains("schema_version 2")
+        );
+        let mut bad = q.clone();
+        bad.items.reverse();
+        assert!(
+            Queue::from_json(bad.to_json().as_bytes())
+                .expect_err("refused")
+                .contains("sorted")
+        );
+        assert!(
+            Queue::from_json(b"{\"schema_version\": 1, \"x\": 1}")
+                .expect_err("refused")
+                .contains("unknown field")
+        );
+    }
+
+    #[test]
+    fn a_batch_is_planned_by_priority_and_a_stopped_run_resumes() {
+        let mut q = Queue::new();
+        q.reconcile(
+            &[
+                registry(vec![cand("npm://z", Some("1.0.0"), "mcp-registry:z@1.0.0")]),
+                backlog(vec![
+                    ranked(cand("npm://late", None, "backlog:late"), Priority::P2, 70),
+                    ranked(cand("npm://first", None, "backlog:first"), Priority::P0, 3),
+                    ranked(
+                        cand("npm://second", None, "backlog:second"),
+                        Priority::P0,
+                        9,
+                    ),
+                ]),
+            ],
+            &[],
+            &inputs(),
+        )
+        .expect("reconcile");
+        assert_eq!(
+            q.next(3, "2026-12-28"),
+            ["npm://first", "npm://second", "npm://late"]
+        );
+        assert_eq!(
+            q.next(9, "2026-12-28").last().map(String::as_str),
+            Some("npm://z")
+        );
+
+        // The run stops after its first item: that one is saved, the second is still queued.
+        let saved = std::cell::RefCell::new(Vec::new());
+        let mut calls = 0;
+        let e = q
+            .run(
+                2,
+                "2026-12-28",
+                &inputs(),
+                &mut planned(Status::ReadyForLock),
+                &mut |q| {
+                    calls += 1;
+                    saved.borrow_mut().push(q.to_json());
+                    if calls == 2 {
+                        Err("the runner went away".into())
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+            .expect_err("stopped");
+        assert_eq!(e, "the runner went away");
+        let mut q = Queue::from_json(saved.borrow()[0].as_bytes()).expect("saved");
+        assert_eq!(state(&q, "npm://first"), State::Ready);
+        assert_eq!(state(&q, "npm://second"), State::Queued);
+        let batch = q
+            .run(
+                1,
+                "2026-12-28",
+                &inputs(),
+                &mut planned(Status::NeedsReview),
+                &mut |_| Ok(()),
+            )
+            .expect("resumed");
+        assert_eq!(batch, ["npm://second"]);
+        assert_eq!(state(&q, "npm://second"), State::ReviewRequired);
+        let i = item(&q, "npm://first");
+        assert_eq!(i.planned_version.as_deref(), Some("1.0.0"));
+        assert!(
+            i.fingerprint
+                .as_deref()
+                .is_some_and(|f| f.starts_with("sha256:"))
+        );
+
+        // A settled plan isn't planned again until what it depended on changes.
+        let ds = [
+            registry(vec![cand("npm://z", Some("1.0.0"), "mcp-registry:z@1.0.0")]),
+            backlog(vec![
+                ranked(cand("npm://late", None, "backlog:late"), Priority::P2, 70),
+                ranked(cand("npm://first", None, "backlog:first"), Priority::P0, 3),
+                ranked(
+                    cand("npm://second", None, "backlog:second"),
+                    Priority::P0,
+                    9,
+                ),
+            ]),
+        ];
+        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        assert_eq!(state(&q, "npm://first"), State::Ready);
+        let mut newer = inputs();
+        newer.ruleset = 5;
+        q.reconcile(&ds, &[], &newer).expect("new rules");
+        assert_eq!(state(&q, "npm://first"), State::Queued);
+        assert_eq!(state(&q, "npm://second"), State::Queued);
+    }
+
+    #[test]
+    fn transient_failures_back_off_and_then_fail() {
+        let mut q = Queue::new();
+        let ds = [registry(vec![cand(
+            "npm://flaky",
+            Some("1.0.0"),
+            "mcp-registry:flaky@1.0.0",
+        )])];
+        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        let mut down = |_: &Item| Outcome::Transient("HTTP 503\nService Unavailable".into());
+        let mut today = "2026-12-28".to_string();
+        for attempt in 1..MAX_ATTEMPTS {
+            let batch = q
+                .run(5, &today, &inputs(), &mut down, &mut |_| Ok(()))
+                .expect("run");
+            assert_eq!(batch, ["npm://flaky"], "attempt {attempt}");
+            let i = item(&q, "npm://flaky");
+            assert_eq!((i.state, i.attempts), (State::RetryScheduled, attempt));
+            assert_eq!(i.note.as_deref(), Some("HTTP 503 Service Unavailable"));
+            let due = add_days(&today, 1 << attempt).expect("date");
+            assert_eq!(i.next_attempt.as_deref(), Some(due.as_str()));
+            // Not before it is due.
+            assert!(q.next(5, &add_days(&due, -1).expect("date")).is_empty());
+            today = due;
+        }
+        q.run(5, &today, &inputs(), &mut down, &mut |_| Ok(()))
+            .expect("run");
+        assert_eq!(state(&q, "npm://flaky"), State::Failed);
+        assert!(q.next(5, "2030-01-01").is_empty());
+        // A failure that keeps failing the first time: straight to failed.
+        let mut q = Queue::new();
+        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        q.items[0].attempts = MAX_ATTEMPTS - 1;
+        q.run(5, "2026-12-28", &inputs(), &mut down, &mut |_| Ok(()))
+            .expect("run");
+        assert_eq!(state(&q, "npm://flaky"), State::Failed);
+        // A new version starts over.
+        let ds = [registry(vec![cand(
+            "npm://flaky",
+            Some("1.0.1"),
+            "mcp-registry:flaky@1.0.1",
+        )])];
+        q.reconcile(&ds, &[], &inputs()).expect("reconcile");
+        let i = item(&q, "npm://flaky");
+        assert_eq!(
+            (i.state, i.attempts, i.next_attempt.clone()),
+            (State::Queued, 0, None)
+        );
+    }
+
+    #[test]
+    fn recipes_publish_items_and_new_versions_are_updates() {
+        let recipe = |v: &str| Recipe {
+            path: "recipes/tool/Canfile".into(),
+            id: "github://o/tool".into(),
+            version: v.into(),
+        };
+        let ds = |v: &str| {
+            [registry(vec![cand(
+                "github://o/tool",
+                Some(v),
+                "mcp-registry:tool",
+            )])]
+        };
+        let mut q = Queue::new();
+        q.reconcile(&ds("v2.4.2"), &[recipe("2.4.2")], &inputs())
+            .expect("reconcile");
+        let i = item(&q, "github://o/tool");
+        assert_eq!(i.state, State::Published, "a tag's v aside");
+        assert_eq!(i.recipe.as_deref(), Some("recipes/tool/Canfile"));
+        q.reconcile(&ds("v2.5.0"), &[recipe("2.4.2")], &inputs())
+            .expect("newer");
+        assert_eq!(state(&q, "github://o/tool"), State::UpdateAvailable);
+        // Updates come first.
+        let mut both = ds("v2.5.0").to_vec();
+        both.push(backlog(vec![ranked(
+            cand("npm://p0", None, "backlog:p0"),
+            Priority::P0,
+            1,
+        )]));
+        q.reconcile(&both, &[recipe("2.4.2")], &inputs())
+            .expect("reconcile");
+        assert_eq!(q.next(2, "2026-12-28"), ["github://o/tool", "npm://p0"]);
+        // Planned, the update keeps its outcome; once the recipe is bumped, it's published.
+        q.run(
+            1,
+            "2026-12-28",
+            &inputs(),
+            &mut planned(Status::ReadyForLock),
+            &mut |_| Ok(()),
+        )
+        .expect("run");
+        assert_eq!(state(&q, "github://o/tool"), State::Ready);
+        q.reconcile(&both, &[recipe("2.4.2")], &inputs())
+            .expect("reconcile");
+        assert_eq!(state(&q, "github://o/tool"), State::Ready);
+        q.reconcile(&both, &[recipe("2.5.0")], &inputs())
+            .expect("bumped");
+        assert_eq!(state(&q, "github://o/tool"), State::Published);
+        // The recipe removed: queued again.
+        q.reconcile(&both, &[], &inputs()).expect("removed");
+        let i = item(&q, "github://o/tool");
+        assert_eq!((i.state, i.recipe.clone()), (State::Queued, None));
+        // Unversioned (the backlog's): any recipe counts as published.
+        q.reconcile(
+            &both,
+            &[Recipe {
+                id: "npm://p0".into(),
+                path: "recipes/p0/Canfile".into(),
+                version: "3.0.0".into(),
+            }],
+            &inputs(),
+        )
+        .expect("reconcile");
+        assert_eq!(state(&q, "npm://p0"), State::Published);
+    }
+
+    #[test]
+    fn what_no_source_lists_goes_stale_and_may_come_back() {
+        let mut q = Queue::new();
+        let one = [registry(vec![cand(
+            "npm://gone",
+            Some("1.0.0"),
+            "mcp-registry:gone@1.0.0",
+        )])];
+        q.reconcile(&one, &[], &inputs()).expect("reconcile");
+        q.reconcile(&[registry(vec![])], &[], &inputs())
+            .expect("gone");
+        assert_eq!(state(&q, "npm://gone"), State::Stale);
+        q.reconcile(&one, &[], &inputs()).expect("back");
+        assert_eq!(state(&q, "npm://gone"), State::Queued);
+        // A backlog entry without a package, later given one.
+        let mut q = Queue::new();
+        let mut c = cand("npm://later", None, "backlog:later");
+        c.why_not = Some("no package".into());
+        q.reconcile(&[backlog(vec![c])], &[], &inputs())
+            .expect("reconcile");
+        assert_eq!(state(&q, "npm://later"), State::Discovered);
+        q.reconcile(
+            &[backlog(vec![cand("npm://later", None, "backlog:later")])],
+            &[],
+            &inputs(),
+        )
+        .expect("given one");
+        let i = item(&q, "npm://later");
+        assert_eq!((i.state, i.note.clone()), (State::Queued, None));
+    }
+
+    #[test]
+    fn every_state_has_its_moves() {
+        use State::*;
+        let all = [
+            Discovered,
+            Queued,
+            Ready,
+            ReviewRequired,
+            Unsupported,
+            Failed,
+            RetryScheduled,
+            Published,
+            UpdateAvailable,
+            Stale,
+        ];
+        for s in all {
+            assert!(allowed(s, s), "{s:?} stays");
+            for to in [Published, UpdateAvailable, Stale] {
+                assert!(allowed(s, to), "{s:?} -> {to:?}");
+            }
+        }
+        for (from, to) in [
+            (Discovered, Ready),
+            (Ready, ReviewRequired),
+            (Published, Ready),
+            (Failed, RetryScheduled),
+            (Queued, Failed),
+            (Ready, Discovered),
+            (Stale, Ready),
+        ] {
+            assert!(!allowed(from, to), "{from:?} -> {to:?}");
+            let mut i = Item {
+                state: from,
+                ..q_item()
+            };
+            assert!(i.go(to).expect_err("refused").contains("can't become"));
+        }
+        for (from, to) in [
+            (Queued, Ready),
+            (RetryScheduled, Unsupported),
+            (UpdateAvailable, ReviewRequired),
+            (UpdateAvailable, RetryScheduled),
+            (RetryScheduled, Failed),
+            (Stale, Discovered),
+            (Ready, Queued),
+        ] {
+            assert!(allowed(from, to), "{from:?} -> {to:?}");
+        }
+    }
+
+    fn q_item() -> Item {
+        Item {
+            candidate_id: "npm://x".into(),
+            version: None,
+            source_refs: Vec::new(),
+            priority: Priority::P5,
+            rank: None,
+            state: State::Queued,
+            attempts: 0,
+            next_attempt: None,
+            fingerprint: None,
+            reason_codes: Vec::new(),
+            planned_version: None,
+            declared_env: Vec::new(),
+            note: None,
+            recipe: None,
+            published_version: None,
+        }
+    }
+
+    #[test]
+    fn the_report_counts_and_names_the_next_batch() {
+        let mut q = Queue::new();
+        let mut empty = q.report(5, "2026-12-28");
+        assert!(
+            empty.contains("0 items") && empty.contains("nothing to plan"),
+            "{empty}"
+        );
+        q.reconcile(
+            &[registry(vec![
+                cand("npm://a", Some("1.0.0"), "mcp-registry:a"),
+                cand("npm://b", Some("1.0.0"), "mcp-registry:b"),
+            ])],
+            &[],
+            &inputs(),
+        )
+        .expect("reconcile");
+        let mut reasons = |i: &Item| Outcome::Planned {
+            status: Status::NeedsReview,
+            version: "1.0.0".into(),
+            reasons: if i.candidate_id == "npm://a" {
+                vec![Code::LicenseUnknown]
+            } else {
+                vec![]
+            },
+        };
+        q.run(1, "2026-12-28", &inputs(), &mut reasons, &mut |_| Ok(()))
+            .expect("run");
+        empty = q.report(5, "2026-12-28");
+        for want in [
+            "## Can Factory queue: 2 items",
+            "| queued | 1 |",
+            "| review_required | 1 |",
+            "**mcp-registry:** 2 candidates; left out: remote_only 96",
+            "**Next 1:** `npm://b`",
+            "**LICENSE_UNKNOWN** (1): `npm://a`",
+        ] {
+            assert!(empty.contains(want), "{want}: {empty}");
+        }
+    }
+
+    #[test]
+    fn dates_and_strings_are_checked() {
+        assert_eq!(add_days("2026-12-28", 4).expect("date"), "2027-01-01");
+        assert_eq!(add_days("2028-02-28", 1).expect("leap"), "2028-02-29");
+        assert_eq!(add_days("1970-01-01", -1).expect("before"), "1969-12-31");
+        for bad in [
+            "2026-02-31",
+            "2026-13-01",
+            "26-12-28",
+            "2026-12-28T00:00:00Z",
+            "x",
+        ] {
+            assert!(check_date(bad).is_err(), "{bad}");
+        }
+        assert!(check_date("2026-12-28").is_ok());
+        assert_eq!(cap("a\nb\u{7}c", 100), "a b c");
+        assert_eq!(cap("ééé", 3), "é");
+    }
+
+    #[test]
+    fn recipes_name_their_packages() {
+        let parse = |build: &str| {
+            let text = format!(
+                "canfile_version = 0\nname = \"x\"\nversion = \"2.3.0\"\ndescription = \"x\"\n\n[build]\n{build}\n\n[capabilities]\nnetwork = false\n"
+            );
+            cant_build::canfile::parse(&text, cant_build::canfile::Options::default())
+                .expect("canfile")
+                .canfile
+        };
+        let p = |b: &str| recipe_package(&parse(b));
+        assert_eq!(
+            p(
+                "runtime = \"node@24.22.3\"\nnpm = \"@modelcontextprotocol/server-memory@2.3.0\"\nrun = \"dist/index.js\""
+            ),
+            Some((
+                "npm://@modelcontextprotocol/server-memory".into(),
+                "2.3.0".into()
+            ))
+        );
+        assert_eq!(
+            p(
+                "runtime = \"python@3.12.16+20261124\"\npypi = \"MCP_Server_Fetch==2.3.0\"\nrun = \"m\""
+            ),
+            Some(("pypi://mcp-server-fetch".into(), "2.3.0".into()))
+        );
+        assert_eq!(
+            p(
+                "runtime = \"binary\"\nurl = \"https://github.com/o/tool/releases/download/v{version}/t_{arch}.tgz\"\narch = { amd64 = \"x86_64\" }\nrun = \"t\""
+            ),
+            Some(("github://o/tool".into(), "2.3.0".into()))
+        );
+        assert_eq!(
+            p(
+                "runtime = \"binary\"\nurl = \"https://example.com/t_{arch}.tgz\"\narch = { amd64 = \"x86_64\" }\nrun = \"t\""
+            ),
+            None
+        );
+        assert_eq!(
+            p(
+                "runtime = \"binary\"\nurl = \"https://github.com/o/tool/archive/{version}_{arch}.tgz\"\narch = { amd64 = \"x86_64\" }\nrun = \"t\""
+            ),
+            None
+        );
+    }
+}

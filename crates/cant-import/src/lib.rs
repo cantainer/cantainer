@@ -20,6 +20,8 @@ pub mod plan;
 /// The PyPI adapter (reading wheels needs the builder's archive code: Linux and macOS).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod pypi;
+/// The Can Factory's queue (15.7).
+pub mod queue;
 pub mod reference;
 pub mod source;
 
