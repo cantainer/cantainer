@@ -91,8 +91,15 @@ pub(crate) fn import_command(a: ImportArgs, out: &mut String) -> Result<ExitCode
         .unwrap_or_else(|| PathBuf::from(r.short_name()));
     let canfile = write_canfile(&dir, text, a.force)?;
     outln!(out, "wrote {}", canfile.display());
+    let mut code = code;
     if a.lock || a.build {
-        lock_and_build(&canfile, &dir, a.build, out)?;
+        let found = lock_and_build(&canfile, &dir, a.build, out)?;
+        for r in &found {
+            outln!(out, "needs review: {}: {}", code_name(r.code), r.detail);
+        }
+        if !found.is_empty() && code == 0 {
+            code = EXIT_NEEDS_REVIEW;
+        }
     }
     Ok(ExitCode::from(code))
 }
@@ -194,6 +201,14 @@ fn describe(
 }
 
 /// The plan for a person: status, choices and why, reasons, proposals.
+/// A reason code's spelling (`DEPENDENCY_INSTALL_SCRIPT`).
+pub(crate) fn code_name(c: cant_import::plan::Code) -> String {
+    serde_json::to_value(c)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
 fn summary(p: &ImportPlan) -> String {
     let status = match p.status {
         Status::ReadyForLock => "ready for cant build --lock",
@@ -226,10 +241,7 @@ fn summary(p: &ImportPlan) -> String {
         None => s += "  rights: none (no override applies; the draft is deny-all)\n",
     }
     for r in &p.reasons {
-        let code = serde_json::to_value(r.code)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_default();
+        let code = code_name(r.code);
         s += &format!("  {code}: {}\n", r.detail);
     }
     for pr in &p.proposals {
@@ -254,21 +266,28 @@ fn write_canfile(dir: &Path, text: &str, force: bool) -> Result<PathBuf, Failure
 }
 
 /// `cant build --lock` on the draft, then (with `build`) `cant build` into `dir/NAME.can`.
-fn lock_and_build(
+/// Returns what the lock shows for a person to review ([`cant_import::plan::lock_reasons`]).
+pub(crate) fn lock_and_build(
     canfile: &Path,
     dir: &Path,
     build: bool,
     out: &mut String,
-) -> Result<(), Failure> {
+) -> Result<Vec<cant_import::plan::Reason>, Failure> {
     let recipe = crate::build::read(canfile).map_err(Failure::new)?;
     // Its status is success whenever it returns Ok; the plan's status is the import's.
     let _ = crate::build_or_lock(canfile, &recipe, true, None, None, out)?;
+    let locked = crate::build::read(canfile).map_err(Failure::new)?;
+    let found = locked
+        .lock
+        .as_ref()
+        .map(cant_import::plan::lock_reasons)
+        .unwrap_or_default();
     if build {
         let recipe = crate::build::read(canfile).map_err(Failure::new)?;
         let can = dir.join(format!("{}.can", recipe.canfile.name));
         let _ = crate::build_or_lock(canfile, &recipe, false, Some(can), None, out)?;
     }
-    Ok(())
+    Ok(found)
 }
 
 #[cfg(test)]

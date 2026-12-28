@@ -42,7 +42,7 @@
       }
     ],
     "generator": "cant-import VERSION",
-    "ruleset": 4,
+    "ruleset": 5,
     "overrides_sha256": "419cdcb3cc3fec172ce3d4e7ba6e05dd9e2e1f1fee64a49cda87258b263e3a2e",
     "targets": [
       "darwin/arm64",

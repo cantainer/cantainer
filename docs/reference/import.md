@@ -167,11 +167,12 @@ it needs.
 
 The worst reason decides the status. Codes are a stable contract: new ones are added, none are
 renamed. The rules that give them are versioned (the plan's `inputs.ruleset`: 2 in 0.0.59, 4
-since 0.0.60).
+in 0.0.60, 5 since 0.0.61).
 
 | Code | Status | When |
 |---|---|---|
 | `ASSET_AMBIGUOUS` | needs review | Several release assets fit a target, no one URL pattern fits them, or an asset lacks the program; that target is left out. |
+| `DEPENDENCY_INSTALL_SCRIPT` | needs review | Found by `--lock`, not the plan: a locked npm dependency has an install script, which never runs in a can, so the program may not work without it. The draft is written and locked; the status is 1. |
 | `DEPENDENCY_UNSUPPORTED` | unsupported | A dependency from git, a file, a link, a URL or a workspace (PyPI: `name @ URL`). |
 | `DEPRECATED` | needs review | The registry marks the version deprecated. |
 | `DISTRIBUTION_UNSUPPORTED` | unsupported | No draft for this kind of package (a native program without the layout of its release's assets). |

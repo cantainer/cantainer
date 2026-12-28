@@ -661,6 +661,10 @@ pub struct NpmPackage {
     pub cpu: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bin: BTreeMap<String, String>,
+    /// npm's `hasInstallScript`: the package has an install script, which never runs here
+    /// (`--ignore-scripts`), so it may not work. Recorded since 0.0.61.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_install_script: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -17,7 +17,7 @@ pub const PLAN_VERSION: u32 = 1;
 
 /// The rules' version. Any change to what a plan says for the same inputs bumps it; the
 /// goldens record the version they were made with.
-pub const RULESET_VERSION: u32 = 4;
+pub const RULESET_VERSION: u32 = 5;
 
 /// The platforms a plan may target.
 pub const TARGETS: &[&str] = &["darwin/arm64", "linux/amd64", "linux/arm64"];
@@ -41,6 +41,9 @@ pub enum Status {
 pub enum Code {
     /// Several release assets fit a target, or no one URL pattern fits them (ruleset 4).
     AssetAmbiguous,
+    /// A locked npm dependency has an install script, which never runs in a can (ruleset 5;
+    /// found by `cant import --lock`, not the planner).
+    DependencyInstallScript,
     /// A dependency from git, a file, a URL or a workspace: not a registry package (ruleset 2;
     /// PyPI's direct references, `name @ URL`, from ruleset 3).
     DependencyUnsupported,
@@ -82,6 +85,7 @@ impl Code {
     /// Every code, in order.
     pub const ALL: &[Code] = &[
         Code::AssetAmbiguous,
+        Code::DependencyInstallScript,
         Code::DependencyUnsupported,
         Code::Deprecated,
         Code::DistributionUnsupported,
@@ -114,6 +118,7 @@ impl Code {
             | Code::PlatformUnsupported
             | Code::SdistOnly => Status::Unsupported,
             Code::AssetAmbiguous
+            | Code::DependencyInstallScript
             | Code::Deprecated
             | Code::EntrypointAmbiguous
             | Code::LicenseCopyleftNoSource
@@ -124,6 +129,24 @@ impl Code {
             | Code::VersionYanked => Status::NeedsReview,
         }
     }
+}
+
+/// What a draft's lock shows that its plan couldn't (ruleset 5): each npm package with an
+/// install script, which never runs in a can. `cant import --lock` and `cant factory draft`
+/// report them; a person decides whether the can works without.
+pub fn lock_reasons(lock: &cant_build::canfile::Lock) -> Vec<Reason> {
+    lock.npm
+        .iter()
+        .filter(|(_, p)| p.has_install_script)
+        .map(|(key, p)| Reason {
+            code: Code::DependencyInstallScript,
+            detail: format!(
+                "{}@{} has an install script, which never runs in a can",
+                key.rsplit("node_modules/").next().unwrap_or(key),
+                p.version
+            ),
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -1184,6 +1207,36 @@ mod tests {
             "version = \"test-1\"\nbase = \"debian:trixie@20261215T000000Z\"\nnode = [\"node@24.22.3\", \"node@22.24.0\"]\npython = [\"python@3.12.16+20261124\"]\n",
         )
         .expect("table")
+    }
+
+    #[test]
+    fn the_lock_shows_install_scripts() {
+        use cant_build::canfile::{Lock, NpmPackage};
+        let pkg = |v: &str, script: bool| NpmPackage {
+            version: v.into(),
+            has_install_script: script,
+            ..NpmPackage::default()
+        };
+        let lock = Lock {
+            npm: [
+                ("node_modules/a".to_string(), pkg("1.0.0", false)),
+                (
+                    "node_modules/@s/b/node_modules/esbuild".to_string(),
+                    pkg("0.25.0", true),
+                ),
+            ]
+            .into(),
+            ..Lock::default()
+        };
+        let r = lock_reasons(&lock);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].code, Code::DependencyInstallScript);
+        assert_eq!(
+            r[0].detail,
+            "esbuild@0.25.0 has an install script, which never runs in a can"
+        );
+        assert_eq!(r[0].code.status(), Status::NeedsReview);
+        assert!(lock_reasons(&Lock::default()).is_empty());
     }
 
     fn plan(r: &str, d: &PackageDescriptor) -> ImportPlan {

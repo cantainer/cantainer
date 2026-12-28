@@ -513,6 +513,8 @@ pub fn npm_entries(lock: &Value) -> Result<BTreeMap<String, NpmPackage>, String>
                 os: list("os"),
                 cpu: list("cpu"),
                 bin: map("bin"),
+                has_install_script: v.get("hasInstallScript").and_then(Value::as_bool)
+                    == Some(true),
             },
         );
     }
@@ -664,6 +666,7 @@ mod tests {
           "peerDependencies": { "x": "*" },
           "peerDependenciesMeta": { "x": { "optional": true } },
           "optional": true, "peer": true, "os": ["linux"], "cpu": ["arm64"],
+          "hasInstallScript": true,
           "funding": { "url": "https://example.com" }
         }
       }
@@ -680,6 +683,7 @@ mod tests {
         assert_eq!(s.bin["server"], "dist/index.js");
         let z = &e["node_modules/zod"];
         assert!(z.optional && z.peer && z.peer_dependencies_meta["x"].optional);
+        assert!(z.has_install_script && !s.has_install_script);
         assert_eq!(
             (z.os.as_slice(), z.cpu.as_slice()),
             (
