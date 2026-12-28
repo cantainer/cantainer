@@ -98,5 +98,5 @@ step of the factory's workflows contains `${{`: an expression there is pasted in
 before it runs, which is how workflow injection happens. It lives in `factory/`, not `ci/`,
 because changes under `ci/` rebuild every can.
 
-Until 0.0.60 is released, the workflow builds `cant` from a pinned `CANTAINER_REF`
-(`ci/get-cant.sh`); then `cantainer/setup-cant@v0`.
+The workflow gets `cant` through `cantainer/setup-cant@v0` at a pinned `CANT_VERSION` (0.0.60
+first; before it, built from a pinned `CANTAINER_REF`).
