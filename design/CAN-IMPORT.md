@@ -535,6 +535,35 @@ semantics (15.9).
 - **Coverage:** 97.51% → 97.58% of lines (the VM, network tests included); `wheels.rs` and
   `plan.rs` at 100%, `pypi.rs` 98.9%.
 
+**Built in 15.6 (2026-12-28):**
+- **`cant import github://OWNER/REPO[@TAG]`**, through the GitHub pin, with `--record` and
+  `--replay` as for the other registries.
+- **The adapter** (`cant_import::github`) reads the release, the repository and its license,
+  chooses one asset per target by the documented patterns or the override's `assets`,
+  downloads and checks each, opens it with `cant_build::archive` (its one top directory left
+  out), and finds the program with `cant_build::check_program`.
+- **The builder:** `[build] strip_top_dir` (binary preset, `[build.darwin]` inherits it or
+  sets its own) through `archive::top_dir`/`unpack_stripped`, at lock and build;
+  `check_program` exported.
+- **Ruleset 4 and schema 2** as decided; overrides gain `program_args`, `mcp`, `program` and
+  `assets`.
+- **Deviations from the plan:**
+  - the override's path field is `program`, not `run`: overrides hold no commands, and a test
+    has always refused `run` in them;
+  - the adapter sees the overrides, since their `assets` and `program` choose what it downloads
+    and opens; the planner still applies everything else;
+  - the repository document is read first, and the license only when it names one, since
+    GitHub answers 404 for a repository without one and a recording keeps only successes;
+  - the asset the program was found in is a document of the descriptor, as npm's tarball is.
+- **The pilots, live:**
+  - gh v2.108.0 (`cli/cli`): wrapped archives, a tar.gz on Linux and a zip on macOS, imported,
+    locked for all three targets with its checksums, built on a Mac, `gh --version` 2.108.0;
+  - github-mcp-server v2.4.2 with the override its recipe amounts to: the draft's label and
+    build fields equal cans's recipe's (version and description aside); built on a Mac, it
+    answers MCP `initialize` and lists 48 tools.
+- **Coverage:** 97.58% → 97.66% of lines (the VM, network tests included); `plan.rs` at
+  100%, `github.rs` 99.2%.
+
 ## 8. Permission proposals and the factory's queue
 
 **Permissions:**

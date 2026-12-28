@@ -1,16 +1,17 @@
 ---
 description: >-
-  Import an npm or PyPI package as a can: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.
+  Import an npm or PyPI package or a GitHub release as a can: plan it, write a deny-all Canfile, lock and build it, and give rights by review.
 ---
 
 # Importing a package
 
-`cant import` writes the [Canfile](../reference/canfile.md) for an npm or PyPI package, so you don't
+`cant import` writes the [Canfile](../reference/canfile.md) for an npm or PyPI package or a
+GitHub release, so you don't
 have to: it reads the registry, checks the tarball, and drafts a recipe that `cant build` locks
 and builds. The draft grants nothing. What a program may do is still decided by a person.
 
-> **Status: experimental** (npm packages since `cant` 0.0.59, PyPI packages since 0.0.60). The
-> full reference is [cant import](../reference/import.md).
+> **Status: experimental** (npm packages since `cant` 0.0.59, PyPI packages and GitHub releases
+> since 0.0.60). The full reference is [cant import](../reference/import.md).
 
 ## Plan first
 
@@ -135,6 +136,52 @@ $ cant import pypi://mcp-server-fetch --overrides overrides.toml --build
 ```
 
 with an `[[override]]` for `pypi://mcp-server-fetch` that has `capabilities = { network = true }`.
+
+## GitHub releases
+
+A program that ships its own builds on GitHub is imported from its release assets: one per
+platform, by the name's OS and architecture, checked against the release's digests and opened
+without running anything:
+
+```console
+$ cant import github://cli/cli@v2.108.0 --build -o gh
+github://cli/cli@v2.108.0: ready for cant build --lock
+  program: gh (bin/gh), the only one
+  runtime: binary, a native program from the release's assets
+  kind: cli (a release doesn't say; a reviewed override can (mcp = true))
+  targets: darwin/arm64, linux/amd64, linux/arm64
+  rights: none (no override applies; the draft is deny-all)
+wrote gh/Canfile
+...
+$ cant run ./gh/gh.can --version
+gh version 2.108.0 (2026-12-16)
+```
+
+The draft is a [`binary`](../reference/canfile.md) Canfile: one URL pattern per OS, upstream's
+checksums, the repository's license and the tag's source. gh's archives keep their files in a
+directory named after the version and platform, so the draft has `strip_top_dir = true` and
+`run = "bin/gh"`.
+
+A release can't say that its program is an MCP server or how it starts, so an override does.
+GitHub's MCP server, with the override that gives it the rights of its
+[Can Hub can](https://cantainer.github.io/cans/):
+
+```toml
+[[override]]
+package = "github://github/github-mcp-server"
+versions = "*"
+targets = ["linux/amd64", "linux/arm64", "darwin/arm64"]
+program_args = ["stdio"]
+mcp = true
+capabilities = { network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] } }
+env = { pass = ["GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST", "GITHUB_TOOLSETS", "GITHUB_MCP_*"] }
+rationale = "GitHub's API and its token; no files"
+reviewed_in = "https://github.com/cantainer/cans/pull/38"
+```
+
+When several assets fit a platform (a `gnu` and a `musl` build), the plan says
+`ASSET_AMBIGUOUS` and leaves it out until the override's `assets` names one. Without a token,
+GitHub allows 60 API requests an hour; an import makes three or four.
 
 ## Offline and reproducible
 

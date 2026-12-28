@@ -2068,8 +2068,12 @@ coverage, `dev/check.sh`, CI green and docs):
   `cant_build::wheels` shared with the builder, ruleset 3; the closure is refused at `--lock`
   (pip, wheels only), not in the plan; yamllint built and run, mcp-server-fetch built, its
   `fetch` tool called, with its recipe's rights; coverage 97.51% -> 97.58%.
-- [ ] 15.6 (#177) **GitHub release binaries** (D): immutable releases, per-platform asset maps
+- [x] 15.6 (#177) **GitHub release binaries** (D): immutable releases, per-platform asset maps
   (documented patterns or reviewed mappings), archive checks; the existing `binary` preset.
+  Done 2026-12-28 (CAN-IMPORT.md §7 "Built in 15.6"): `cant import github://OWNER/REPO[@TAG]`,
+  `[build] strip_top_dir` in the builder, ruleset 4 (`ASSET_AMBIGUOUS`, `PRERELEASE`), overrides
+  with `program_args`, `mcp`, `program`, `assets`; gh built and run, github-mcp-server's draft has
+  its recipe's label and lists 48 tools; coverage 97.58% -> 97.66%.
 - [ ] 15.7 (#128) **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
   backlog as inputs; canonical deduplication; a durable, reviewed queue in `cantainer/cans`;
   fingerprints, priority, bounded retries, resume; dry-run reports.

@@ -861,6 +861,29 @@ ADR: measurements, sources, threat model).
   - *Rejected:* the abbreviated packument. It is 228 KB for prettier, and it lacks `license`
     and `scripts`.
 
+**Decided with the 15.6 plan (maintainer, 2026-12-28):**
+- **What is read for GitHub releases:** the release by tag (`/releases/latest` only chooses
+  it), the repository, its license at the tag, and one asset per target, each checked against
+  the release's digest, from a pin of `api.github.com`, `github.com` and
+  `release-assets.githubusercontent.com`; no token (60 requests an hour).
+- **Assets by documented patterns** of their names (OS, architecture, nothing else's
+  platform, no packages, signatures or text); several for a target is `ASSET_AMBIGUOUS`, and a
+  reviewed override's `assets` settles it.
+  - *Rejected:* taking the first match, or preferring musl or glibc on our own.
+- **One URL pattern per OS** (`{version}`, `{arch}`), checked against every asset's URL; the
+  program found by the builder's own `check_program`, named after the repository or alone.
+- **`[build] strip_top_dir`** in the builder: gh's and cargo-dist's archives keep their files
+  in a directory named after the version and platform, which the `binary` preset's single
+  `run` couldn't express. Off by default; no recipe changes.
+  - *Rejected:* `{version}` and `{arch}` in `run` (the label's entrypoint would differ per
+    platform, and `cant merge` needs one label).
+- **Overrides say what a release can't:** `program_args` (the draft's `[build] args`), `mcp`,
+  `program` and `assets`. A release's draft is a `cli` until one does.
+- **Ruleset 4, descriptor schema 2** (1 still reads): `mutable`, `prerelease`, and a binary
+  layout the planner turns into the Canfile; new codes `ASSET_AMBIGUOUS` and `PRERELEASE`;
+  `MUTABLE_RELEASE` wired. A release with only macOS assets is `PLATFORM_UNSUPPORTED` (a
+  `binary` Canfile builds for Linux).
+
 **Decided with the 15.5 plan (maintainer, 2026-12-28):**
 - **What is read for PyPI:** the per-version JSON (`/pypi/NAME/VERSION/json`;
   `/pypi/NAME/json` only chooses the version) and one wheel, the pure one if there is one,
