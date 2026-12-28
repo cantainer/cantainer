@@ -94,6 +94,9 @@
         <loc>https://cantainer.github.io/cantainer/latest/guides/ci-and-containers/</loc>
       </url>
       <url>
+        <loc>https://cantainer.github.io/cantainer/latest/guides/import-a-package/</loc>
+      </url>
+      <url>
         <loc>https://cantainer.github.io/cantainer/latest/guides/lint-a-label/</loc>
       </url>
       <url>
@@ -152,6 +155,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-gc/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-import/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/cli/cant-info/</loc>
@@ -245,6 +251,9 @@
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/environment/</loc>
+      </url>
+      <url>
+        <loc>https://cantainer.github.io/cantainer/latest/reference/import/</loc>
       </url>
       <url>
         <loc>https://cantainer.github.io/cantainer/latest/reference/inspect-json/</loc>
