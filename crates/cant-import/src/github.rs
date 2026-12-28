@@ -1363,6 +1363,23 @@ mod tests {
     }
 
     #[test]
+    fn a_release_for_no_target_has_no_layout() {
+        let rel = Release {
+            tag: "v1.0".into(),
+            assets: vec![(
+                "tool_windows_amd64.zip".into(),
+                zip(&[m("tool.exe", true, vec![1])]),
+            )],
+            license: None,
+            checksums: false,
+        };
+        let d = run(&rel);
+        assert!(d.binary.is_none() && d.artifacts.is_empty() && d.entry_points.is_empty());
+        // The release is the entry points' document then.
+        assert_eq!(d.provenance["entry_points"], d.provenance["identity"]);
+    }
+
+    #[test]
     fn asset_names_fit_targets_by_documented_patterns() {
         for (name, t, want) in [
             ("tool_Linux_x86_64.tar.gz", "linux/amd64", true),
@@ -1384,6 +1401,7 @@ mod tests {
             ("tool_linux_amd64.txt", "linux/amd64", false),
             ("tool_freebsd_amd64.tar.gz", "linux/amd64", false),
             ("tool-linux-amd64-arm64.tar.gz", "linux/amd64", false),
+            ("tool_linux_amd64.bin", "linux/amd64", false),
         ] {
             assert_eq!(fits(name, t), want, "{name} {t}");
         }

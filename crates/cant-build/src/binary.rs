@@ -139,3 +139,37 @@ pub fn stage(
     check_program(&program, arch)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Errors name the field that says whether a platform's archive has its top directory left
+    /// out: darwin's own when it sets one.
+    #[test]
+    fn the_strip_field_is_darwins_when_it_sets_one() {
+        let canfile = |darwin: &str| {
+            format!(
+                "canfile_version = 0\nname = \"t\"\nversion = \"1.0\"\ndescription = \"t\"\n\n\
+                 [build]\nruntime = \"binary\"\nurl = \"https://x.test/t_{{arch}}.tar.gz\"\n\
+                 arch = {{ amd64 = \"amd64\", arm64 = \"arm64\" }}\nrun = \"bin/t\"\n\
+                 strip_top_dir = true\n\n[build.darwin]\nurl = \"https://x.test/t_mac.zip\"\n\
+                 {darwin}\n[capabilities]\nnetwork = false\n"
+            )
+        };
+        let opts = crate::canfile::Options::default();
+        let own = crate::canfile::parse(&canfile("strip_top_dir = false\n"), opts).expect("parse");
+        assert_eq!(
+            strip_field(&own, crate::canfile::DARWIN),
+            "build.darwin.strip_top_dir"
+        );
+        assert!(!own.strip_top_dir_for(crate::canfile::DARWIN));
+        assert_eq!(strip_field(&own, "amd64"), "build.strip_top_dir");
+        let inherited = crate::canfile::parse(&canfile(""), opts).expect("parse");
+        assert_eq!(
+            strip_field(&inherited, crate::canfile::DARWIN),
+            "build.strip_top_dir"
+        );
+        assert!(inherited.strip_top_dir_for(crate::canfile::DARWIN));
+    }
+}
