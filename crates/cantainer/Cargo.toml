@@ -42,6 +42,8 @@ signal-hook.workspace = true
 toml.workspace = true
 # cant import's scratch directory for a package's tarball.
 tempfile.workspace = true
+# Recorded documents for the factory tests (tests/factory.rs), by their SHA-256.
+sha2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix.workspace = true
@@ -53,6 +55,8 @@ lzma-rust2 = { workspace = true, features = ["encoder"] }
 tar.workspace = true
 zip.workspace = true
 tempfile.workspace = true
+# Recorded documents for the factory tests (tests/factory.rs), by their SHA-256.
+sha2.workspace = true
 
 # `cargo binstall cantainer` downloads the static binary from the GitHub release
 # (made by .github/workflows/release.yml). binstall falls back to the musl builds on any Linux.

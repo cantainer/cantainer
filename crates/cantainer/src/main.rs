@@ -55,7 +55,8 @@ macro_rules! outln {
     }};
 }
 
-// After `outln!`, which it uses.
+// After `outln!`, which they use.
+mod factory;
 mod import;
 
 /// Exit status for refusals and errors of `cant` itself (as `env`, `nohup` and container
@@ -469,6 +470,13 @@ enum Command {
     /// or the failing step (package trees of cants that write the project)
     #[command(hide = true, name = "__probe-readonly")]
     ProbeReadonly,
+    /// Internal: the Can Factory's steps, run by cantainer/cans's factory.yml
+    /// (design/CAN-FACTORY-OPS.md)
+    #[command(hide = true)]
+    Factory {
+        #[command(subcommand)]
+        action: factory::FactoryAction,
+    },
     /// Write the man pages (cant.1, cant-run.1, ..., canx.1) into DIR, for packaging
     #[command(hide = true)]
     Man {
@@ -1010,6 +1018,9 @@ fn main() -> ExitCode {
             }
             Ok(())
         }),
+        Command::Factory { action } => {
+            factory::factory_command(action, &mut out).map(|()| ExitCode::SUCCESS)
+        }
         Command::Man { dir } => clap_mangen::generate_to(Cli::command(), &dir)
             .and_then(|()| clap_mangen::generate_to(CanxCli::command(), &dir))
             .map(|()| ExitCode::SUCCESS)

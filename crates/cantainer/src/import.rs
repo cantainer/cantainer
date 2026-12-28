@@ -105,6 +105,26 @@ fn plan(
     overrides: &Overrides,
     targets: &TargetSet,
 ) -> Result<ImportPlan, Failure> {
+    plan_from(
+        r,
+        a.replay.as_deref(),
+        a.record.as_deref(),
+        overrides,
+        targets,
+        &[],
+    )
+}
+
+/// [`plan`], for `cant factory` too: `declared_env` are environment variables a catalog says
+/// the program reads, evidence the plan proposes (never grants).
+pub(crate) fn plan_from(
+    r: &PackageRef,
+    replay: Option<&Path>,
+    record: Option<&Path>,
+    overrides: &Overrides,
+    targets: &TargetSet,
+    declared_env: &[String],
+) -> Result<ImportPlan, Failure> {
     let failed = |e: String| Failure::new(format!("can't import {r}: {e}"));
     let fixture;
     let recording;
@@ -113,7 +133,7 @@ fn plan(
         PackageRef::Pypi { .. } => LiveSource::PYPI,
         PackageRef::GithubRelease { .. } => LiveSource::GITHUB,
     };
-    let source: &dyn MetadataSource = match (&a.replay, &a.record) {
+    let source: &dyn MetadataSource = match (replay, record) {
         (Some(dir), _) => {
             fixture = FixtureSource::open(dir).map_err(|e| failed(e.0))?;
             &fixture
@@ -125,7 +145,16 @@ fn plan(
         (None, None) => &live,
     };
     let scratch = tempfile::tempdir().map_err(|e| failed(format!("a scratch directory: {e}")))?;
-    let d = describe(r, source, scratch.path(), overrides).map_err(failed)?;
+    let mut d = describe(r, source, scratch.path(), overrides).map_err(failed)?;
+    for name in declared_env {
+        if !d.env.iter().any(|v| &v.name == name) {
+            d.env.push(cant_import::descriptor::EnvVar {
+                name: name.clone(),
+                required: false,
+                secret: false,
+            });
+        }
+    }
     plan_import(
         r,
         &d,

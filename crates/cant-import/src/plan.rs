@@ -246,6 +246,11 @@ impl Ruleset {
 pub struct TargetSet(BTreeSet<String>);
 
 impl TargetSet {
+    /// The platforms, sorted.
+    pub fn platforms(&self) -> Vec<String> {
+        self.0.iter().cloned().collect()
+    }
+
     /// Platforms separated by white space.
     pub fn parse(text: &str) -> Result<TargetSet, String> {
         let mut set = BTreeSet::new();

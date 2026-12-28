@@ -20,8 +20,10 @@ pub const MCP_REGISTRY: &str = "https://registry.modelcontextprotocol.io/v0.1/se
 /// Entries per page (the registry's maximum).
 pub const PAGE: u32 = 100;
 
-/// The most pages one discovery reads (the registry had tens of pages at the end of 2026).
-pub const MAX_PAGES: usize = 1000;
+/// The most pages one discovery reads. A full read at the end of 2026 was over 600 pages
+/// (more than 62,000 servers, most of them remote-only); incremental reads (`updated_since`)
+/// are a few.
+pub const MAX_PAGES: usize = 5000;
 
 /// Reads the MCP Registry's latest version of every server, page by page (only those updated
 /// since `since`, when given), and keeps each local stdio npm or PyPI package as a candidate.
