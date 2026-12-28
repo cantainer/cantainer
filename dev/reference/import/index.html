@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="Reference for cant import: package references, the import plan and its statuses, every reason code, the plan&#x27;s JSON, reviewed overrides, and exit statuses.">
+    <meta name="description" content="Reference for cant import: npm and PyPI references, what is read, plan statuses and reason codes, the plan&#x27;s JSON, reviewed overrides and exit statuses.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="cant import - Cantainer">
-  <meta property="og:description" content="Reference for cant import: package references, the import plan and its statuses, every reason code, the plan&#x27;s JSON, reviewed overrides, and exit statuses.">
+  <meta property="og:description" content="Reference for cant import: npm and PyPI references, what is read, plan statuses and reason codes, the plan&#x27;s JSON, reviewed overrides and exit statuses.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/reference/import/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -1329,6 +1329,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What is read">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#npm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        npm
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pypi" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        PyPI
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2217,6 +2245,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What is read">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#npm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        npm
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pypi" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        PyPI
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2407,8 +2463,9 @@
 registry's metadata, checks the package's tarball against the registry's hash, and plans. The
 guide is <a href="../../guides/import-a-package/">Importing a package</a>.</p>
 <blockquote>
-<p><strong>Status: experimental</strong> (<code>cant</code> 0.0.59). npm packages only; PyPI and GitHub releases come
-next (<a href="https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md">the plan</a>,
+<p><strong>Status: experimental</strong> (npm packages since <code>cant</code> 0.0.59, PyPI packages since 0.0.60).
+GitHub releases come next
+(<a href="https://github.com/cantainer/cantainer/blob/main/design/PLAN-MCP-CANS.md">the plan</a>,
 Phase 15).</p>
 </blockquote>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>npm://prettier@3.10.3
@@ -2434,7 +2491,7 @@ Phase 15).</p>
 </tr>
 <tr>
 <td><code>pypi://NAME[==VERSION]</code></td>
-<td>read, not imported yet (exit 3)</td>
+<td><code>pypi://yamllint==1.38.0</code>, <code>pypi://mcp-server-fetch</code></td>
 </tr>
 <tr>
 <td><code>github://OWNER/REPO[@TAG]</code></td>
@@ -2445,8 +2502,12 @@ Phase 15).</p>
 <p>The scheme is required, so a bare name never resolves to whatever a registry has under it. A
 version is exact or left out: ranges (<code>^3</code>), dist-tags and <code>latest</code> are refused. Without one,
 the registry's <code>latest</code> <em>chooses</em> the version, and the plan records the exact version chosen.
-npm names keep their scope and are <code>[a-z0-9._-]</code>, starting with a letter or digit.</p>
+npm names keep their scope and are <code>[a-z0-9._-]</code>, starting with a letter or digit. PyPI names
+and versions are normalised as PyPI files them (<code>pypi://MCP_Server.Fetch==2026.12.25</code> is
+<code>pypi://mcp-server-fetch==2026.12.25</code>, <code>1.0-alpha1</code> is <code>1.0a1</code>); a local version (<code>+local</code>)
+is refused.</p>
 <h2 id="what-is-read">What is read<a class="headerlink" href="#what-is-read" title="Permanent link">&para;</a></h2>
+<h3 id="npm">npm<a class="headerlink" href="#npm" title="Permanent link">&para;</a></h3>
 <p>For <code>npm://NAME@VERSION</code>, two documents from <code>registry.npmjs.org</code>, and nothing from any other
 host (a redirect elsewhere is refused):</p>
 <ul>
@@ -2470,9 +2531,41 @@ it, no devices), and its <code>package.json</code> is what counts:</p>
 <li><code>mcpName</code> or a dependency on <code>@modelcontextprotocol/sdk</code> or <code>@modelcontextprotocol/server</code>:
   an MCP server (the draft gets <code>[test] mcp = true</code>).</li>
 </ul>
+<h3 id="pypi">PyPI<a class="headerlink" href="#pypi" title="Permanent link">&para;</a></h3>
+<p>For <code>pypi://NAME==VERSION</code>, two documents from <code>pypi.org</code> and <code>files.pythonhosted.org</code>, and
+nothing from any other host:</p>
+<ul>
+<li>the version's document, <code>https://pypi.org/pypi/NAME/VERSION/json</code> (at most 8 MiB): its
+  wheels and sdists with their SHA-256, <code>requires_python</code> and whether it is yanked. Without a
+  version, <code>https://pypi.org/pypi/NAME/json</code> only <em>chooses</em> it (PyPI's latest release);</li>
+<li>one wheel (at most 256 MiB), the pure-Python one (<code>-none-any</code>) if there is one, else the
+  first by name, which must match PyPI's SHA-256.</li>
+</ul>
+<p>The wheel is opened with <code>cant build</code>'s own limits. Only two of its files are read, at most
+1 MiB each, and nothing in it runs or is imported:</p>
+<ul>
+<li><code>.dist-info/entry_points.txt</code>: the programs, its <code>console_scripts</code> (<code>gui_scripts</code> are not
+  programs). Each is <code>module:function</code>, and its module must be in the wheel (<code>a/b.py</code>,
+  <code>a/b/__init__.py</code> or a compiled <code>a/b.*.so</code>); one that needs an extra (<code>[color]</code>) is left out,
+  since a draft installs no extras. Choosing among several is as for npm.</li>
+<li><code>.dist-info/METADATA</code>: its name and version must be the ones asked for; <code>Requires-Python</code>
+  chooses the Python; the license is <code>License-Expression</code>, an SPDX <code>License</code>, or a single
+  unambiguous OSI classifier (the rule <code>cant build</code> records licenses by); <code>Requires-Dist</code> must
+  name PyPI packages, not URLs (<code>name @ https://...</code>).</li>
+<li>An <code>mcp-name:</code> line in its description (the MCP Registry's marker for PyPI packages), or a
+  dependency on <code>mcp</code> or <code>fastmcp</code> that needs no extra: an MCP server.</li>
+</ul>
+<p><strong>Which wheels fit</strong> is <code>cant build</code>'s rule: CPython's own ABI, <code>abi3</code> and pure wheels;
+manylinux up to the Debian base's glibc (2.41) on Linux, macOS 11 to 14 arm64 or universal2 on
+a Mac. The Python is the runtime table's first that <code>requires_python</code> allows and that has
+wheels for the most targets; a target without one is left out. A package with only an sdist
+can't be imported: building one runs its code.</p>
+<p><strong>Dependencies are checked by <code>--lock</code>.</strong> The plan reads the package's own wheel; its
+dependencies are resolved by <code>cant build --lock</code>, which takes wheels only. A ready plan whose
+dependency has no wheel for a target fails at <code>--lock</code>, with pip's message.</p>
 <h2 id="the-draft">The draft<a class="headerlink" href="#the-draft" title="Permanent link">&para;</a></h2>
-<p>The Canfile names the package, its program, the chosen runtime and the Debian snapshot from
-the runtime table, <code>[build.darwin]</code> when darwin/arm64 is a target, and <strong>no rights</strong>: no
+<p>The Canfile names the package (<code>npm</code> or <code>pypi</code>), its program (<code>run</code>), the chosen runtime and
+the Debian snapshot from the runtime table, <code>[build.darwin]</code> when darwin/arm64 is a target, and <strong>no rights</strong>: no
 network, no files, no environment. A program that needs any gets them only from a reviewed
 override, or from a person editing the Canfile, never from what the package or a catalog says
 it needs.</p>
@@ -2515,7 +2608,8 @@ it needs.</p>
 </table>
 <h2 id="reason-codes">Reason codes<a class="headerlink" href="#reason-codes" title="Permanent link">&para;</a></h2>
 <p>The worst reason decides the status. Codes are a stable contract: new ones are added, none are
-renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset</code>, 2 in 0.0.59).</p>
+renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset</code>: 2 in 0.0.59, 3
+since 0.0.60).</p>
 <table>
 <thead>
 <tr>
@@ -2528,7 +2622,7 @@ renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset
 <tr>
 <td><code>DEPENDENCY_UNSUPPORTED</code></td>
 <td>unsupported</td>
-<td>A dependency from git, a file, a link, a URL or a workspace.</td>
+<td>A dependency from git, a file, a link, a URL or a workspace (PyPI: <code>name @ URL</code>).</td>
 </tr>
 <tr>
 <td><code>DEPRECATED</code></td>
@@ -2543,7 +2637,7 @@ renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset
 <tr>
 <td><code>ENGINE_UNSUPPORTED</code></td>
 <td>unsupported</td>
-<td>No runtime in the table fits the declared range, or the range can't be read.</td>
+<td>No runtime in the table fits <code>engines.node</code> or <code>requires_python</code>, or the range can't be read.</td>
 </tr>
 <tr>
 <td><code>ENTRYPOINT_AMBIGUOUS</code></td>
@@ -2553,7 +2647,7 @@ renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset
 <tr>
 <td><code>ENTRYPOINT_MISSING</code></td>
 <td>unsupported</td>
-<td>No program to run (each one left out says why).</td>
+<td>No program to run (each one left out says why: not in the package, needs an extra).</td>
 </tr>
 <tr>
 <td><code>IDENTITY_MISMATCH</code></td>
@@ -2568,7 +2662,7 @@ renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset
 <tr>
 <td><code>LICENSE_COPYLEFT_NO_SOURCE</code></td>
 <td>needs review</td>
-<td>A copyleft license without a source to point to (from PyPI and GitHub releases).</td>
+<td>A copyleft or unknown license without a source to pin: no sdist, and wheels that aren't pure Python. A person names the source in <a href="../canfile/"><code>[build.sources]</code></a>.</td>
 </tr>
 <tr>
 <td><code>LICENSE_UNKNOWN</code></td>
@@ -2588,7 +2682,7 @@ renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset
 <tr>
 <td><code>PLATFORM_UNSUPPORTED</code></td>
 <td>unsupported</td>
-<td>Nothing for any of the targets.</td>
+<td>Nothing for any of the targets (PyPI: no wheel <code>cant build</code> would take).</td>
 </tr>
 <tr>
 <td><code>RIGHTS_NEED_REVIEW</code></td>
@@ -2598,7 +2692,7 @@ renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset
 <tr>
 <td><code>SDIST_ONLY</code></td>
 <td>unsupported</td>
-<td>Only a source build exists; sources are never built automatically.</td>
+<td>Only an sdist exists; sources are never built automatically.</td>
 </tr>
 <tr>
 <td><code>VERSION_YANKED</code></td>

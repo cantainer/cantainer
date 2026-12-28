@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="Import an npm package as a can with cant import: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.">
+    <meta name="description" content="Import an npm or PyPI package as a can: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="Importing a package - Cantainer">
-  <meta property="og:description" content="Import an npm package as a can with cant import: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.">
+  <meta property="og:description" content="Import an npm or PyPI package as a can: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.">
   <meta property="og:url" content="https://cantainer.github.io/cantainer/latest/guides/import-a-package/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -989,6 +989,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         MCP servers
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pypi-packages" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        PyPI packages
       </span>
     </span>
   </a>
@@ -2209,6 +2220,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pypi-packages" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        PyPI packages
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#offline-and-reproducible" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2330,12 +2352,12 @@
 
 
 <h1 id="importing-a-package">Importing a package<a class="headerlink" href="#importing-a-package" title="Permanent link">&para;</a></h1>
-<p><code>cant import</code> writes the <a href="../../reference/canfile/">Canfile</a> for an npm package, so you don't
+<p><code>cant import</code> writes the <a href="../../reference/canfile/">Canfile</a> for an npm or PyPI package, so you don't
 have to: it reads the registry, checks the tarball, and drafts a recipe that <code>cant build</code> locks
 and builds. The draft grants nothing. What a program may do is still decided by a person.</p>
 <blockquote>
-<p><strong>Status: experimental</strong> (<code>cant</code> 0.0.59; npm packages only). The full reference is
-<a href="../../reference/import/">cant import</a>.</p>
+<p><strong>Status: experimental</strong> (npm packages since <code>cant</code> 0.0.59, PyPI packages since 0.0.60). The
+full reference is <a href="../../reference/import/">cant import</a>.</p>
 </blockquote>
 <h2 id="plan-first">Plan first<a class="headerlink" href="#plan-first" title="Permanent link">&para;</a></h2>
 <p>A plan reads the package and writes nothing:</p>
@@ -2398,13 +2420,44 @@ so <code>cant build</code>'s test starts it and lists its tools. The official me
 <p>With <a href="../../reference/import/#overrides">its override</a>, a reviewed <code>spdx</code> and the data directory
 it writes, the import is ready, and its label is the one of the
 <a href="https://cantainer.github.io/cans/">server-memory can on Can Hub</a>.</p>
+<h2 id="pypi-packages">PyPI packages<a class="headerlink" href="#pypi-packages" title="Permanent link">&para;</a></h2>
+<p>A PyPI package is read from its wheel, never run or imported:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>pypi://yamllint<span class="o">==</span><span class="m">1</span>.38.0<span class="w"> </span>--build
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">pypi://yamllint==1.38.0: ready for cant build --lock</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="go">  program: yamllint (yamllint.cli:run), the only one</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="go">  runtime: python@3.13.18+20261124, the table's first that requires_python `&gt;=3.10` allows</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="go">  kind: cli (no mcp-name and no MCP SDK dependency)</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="go">  targets: darwin/arm64, linux/amd64, linux/arm64</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="go">  rights: none (no override applies; the draft is deny-all)</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="go">wrote yamllint/Canfile</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="go">...</span>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="gp">$ </span>cant<span class="w"> </span>run<span class="w"> </span>./yamllint/yamllint.can<span class="w"> </span>--version
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a><span class="go">yamllint 1.38.0</span>
+</code></pre></div>
+<p>The program is one of the wheel's console scripts, as <code>module:function</code>. The Python is the
+first of the runtime table that the package's <code>requires_python</code> allows and that it has wheels
+for: a package with wheels built only for CPython 3.12 gets 3.12. Only an sdist means it can't
+be imported, since building one runs its code. A plan reads the package itself;
+its dependencies are resolved at <code>--lock</code>, wheels only, so a dependency without a wheel for a
+target fails there.</p>
+<p>MCP servers on PyPI say so with an <code>mcp-name:</code> line, or depend on the <code>mcp</code> SDK. The official
+fetch server needs the network to fetch pages, which an override grants:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>pypi://mcp-server-fetch
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">pypi://mcp-server-fetch==2026.12.25: ready for cant build --lock</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="go">  program: mcp-server-fetch (mcp_server_fetch:main), the only one</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="go">  runtime: python@3.13.18+20261124, the table's first that requires_python `&gt;=3.11.5` allows</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="go">  kind: stdio_mcp (declares mcp-name `io.github.modelcontextprotocol/server-fetch`)</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="go">  ...</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>pypi://mcp-server-fetch<span class="w"> </span>--overrides<span class="w"> </span>overrides.toml<span class="w"> </span>--build
+</code></pre></div>
+<p>with an <code>[[override]]</code> for <code>pypi://mcp-server-fetch</code> that has <code>capabilities = { network = true }</code>.</p>
 <h2 id="offline-and-reproducible">Offline and reproducible<a class="headerlink" href="#offline-and-reproducible" title="Permanent link">&para;</a></h2>
 <p>The same package, version, overrides and targets give the same plan and Canfile, byte for
 byte. <code>--record DIR</code> keeps what the registry sent, and <code>--replay DIR</code> plans from it again
 without the network:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--record<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>a.json
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--replay<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>b.json
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="gp">$ </span>cmp<span class="w"> </span>a.json<span class="w"> </span>b.json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--record<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>a.json
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="gp">$ </span>cant<span class="w"> </span>import<span class="w"> </span>--replay<span class="w"> </span>rec<span class="w"> </span>npm://prettier@3.10.3<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>b.json
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="gp">$ </span>cmp<span class="w"> </span>a.json<span class="w"> </span>b.json
 </code></pre></div>
 
 
