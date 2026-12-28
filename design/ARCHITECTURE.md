@@ -861,6 +861,30 @@ ADR: measurements, sources, threat model).
   - *Rejected:* the abbreviated packument. It is 228 KB for prettier, and it lacks `license`
     and `scripts`.
 
+**Decided with the 15.5 plan (maintainer, 2026-12-28):**
+- **What is read for PyPI:** the per-version JSON (`/pypi/NAME/VERSION/json`;
+  `/pypi/NAME/json` only chooses the version) and one wheel, the pure one if there is one,
+  checked against PyPI's SHA-256. The wheel's `METADATA` and `entry_points.txt` are the
+  authority, as `package.json` is for npm; nothing else in it is written, and nothing runs.
+- **One rule for which wheels fit:** `cant_build::wheels` holds the python preset's platform
+  list and the tags pip takes with the builder's options; the importer checks wheels against
+  it, so it can't call a wheel usable that `--lock` would refuse.
+- **The Python** is the table's first that `requires_python` allows (pep440_rs 0.7.3) with
+  wheels for the most targets; targets without one are dropped.
+- **The closure is checked at `--lock`, not in the plan.** pip resolves markers and ranges,
+  wheels only, per target; the plan checks the package's own Requires-Dist for direct
+  references (`DEPENDENCY_UNSUPPORTED`).
+  - *Rejected:* resolving the closure in the planner (a second resolver to keep in step with
+    pip's).
+- **Classification:** `stdio_mcp` from an `mcp-name:` line (the MCP Registry's PyPI marker)
+  or an unconditional dependency on `mcp` or `fastmcp`.
+- **`LICENSE_COPYLEFT_NO_SOURCE`** is wired: a copyleft or unknown license, no sdist and
+  platform wheels; a person names the source in `[build.sources]`.
+- **Ruleset 3**; the descriptor's schema is unchanged: sdists are artifacts under `any` (the
+  builder downloads one as a copyleft wheel's source), and the planner reads wheel tags from
+  the file names.
+- **PyPI references are normalised** by PEP 440 (`1.0-alpha1` is `1.0a1`).
+
 ### A wheel's source may be another project's (2026-12-27)
 
 psycopg-binary (LGPL-3.0, pulled in by Postgres MCP Pro's `psycopg[binary]`) has no source

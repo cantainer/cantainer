@@ -1,16 +1,16 @@
 ---
 description: >-
-  Import an npm package as a can with cant import: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.
+  Import an npm or PyPI package as a can: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.
 ---
 
 # Importing a package
 
-`cant import` writes the [Canfile](../reference/canfile.md) for an npm package, so you don't
+`cant import` writes the [Canfile](../reference/canfile.md) for an npm or PyPI package, so you don't
 have to: it reads the registry, checks the tarball, and drafts a recipe that `cant build` locks
 and builds. The draft grants nothing. What a program may do is still decided by a person.
 
-> **Status: experimental** (`cant` 0.0.59; npm packages only). The full reference is
-> [cant import](../reference/import.md).
+> **Status: experimental** (npm packages since `cant` 0.0.59, PyPI packages since 0.0.60). The
+> full reference is [cant import](../reference/import.md).
 
 ## Plan first
 
@@ -95,6 +95,46 @@ npm://@modelcontextprotocol/server-memory@2.2.4: needs review
 With [its override](../reference/import.md#overrides), a reviewed `spdx` and the data directory
 it writes, the import is ready, and its label is the one of the
 [server-memory can on Can Hub](https://cantainer.github.io/cans/).
+
+## PyPI packages
+
+A PyPI package is read from its wheel, never run or imported:
+
+```console
+$ cant import pypi://yamllint==1.38.0 --build
+pypi://yamllint==1.38.0: ready for cant build --lock
+  program: yamllint (yamllint.cli:run), the only one
+  runtime: python@3.13.18+20261124, the table's first that requires_python `>=3.10` allows
+  kind: cli (no mcp-name and no MCP SDK dependency)
+  targets: darwin/arm64, linux/amd64, linux/arm64
+  rights: none (no override applies; the draft is deny-all)
+wrote yamllint/Canfile
+...
+$ cant run ./yamllint/yamllint.can --version
+yamllint 1.38.0
+```
+
+The program is one of the wheel's console scripts, as `module:function`. The Python is the
+first of the runtime table that the package's `requires_python` allows and that it has wheels
+for: a package with wheels built only for CPython 3.12 gets 3.12. Only an sdist means it can't
+be imported, since building one runs its code. A plan reads the package itself;
+its dependencies are resolved at `--lock`, wheels only, so a dependency without a wheel for a
+target fails there.
+
+MCP servers on PyPI say so with an `mcp-name:` line, or depend on the `mcp` SDK. The official
+fetch server needs the network to fetch pages, which an override grants:
+
+```console
+$ cant import pypi://mcp-server-fetch
+pypi://mcp-server-fetch==2026.12.25: ready for cant build --lock
+  program: mcp-server-fetch (mcp_server_fetch:main), the only one
+  runtime: python@3.13.18+20261124, the table's first that requires_python `>=3.11.5` allows
+  kind: stdio_mcp (declares mcp-name `io.github.modelcontextprotocol/server-fetch`)
+  ...
+$ cant import pypi://mcp-server-fetch --overrides overrides.toml --build
+```
+
+with an `[[override]]` for `pypi://mcp-server-fetch` that has `capabilities = { network = true }`.
 
 ## Offline and reproducible
 

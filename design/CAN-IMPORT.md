@@ -504,6 +504,37 @@ semantics (15.9).
   that needs them fails its `[test]` in cans CI; reading them from the lock is 15.8's.
 - **Coverage:** 97.48% → 97.51% of lines (the VM, network tests included).
 
+**Built in 15.5 (2026-12-28):**
+- **`cant import pypi://NAME[==VERSION]`**, through `LiveSource::PYPI` (pypi.org,
+  files.pythonhosted.org), with `--record`/`--replay` as for npm.
+- **The PyPI adapter** (`cant_import::pypi`) reads the version's JSON and one wheel, the pure
+  one if there is one, checked against PyPI's SHA-256 and opened with `cant_build::archive`:
+  - only `.dist-info/METADATA` and `entry_points.txt` are written (1 MiB each); every member's
+    name is kept, so a console script whose module isn't in the wheel is left out;
+  - `METADATA` gives the identity, `Requires-Python`, the license (the builder's rule, now
+    `cant_build::wheels::license`), `Requires-Dist` and the `mcp-name:` marker.
+- **Ruleset 3:**
+  - the Python is the table's first that `requires_python` allows and whose wheels cover the
+    most targets, by `cant_build::wheels::fits`, the builder's own tag rule;
+  - `LICENSE_COPYLEFT_NO_SOURCE` for a copyleft or unknown license with no sdist and platform
+    wheels;
+  - PyPI direct references are `DEPENDENCY_UNSUPPORTED`.
+  - The golden table is `golden-3` (CPython 3.13, then 3.12), with seven new pypi cases.
+- **Deviations from the plan:**
+  - no descriptor schema change, as planned, but sdists are artifacts under `any` (the source
+    a copyleft wheel's lock pins), and the planner tells wheels from sdists by file name;
+  - the plan records the normalised request, not the spelling typed;
+  - `reviewed_in` must be a pull request, so the fixture override for mcp-server-fetch cites
+    cans#38, which reviewed the recipe for all three targets (the label came with 4a19fa9,
+    pushed without one).
+- **The pilots:**
+  - yamllint 1.38.0 (GPL-3.0-or-later, its pure wheel its own source) imports, locks and builds
+    on a Mac, and the can prints its version.
+  - mcp-server-fetch 2026.12.25, recorded in `testdata/pypi` and imported with the override its
+    recipe's rights amount to, has the recipe's rights: the network, no files.
+- **Coverage:** 97.51% → 97.58% of lines (the VM, network tests included); `wheels.rs` and
+  `plan.rs` at 100%, `pypi.rs` 98.9%.
+
 ## 8. Permission proposals and the factory's queue
 
 **Permissions:**

@@ -2062,8 +2062,12 @@ coverage, `dev/check.sh`, CI green and docs):
   2026-12-27 (CAN-IMPORT.md §7 "Built in 15.4", docs/reference/import.md): prettier 3.10.3
   imported, built and run; server-memory's import has its recipe's label; ruleset 2;
   coverage 97.48% -> 97.51%; unreleased (`cant-build` and `cant-import` need their first publish).
-- [ ] 15.5 (#176) **PyPI adapter** (D): wheels only, console-script entry points read without
+- [x] 15.5 (#176) **PyPI adapter** (D): wheels only, console-script entry points read without
   importing (`run = "module:function"` since 0.0.55), the whole closure as wheels or refused.
+  Done 2026-12-28 (CAN-IMPORT.md §7 "Built in 15.5"): `cant import pypi://NAME[==VERSION]`,
+  `cant_build::wheels` shared with the builder, ruleset 3; the closure is refused at `--lock`
+  (pip, wheels only), not in the plan; yamllint built and run, mcp-server-fetch built, its
+  `fetch` tool called, with its recipe's rights; coverage 97.51% -> 97.58%.
 - [ ] 15.6 (#177) **GitHub release binaries** (D): immutable releases, per-platform asset maps
   (documented patterns or reviewed mappings), archive checks; the existing `binary` preset.
 - [ ] 15.7 (#128) **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
