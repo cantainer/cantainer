@@ -2074,9 +2074,14 @@ coverage, `dev/check.sh`, CI green and docs):
   `[build] strip_top_dir` in the builder, ruleset 4 (`ASSET_AMBIGUOUS`, `PRERELEASE`), overrides
   with `program_args`, `mcp`, `program`, `assets`; gh built and run, github-mcp-server's draft has
   its recipe's label and lists 48 tools; coverage 97.58% -> 97.66%.
-- [ ] 15.7 (#128) **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
+- [x] 15.7 (#128) **Discovery and reconciliation** (E): the official MCP Registry and the 150-server
   backlog as inputs; canonical deduplication; a durable, reviewed queue in `cantainer/cans`;
   fingerprints, priority, bounded retries, resume; dry-run reports.
+  Done 2026-12-28 (CAN-IMPORT.md "Built in 15.7", design/CAN-FACTORY-OPS.md): `cant_import::catalog`
+  and `queue`, the hidden `cant factory discover|reconcile|run|report`; registry-only candidates
+  only with a verified namespace, at most 500 new a run (maintainer's choice); daily incremental
+  reads, in full on Sundays; cantainer/cans#130 (`factory/`, `factory.yml`, `factory-check.yml`);
+  coverage 97.66% -> 97.70%.
 - [ ] 15.8 (#129) **Qualification and controlled publishing** (F): recipe PRs through the existing
   gates (test, lint, licenses, sources, scanners, rights diff); qualification reports and
   levels; the existing signing and Can Hub; candidates, if shown, in a separate untrusted index.

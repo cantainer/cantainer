@@ -610,7 +610,7 @@ design/CAN-FACTORY-OPS.md, and cantainer/cans's `factory/` with `factory.yml`.
 - **First batch, live:** the five most urgent were updates to existing cans (server-git,
   server-filesystem, server-memory, sequential-thinking, Supabase): one ready, four needing
   review (the official servers' `SEE LICENSE IN LICENSE`, Supabase's declared env names).
-- **Coverage:** see the 15.7 results.
+- **Coverage:** 97.66% -> 97.70%.
 
 ## 9. Decisions (approved 2026-12-27, as recommended)
 
