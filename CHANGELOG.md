@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.61] - 2026-12-28
+
 ### Added
 
 - `cant import --lock` reports `DEPENDENCY_INSTALL_SCRIPT` (needs review, exit status 1) for a
@@ -1313,7 +1315,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.60...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.61...HEAD
+[0.0.61]: https://github.com/cantainer/cantainer/compare/v0.0.60...v0.0.61
 [0.0.60]: https://github.com/cantainer/cantainer/compare/v0.0.59...v0.0.60
 [0.0.59]: https://github.com/cantainer/cantainer/compare/v0.0.58...v0.0.59
 [0.0.58]: https://github.com/cantainer/cantainer/compare/v0.0.57...v0.0.58
