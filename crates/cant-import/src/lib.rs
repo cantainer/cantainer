@@ -4,12 +4,15 @@
 //!
 //! Since 15.3 the skeleton: references and canonical identity ([`reference`]), the descriptor
 //! ([`descriptor`]), metadata sources, live and recorded ([`source`]), and the planner
-//! ([`plan`]). Since 15.4 the npm adapter ([`npm`]), since 15.5 the PyPI one ([`pypi`]); GitHub releases
-//! come in 15.6.
+//! ([`plan`]). Since 15.4 the npm adapter ([`npm`]), since 15.5 the PyPI one ([`pypi`]), since 15.6
+//! GitHub releases ([`github`]).
 
 #![forbid(unsafe_code)]
 
 pub mod descriptor;
+/// The GitHub releases adapter (archives need the builder's code: Linux and macOS).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod github;
 /// The npm adapter (unpacking needs the builder's archive code: Linux and macOS).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod npm;

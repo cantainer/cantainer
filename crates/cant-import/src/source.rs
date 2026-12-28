@@ -47,8 +47,13 @@ impl LiveSource {
     pub const NPM: LiveSource = LiveSource::pinned(&["registry.npmjs.org"]);
     /// PyPI's JSON and Simple APIs, and its file host (wheel metadata, PEP 658).
     pub const PYPI: LiveSource = LiveSource::pinned(&["pypi.org", "files.pythonhosted.org"]);
-    /// GitHub's REST API (releases and their assets' digests).
-    pub const GITHUB: LiveSource = LiveSource::pinned(&["api.github.com"]);
+    /// GitHub's REST API (releases, the repository, its license) and the release assets' hosts
+    /// (github.com redirects to release-assets.githubusercontent.com).
+    pub const GITHUB: LiveSource = LiveSource::pinned(&[
+        "api.github.com",
+        "github.com",
+        "release-assets.githubusercontent.com",
+    ]);
     /// The official MCP Registry, read only as pointers (CAN-IMPORT.md §9.5).
     pub const MCP_REGISTRY: LiveSource = LiveSource::pinned(&["registry.modelcontextprotocol.io"]);
 
@@ -274,7 +279,14 @@ mod tests {
             LiveSource::PYPI.pin().hosts,
             ["pypi.org", "files.pythonhosted.org"]
         );
-        assert_eq!(LiveSource::GITHUB.pin().hosts, ["api.github.com"]);
+        assert_eq!(
+            LiveSource::GITHUB.pin().hosts,
+            [
+                "api.github.com",
+                "github.com",
+                "release-assets.githubusercontent.com"
+            ]
+        );
         assert_eq!(
             LiveSource::MCP_REGISTRY.pin().hosts,
             ["registry.modelcontextprotocol.io"]
