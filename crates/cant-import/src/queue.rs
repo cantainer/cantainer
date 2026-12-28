@@ -272,6 +272,13 @@ fn same_version(a: &str, b: &str) -> bool {
     bare(a) == bare(b)
 }
 
+/// Two source refs for one entry of one source, whatever its version
+/// (`mcp-registry:NAME@1.0` and `mcp-registry:NAME@1.1`).
+fn same_source(a: &str, b: &str) -> bool {
+    let entry = |s: &str| s.rsplit_once('@').map_or(s, |(e, _)| e).to_string();
+    entry(a) == entry(b)
+}
+
 impl Queue {
     /// An empty queue.
     pub fn new() -> Queue {
@@ -397,20 +404,29 @@ impl Queue {
 
         for (id, mut cs) in found {
             cs.sort();
-            let version = cs.iter().find_map(|c| c.version.clone());
             let why_not = cs.iter().find_map(|c| c.why_not.clone());
-            // An incremental source's earlier refs stay: it lists only what changed.
-            let kept: Vec<String> = self
-                .items
-                .iter()
-                .find(|i| i.candidate_id == id)
+            let earlier = self.items.iter().find(|i| i.candidate_id == id);
+            // An incremental source's earlier refs stay: it lists only what changed. So do the
+            // version and env names they gave, unless this run's sources give a version.
+            let kept: Vec<String> = earlier
                 .map(|i| {
                     i.source_refs
                         .iter()
-                        .filter(|r| from_partial(r))
+                        .filter(|r| {
+                            from_partial(r) && !cs.iter().any(|c| same_source(&c.source_ref, r))
+                        })
                         .cloned()
                         .collect()
                 })
+                .unwrap_or_default();
+            let version = cs.iter().find_map(|c| c.version.clone()).or_else(|| {
+                earlier
+                    .filter(|_| !kept.is_empty())
+                    .and_then(|i| i.version.clone())
+            });
+            let kept_env: Vec<String> = earlier
+                .filter(|_| !kept.is_empty())
+                .map(|i| i.declared_env.clone())
                 .unwrap_or_default();
             let refs: Vec<String> = cs
                 .iter()
@@ -428,6 +444,7 @@ impl Queue {
             let env: Vec<String> = cs
                 .iter()
                 .flat_map(|c| c.env.iter().cloned())
+                .chain(kept_env)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
@@ -941,6 +958,67 @@ mod tests {
     }
 
     #[test]
+    fn an_incremental_discovery_keeps_what_the_registry_gave_an_unlisted_item() {
+        // The backlog gives no version; the registry's full read gave one, and env names.
+        let mut full = cand("npm://a", Some("1.1.0"), "mcp-registry:a@1.1.0");
+        full.env = vec!["A_TOKEN".into()];
+        let listed = |reg: Discovery| {
+            vec![
+                reg,
+                backlog(vec![ranked(
+                    cand("npm://a", None, "backlog:a"),
+                    Priority::P1,
+                    3,
+                )]),
+            ]
+        };
+        let canned = [Recipe {
+            path: "recipes/a/Canfile".into(),
+            id: "npm://a".into(),
+            version: "1.0.0".into(),
+        }];
+        let mut q = Queue::new();
+        q.reconcile(
+            &listed(registry(vec![full])),
+            &canned,
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("full");
+        assert_eq!(state(&q, "npm://a"), State::UpdateAvailable);
+        q.run(
+            5,
+            "2026-12-28",
+            &inputs(),
+            &mut planned(Status::ReadyForLock),
+            &mut |_| Ok(()),
+        )
+        .expect("run");
+        assert_eq!(state(&q, "npm://a"), State::Ready);
+        // A day on which the registry doesn't list it: version, env and outcome stay.
+        let mut since = registry(Vec::new());
+        since.incremental = true;
+        q.reconcile(&listed(since), &canned, &inputs(), usize::MAX)
+            .expect("incremental");
+        let a = item(&q, "npm://a");
+        assert_eq!(a.version.as_deref(), Some("1.1.0"));
+        assert_eq!(a.declared_env, ["A_TOKEN"]);
+        assert_eq!(a.source_refs, ["backlog:a", "mcp-registry:a@1.1.0"]);
+        assert_eq!(a.state, State::Ready);
+        // A full read that no longer lists it: only the backlog's, without a version.
+        q.reconcile(
+            &listed(registry(Vec::new())),
+            &canned,
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("full again");
+        let a = item(&q, "npm://a");
+        assert_eq!(a.version, None);
+        assert_eq!(a.source_refs, ["backlog:a"]);
+    }
+
+    #[test]
     fn an_incremental_discovery_changes_only_what_it_lists() {
         let mut q = Queue::new();
         q.reconcile(
@@ -962,10 +1040,8 @@ mod tests {
         assert_eq!(state(&q, "npm://a"), State::Queued);
         let b = item(&q, "npm://b");
         assert_eq!(b.version.as_deref(), Some("1.1.0"));
-        assert_eq!(
-            b.source_refs,
-            ["mcp-registry:b@1.0.0", "mcp-registry:b@1.1.0"]
-        );
+        // Its old version's ref is gone: one ref per entry of a source.
+        assert_eq!(b.source_refs, ["mcp-registry:b@1.1.0"]);
         // The counts are the full read's.
         assert_eq!(q.sources["mcp-registry"].candidates, 2);
         // The next full read makes what it doesn't list stale again.
