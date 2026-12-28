@@ -13,7 +13,7 @@ CARGO := $(firstword $(wildcard /usr/bin/cargo-1.97 /usr/bin/cargo-1.92) /usr/bi
 RUSTC := $(subst cargo,rustc,$(CARGO))
 export RUSTC
 CANT := target/release/cant
-TEST_UNITS := $(foreach c,cantainer cant-launch cant-manifest cant-pack cant-policy cant-proxy cant-registry cant-store,--config profile.release.package.$(c).codegen-units=16)
+TEST_UNITS := $(foreach c,cantainer cant-build cant-import cant-launch cant-manifest cant-pack cant-policy cant-proxy cant-registry cant-store,--config profile.release.package.$(c).codegen-units=16)
 OUT := debian/cantainer
 
 %:
