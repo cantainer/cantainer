@@ -25,6 +25,8 @@ mod make;
 mod node;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod python;
+/// Which wheels a can may use and the license a wheel's metadata names (also `cant import`'s).
+pub mod wheels;
 
 use std::path::Path;
 

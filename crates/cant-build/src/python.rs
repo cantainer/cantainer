@@ -19,8 +19,9 @@ use cant_registry::fetch::Expect;
 use serde_json::Value;
 
 use super::archive::{self, Compression, Kind};
-use super::canfile::{Bundled, Lock, Pinned, Recipe, SourceFile, Wheel, is_darwin, python_minor};
+use super::canfile::{Bundled, Lock, Pinned, Recipe, SourceFile, Wheel, python_minor};
 use super::make::{Env, Staged, check_listed, run_in_cant};
+use super::wheels::{self, license};
 
 const RESOLVER: &str =
     r#""/etc/nsswitch.conf", "/etc/hosts", "/etc/resolv.conf", "/etc/host.conf", "/etc/gai.conf""#;
@@ -35,15 +36,6 @@ fn triple(arch: &str) -> Result<&'static str, String> {
     }
 }
 
-/// The machine name in manylinux wheel tags.
-fn machine(arch: &str) -> Result<&'static str, String> {
-    match arch {
-        "amd64" => Ok("x86_64"),
-        "arm64" => Ok("aarch64"),
-        other => Err(format!("no wheels for {other}")),
-    }
-}
-
 pub fn tarball_url(version: &str, build: &str, arch: &str) -> Result<String, String> {
     Ok(format!(
         "https://github.com/astral-sh/python-build-standalone/releases/download/{build}/\
@@ -52,30 +44,14 @@ pub fn tarball_url(version: &str, build: &str, arch: &str) -> Result<String, Str
     ))
 }
 
-/// The oldest macOS a darwin can's wheels may need: the oldest `cant` runs on.
-const MACOS_MAJOR: u32 = 14;
-
 /// pip's options to pick wheels for lock key `arch` (Linux: glibc up to the base's 2.41;
-/// darwin: macOS 11 to [`MACOS_MAJOR`], arm64 or universal2), CPython `version`.
+/// darwin: macOS 11 to [`wheels::MACOS_MAJOR`], arm64 or universal2), CPython `version`. The
+/// tags pip then takes are [`wheels::supported`], which `cant import` checks wheels against.
 fn platform_args(arch: &str, version: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
-    if is_darwin(arch) {
-        for major in 11..=MACOS_MAJOR {
-            for m in ["arm64", "universal2"] {
-                out.push("--platform".into());
-                out.push(format!("macosx_{major}_0_{m}"));
-            }
-        }
-    } else {
-        let m = machine(arch)?;
-        for tag in ["manylinux1", "manylinux2010", "manylinux2014"] {
-            out.push("--platform".into());
-            out.push(format!("{tag}_{m}"));
-        }
-        for minor in 5..=41 {
-            out.push("--platform".into());
-            out.push(format!("manylinux_2_{minor}_{m}"));
-        }
+    for p in wheels::platforms(arch)? {
+        out.push("--platform".into());
+        out.push(p);
     }
     let short = python_minor(version).replace('.', "");
     out.extend([
@@ -543,58 +519,6 @@ fn wheel_sources(
             stale.join(", ")
         ))
     }
-}
-
-/// A package's license as an SPDX expression, if its metadata gives one: `License-Expression`,
-/// a `License` field that is a single SPDX-like identifier (`MIT`, `Apache-2.0`), or else its
-/// one OSI trove classifier when that names exactly one license ([`classifier_license`]).
-fn license(meta: &Value) -> Option<String> {
-    if let Some(e) = meta["license_expression"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-    {
-        return Some(e.to_string());
-    }
-    meta["license"]
-        .as_str()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() < 40
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
-        })
-        .map(str::to_owned)
-        .or_else(|| classifier_license(meta))
-}
-
-/// The SPDX id of a package's license classifier (`License :: OSI Approved :: MIT License`),
-/// when it has exactly one and that one names a single license and version (the table, checked
-/// against the trove-classifiers package). "BSD License", "Apache Software License", the PSF
-/// and the GPL ones name no version or clause count: they stay unknown, so the source is
-/// pinned (ARCHITECTURE.md, "Unknown licenses get their source pinned").
-fn classifier_license(meta: &Value) -> Option<String> {
-    const OSI: &[(&str, &str)] = &[
-        ("MIT License", "MIT"),
-        ("MIT No Attribution License (MIT-0)", "MIT-0"),
-        ("ISC License (ISCL)", "ISC"),
-        ("Mozilla Public License 2.0 (MPL 2.0)", "MPL-2.0"),
-        ("The Unlicense (Unlicense)", "Unlicense"),
-        ("Zero-Clause BSD (0BSD)", "0BSD"),
-        ("zlib/libpng License", "Zlib"),
-    ];
-    let licenses: Vec<&str> = meta["classifier"]
-        .as_array()?
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|c| c.starts_with("License ::"))
-        .collect();
-    let [one] = licenses.as_slice() else {
-        return None;
-    };
-    let name = one.strip_prefix("License :: OSI Approved :: ")?;
-    OSI.iter()
-        .find(|(c, _)| *c == name)
-        .map(|(_, id)| (*id).to_owned())
 }
 
 /// pip, run by this machine's pinned CPython, inside a cant: it may write `rw` and nothing else
@@ -1407,40 +1331,6 @@ mod tests {
             license(&serde_json::json!({"license": "Apache-2.0"})).as_deref(),
             Some("Apache-2.0")
         );
-    }
-
-    #[test]
-    fn a_single_unambiguous_license_classifier_names_the_license() {
-        let c = |cls: &[&str], lic: &str| {
-            license(&serde_json::json!({"license": lic, "classifier": cls}))
-        };
-        // onnxruntime: `License: MIT License` (a phrase, not an id) and one MIT classifier.
-        let mit = [
-            "License :: OSI Approved :: MIT License",
-            "Programming Language :: Python",
-        ];
-        assert_eq!(c(&mit, "MIT License").as_deref(), Some("MIT"));
-        assert_eq!(
-            c(&["License :: OSI Approved :: ISC License (ISCL)"], "").as_deref(),
-            Some("ISC")
-        );
-        // An SPDX-like License field still wins over the classifier.
-        assert_eq!(c(&mit, "Apache-2.0").as_deref(), Some("Apache-2.0"));
-        // Ambiguous ones stay unknown: no version or clause count, or two licenses.
-        for cls in [
-            &["License :: OSI Approved :: BSD License"][..],
-            &["License :: OSI Approved :: Apache Software License"],
-            &["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"],
-            &[
-                "License :: OSI Approved :: MIT License",
-                "License :: OSI Approved :: ISC License (ISCL)",
-            ],
-            &["License :: Public Domain"],
-            &[],
-        ] {
-            assert_eq!(c(cls, ""), None, "{cls:?}");
-        }
-        assert_eq!(license(&serde_json::json!({"classifier": "MIT"})), None);
     }
 
     /// A fake download: the files under `dir`, by URL, with their SHA-256; counts requests.
