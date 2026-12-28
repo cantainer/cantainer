@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.59] - 2026-12-28
+
 ### Added
 
 - `cant import npm://NAME[@VERSION]` (experimental): drafts a Canfile for an npm package without
@@ -1283,7 +1285,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.58...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.59...HEAD
+[0.0.59]: https://github.com/cantainer/cantainer/compare/v0.0.58...v0.0.59
 [0.0.58]: https://github.com/cantainer/cantainer/compare/v0.0.57...v0.0.58
 [0.0.57]: https://github.com/cantainer/cantainer/compare/v0.0.56...v0.0.57
 [0.0.56]: https://github.com/cantainer/cantainer/compare/v0.0.55...v0.0.56
