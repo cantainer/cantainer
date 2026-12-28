@@ -98,6 +98,93 @@ pub struct Item {
     /// The version that recipe is at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_version: Option<String>,
+    /// The recipe name the factory drafted it as; its pull request's branch is
+    /// `factory/recipe/NAME` (15.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    /// That pull request, as the last sync saw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr: Option<PullRecord>,
+    /// How far its checks got (ADR §9.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<Level>,
+}
+
+/// A factory recipe pull request, as the queue keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PullRecord {
+    pub number: u32,
+    pub state: PullState,
+    /// The checks that failed, by name, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
+    /// Checks not finished.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pending: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullState {
+    Open,
+    Merged,
+    Closed,
+}
+
+/// What a recipe pull request's checks showed, lowest first. A handshake isn't functional
+/// coverage: without a `[[test.call]]` a server is at most `startup_tested`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// Built for every target (the `can (NAME) / …` checks).
+    Built,
+    /// Every check passed, the test without a tool call.
+    StartupTested,
+    /// Every check passed (build, test with tool calls, licenses, scanners, rights), so a
+    /// person may merge it.
+    Qualified,
+}
+
+/// A check's outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckOutcome {
+    /// Success, or skipped or neutral.
+    Pass,
+    Fail,
+    Pending,
+}
+
+/// A factory recipe pull request, as `cant factory sync` reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pull {
+    pub number: u32,
+    /// `factory/recipe/NAME`.
+    pub branch: String,
+    pub state: PullState,
+    pub checks: Vec<(String, CheckOutcome)>,
+    /// Its Canfile has a `[[test.call]]`.
+    pub test_calls: bool,
+}
+
+/// The branch of a factory recipe pull request.
+pub const RECIPE_BRANCH: &str = "factory/recipe/";
+
+/// Factory recipe pull requests open at once, at most (each takes macOS runners).
+pub const MAX_OPEN_PULLS: usize = 5;
+
+/// What drafting an item gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drafted {
+    /// Written and locked as recipe `NAME`: its pull request comes next.
+    Ok(String),
+    /// Another identity's recipe has the name.
+    NameTaken(String),
+    /// Locking found reasons a person must look at (`DEPENDENCY_INSTALL_SCRIPT`).
+    Review(String, Vec<Code>),
+    /// The network or a registry: drafted again on a later run.
+    Transient(String),
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -115,8 +202,8 @@ pub enum Priority {
     P5,
 }
 
-/// Where an item is. `planning` exists only during a run; `building`, `testing`, `qualified` and
-/// `quarantined` come with 15.8 and 15.9.
+/// Where an item is. `planning` and `building` exist only during a run; `quarantined` comes
+/// with 15.9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -126,6 +213,10 @@ pub enum State {
     Queued,
     /// Planned: the draft can go to `cant build --lock`.
     Ready,
+    /// Drafted: its recipe pull request's checks are running (15.8).
+    Testing,
+    /// Its recipe pull request passed every check, tool calls included: a person may merge it.
+    Qualified,
     /// Planned: a person must look first.
     ReviewRequired,
     /// Planned: this `cant` can't import it.
@@ -173,10 +264,16 @@ pub fn allowed(from: State, to: State) -> bool {
                 | UpdateAvailable
         ),
         Discovered => matches!(from, Queued | Stale),
-        // Planning.
-        Ready | ReviewRequired | Unsupported => {
-            matches!(from, Queued | RetryScheduled | UpdateAvailable)
-        }
+        // Planning, and (review) drafting or a pull request's checks.
+        Ready => matches!(from, Queued | RetryScheduled | UpdateAvailable | Testing),
+        Unsupported => matches!(from, Queued | RetryScheduled | UpdateAvailable),
+        ReviewRequired => matches!(
+            from,
+            Queued | RetryScheduled | UpdateAvailable | Ready | Testing | Qualified
+        ),
+        // A recipe pull request: opened, its checks seen again.
+        Testing => matches!(from, Ready | ReviewRequired | Qualified),
+        Qualified => matches!(from, Testing | ReviewRequired),
         RetryScheduled => matches!(from, Queued | RetryScheduled | UpdateAvailable),
         Failed => matches!(from, RetryScheduled),
     }
@@ -489,6 +586,9 @@ impl Queue {
                     note: None,
                     recipe: None,
                     published_version: None,
+                    draft: None,
+                    pr: None,
+                    level: None,
                 });
             }
             let item = self.item_mut(&id).expect("added");
@@ -636,6 +736,169 @@ impl Queue {
         Ok(batch)
     }
 
+    /// The items to draft as recipe pull requests: `ready`, new to cans (no recipe), without a
+    /// pull request open, by priority; at most `limit`, and at most [`MAX_OPEN_PULLS`] open in
+    /// all. Updates of existing recipes are 15.9's.
+    pub fn drafts(&self, limit: usize) -> Vec<String> {
+        let open = self
+            .items
+            .iter()
+            .filter(|i| i.pr.as_ref().is_some_and(|p| p.state == PullState::Open))
+            .count();
+        let mut eligible: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| {
+                i.state == State::Ready
+                    && i.recipe.is_none()
+                    && !i.pr.as_ref().is_some_and(|p| p.state == PullState::Open)
+            })
+            .collect();
+        eligible.sort_by_key(|i| {
+            (
+                i.priority,
+                i.rank.unwrap_or(u32::MAX),
+                i.candidate_id.clone(),
+            )
+        });
+        eligible
+            .into_iter()
+            .take(limit.min(MAX_OPEN_PULLS.saturating_sub(open)))
+            .map(|i| i.candidate_id.clone())
+            .collect()
+    }
+
+    /// Records what drafting `id` gave: `testing` once written (its pull request comes next),
+    /// `review_required` for a name another recipe has or reasons the lock found; a transient
+    /// failure leaves it `ready`, to be drafted again.
+    pub fn drafted(&mut self, id: &str, result: Drafted) -> Result<(), String> {
+        let item = self
+            .item_mut(id)
+            .ok_or_else(|| format!("{id} is not in the queue"))?;
+        match result {
+            Drafted::Ok(name) => {
+                item.go(State::Testing)?;
+                item.draft = Some(name);
+                item.pr = None;
+                item.level = None;
+                item.note = None;
+            }
+            Drafted::NameTaken(name) => {
+                item.go(State::ReviewRequired)?;
+                item.note = Some(format!("name_taken: recipes/{name} is another package's"));
+            }
+            Drafted::Review(name, codes) => {
+                item.go(State::ReviewRequired)?;
+                item.draft = Some(name);
+                for c in codes {
+                    if !item.reason_codes.contains(&c) {
+                        item.reason_codes.push(c);
+                    }
+                }
+                item.reason_codes.sort();
+                item.note = Some("the lock needs review".into());
+            }
+            Drafted::Transient(why) => {
+                item.note = Some(cap(&why, 300));
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes in the factory's recipe pull requests (see [`Pull`]), matched to items by their
+    /// draft's branch, the newest per name:
+    /// - open with a failed check: `review_required`, the checks named (the level `built` when
+    ///   every build passed);
+    /// - open with checks running: `testing`;
+    /// - open, every check passed: `qualified` with a tool call in its test, otherwise
+    ///   `review_required` at `startup_tested` (a person adds one);
+    /// - closed unmerged: `review_required` (not drafted again until its plan changes);
+    /// - merged: left to [`Queue::reconcile`], whose recipe makes it `published`.
+    ///
+    /// A `testing` item whose pull request was never opened is `ready` again.
+    pub fn sync(&mut self, pulls: &[Pull]) -> Result<(), String> {
+        let mut newest: BTreeMap<&str, &Pull> = BTreeMap::new();
+        for p in pulls {
+            let Some(name) = p.branch.strip_prefix(RECIPE_BRANCH) else {
+                continue;
+            };
+            if newest.get(name).is_none_or(|q| q.number < p.number) {
+                newest.insert(name, p);
+            }
+        }
+        for item in &mut self.items {
+            let Some(name) = item.draft.as_deref() else {
+                continue;
+            };
+            let Some(p) = newest.get(name) else {
+                if item.state == State::Testing {
+                    item.go(State::Ready)?;
+                    item.note = Some("its pull request wasn't opened: drafted again".into());
+                }
+                continue;
+            };
+            let mut failed: Vec<String> = p
+                .checks
+                .iter()
+                .filter(|(_, o)| *o == CheckOutcome::Fail)
+                .map(|(n, _)| cap(n, 120))
+                .collect();
+            failed.sort();
+            failed.dedup();
+            let pending = p
+                .checks
+                .iter()
+                .filter(|(_, o)| *o == CheckOutcome::Pending)
+                .count();
+            let builds: Vec<&CheckOutcome> = p
+                .checks
+                .iter()
+                .filter(|(n, _)| n.starts_with(&format!("can ({name}) / ")))
+                .map(|(_, o)| o)
+                .collect();
+            let built = !builds.is_empty() && builds.iter().all(|o| **o == CheckOutcome::Pass);
+            item.pr = Some(PullRecord {
+                number: p.number,
+                state: p.state,
+                failed: failed.clone(),
+                pending: u32::try_from(pending).unwrap_or(u32::MAX),
+            });
+            match p.state {
+                PullState::Merged => {}
+                PullState::Closed => {
+                    if item.state != State::Published {
+                        item.go(State::ReviewRequired)?;
+                        item.note = Some(format!("pr_closed: #{} was closed unmerged", p.number));
+                    }
+                }
+                PullState::Open if !failed.is_empty() => {
+                    item.level = built.then_some(Level::Built);
+                    item.go(State::ReviewRequired)?;
+                    item.note = Some(format!("checks_failed: #{}", p.number));
+                }
+                PullState::Open if pending > 0 || p.checks.is_empty() => {
+                    item.level = built.then_some(Level::Built);
+                    item.go(State::Testing)?;
+                    item.note = None;
+                }
+                PullState::Open if p.test_calls => {
+                    item.level = Some(Level::Qualified);
+                    item.go(State::Qualified)?;
+                    item.note = None;
+                }
+                PullState::Open => {
+                    item.level = Some(Level::StartupTested);
+                    item.go(State::ReviewRequired)?;
+                    item.note = Some(format!(
+                        "needs_test_call: #{} passed without a tool call",
+                        p.number
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A report for a person: counts by state and by what each source left out, the next
     /// batch, and the items of each reason code. Markdown.
     pub fn report(&self, limit: usize, today: &str) -> String {
@@ -680,6 +943,46 @@ impl Queue {
                 .join(", ")
         };
         s += "\n";
+        // The recipe pull requests and what their checks showed: the review burden.
+        let pulls: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.pr.as_ref().is_some_and(|p| p.state == PullState::Open))
+            .collect();
+        if !pulls.is_empty() {
+            s += &format!("\n**Recipe pull requests open:** {}\n\n", pulls.len());
+            s += "| Pull request | Package | State | Level | Failed checks |\n|---|---|---|---|---|\n";
+            for i in pulls {
+                let p = i.pr.as_ref().expect("filtered");
+                s += &format!(
+                    "| #{} | `{}` | {} | {} | {} |\n",
+                    p.number,
+                    i.candidate_id,
+                    name(&i.state),
+                    i.level.map_or("-".to_string(), |l| name(&l)),
+                    if p.failed.is_empty() {
+                        "-".to_string()
+                    } else {
+                        p.failed
+                            .iter()
+                            .map(|c| format!("`{}`", c.replace('|', "/").replace('`', "'")))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                );
+            }
+        }
+        let drafts = self.drafts(limit);
+        if !drafts.is_empty() {
+            s += &format!(
+                "\n**Next drafts:** {}\n",
+                drafts
+                    .iter()
+                    .map(|i| format!("`{i}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
         for (code, items) in &by_code {
             s += &format!(
                 "\n**{}** ({}): {}\n",
@@ -1438,6 +1741,262 @@ mod tests {
         assert_eq!((i.state, i.note.clone()), (State::Queued, None));
     }
 
+    fn ready_new(q: &mut Queue, ids: &[&str]) {
+        let cs = ids
+            .iter()
+            .map(|id| cand(id, Some("1.0.0"), &format!("mcp-registry:{id}@1.0.0")))
+            .collect();
+        q.reconcile(&[registry(cs)], &[], &inputs(), usize::MAX)
+            .expect("reconcile");
+        q.run(
+            ids.len(),
+            "2026-12-28",
+            &inputs(),
+            &mut planned(Status::ReadyForLock),
+            &mut |_| Ok(()),
+        )
+        .expect("run");
+    }
+
+    fn pull(
+        number: u32,
+        name: &str,
+        state: PullState,
+        checks: &[(&str, CheckOutcome)],
+        calls: bool,
+    ) -> Pull {
+        Pull {
+            number,
+            branch: format!("{RECIPE_BRANCH}{name}"),
+            state,
+            checks: checks.iter().map(|(n, o)| ((*n).to_string(), *o)).collect(),
+            test_calls: calls,
+        }
+    }
+
+    #[test]
+    fn drafts_are_new_ready_items_within_the_open_cap() {
+        let mut q = Queue::new();
+        let ids: Vec<String> = (0..7).map(|n| format!("npm://p{n}")).collect();
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        ready_new(&mut q, &refs[..5]);
+        ready_new(&mut q, &refs);
+        assert!(q.items.iter().all(|i| i.state == State::Ready));
+        // A recipe makes it an update (15.9's), not a draft.
+        q.items[0].recipe = Some("recipes/p0/Canfile".into());
+        assert_eq!(q.drafts(2), ["npm://p1", "npm://p2"]);
+        // Four open: one more at most.
+        for (n, id) in ["npm://p1", "npm://p2", "npm://p3", "npm://p4"]
+            .iter()
+            .enumerate()
+        {
+            q.drafted(id, Drafted::Ok(format!("p{}", n + 1)))
+                .expect("drafted");
+            q.item_mut(id).expect("item").pr = Some(PullRecord {
+                number: 10 + u32::try_from(n).expect("small"),
+                state: PullState::Open,
+                failed: Vec::new(),
+                pending: 1,
+            });
+        }
+        assert_eq!(q.drafts(5), ["npm://p5"]);
+        assert!(
+            q.report(5, "2026-12-28")
+                .contains("**Recipe pull requests open:** 4")
+        );
+        assert!(
+            q.report(5, "2026-12-28")
+                .contains("**Next drafts:** `npm://p5`")
+        );
+        q.drafted("npm://p5", Drafted::Ok("p5".into()))
+            .expect("drafted");
+        q.item_mut("npm://p5").expect("item").pr = Some(PullRecord {
+            number: 20,
+            state: PullState::Open,
+            failed: Vec::new(),
+            pending: 0,
+        });
+        assert!(q.drafts(5).is_empty());
+        assert!(q.drafted("npm://nope", Drafted::Ok("x".into())).is_err());
+    }
+
+    #[test]
+    fn drafting_records_its_outcome() {
+        let mut q = Queue::new();
+        ready_new(&mut q, &["npm://a", "npm://b", "npm://c", "npm://d"]);
+        q.drafted("npm://a", Drafted::Ok("a".into())).expect("ok");
+        let a = item(&q, "npm://a");
+        assert_eq!((a.state, a.draft.as_deref()), (State::Testing, Some("a")));
+        q.drafted("npm://b", Drafted::NameTaken("b".into()))
+            .expect("taken");
+        assert_eq!(state(&q, "npm://b"), State::ReviewRequired);
+        assert!(
+            item(&q, "npm://b")
+                .note
+                .as_deref()
+                .expect("note")
+                .starts_with("name_taken")
+        );
+        q.drafted(
+            "npm://c",
+            Drafted::Review(
+                "c".into(),
+                vec![Code::DependencyUnsupported, Code::DependencyUnsupported],
+            ),
+        )
+        .expect("review");
+        let c = item(&q, "npm://c");
+        assert_eq!(
+            (c.state, c.reason_codes.clone()),
+            (State::ReviewRequired, vec![Code::DependencyUnsupported])
+        );
+        q.drafted("npm://d", Drafted::Transient("registry 503\nagain".into()))
+            .expect("transient");
+        let d = item(&q, "npm://d");
+        assert_eq!(
+            (d.state, d.note.as_deref()),
+            (State::Ready, Some("registry 503 again"))
+        );
+    }
+
+    #[test]
+    fn a_pull_requests_checks_set_its_state_and_level() {
+        use CheckOutcome::{Fail, Pass, Pending};
+        let mut q = Queue::new();
+        let ids = [
+            "npm://a", "npm://b", "npm://c", "npm://d", "npm://e", "npm://f", "npm://g",
+        ];
+        ready_new(&mut q, &ids);
+        for id in ids {
+            let name = id.trim_start_matches("npm://").to_string();
+            q.drafted(id, Drafted::Ok(name)).expect("drafted");
+        }
+        let built = [("can (a) / build (amd64)", Pass), ("can (a) / merge", Pass)];
+        q.sync(&[
+            // Running; an older pull request of the same name is ignored.
+            pull(1, "a", PullState::Closed, &[], false),
+            pull(
+                2,
+                "a",
+                PullState::Open,
+                &[built[0], built[1], ("test (a, amd64)", Pending)],
+                false,
+            ),
+            // A test failed after the builds passed.
+            pull(
+                3,
+                "b",
+                PullState::Open,
+                &[
+                    ("can (b) / build (amd64)", Pass),
+                    ("test (b, amd64)", Fail),
+                    ("test (b, amd64)", Fail),
+                ],
+                false,
+            ),
+            // Every check passed, a tool call in the test.
+            pull(
+                4,
+                "c",
+                PullState::Open,
+                &[("can (c) / build (amd64)", Pass), ("test (c, arm64)", Pass)],
+                true,
+            ),
+            // Every check passed, no tool call.
+            pull(
+                5,
+                "d",
+                PullState::Open,
+                &[("can (d) / build (amd64)", Pass)],
+                false,
+            ),
+            pull(6, "e", PullState::Closed, &[], false),
+            pull(7, "f", PullState::Merged, &[], false),
+            // Not the factory's.
+            pull(8, "main", PullState::Open, &[], false),
+        ])
+        .expect("sync");
+        assert_eq!(
+            (state(&q, "npm://a"), item(&q, "npm://a").level),
+            (State::Testing, Some(Level::Built))
+        );
+        let b = item(&q, "npm://b");
+        assert_eq!(
+            (b.state, b.level),
+            (State::ReviewRequired, Some(Level::Built))
+        );
+        assert_eq!(b.pr.as_ref().expect("pr").failed, ["test (b, amd64)"]);
+        assert_eq!(
+            (state(&q, "npm://c"), item(&q, "npm://c").level),
+            (State::Qualified, Some(Level::Qualified))
+        );
+        let d = item(&q, "npm://d");
+        assert_eq!(
+            (d.state, d.level),
+            (State::ReviewRequired, Some(Level::StartupTested))
+        );
+        assert!(
+            d.note
+                .as_deref()
+                .expect("note")
+                .starts_with("needs_test_call")
+        );
+        assert!(
+            item(&q, "npm://e")
+                .note
+                .as_deref()
+                .expect("note")
+                .starts_with("pr_closed")
+        );
+        assert_eq!(state(&q, "npm://f"), State::Testing);
+        // g's pull request was never opened: drafted again.
+        assert_eq!(state(&q, "npm://g"), State::Ready);
+        let report = q.report(5, "2026-12-28");
+        assert!(
+            report.contains("| #3 | `npm://b` | review_required | built | `test (b, amd64)` |"),
+            "{report}"
+        );
+        assert!(
+            report.contains("| #2 | `npm://a` | testing | built | - |"),
+            "{report}"
+        );
+        // A reviewer's fix: b's checks run again, then pass with a tool call.
+        q.sync(&[pull(
+            3,
+            "b",
+            PullState::Open,
+            &[("test (b, amd64)", Pending)],
+            true,
+        )])
+        .expect("again");
+        assert_eq!(state(&q, "npm://b"), State::Testing);
+        q.sync(&[pull(
+            3,
+            "b",
+            PullState::Open,
+            &[("test (b, amd64)", Pass)],
+            true,
+        )])
+        .expect("passed");
+        assert_eq!(state(&q, "npm://b"), State::Qualified);
+        // The merge: its recipe on main publishes it.
+        let canned = [Recipe {
+            path: "recipes/b/Canfile".into(),
+            id: "npm://b".into(),
+            version: "1.0.0".into(),
+        }];
+        let cs = ids
+            .iter()
+            .map(|id| cand(id, Some("1.0.0"), &format!("mcp-registry:{id}@1.0.0")))
+            .collect();
+        q.reconcile(&[registry(cs)], &canned, &inputs(), usize::MAX)
+            .expect("merged");
+        assert_eq!(state(&q, "npm://b"), State::Published);
+        q.sync(&[pull(3, "b", PullState::Closed, &[], false)])
+            .expect("closed after merge");
+        assert_eq!(state(&q, "npm://b"), State::Published);
+    }
+
     #[test]
     fn every_state_has_its_moves() {
         use State::*;
@@ -1452,6 +2011,8 @@ mod tests {
             Published,
             UpdateAvailable,
             Stale,
+            Testing,
+            Qualified,
         ];
         for s in all {
             assert!(allowed(s, s), "{s:?} stays");
@@ -1461,7 +2022,10 @@ mod tests {
         }
         for (from, to) in [
             (Discovered, Ready),
-            (Ready, ReviewRequired),
+            (Ready, Qualified),
+            (Queued, Testing),
+            (Testing, Unsupported),
+            (Qualified, Ready),
             (Published, Ready),
             (Failed, RetryScheduled),
             (Queued, Failed),
@@ -1483,6 +2047,12 @@ mod tests {
             (RetryScheduled, Failed),
             (Stale, Discovered),
             (Ready, Queued),
+            (Ready, ReviewRequired),
+            (Ready, Testing),
+            (Testing, Ready),
+            (Testing, Qualified),
+            (Qualified, ReviewRequired),
+            (ReviewRequired, Testing),
         ] {
             assert!(allowed(from, to), "{from:?} -> {to:?}");
         }
@@ -1505,6 +2075,9 @@ mod tests {
             note: None,
             recipe: None,
             published_version: None,
+            draft: None,
+            pr: None,
+            level: None,
         }
     }
 
