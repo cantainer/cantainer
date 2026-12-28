@@ -239,6 +239,11 @@ fn pypi_name(s: &str) -> Result<PypiName, String> {
             "`{s}` is not a PyPI name (letters, digits, and . _ - inside)"
         ));
     }
+    Ok(PypiName(pep503(s)))
+}
+
+/// A PyPI name as PEP 503 compares them: lowercase, each run of `-`, `_` and `.` one `-`.
+pub(crate) fn pep503(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if matches!(c, '.' | '_' | '-') {
@@ -249,7 +254,7 @@ fn pypi_name(s: &str) -> Result<PypiName, String> {
             out.push(c.to_ascii_lowercase());
         }
     }
-    Ok(PypiName(out))
+    out
 }
 
 /// A number with no leading zero.
