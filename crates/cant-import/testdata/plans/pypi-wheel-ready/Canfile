@@ -4,7 +4,7 @@ version = "2026.11.27"
 description = "A Model Context Protocol server providing tools to fetch and convert web content for usage by LLMs"
 
 [build]
-runtime = "python@3.12.16+20261124"
+runtime = "python@3.13.18+20261124"
 pypi = "mcp-server-fetch==2026.11.27"
 run = "mcp_server_fetch:main"
 base = "debian:trixie@20261215T000000Z"

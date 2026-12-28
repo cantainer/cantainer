@@ -1,0 +1,1 @@
+pypi://mcp-server-fetch==2026.11.27

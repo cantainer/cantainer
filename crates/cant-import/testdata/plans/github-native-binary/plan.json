@@ -5,7 +5,7 @@
   "reasons": [
     {
       "code": "DISTRIBUTION_UNSUPPORTED",
-      "detail": "ruleset 2 has no draft for native binaries"
+      "detail": "ruleset 3 has no draft for native binaries"
     }
   ],
   "classification": {
@@ -37,13 +37,13 @@
       }
     ],
     "generator": "cant-import VERSION",
-    "ruleset": 2,
+    "ruleset": 3,
     "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "targets": [
       "linux/amd64",
       "linux/arm64"
     ],
     "base": "debian:trixie@20261215T000000Z",
-    "runtime_table": "golden-2"
+    "runtime_table": "golden-3"
   }
 }

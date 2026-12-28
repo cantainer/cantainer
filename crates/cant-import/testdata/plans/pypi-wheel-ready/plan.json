@@ -9,8 +9,8 @@
     "why": "the only one"
   },
   "runtime": {
-    "runtime": "python@3.12.16+20261124",
-    "why": "the table's first"
+    "runtime": "python@3.13.18+20261124",
+    "why": "the table's first that requires_python `>=3.10` allows"
   },
   "classification": {
     "kind": "stdio_mcp"
@@ -37,7 +37,7 @@
       }
     ],
     "generator": "cant-import VERSION",
-    "ruleset": 2,
+    "ruleset": 3,
     "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "targets": [
       "darwin/arm64",
@@ -45,7 +45,7 @@
       "linux/arm64"
     ],
     "base": "debian:trixie@20261215T000000Z",
-    "runtime_table": "golden-2"
+    "runtime_table": "golden-3"
   },
-  "canfile_sha256": "9b0dd96269f1624ee1879cd26f446af49a2c19322a7b50c402dfb2c950e6be66"
+  "canfile_sha256": "8535164df576eb48fca7786a8d80f14b5233aed0d25753f722ff41f06f732fec"
 }

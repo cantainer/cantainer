@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "package": "pypi://mcp-server-fetch",
+  "requested_version": "2026.11.27",
+  "resolved_version": "2026.11.27",
+  "distribution": "wheel",
+  "artifacts": [
+    {
+      "url": "https://files.pythonhosted.org/packages/py3/m/mcp_server_fetch/mcp_server_fetch-2026.11.27-py3-none-any.whl",
+      "sha256": "0ea41b0ea2bdd8b9c41a0548ed385a752accb019e2674a3e6fece90575dbaa77",
+      "platform": "any"
+    }
+  ],
+  "entry_points": [
+    {
+      "name": "mcp-server-fetch",
+      "target": "mcp_server_fetch:main",
+      "kind": "console_script"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "stdio_mcp",
+  "documents": [
+    {
+      "url": "https://pypi.org/pypi/mcp-server-fetch/2026.11.27/json",
+      "sha256": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827"
+    }
+  ],
+  "provenance": {
+    "identity": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827",
+    "version": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827",
+    "artifacts": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827",
+    "entry_points": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827",
+    "license": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827"
+  },
+  "description": "A Model Context Protocol server providing tools to fetch and convert web content for usage by LLMs",
+  "upstream": {
+    "repository": "https://github.com/modelcontextprotocol/servers"
+  },
+  "runtime": {
+    "python": ">=3.10,<3.13"
+  }
+}

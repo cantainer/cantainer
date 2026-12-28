@@ -1,0 +1,49 @@
+{
+  "plan_version": 1,
+  "package": "pypi://mcp-server-fetch==2026.11.27",
+  "status": "ready_for_lock",
+  "reasons": [],
+  "entry_point": {
+    "name": "mcp-server-fetch",
+    "target": "mcp_server_fetch:main",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "python@3.13.18+20261124",
+    "why": "the table's first that requires_python `>=3.10` allows"
+  },
+  "classification": {
+    "kind": "stdio_mcp"
+  },
+  "targets": [
+    "darwin/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "2026.11.27",
+    "documents": [
+      {
+        "url": "https://pypi.org/pypi/mcp-server-fetch/2026.11.27/json",
+        "sha256": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://files.pythonhosted.org/packages/ab/cd/mcp_server_fetch-2026.11.27-cp313-cp313-macosx_11_0_arm64.whl",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "platform": "darwin/arm64"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 3,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-3"
+  },
+  "canfile_sha256": "8535164df576eb48fca7786a8d80f14b5233aed0d25753f722ff41f06f732fec"
+}

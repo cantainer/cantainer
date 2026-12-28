@@ -17,7 +17,7 @@ pub const PLAN_VERSION: u32 = 1;
 
 /// The rules' version. Any change to what a plan says for the same inputs bumps it; the
 /// goldens record the version they were made with.
-pub const RULESET_VERSION: u32 = 2;
+pub const RULESET_VERSION: u32 = 3;
 
 /// The platforms a plan may target.
 pub const TARGETS: &[&str] = &["darwin/arm64", "linux/amd64", "linux/arm64"];
@@ -39,7 +39,8 @@ pub enum Status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Code {
-    /// A dependency from git, a file, a URL or a workspace: not a registry package (ruleset 2).
+    /// A dependency from git, a file, a URL or a workspace: not a registry package (ruleset 2;
+    /// PyPI's direct references, `name @ URL`, from ruleset 3).
     DependencyUnsupported,
     /// Upstream marked the version deprecated.
     Deprecated,
@@ -506,7 +507,12 @@ pub fn plan_import(
         }
     });
 
-    let covered: Vec<String> = if d.artifacts.iter().any(|a| a.platform == "any") {
+    // Wheels: the Python and the targets are chosen together (ruleset 3).
+    let wheels = (d.distribution == Distribution::Wheel)
+        .then(|| pick_wheels(d, targets, runtimes, &mut reason));
+    let covered: Vec<String> = if let Some((_, covered)) = &wheels {
+        covered.clone()
+    } else if d.artifacts.iter().any(|a| a.platform == "any") {
         targets.0.iter().cloned().collect()
     } else {
         let platforms: BTreeSet<&str> = d.artifacts.iter().map(|a| a.platform.as_str()).collect();
@@ -517,7 +523,7 @@ pub fn plan_import(
             .cloned()
             .collect()
     };
-    if covered.is_empty() {
+    if covered.is_empty() && wheels.is_none() {
         reason(
             Code::PlatformUnsupported,
             format!(
@@ -553,6 +559,12 @@ pub fn plan_import(
                 None => "none declared".into(),
             },
         );
+    }
+    if let Some((Some(python), covered)) = &wheels {
+        let spdx = applied
+            .and_then(|o| o.spdx.as_deref())
+            .or(d.license.spdx.as_deref());
+        no_source(d, spdx, python, covered, &mut reason);
     }
     if d.yanked {
         reason(
@@ -604,7 +616,7 @@ pub fn plan_import(
 
     let runtime = match wanted {
         Some(EntryKind::NpmBin) => pick_node(d.runtime.node.as_deref(), runtimes, &mut reason),
-        Some(EntryKind::ConsoleScript) => pick_python(runtimes, &mut reason),
+        Some(EntryKind::ConsoleScript) => wheels.and_then(|(python, _)| python),
         _ => None,
     };
 
@@ -720,12 +732,173 @@ fn pick_node(
     }
 }
 
-/// The table's first Python runtime (`requires_python` is read from 15.5).
-fn pick_python(
+/// A plan target's lock key (`linux/amd64` is `amd64`).
+fn lock_key(target: &str) -> &str {
+    target.strip_prefix("linux/").unwrap_or(target)
+}
+
+/// `3.13.18` of `python@3.13.18+20261124` (the table checked the form when it was read).
+fn python_version(runtime: &str) -> &str {
+    let v = runtime.strip_prefix("python@").unwrap_or(runtime);
+    v.split_once('+').map_or(v, |(v, _)| v)
+}
+
+/// The wheels' file names.
+fn wheel_files(d: &PackageDescriptor) -> Vec<&str> {
+    d.artifacts
+        .iter()
+        .filter_map(|a| a.url.rsplit('/').next())
+        .filter(|f| f.ends_with(".whl"))
+        .collect()
+}
+
+/// The targets a wheel fits for this CPython, as the builder's pip takes them.
+fn wheel_targets(wheels: &[&str], targets: &TargetSet, version: &str) -> Vec<String> {
+    targets
+        .0
+        .iter()
+        .filter(|t| {
+            wheels
+                .iter()
+                .any(|w| cant_build::wheels::fits(w, lock_key(t), version))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The Python and targets of a wheel: the table's first Python that `requires_python` allows
+/// and whose wheels cover the most targets (the table's order on a tie). No runtime, or no
+/// targets, is a reason.
+fn pick_wheels(
+    d: &PackageDescriptor,
+    targets: &TargetSet,
     table: &RuntimeTable,
     reason: &mut impl FnMut(Code, String),
-) -> Option<RuntimeChoice> {
-    first(&table.python, "python", "the table's first", table, reason)
+) -> (Option<RuntimeChoice>, Vec<String>) {
+    let range = d.runtime.python.as_deref();
+    let spec = match range.map(str::parse::<pep440_rs::VersionSpecifiers>) {
+        Some(Err(_)) => {
+            reason(
+                Code::EngineUnsupported,
+                format!(
+                    "requires_python `{}` is not a range pip reads",
+                    range.unwrap_or_default()
+                ),
+            );
+            return (None, Vec::new());
+        }
+        Some(Ok(spec)) => Some(spec),
+        None => None,
+    };
+    let allows = |runtime: &&String| {
+        spec.as_ref().is_none_or(|spec| {
+            python_version(runtime)
+                .parse::<pep440_rs::Version>()
+                .is_ok_and(|v| spec.contains(&v))
+        })
+    };
+    let allowed: Vec<&String> = table.python.iter().filter(allows).collect();
+    let Some(&first) = allowed.first() else {
+        reason(
+            Code::EngineUnsupported,
+            match range {
+                Some(r) => format!(
+                    "requires_python `{r}` allows none of the runtime table {} ({})",
+                    table.version,
+                    table.python.join(", ")
+                ),
+                None => format!("the runtime table {} has no python runtime", table.version),
+            },
+        );
+        return (None, Vec::new());
+    };
+    let wheels = wheel_files(d);
+    let mut best = (
+        first,
+        wheel_targets(&wheels, targets, python_version(first)),
+    );
+    for &p in &allowed[1..] {
+        let covered = wheel_targets(&wheels, targets, python_version(p));
+        if covered.len() > best.1.len() {
+            best = (p, covered);
+        }
+    }
+    let (runtime, covered) = best;
+    if covered.is_empty() {
+        let pythons: Vec<&str> = allowed.iter().map(|p| p.as_str()).collect();
+        reason(
+            Code::PlatformUnsupported,
+            format!(
+                "no wheel for {} with {}",
+                targets.0.iter().cloned().collect::<Vec<_>>().join(", "),
+                pythons.join(" or ")
+            ),
+        );
+        return (None, covered);
+    }
+    let why = match (range, runtime == first) {
+        (None, true) => "no requires_python; the table's first".to_string(),
+        (Some(r), true) => format!("the table's first that requires_python `{r}` allows"),
+        (_, false) => format!(
+            "the table's first with wheels for {} of the targets ({} has fewer)",
+            covered.len(),
+            first
+        ),
+    };
+    (
+        Some(RuntimeChoice {
+            runtime: runtime.clone(),
+            why,
+        }),
+        covered,
+    )
+}
+
+/// A wheel whose license needs its source pinned (copyleft, or unknown) has one only in an
+/// sdist, or in a pure wheel, which is its own source; a platform wheel without an sdist
+/// needs `[build.sources]` from a person (the builder refuses it otherwise).
+fn no_source(
+    d: &PackageDescriptor,
+    spdx: Option<&str>,
+    python: &RuntimeChoice,
+    covered: &[String],
+    reason: &mut impl FnMut(Code, String),
+) {
+    if !cant_pack::sbom::needs_source(spdx) {
+        return;
+    }
+    let sdist = d.artifacts.iter().any(|a| {
+        !a.url
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .ends_with(".whl")
+    });
+    let version = python_version(&python.runtime);
+    let platform: Vec<&str> = wheel_files(d)
+        .into_iter()
+        .filter(|w| !cant_build::wheels::is_pure(w))
+        .filter(|w| {
+            covered
+                .iter()
+                .any(|t| cant_build::wheels::fits(w, lock_key(t), version))
+        })
+        .collect();
+    if sdist || platform.is_empty() {
+        return;
+    }
+    let license = match spdx {
+        Some(l) => format!("copyleft ({l})"),
+        None => "unknown".to_string(),
+    };
+    reason(
+        Code::LicenseCopyleftNoSource,
+        format!(
+            "its license is {license}, so its source must be pinned, but there is no sdist and \
+             its wheels for these targets aren't pure Python; a person can name the project \
+             whose sdist is its source in [build.sources]"
+        ),
+    );
 }
 
 fn first(
@@ -1119,34 +1292,219 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_wheel_takes_the_tables_first_python() {
+    /// mcp-server-fetch as a wheel with these files, `requires_python` and license, planned
+    /// for `targets` against a table of CPython 3.13 then 3.12.
+    fn wheel_plan(
+        files: &[&str],
+        requires: Option<&str>,
+        spdx: Option<&str>,
+        targets: &str,
+        o: &Overrides,
+    ) -> ImportPlan {
         let mut d = npm_cli();
         d.package = "pypi://mcp-server-fetch".into();
         d.resolved_version = "2026.11.27".into();
         d.requested_version = None;
         d.distribution = Distribution::Wheel;
+        d.runtime.node = None;
+        d.runtime.python = requires.map(str::to_string);
+        d.license = License {
+            spdx: spdx.map(str::to_string),
+            declared: None,
+        };
+        d.artifacts = files
+            .iter()
+            .map(|f| Artifact {
+                url: format!("https://files.pythonhosted.org/packages/ab/cd/{f}"),
+                sha256: "0".repeat(64),
+                platform: "any".into(),
+            })
+            .collect();
         d.entry_points = vec![EntryPoint {
             name: "mcp-server-fetch".into(),
             target: "mcp_server_fetch:main".into(),
             kind: EntryKind::ConsoleScript,
         }];
-        let p = plan("pypi://mcp-server-fetch", &d);
-        assert_eq!(
-            p.runtime.expect("python").runtime,
-            "python@3.12.16+20261124"
-        );
-        let empty = plan_import(
+        plan_import(
             &PackageRef::parse("pypi://mcp-server-fetch").expect("ref"),
             &d,
             &Ruleset::CURRENT,
-            &Overrides::none(),
+            o,
+            &TargetSet::parse(targets).expect("targets"),
+            &RuntimeTable::parse(
+                "version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"\npython = [\"python@3.13.18+20261124\", \"python@3.12.16+20261124\"]",
+            )
+            .expect("table"),
+        )
+        .expect("plan")
+    }
+
+    const ALL: &str = "linux/amd64 linux/arm64 darwin/arm64";
+    const PURE: &str = "mcp_server_fetch-2026.11.27-py3-none-any.whl";
+
+    fn runtime(p: &ImportPlan) -> (&str, &str) {
+        let r = p.runtime.as_ref().expect("a runtime");
+        (r.runtime.as_str(), r.why.as_str())
+    }
+
+    #[test]
+    fn a_pure_wheel_takes_the_tables_first_python_that_requires_python_allows() {
+        let none = Overrides::none();
+        let p = wheel_plan(&[PURE], None, Some("MIT"), ALL, &none);
+        assert_eq!(p.status, Status::ReadyForLock, "{:?}", p.reasons);
+        assert_eq!(
+            runtime(&p),
+            (
+                "python@3.13.18+20261124",
+                "no requires_python; the table's first"
+            )
+        );
+        assert_eq!(p.targets, ["darwin/arm64", "linux/amd64", "linux/arm64"]);
+        let draft = p.canfile.expect("draft");
+        assert!(
+            draft.contains("pypi = \"mcp-server-fetch==2026.11.27\""),
+            "{draft}"
+        );
+        assert!(draft.contains("run = \"mcp_server_fetch:main\""), "{draft}");
+        assert!(draft.contains("[build.darwin]"), "{draft}");
+
+        let p = wheel_plan(&[PURE], Some(">=3.10, <3.13"), Some("MIT"), ALL, &none);
+        assert_eq!(
+            runtime(&p),
+            (
+                "python@3.12.16+20261124",
+                "the table's first that requires_python `>=3.10, <3.13` allows"
+            )
+        );
+
+        // A range pip can't read, or one no runtime fits: no runtime.
+        for (range, why) in [
+            ("=>3.10", "not a range pip reads"),
+            (">=3.14", "allows none of the runtime table t"),
+        ] {
+            let p = wheel_plan(&[PURE], Some(range), Some("MIT"), ALL, &none);
+            assert_eq!(codes(&p), [Code::EngineUnsupported], "{range}");
+            assert!(p.reasons[0].detail.contains(why), "{:?}", p.reasons);
+            assert!(p.runtime.is_none() && p.canfile.is_none());
+        }
+    }
+
+    #[test]
+    fn platform_wheels_choose_the_python_and_the_targets() {
+        let none = Overrides::none();
+        // Built for CPython 3.12 only: 3.12, though the table prefers 3.13.
+        let cp312 = [
+            "x-1.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+            "x-1.0-cp312-cp312-manylinux_2_17_aarch64.whl",
+            "x-1.0-cp313-cp313-manylinux_2_17_x86_64.whl",
+        ];
+        let p = wheel_plan(&cp312, None, Some("MIT"), ALL, &none);
+        assert_eq!(
+            runtime(&p),
+            (
+                "python@3.12.16+20261124",
+                "the table's first with wheels for 2 of the targets (python@3.13.18+20261124 has fewer)"
+            )
+        );
+        assert_eq!(p.targets, ["linux/amd64", "linux/arm64"]);
+        let draft = p.canfile.expect("draft");
+        assert!(!draft.contains("[build.darwin]"), "{draft}");
+
+        // abi3 for an older CPython, on arm64 only; macOS only.
+        let p = wheel_plan(
+            &["x-1.0-cp311-abi3-manylinux_2_34_aarch64.whl"],
+            None,
+            Some("MIT"),
+            ALL,
+            &none,
+        );
+        assert_eq!(runtime(&p).0, "python@3.13.18+20261124");
+        assert_eq!(p.targets, ["linux/arm64"]);
+        let p = wheel_plan(
+            &["x-1.0-cp313-cp313-macosx_11_0_arm64.whl"],
+            None,
+            Some("MIT"),
+            ALL,
+            &none,
+        );
+        assert_eq!(p.targets, ["darwin/arm64"]);
+
+        // Nothing the builder's pip would take.
+        let p = wheel_plan(
+            &["x-1.0-cp313-cp313-linux_x86_64.whl", "x-1.0.tar.gz"],
+            None,
+            Some("MIT"),
+            ALL,
+            &none,
+        );
+        assert_eq!(codes(&p), [Code::PlatformUnsupported]);
+        assert_eq!(
+            p.reasons[0].detail,
+            "no wheel for darwin/arm64, linux/amd64, linux/arm64 with python@3.13.18+20261124 or python@3.12.16+20261124"
+        );
+        assert!(p.runtime.is_none() && p.targets.is_empty());
+
+        // An empty python list.
+        let mut d = npm_cli();
+        d.package = "pypi://mcp-server-fetch".into();
+        d.distribution = Distribution::Wheel;
+        let p = plan_import(
+            &PackageRef::parse("pypi://mcp-server-fetch").expect("ref"),
+            &d,
+            &Ruleset::CURRENT,
+            &none,
             &TargetSet::parse("linux/arm64").expect("targets"),
             &RuntimeTable::parse("version = \"t\"\nbase = \"debian:trixie@20261215T000000Z\"")
                 .expect("table"),
         )
         .expect("plan");
-        assert_eq!(codes(&empty), [Code::EngineUnsupported]);
+        assert!(
+            p.reasons
+                .iter()
+                .any(|r| r.code == Code::EngineUnsupported
+                    && r.detail.contains("has no python runtime")),
+            "{:?}",
+            p.reasons
+        );
+    }
+
+    #[test]
+    fn a_copyleft_platform_wheel_without_an_sdist_needs_its_source_named() {
+        let none = Overrides::none();
+        let platform = "x-1.0-cp313-cp313-manylinux_2_17_x86_64.whl";
+        let p = wheel_plan(
+            &[platform],
+            None,
+            Some("GPL-3.0-only"),
+            "linux/amd64",
+            &none,
+        );
+        assert_eq!(codes(&p), [Code::LicenseCopyleftNoSource]);
+        assert_eq!(p.status, Status::NeedsReview);
+        assert!(p.reasons[0].detail.contains("copyleft (GPL-3.0-only)"));
+        // An unknown license needs its source too.
+        let p = wheel_plan(&[platform], None, None, "linux/amd64", &none);
+        assert_eq!(
+            codes(&p),
+            [Code::LicenseCopyleftNoSource, Code::LicenseUnknown]
+        );
+        assert!(p.reasons[0].detail.contains("license is unknown"));
+        // An sdist, a pure wheel or a permissive license: nothing to name.
+        for (files, spdx) in [
+            (&[platform, "x-1.0.tar.gz"][..], Some("GPL-3.0-only")),
+            (&[PURE][..], Some("GPL-3.0-only")),
+            (&[platform][..], Some("MIT")),
+        ] {
+            let p = wheel_plan(files, None, spdx, "linux/amd64", &none);
+            assert!(p.reasons.is_empty(), "{files:?}: {:?}", p.reasons);
+        }
+        // A reviewed spdx settles both.
+        let o = Overrides::parse(
+            "[[override]]\npackage = \"pypi://mcp-server-fetch\"\nversions = \"*\"\ntargets = [\"linux/amd64\"]\nspdx = \"MIT\"\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n",
+        )
+        .expect("overrides");
+        let p = wheel_plan(&[platform], None, None, "linux/amd64", &o);
+        assert!(p.reasons.is_empty(), "{:?}", p.reasons);
     }
 
     #[test]

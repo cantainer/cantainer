@@ -1,0 +1,60 @@
+{
+  "plan_version": 1,
+  "package": "pypi://mcp-server-fetch==2026.11.27",
+  "status": "ready_for_lock",
+  "reasons": [],
+  "entry_point": {
+    "name": "mcp-server-fetch",
+    "target": "mcp_server_fetch:main",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "python@3.12.16+20261124",
+    "why": "the table's first with wheels for 2 of the targets (python@3.13.18+20261124 has fewer)"
+  },
+  "classification": {
+    "kind": "stdio_mcp"
+  },
+  "targets": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "2026.11.27",
+    "documents": [
+      {
+        "url": "https://pypi.org/pypi/mcp-server-fetch/2026.11.27/json",
+        "sha256": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://files.pythonhosted.org/packages/ab/cd/mcp_server_fetch-2026.11.27-cp312-cp312-manylinux_2_17_aarch64.whl",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "platform": "linux/arm64"
+      },
+      {
+        "url": "https://files.pythonhosted.org/packages/ab/cd/mcp_server_fetch-2026.11.27-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "platform": "linux/amd64"
+      },
+      {
+        "url": "https://files.pythonhosted.org/packages/ab/cd/mcp_server_fetch-2026.11.27.tar.gz",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "platform": "any"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 3,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-3"
+  },
+  "canfile_sha256": "ecced1afcc21eb12d04b6ac71b4ed1a0cd18c6f2c53d243c1ec471ab4bacaef8"
+}

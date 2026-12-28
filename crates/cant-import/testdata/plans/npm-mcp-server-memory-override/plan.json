@@ -42,7 +42,7 @@
       }
     ],
     "generator": "cant-import VERSION",
-    "ruleset": 2,
+    "ruleset": 3,
     "overrides_sha256": "419cdcb3cc3fec172ce3d4e7ba6e05dd9e2e1f1fee64a49cda87258b263e3a2e",
     "targets": [
       "darwin/arm64",
@@ -50,7 +50,7 @@
       "linux/arm64"
     ],
     "base": "debian:trixie@20261215T000000Z",
-    "runtime_table": "golden-2"
+    "runtime_table": "golden-3"
   },
   "canfile_sha256": "a2bbb4a9d31cbfc9c588233096573464f2ee51ee388d866be4e930f08d690f3f"
 }

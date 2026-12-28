@@ -101,7 +101,7 @@ impl PackageRef {
                 None => (rest, None),
             };
             let name = pypi_name(name).map_err(bad)?;
-            let version = version.map(|v| pep440_public(v).map(|()| v.to_string()));
+            let version = version.map(pep440_normal);
             Ok(PackageRef::Pypi {
                 name,
                 version: version.transpose().map_err(bad)?,
@@ -291,44 +291,27 @@ pub(crate) fn exact_semver(v: &str) -> Result<(), String> {
     }
 }
 
-/// A PEP 440 public version in its normal form: `[N!]N(.N)*[{a|b|rc}N][.postN][.devN]`.
-/// Other spellings (`1.0-alpha1`, `v1.0`) are refused here; normalising them is 15.5's.
-pub(crate) fn pep440_public(v: &str) -> Result<(), String> {
-    let refuse = || {
-        Err(format!(
-            "`{v}` is not an exact version in PEP 440's normal form (N[.N]...[aN|bN|rcN][.postN][.devN])"
-        ))
-    };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let mut rest = v;
-    if let Some((epoch, r)) = rest.split_once('!') {
-        if !digits(epoch) {
-            return refuse();
-        }
-        rest = r;
+/// A PEP 440 public version, in its normal form (`1.0-Alpha1` is `1.0a1`, `v1.0` is `1.0`):
+/// what PyPI files it under. Ranges, wildcards and local versions (`+local`, never on PyPI)
+/// are refused.
+pub(crate) fn pep440_normal(v: &str) -> Result<String, String> {
+    let refuse = |why: &str| Err(format!("`{v}` is not an exact PEP 440 version{why}"));
+    match v.trim().parse::<pep440_rs::Version>() {
+        Ok(parsed) if parsed.is_local() => refuse(" (a local version, which PyPI never has)"),
+        Ok(parsed) => Ok(parsed.to_string()),
+        Err(_) => refuse(""),
     }
-    let (rest, dev) = match rest.split_once(".dev") {
-        Some((r, d)) => (r, Some(d)),
-        None => (rest, None),
-    };
-    let (rest, post) = match rest.split_once(".post") {
-        Some((r, p)) => (r, Some(p)),
-        None => (rest, None),
-    };
-    let split = rest
-        .find(['a', 'b', 'r'])
-        .map_or((rest, None), |i| (&rest[..i], Some(&rest[i..])));
-    let (release, pre) = split;
-    let release_ok = release.split('.').all(digits);
-    let pre_ok = pre.is_none_or(|p| {
-        ["a", "b", "rc"]
-            .iter()
-            .any(|k| p.strip_prefix(k).is_some_and(digits))
-    });
-    if release_ok && pre_ok && post.is_none_or(digits) && dev.is_none_or(digits) {
+}
+
+/// A PEP 440 public version already in its normal form (a descriptor's).
+pub(crate) fn pep440_public(v: &str) -> Result<(), String> {
+    let normal = pep440_normal(v)?;
+    if normal == v {
         Ok(())
     } else {
-        refuse()
+        Err(format!(
+            "`{v}` is not in PEP 440's normal form (`{normal}`)"
+        ))
     }
 }
 
@@ -467,22 +450,31 @@ mod tests {
         refused("pypi://x-", "not a PyPI name");
         refused("pypi://", "not a PyPI name");
         refused("pypi://x>=1.0", "not a PyPI name");
-        for v in [
-            "",
-            "v1.0",
-            "1.0-alpha1",
-            "1.0.0a",
-            "1.0rc",
-            "1.0c1",
-            "1.0.post",
-            "1.0.dev",
-            "x!1.0",
-            "1..0",
-            "1.0b1a2",
-            "1.0+local",
-        ] {
-            refused(&format!("pypi://x=={v}"), "normal form");
+        for v in ["", "1..0", "1.0b1a2", "x!1.0", "1.*", ">=1.0", "latest"] {
+            refused(&format!("pypi://x=={v}"), "not an exact PEP 440 version");
         }
+        refused("pypi://x==1.0+local", "a local version");
+        // Other spellings are normalised, as PyPI files them.
+        for (typed, normal) in [
+            ("v1.0", "1.0"),
+            ("1.0-alpha1", "1.0a1"),
+            ("1.0.0a", "1.0.0a0"),
+            ("1.0c1", "1.0rc1"),
+            ("1.0.POST", "1.0.post0"),
+            ("1.0-dev", "1.0.dev0"),
+            ("01.02", "1.2"),
+        ] {
+            assert_eq!(
+                ok(&format!("pypi://x=={typed}")).version(),
+                Some(normal),
+                "{typed}"
+            );
+        }
+        assert!(ok("pypi://a").check_version("1.0a1").is_ok());
+        let e = ok("pypi://a")
+            .check_version("1.0-alpha1")
+            .expect_err("not normal");
+        assert!(e.contains("normal form (`1.0a1`)"), "{e}");
         refused("github://owner", "OWNER/REPO");
         refused("github://-o/r", "not a GitHub owner");
         refused(

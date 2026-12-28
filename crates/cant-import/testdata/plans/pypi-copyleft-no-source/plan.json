@@ -1,0 +1,60 @@
+{
+  "plan_version": 1,
+  "package": "pypi://mcp-server-fetch==2026.11.27",
+  "status": "needs_review",
+  "reasons": [
+    {
+      "code": "LICENSE_COPYLEFT_NO_SOURCE",
+      "detail": "its license is copyleft (GPL-3.0-or-later), so its source must be pinned, but there is no sdist and its wheels for these targets aren't pure Python; a person can name the project whose sdist is its source in [build.sources]"
+    }
+  ],
+  "entry_point": {
+    "name": "mcp-server-fetch",
+    "target": "mcp_server_fetch:main",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "python@3.13.18+20261124",
+    "why": "the table's first that requires_python `>=3.10` allows"
+  },
+  "classification": {
+    "kind": "stdio_mcp"
+  },
+  "targets": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "2026.11.27",
+    "documents": [
+      {
+        "url": "https://pypi.org/pypi/mcp-server-fetch/2026.11.27/json",
+        "sha256": "e92f944953cb7ba9308021e70cf1164c969983b95c9e85fd29f1fb6e32ba5827"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://files.pythonhosted.org/packages/ab/cd/mcp_server_fetch-2026.11.27-cp313-cp313-manylinux_2_17_aarch64.whl",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "platform": "linux/arm64"
+      },
+      {
+        "url": "https://files.pythonhosted.org/packages/ab/cd/mcp_server_fetch-2026.11.27-cp313-cp313-manylinux_2_17_x86_64.whl",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "platform": "linux/amd64"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 3,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-3"
+  },
+  "canfile_sha256": "e3bc5782ec90cbe685b2f21bd20a87756e92cb8f8c77407f2989c5b4793aaec4"
+}

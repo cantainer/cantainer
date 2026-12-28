@@ -1,6 +1,6 @@
 # A stand-in runtime table for the goldens, stable across changes to the real one
 # (runtimes.toml).
-version = "golden-2"
+version = "golden-3"
 base = "debian:trixie@20261215T000000Z"
 node = ["node@24.22.3", "node@26.15.1", "node@22.24.0"]
-python = ["python@3.12.16+20261124"]
+python = ["python@3.13.18+20261124", "python@3.12.16+20261124"]
