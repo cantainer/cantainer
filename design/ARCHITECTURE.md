@@ -861,6 +861,25 @@ ADR: measurements, sources, threat model).
   - *Rejected:* the abbreviated packument. It is 228 KB for prettier, and it lacks `license`
     and `scripts`.
 
+**Decided with the 15.8 plan (maintainer, 2026-12-28):**
+- **Recipe pull requests for new packages only**; updates of existing recipes are 15.9's.
+- **Two jobs:** the one that drafts (locks packages) holds no secret; the one holding the
+  `cantainer-bot` App's token runs no package code, checks the drafts (`cant factory
+  check-draft`) and commits files.
+- **Recipe pull requests carry no queue change**, unlike CAN-IMPORT.md §8's "recipe plus its
+  queue entry": a `factory/queue.json` change rebuilds every can, and five pull requests would
+  conflict on one file. The bookkeeping pull request records them; each run finds them by
+  branch (`factory/recipe/NAME`).
+- **Levels from facts:** `built` (every build check), `startup_tested` (every check, a test
+  that calls no tool), `qualified` (every check, a `[[test.call]]` in the Canfile). A factory
+  draft calls no tool, so a reviewer adds one; a handshake is never functional coverage.
+- **At most five recipe pull requests open at once**, not five a run: each takes macOS runners.
+- **`DEPENDENCY_INSTALL_SCRIPT`** (ruleset 5): the lock records npm's `hasInstallScript`, and
+  a dependency with one needs review, since its script never runs in a can.
+- **No candidate index on Can Hub**: merged recipes appear as every recipe does.
+  - *Rejected:* auto-merging qualified pull requests (ADR §9.2: no level publishes without
+    review at first).
+
 **Decided with the 15.7 plan (maintainer, 2026-12-28):**
 - **The factory's engine** is `cant_import::catalog` and `cant_import::queue`, pure where it
   can be (an explicit date, never the clock); **`cant factory`** is a hidden subcommand that

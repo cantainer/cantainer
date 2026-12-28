@@ -1,8 +1,9 @@
-# The Can Factory: operations (15.7)
+# The Can Factory: operations (15.7, 15.8)
 
-How the factory's first half runs: discovery, the queue, a planned batch, the report. Decided
-in [CAN-IMPORT.md](CAN-IMPORT.md) §8–§9 and with the 15.7 plan (ARCHITECTURE.md "Can
-import"). Building, testing and recipe PRs are 15.8.
+How the factory runs: discovery, the queue, a planned batch, recipe pull requests for new
+packages and their checks read back, the report. Decided in [CAN-IMPORT.md](CAN-IMPORT.md)
+§8–§9 and with the 15.7 and 15.8 plans (ARCHITECTURE.md "Can import"). Updates of existing
+recipes, quarantine and metrics are 15.9.
 
 ## Where things are
 
@@ -23,6 +24,9 @@ import"). Building, testing and recipe PRs are 15.8.
 | `cant factory discover --source backlog --backlog FILE -o FILE` | Reads the 150-server backlog. |
 | `cant factory reconcile --queue FILE --discovery FILE... [--recipes DIR] [--max-new N]` | Merges every source's discovery and cans's recipes into the queue (created when missing). Pass every source each run: an item no discovery lists goes stale. |
 | `cant factory run --queue FILE --today DATE [--limit N] [--overrides FILE] [--targets ...]` | Plans the next batch (at most 5) as `cant import` plans, saving the queue after each item. |
+| `cant factory sync --queue FILE --prs FILE [--canfiles DIR]` | Reads `gh pr list --state all --json number,headRefName,state,statusCheckRollup` and each open recipe pull request's Canfile (`DIR/NAME.Canfile`) into the queue (below). |
+| `cant factory draft --queue FILE --out DIR --recipes DIR [--limit N] [--overrides FILE]` | Drafts the next new ready packages: `DIR/NAME/Canfile` (the factory's header, locked by `cant build --lock`), `title.txt`, `pr.md`; saves the queue after each. |
+| `cant factory check-draft DIR` | Checks drafts before their pull requests are opened: recipe names, exactly those three files, sizes (Canfile 8 MiB, body 60,000 bytes, title 200), a Canfile named after its directory whose lock is up to date. |
 | `cant factory report --queue FILE --today DATE [--limit N]` | The queue's report, Markdown: the PR body and the job summary. |
 
 Exit statuses: 0 done, 2 usage, 125 an error of `cant` (a source that can't be read, a broken
@@ -75,14 +79,48 @@ The registry alone would make an 8.3 MB queue of 30,191 items. **Maintainer's ch
 | `failed` | Five transient failures in a row. |
 | `published` / `update_available` | cans has a recipe at this version / an older one. |
 | `stale` | No source lists it any more (kept for history). |
+| `testing` | Drafted (`draft`, the recipe name it got): its pull request's checks are running. |
+| `qualified` | Its pull request passed every check, with a tool call in its test: a person may merge it. |
 
 Every move is checked against one table (`queue::allowed`). A settled outcome is planned again
 only when its **fingerprint** changes: the identity, version and sources, the targets, the
 cant-import version, the ruleset, the overrides' hash and the runtime table. `building`,
-`testing`, `qualified` and `quarantined` come with 15.8 and 15.9.
+`quarantined` comes with 15.9.
 
 **Priority:** updates to existing cans first, then the backlog's P0–P4 by rank, then
 catalog-only candidates (P5); ties by id.
+
+## Recipe pull requests (15.8)
+
+- **Which:** `ready` items that are new to cans (no recipe), have no pull request open and
+  whose name is free, by priority; at most `--limit` (5), and at most **5 open at once** (each
+  takes macOS runners). Updates of existing recipes are 15.9's (maintainer, 2026-12-28).
+- **The name** is the package's short name, a scoped npm package's scope first unless the name
+  has it (`@playwright/mcp` is `playwright-mcp`). A name another recipe has is
+  `review_required` (`name_taken`).
+- **The draft** is `cant import`'s at the planned version, renamed, with a header naming the
+  import and ruleset, locked. A lock that fails, or one that finds
+  `DEPENDENCY_INSTALL_SCRIPT`, is `review_required`, the draft dropped.
+- **The pull request** (branch `factory/recipe/NAME`, opened as `cantainer-bot`): the Canfile
+  and its README row; no queue change (it would rebuild every can, and five would conflict).
+  Its body is the plan, the rights and their evidence (proposals, never grants), the level the
+  draft can reach and a reviewer's checklist; everything from the package is in a fenced block
+  or a code span.
+- **Its checks** (`build.yml`'s: build per platform, the test, scanners, the rights diff,
+  licenses) are read back by `sync`, the newest pull request per name:
+
+  | Pull request | State | Level |
+  |---|---|---|
+  | open, a check failed (`checks_failed`, named) | `review_required` | `built` if every `can (NAME) / …` check passed |
+  | open, checks running | `testing` | `built` if the builds passed |
+  | open, every check passed, a `[[test.call]]` in its Canfile | `qualified` | `qualified` |
+  | open, every check passed, no tool call (`needs_test_call`) | `review_required` | `startup_tested` |
+  | closed unmerged (`pr_closed`) | `review_required`, not drafted again until its plan changes | |
+  | merged | `published` (its recipe, at reconcile) | |
+  | never opened | `ready`: drafted again | |
+
+  Cancelled checks (a macOS runner that never came) count as failed: a person re-runs them.
+- **Publishing** is `build.yml` on main after a person merges: the factory never signs.
 
 ## The workflow (cantainer/cans)
 
@@ -91,10 +129,17 @@ catalog-only candidates (P5); ties by id.
    checkpoint (`--since`, an incremental discovery: what it doesn't list is unchanged, and
    nothing new comes in from the registry alone);
 2. `reconcile` with `recipes/`;
-3. `run --limit 5` with `factory/overrides.toml`;
-4. `report` into the job summary;
-5. one bookkeeping PR of `factory/queue.json`, its body the report, opened as the
-   `cantainer-bot` App (PRs from `GITHUB_TOKEN` start no CI).
+3. `sync` the recipe pull requests (`gh pr list` with the read-only `GITHUB_TOKEN`, each open
+   one's Canfile at its head);
+4. `run --limit 5` with `factory/overrides.toml`;
+5. `draft` the next new packages;
+6. `report` into the job summary; the queue, the report and the drafts as an artifact;
+7. a second job, `propose`, holding the `cantainer-bot` App's token and running no package
+   code: `check-draft`, then a pull request per draft and one bookkeeping PR of
+   `factory/queue.json`, its body the report (PRs from `GITHUB_TOKEN` start no CI).
+
+The first job holds no secret: drafting locks packages (npm and pip in cants, no install
+scripts) and that never shares a job with a token that can write.
 
 Catalog data reaches commands only through files, and every value a step uses comes through
 `env:`. `factory/check.py` (run by `factory-check.yml` on pull requests) fails when any `run:`
@@ -102,5 +147,5 @@ step of the factory's workflows contains `${{`: an expression there is pasted in
 before it runs, which is how workflow injection happens. It lives in `factory/`, not `ci/`,
 because changes under `ci/` rebuild every can.
 
-The workflow gets `cant` through `cantainer/setup-cant@v0` at a pinned `CANT_VERSION` (0.0.60
-first; before it, built from a pinned `CANTAINER_REF`).
+The workflow gets `cant` through `cantainer/setup-cant@v0` at a pinned `CANT_VERSION` (0.0.61
+for recipe pull requests; 0.0.60 first; before it, built from a pinned `CANTAINER_REF`).
