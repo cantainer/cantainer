@@ -2,7 +2,7 @@
 
 > Cantainer runs each Linux executable with only the files, network and programs it declares, enforced by Landlock and seccomp. No daemon, no root.
 
-Documentation of Cantainer 0.0.59. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
+Documentation of Cantainer 0.0.60. The full text of every page: https://cantainer.github.io/cantainer/latest/llms-full.txt
 
 
 ## Home
@@ -31,7 +31,7 @@ Documentation of Cantainer 0.0.59. The full text of every page: https://cantaine
 - [Pipes, exit codes and the terminal](https://cantainer.github.io/cantainer/latest/guides/pipelines/): Cants in shell pipelines: standard input, output and error, exit codes, signals and the terminal behave as without cant.
 - [Using cans](https://cantainer.github.io/cantainer/latest/guides/using-cans/): Pack, push, pull and run cans: executables shipped as OCI artifacts with their libraries and permissions, signed, checked and approved before they run.
 - [Publishing cans](https://cantainer.github.io/cantainer/latest/guides/publishing-cans/): Publish your own cans and a signed catalog of them: Canfiles, a workflow that builds, pushes and signs, and cant catalog build and check.
-- [Importing a package](https://cantainer.github.io/cantainer/latest/guides/import-a-package/): Import an npm package as a can with cant import: plan it, write a deny-all Canfile, lock and build it, and give it rights only through a reviewed override.
+- [Importing a package](https://cantainer.github.io/cantainer/latest/guides/import-a-package/): Import an npm or PyPI package or a GitHub release as a can: plan it, write a deny-all Canfile, lock and build it, and give rights by review.
 - [Scanning a can](https://cantainer.github.io/cantainer/latest/guides/scan-a-can/): Run any security scanner on a can's exact files with cant scan: the scanner is sandboxed too, and its SARIF report is kept with the can.
 - [Checking a label](https://cantainer.github.io/cantainer/latest/guides/lint-a-label/): Check a cant's label against a real run with cant lint: what the sandbox refused, and what the label grants that the run never used.
 - [CI and containers](https://cantainer.github.io/cantainer/latest/guides/ci-and-containers/): Running Cantainer in CI (GitHub Actions) and in Docker containers: installing cant, approving cans without a terminal, and enabling host allow lists.
@@ -57,7 +57,7 @@ Documentation of Cantainer 0.0.59. The full text of every page: https://cantaine
 - [Command line](https://cantainer.github.io/cantainer/latest/reference/cli/): Run executables as least-privilege capsules. By default, you can't.
 - [Manifest](https://cantainer.github.io/cantainer/latest/reference/manifest/): Reference for the cant manifest: entrypoint, arguments and the powerbox, files, network, Unix sockets, exec, environment and validation.
 - [Canfile](https://cantainer.github.io/cantainer/latest/reference/canfile/): Reference for the Canfile, the recipe cant build turns into a reproducible can: pinned sources, Node, Python and binary presets, label, tests, lock.
-- [cant import](https://cantainer.github.io/cantainer/latest/reference/import/): Reference for cant import: package references, the import plan and its statuses, every reason code, the plan's JSON, reviewed overrides, and exit statuses.
+- [cant import](https://cantainer.github.io/cantainer/latest/reference/import/): Reference for cant import: npm, PyPI and GitHub references, what is read, statuses and reason codes, the plan's JSON, reviewed overrides, exit statuses.
 - [Can format](https://cantainer.github.io/cantainer/latest/reference/can-format/): The can format: an open specification for executables packed with their libraries, permissions and SBOM as OCI artifacts.
 - [Catalog format](https://cantainer.github.io/cantainer/latest/reference/catalog-format/): The catalog format: a JSON file listing a publisher's cans, their versions, digests and labels, for search. Untrusted metadata; trust comes from the can.
 - [Inspect JSON](https://cantainer.github.io/cantainer/latest/reference/inspect-json/): cant inspect --json: a cant's label, pin, signature, SBOM summary and newest reports as one JSON object, schema 1, for scripts and catalog generators.
