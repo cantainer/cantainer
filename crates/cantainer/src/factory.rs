@@ -282,7 +282,7 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
                     &DraftPlace {
                         dir: &dir,
                         recipes: &recipes,
-                        lock: !no_lock,
+                        lock: (!no_lock).then_some(&lock_draft as Locker),
                     },
                     replay.as_deref(),
                     &overrides,
@@ -454,15 +454,35 @@ fn factory_name(r: &PackageRef) -> Option<String> {
     recipe_name(&name).then_some(name)
 }
 
+/// `text` with its top-level `name = "…"` line (before any table) naming `name`.
+fn renamed(text: &str, name: &str) -> Option<String> {
+    let top = text.find("\n[").map_or(text, |i| &text[..i]);
+    let lines: Vec<&str> = top.lines().filter(|l| l.starts_with("name = ")).collect();
+    let [line] = lines[..] else {
+        return None;
+    };
+    Some(text.replacen(line, &format!("name = \"{name}\""), 1))
+}
+
 /// The files of one draft, and their size limits (a pull request's body is at most 65,536
 /// characters).
 const DRAFT_FILES: [(&str, u64); 3] = [("Canfile", 8 << 20), ("pr.md", 60_000), ("title.txt", 200)];
+
+/// Locks a written draft (`Canfile`, its directory): what the lock found for review.
+type Locker<'a> = &'a dyn Fn(&Path, &Path) -> Result<Vec<cant_import::plan::Reason>, Failure>;
 
 /// Where drafts go and how they're made.
 struct DraftPlace<'a> {
     dir: &'a Path,
     recipes: &'a Path,
-    lock: bool,
+    /// `cant build --lock`; none in tests that don't lock.
+    lock: Option<Locker<'a>>,
+}
+
+/// `cant build --lock` on a draft, its output dropped.
+fn lock_draft(canfile: &Path, dir: &Path) -> Result<Vec<cant_import::plan::Reason>, Failure> {
+    let mut log = String::new();
+    crate::import::lock_and_build(canfile, dir, false, &mut log)
 }
 
 /// Drafts one item: plans it again at its planned version, writes `NAME/Canfile` (with the
@@ -485,11 +505,19 @@ fn draft_item(
         Ok(r) => r,
         Err(e) => return Drafted::Transient(e),
     };
-    let plan = match crate::import::plan_from(&r, replay, None, overrides, targets, &i.declared_env)
-    {
-        Ok(p) => p,
-        Err(f) => return Drafted::Transient(f.message),
-    };
+    match crate::import::plan_from(&r, replay, None, overrides, targets, &i.declared_env) {
+        Ok(plan) => draft_plan(&r, &plan, place, out),
+        Err(f) => Drafted::Transient(f.message),
+    }
+}
+
+/// [`draft_item`] once planned.
+fn draft_plan(
+    r: &PackageRef,
+    plan: &cant_import::ImportPlan,
+    place: &DraftPlace,
+    out: &mut String,
+) -> Drafted {
     let codes: Vec<_> = plan.reasons.iter().map(|r| r.code).collect();
     let Some(text) = plan.canfile.as_deref() else {
         return Drafted::Review {
@@ -498,27 +526,21 @@ fn draft_item(
             note: "the plan has no draft any more".into(),
         };
     };
-    let Some(name) = factory_name(&r) else {
+    let Some(name) = factory_name(r) else {
         return Drafted::Review {
             name: String::new(),
             codes,
             note: format!("no recipe name for `{r}`"),
         };
     };
-    // The draft under the factory's name (it was generated: no comments to keep).
-    let text = match cant_build::canfile::parse(text, cant_build::canfile::Options::default())
-        .and_then(|mut recipe| {
-            recipe.canfile.name = name.clone();
-            cant_build::canfile::write(&recipe.canfile)
-        }) {
-        Ok(t) => t,
-        Err(e) => {
-            return Drafted::Review {
-                name,
-                codes,
-                note: format!("the draft doesn't read: {}", e.join("; ")),
-            };
-        }
+    // The draft under the factory's name: its one top-level `name` line replaced (a recipe
+    // name needs no escaping), the rest as `cant import` wrote it.
+    let Some(text) = renamed(text, &name) else {
+        return Drafted::Review {
+            name,
+            codes,
+            note: "the draft has no one `name` line".into(),
+        };
     };
     if place.recipes.join(&name).exists() {
         return Drafted::NameTaken(name);
@@ -547,9 +569,8 @@ fn draft_item(
         return Drafted::Transient(e);
     }
     let mut found = Vec::new();
-    if place.lock {
-        let mut log = String::new();
-        match crate::import::lock_and_build(&canfile, &dir, false, &mut log) {
+    if let Some(lock) = place.lock {
+        match lock(&canfile, &dir) {
             Ok(reasons) => found = reasons,
             Err(f) => {
                 let _ = std::fs::remove_dir_all(&dir);
@@ -562,7 +583,7 @@ fn draft_item(
         }
     }
     let title = format!("{name}: {r} (Can Factory)");
-    let body = pull_body(&plan, &r, &found);
+    let body = pull_body(plan, r, &found);
     if let Err(e) = write(&dir.join("title.txt"), &(queue::cap(&title, 190) + "\n"))
         .and_then(|()| write(&dir.join("pr.md"), &body))
     {
@@ -886,6 +907,150 @@ mod tests {
         }
         assert!(recipe_name("a-b9") && !recipe_name("-a") && !recipe_name("a-"));
         assert!(!recipe_name("") && !recipe_name(&"a".repeat(65)) && !recipe_name("a/b"));
+    }
+
+    fn item(id: &str, version: &str) -> Item {
+        serde_json::from_value(
+            serde_json::json!({"candidate_id": id, "planned_version": version,
+            "source_refs": ["backlog:x"], "priority": "P1", "state": "ready"}),
+        )
+        .expect("item")
+    }
+
+    fn fixture(f: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../cant-import/testdata")
+            .join(f)
+    }
+
+    #[test]
+    fn a_draft_that_cant_be_made_says_why() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (o, t) = (
+            Overrides::none(),
+            TargetSet::parse("linux/amd64 linux/arm64").expect("targets"),
+        );
+        let place = DraftPlace {
+            dir: &tmp.path().join("d"),
+            recipes: &tmp.path().join("r"),
+            lock: None,
+        };
+        let mut out = String::new();
+        let mut draft = |i: &Item, f: &str, place: &DraftPlace| {
+            draft_item(i, place, Some(&fixture(f)), &o, &t, &mut out)
+        };
+        // Not a reference.
+        let bad = Item {
+            candidate_id: "npm://-x".into(),
+            ..item("npm://x", "1.0.0")
+        };
+        assert!(matches!(
+            draft(&bad, "pypi/yamllint-1.38.0", &place),
+            Drafted::Transient(_)
+        ));
+        // Its plan isn't ready any more: the fetch server's env names need review.
+        let mut fetch = item("pypi://mcp-server-fetch", "2026.12.25");
+        fetch.declared_env = vec!["FETCH_USER_AGENT".into()];
+        match draft(&fetch, "pypi/mcp-server-fetch-2026.12.25", &place) {
+            Drafted::Review { name, note, .. } => {
+                assert_eq!(
+                    (name.as_str(), note.as_str()),
+                    ("mcp-server-fetch", "its plan isn't ready any more")
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        // Nowhere to write it.
+        std::fs::write(tmp.path().join("file"), "x").expect("file");
+        let blocked = DraftPlace {
+            dir: &tmp.path().join("file"),
+            ..place
+        };
+        let yamllint = item("pypi://yamllint", "1.38.0");
+        assert!(matches!(
+            draft(&yamllint, "pypi/yamllint-1.38.0", &blocked),
+            Drafted::Transient(_)
+        ));
+        // Unsupported: no draft.
+        let github = item("github://o/tool", "v9.9.9");
+        assert!(matches!(
+            draft(&github, "pypi/yamllint-1.38.0", &place),
+            Drafted::Transient(_)
+        ));
+    }
+
+    #[test]
+    fn a_planned_draft_is_written_locked_or_left_for_review() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ready = golden("npm-cli-ready");
+        let r = PackageRef::parse("npm://prettier@3.10.3").expect("ref");
+        let mut out = String::new();
+        let place = |lock: Option<Locker<'static>>| DraftPlace {
+            dir: Box::leak(tmp.path().join("d").into_boxed_path()),
+            recipes: Box::leak(tmp.path().join("r").into_boxed_path()),
+            lock,
+        };
+        // Locked, nothing found.
+        let clean: Locker = &|_, _| Ok(Vec::new());
+        assert_eq!(
+            draft_plan(&r, &ready, &place(Some(clean)), &mut out),
+            Drafted::Ok("prettier".into())
+        );
+        assert!(tmp.path().join("d/prettier/pr.md").is_file());
+        // The lock found an install script: for review, the draft removed.
+        let script: Locker = &|_, _| {
+            Ok(vec![Reason {
+                code: Code::DependencyInstallScript,
+                detail: "esbuild@0.25.0 has an install script".into(),
+            }])
+        };
+        match draft_plan(&r, &ready, &place(Some(script)), &mut out) {
+            Drafted::Review { codes, note, .. } => {
+                assert_eq!(codes, [Code::DependencyInstallScript]);
+                assert_eq!(note, "esbuild@0.25.0 has an install script");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(!tmp.path().join("d/prettier").exists());
+        // The lock failed.
+        let fails: Locker = &|_, _| Err(Failure::new("pip: no wheel".to_string()));
+        match draft_plan(&r, &ready, &place(Some(fails)), &mut out) {
+            Drafted::Review { note, .. } => assert_eq!(note, "the lock failed: pip: no wheel"),
+            other => panic!("{other:?}"),
+        }
+        // Unsupported: no draft at all.
+        let none = golden("npm-install-scripts");
+        match draft_plan(&r, &none, &place(None), &mut out) {
+            Drafted::Review { note, .. } => assert_eq!(note, "the plan has no draft any more"),
+            other => panic!("{other:?}"),
+        }
+        // No recipe name for it, or no name line in its draft.
+        let long = PackageRef::parse(&format!("npm://{}@1.0.0", "a".repeat(70))).expect("ref");
+        match draft_plan(&long, &ready, &place(None), &mut out) {
+            Drafted::Review { note, .. } => assert!(note.starts_with("no recipe name for")),
+            other => panic!("{other:?}"),
+        }
+        let mut nameless = ready.clone();
+        nameless.canfile = nameless
+            .canfile
+            .map(|c| c.replace("name = \"prettier\"", "x = 1"));
+        match draft_plan(&r, &nameless, &place(None), &mut out) {
+            Drafted::Review { note, .. } => assert_eq!(note, "the draft has no one `name` line"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_draft_is_renamed_by_its_name_line() {
+        let t = "canfile_version = 0\nname = \"mcp\"\nversion = \"1\"\n\n[build]\nname = \"x\"\n";
+        assert_eq!(
+            renamed(t, "playwright-mcp").as_deref(),
+            Some(
+                "canfile_version = 0\nname = \"playwright-mcp\"\nversion = \"1\"\n\n[build]\nname = \"x\"\n"
+            )
+        );
+        assert_eq!(renamed("version = \"1\"\n", "a"), None);
+        assert_eq!(renamed("name = \"a\"\nname = \"b\"\n", "c"), None);
     }
 
     #[test]

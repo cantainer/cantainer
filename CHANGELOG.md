@@ -12,7 +12,7 @@ Security-relevant changes are listed under **Security**.
 
 - `cant import --lock` reports `DEPENDENCY_INSTALL_SCRIPT` (needs review, exit status 1) for a
   locked npm dependency with an install script, which never runs in a can. The lock records it
-  (`has_install_script`). Ruleset 5.
+  (`hasInstallScript`). Ruleset 5.
 
 ## [0.0.60] - 2026-12-28
 

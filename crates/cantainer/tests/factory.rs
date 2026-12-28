@@ -692,6 +692,106 @@ fn draft_and_sync_refuse_bad_input() {
         "{}",
         text(&o.stderr)
     );
+    // A broken overrides file, discovery, queue path or drafts directory.
+    std::fs::write(t.join("bad.toml"), "[[override]]\nnope = 1\n").expect("toml");
+    std::fs::write(t.join("bad.json"), "{").expect("json");
+    std::fs::create_dir_all(t.join("adir")).expect("dir");
+    std::fs::write(t.join("afile"), "x").expect("file");
+    for (args, want) in [
+        (
+            vec![
+                "factory",
+                "run",
+                "--queue",
+                "queue.json",
+                "--today",
+                "2026-12-28",
+                "--overrides",
+                "bad.toml",
+            ],
+            "bad.toml",
+        ),
+        (
+            vec![
+                "factory",
+                "reconcile",
+                "--queue",
+                "queue.json",
+                "--discovery",
+                "bad.json",
+            ],
+            "bad.json",
+        ),
+        (
+            vec![
+                "factory",
+                "report",
+                "--queue",
+                "adir",
+                "--today",
+                "2026-12-28",
+            ],
+            "adir",
+        ),
+        (
+            vec![
+                "factory",
+                "draft",
+                "--queue",
+                "queue.json",
+                "--out",
+                "afile/d",
+                "--recipes",
+                "r",
+            ],
+            "afile/d",
+        ),
+    ] {
+        let o = cant(t, &args);
+        assert_eq!(o.status.code(), Some(125), "{args:?}: {}", text(&o.stderr));
+        assert!(
+            text(&o.stderr).contains(want),
+            "{args:?}: {}",
+            text(&o.stderr)
+        );
+    }
+    // Reconciling without recipes, and pull requests closed and merged.
+    std::fs::write(
+        t.join("d.json"),
+        r#"{"source": "backlog", "candidates": []}"#,
+    )
+    .expect("d");
+    ok(&cant(
+        t,
+        &[
+            "factory",
+            "reconcile",
+            "--queue",
+            "queue.json",
+            "--discovery",
+            "d.json",
+        ],
+    ));
+    std::fs::write(
+        t.join("prs.json"),
+        r#"[{"number": 1, "headRefName": "factory/recipe/a", "state": "CLOSED"},
+            {"number": 2, "headRefName": "factory/recipe/b", "state": "MERGED"}]"#,
+    )
+    .expect("prs");
+    assert_eq!(
+        ok(&cant(
+            t,
+            &[
+                "factory",
+                "sync",
+                "--queue",
+                "queue.json",
+                "--prs",
+                "prs.json"
+            ]
+        )),
+        "queue.json: 2 recipe pull requests\n"
+    );
     // Nothing ready: nothing to draft.
     std::fs::write(
         t.join("queue.json"),

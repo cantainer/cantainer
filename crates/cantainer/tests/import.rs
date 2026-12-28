@@ -639,3 +639,23 @@ fn server_memory_is_imported_and_locked() {
     assert_eq!(code(&o), 0, "{}{}", text(&o.stdout), text(&o.stderr));
     assert!(text(&o.stdout).contains("locked server-memory/Canfile"));
 }
+
+/// Needs the network: tsx depends on esbuild, whose install script never runs in a can, so
+/// its import locks and then needs review (`DEPENDENCY_INSTALL_SCRIPT`, ruleset 5).
+#[test]
+#[ignore = "needs the network"]
+fn a_dependency_with_an_install_script_needs_review_at_lock() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let o = cant(
+        tmp.path(),
+        &["import", "--lock", "-o", "tsx", "npm://tsx@4.23.16"],
+    );
+    let out = text(&o.stdout);
+    assert_eq!(code(&o), 1, "{out}{}", text(&o.stderr));
+    assert!(
+        out.contains("needs review: DEPENDENCY_INSTALL_SCRIPT: esbuild@"),
+        "{out}"
+    );
+    let canfile = std::fs::read_to_string(tmp.path().join("tsx/Canfile")).expect("Canfile");
+    assert!(canfile.contains("hasInstallScript = true"), "{canfile}");
+}
