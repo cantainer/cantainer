@@ -861,6 +861,30 @@ ADR: measurements, sources, threat model).
   - *Rejected:* the abbreviated packument. It is 228 KB for prettier, and it lacks `license`
     and `scripts`.
 
+**Decided with the 15.7 plan (maintainer, 2026-12-28):**
+- **The factory's engine** is `cant_import::catalog` and `cant_import::queue`, pure where it
+  can be (an explicit date, never the clock); **`cant factory`** is a hidden subcommand that
+  cans's `factory.yml` drives (design/CAN-FACTORY-OPS.md).
+  - *Rejected:* a separate binary (cans would build it), a public command (the factory's
+    internals frozen as user CLI).
+- **Discovery:** the MCP Registry's local stdio npm and PyPI packages at exact versions, the
+  rest counted by kind; the backlog's packages, or the repository for a native route. Catalog
+  text is data: no descriptions kept, strings checked or capped.
+- **Who comes into the queue** (maintainer's choice, after a full read showed 109,406 entries
+  and 30,576 candidates, an 8.3 MB queue): what the backlog lists or cans has always; a
+  registry-only identity only with a **verified namespace** (`io.github.OWNER/...`, repository
+  under github.com/OWNER), at most 500 new a run; the rest held and counted.
+  - *Rejected:* queueing all of it (16 years at 5 a day; an 8.3 MB reviewed file), and only
+    matched candidates (no coverage beyond the backlog).
+- **The queue:** one item per canonical identity, states checked against one table, idempotent
+  bytes, fingerprints that skip unchanged settled outcomes, transient failures retried after
+  `2^attempts` days up to 5, updates to existing cans first.
+- **Incremental discovery** lists only what changed: its other items keep their state; the
+  registry is read in full weekly, which also lets held candidates in and marks stale items.
+- **The workflow-injection test** forbids any `${{ }}` in a `run:` script of the factory's
+  workflows; values come through `env:`. It lives in cans's `factory/`, not `ci/`, which would
+  rebuild every can.
+
 **Decided with the 15.6 plan (maintainer, 2026-12-28):**
 - **What is read for GitHub releases:** the release by tag (`/releases/latest` only chooses
   it), the repository, its license at the tag, and one asset per target, each checked against

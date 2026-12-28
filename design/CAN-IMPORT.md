@@ -596,6 +596,22 @@ semantics (15.9).
   - an orphan state branch (unreviewed writes);
   - Actions artifacts (expire, not reviewed).
 
+**Built in 15.7 (2026-12-28):** the queue, discovery and `cant factory` as in
+design/CAN-FACTORY-OPS.md, and cantainer/cans's `factory/` with `factory.yml`.
+- **Measured:** a full read of the MCP Registry is 109,406 entries in 18 minutes; 30,576 local
+  npm or PyPI candidates; left out 71,702 remote-only, 2,560 mcpb, 1,676 deprecated, 1,184 OCI,
+  856 without a package, 411 streamable-http, 214 cargo, 207 NuGet, 20 SSE.
+- **Deviations from the plan:**
+  - the admission rule (verified namespaces, 500 new a run), the maintainer's choice once the
+    registry's size was known;
+  - discoveries are full or incremental (only a full read makes items stale);
+  - the check is `factory/check.py`, and stricter: no expression in a `run:` script at all;
+  - each run starts from the open queue pull request's queue, on one force-pushed branch.
+- **First batch, live:** the five most urgent were updates to existing cans (server-git,
+  server-filesystem, server-memory, sequential-thinking, Supabase): one ready, four needing
+  review (the official servers' `SEE LICENSE IN LICENSE`, Supabase's declared env names).
+- **Coverage:** see the 15.7 results.
+
 ## 9. Decisions (approved 2026-12-27, as recommended)
 
 1. **Where the queue lives:** `factory/queue.json` in `cantainer/cans`, changed only by
