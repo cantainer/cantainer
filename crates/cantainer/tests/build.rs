@@ -2909,3 +2909,68 @@ fn darwin_builds_refuse_what_a_mac_wouldnt_run() {
         out(&o)
     );
 }
+
+/// `strip_top_dir` (15.6): an archive whose files are all in one top directory, of any name
+/// (`tool-1.0.0-linux/bin/tool`), locks and builds with `run` under it; without the field, or
+/// with files outside one directory, the program isn't found.
+#[test]
+fn a_wrapped_archive_is_built_with_its_top_directory_left_out() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let license = f.root.join("LICENSE");
+    std::fs::write(&license, "MIT\n").expect("write");
+    let top = format!("tool-1.0.0-linux-{}", arch_name());
+    f.archive(&[
+        (&format!("{top}/bin/tool"), Path::new(CANT)),
+        (&format!("{top}/LICENSE"), &license),
+    ]);
+    let wrapped = f.canfile("strip_top_dir = true\n");
+    let text = std::fs::read_to_string(&wrapped).expect("read").replacen(
+        "run = \"tool\"",
+        "run = \"bin/tool\"",
+        1,
+    );
+    std::fs::write(&wrapped, &text).expect("write");
+    let canfile = wrapped.to_str().expect("utf8");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["build", canfile, "-o", "tool.can"]);
+    assert!(o.status.success(), "{}", out(&o));
+    let o = f.cant(&["run", "./tool.can", "--version"]);
+    assert!(
+        String::from_utf8_lossy(&o.stdout).starts_with("cant "),
+        "{}",
+        out(&o)
+    );
+
+    // Without the field, `bin/tool` isn't at the archive's top.
+    std::fs::write(&wrapped, text.replacen("strip_top_dir = true\n", "", 1)).expect("write");
+    let o = f.cant(&["build", "--lock", canfile]);
+    let o = if o.status.success() {
+        f.cant(&["build", canfile, "-o", "tool.can"])
+    } else {
+        o
+    };
+    assert!(!o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains("has no `bin/tool` (build.run)"),
+        "{}",
+        out(&o)
+    );
+
+    // A file outside the top directory: not one to leave out.
+    f.archive(&[
+        (&format!("{top}/bin/tool"), Path::new(CANT)),
+        ("LICENSE", &license),
+    ]);
+    std::fs::write(&wrapped, &text).expect("write");
+    let o = f.cant(&["build", "--lock", canfile]);
+    assert!(!o.status.success(), "{}", out(&o));
+    assert!(
+        out(&o).contains("build.strip_top_dir, but its files aren't all in one top directory"),
+        "{}",
+        out(&o)
+    );
+}

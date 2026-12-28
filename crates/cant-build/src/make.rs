@@ -760,7 +760,9 @@ fn program_for_lock(
                     Ok(program)
                 }
                 kind => {
-                    archive::unpack(&got.path, kind, None, dest, |p| {
+                    let strip = r.strip_top_dir_for(arch);
+                    let field = binary::strip_field(r, arch);
+                    archive::unpack_stripped(&got.path, kind, strip, field, dest, |p| {
                         binary::from_source(r, arch, p)
                     })?;
                     let program = dest.join(run);

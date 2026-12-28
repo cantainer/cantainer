@@ -326,6 +326,10 @@ pub struct Build {
     /// pinned by the lock and pointed to from the SBOM.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
+    /// The archive's files are all in one top directory, of any name (`gh_2.108.0_linux_amd64/`),
+    /// which is left out: `run` and `include` are paths under it (`binary` runtime, 15.6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_top_dir: bool,
     /// The Debian snapshot the program's system libraries come from (default [`DEFAULT_BASE`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
@@ -382,6 +386,10 @@ pub struct Darwin {
     /// Paths of the darwin archive to ship; default: `build.include`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include: Option<Vec<String>>,
+    /// Whether the darwin archive's one top directory is left out; default:
+    /// `build.strip_top_dir`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strip_top_dir: Option<bool>,
 }
 
 impl Darwin {
@@ -830,6 +838,15 @@ impl Recipe {
         }
     }
 
+    /// Whether lock key `key`'s archive has its one top directory left out
+    /// (`build.strip_top_dir`, or darwin's own).
+    pub fn strip_top_dir_for(&self, key: &str) -> bool {
+        match self.darwin().and_then(|d| d.strip_top_dir) {
+            Some(strip) if is_darwin(key) => strip,
+            _ => self.canfile.build.strip_top_dir,
+        }
+    }
+
     /// The paths of lock key `key`'s archive to ship (`build.include`, or darwin's own).
     #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))] // `cant build` is Linux and macOS only
     pub fn include_for(&self, key: &str) -> &[String] {
@@ -983,6 +1000,9 @@ pub fn parse(text: &str, opts: Options) -> Result<Recipe, Vec<String>> {
                 "build.spdx: `{e}` isn't an SPDX license expression"
             ));
         }
+    }
+    if canfile.build.strip_top_dir && !binary {
+        bad.push("build.strip_top_dir is for the binary runtime".into());
     }
     if let Some(u) = &canfile.build.source_url {
         if !binary {
@@ -2445,13 +2465,17 @@ env = { GITHUB_PERSONAL_ACCESS_TOKEN = "test" }
         // npm and PyPI packages declare their own license.
         let node = MEMORY.replacen(
             "run = \"dist/index.js\"",
-            "run = \"dist/index.js\"\nspdx = \"MIT\"\nsource_url = \"https://x/y.tgz\"",
+            "run = \"dist/index.js\"\nspdx = \"MIT\"\nsource_url = \"https://x/y.tgz\"\nstrip_top_dir = true",
             1,
         );
         let e = err(&node);
         assert!(e.contains("build.spdx is for the binary runtime"), "{e}");
         assert!(
             e.contains("build.source_url is for the binary runtime"),
+            "{e}"
+        );
+        assert!(
+            e.contains("build.strip_top_dir is for the binary runtime"),
             "{e}"
         );
     }

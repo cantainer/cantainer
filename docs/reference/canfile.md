@@ -86,6 +86,7 @@ A Canfile is read strictly: unknown tables and fields are errors, as in a manife
 | `license` | no | Where the license text is when the package doesn't ship one: a URL, pinned in the lock. A can is never built without a license file. |
 | `spdx` | no | `binary` only: the program's license as an SPDX expression (`"MPL-2.0"`), for the SBOM. npm and PyPI packages declare their own. |
 | `source_url` | no | `binary` only: where the program's source is, an https URL to an archive (`{version}` is replaced), pinned in the lock. The SBOM points to it; set it when `spdx` is a copyleft license, or `cant push` refuses the can. |
+| `strip_top_dir` | no | `binary` only, since 0.0.60: `true` when the archive's files are all in one top directory, whatever its name (`gh_2.108.0_linux_amd64/bin/gh`, `ripgrep-14.1.1-x86_64-unknown-linux-musl/rg`); it is left out, so `run` and `include` are paths under it (`run = "bin/gh"`) and the same for every architecture. An archive with files outside one directory is refused. |
 | `include` | no | Extra paths from the package or archive to ship, beyond what the preset keeps. For `binary`, the ELF files there (libraries, plugins loaded with `dlopen`, helper programs) get their system libraries too (§5, `cant` 0.0.34). |
 | `exclude` | no | Extra glob patterns to drop, on top of the preset's. |
 | `resources` | no | Extra pinned files the can ships, such as model weights, dictionaries or datasets: a list of `[[build.resources]]` tables (§3.2.1). Any preset. |
@@ -171,6 +172,7 @@ For **`binary`** it names upstream's darwin archive. Fields left out are `[build
 | `checksums` | no | Upstream's checksum file for it. Default: `build.checksums`. |
 | `run` | no | Where the program is in the darwin archive. Default: `build.run`. It is placed at `build.run` in the can, so the label (its entrypoint) is the same on every platform. |
 | `include` | no | Paths of the darwin archive to ship (their libraries are `.dylib`, not `.so`). Default: `build.include`. |
+| `strip_top_dir` | no | Whether the darwin archive's one top directory is left out. Default: `build.strip_top_dir`. |
 
 ```toml
 [build.darwin]

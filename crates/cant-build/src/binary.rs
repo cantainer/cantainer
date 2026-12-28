@@ -55,6 +55,21 @@ pub fn no_program(r: &Recipe, key: &str) -> String {
     format!("the source has no `{run}` ({field})")
 }
 
+/// The field that says whether lock key `key`'s archive has its top directory left out.
+pub fn strip_field(r: &Recipe, key: &str) -> &'static str {
+    if is_darwin(key)
+        && r.canfile
+            .build
+            .darwin
+            .as_ref()
+            .is_some_and(|d| d.strip_top_dir.is_some())
+    {
+        "build.darwin.strip_top_dir"
+    } else {
+        "build.strip_top_dir"
+    }
+}
+
 /// Stages lock key `arch`'s build under `staged.app`. A darwin program found elsewhere in its
 /// archive (`[build.darwin] run`) is moved to `build.run`, the path every platform's label names.
 pub fn stage(
@@ -79,7 +94,9 @@ pub fn stage(
             let run_dir = Path::new(run)
                 .parent()
                 .map(|p| p.to_string_lossy().into_owned());
-            let u = archive::unpack(&got.path, kind, None, &staged.app, |p| {
+            let strip = r.strip_top_dir_for(arch);
+            let field = strip_field(r, arch);
+            let u = archive::unpack_stripped(&got.path, kind, strip, field, &staged.app, |p| {
                 from_source(r, arch, p)
                     || (is_license_name(p) && {
                         let dir = Path::new(p)

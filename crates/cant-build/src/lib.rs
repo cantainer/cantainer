@@ -31,7 +31,7 @@ pub mod wheels;
 use std::path::Path;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use make::{Context, build, lock};
+pub use make::{Context, build, check_program, lock};
 
 use canfile::{Addition, LockState, Options, Recipe, Runtime, Source};
 

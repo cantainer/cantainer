@@ -6,7 +6,7 @@
 //! ends at; a link that leaves the archive, loops, or ends at a directory, a missing member or
 //! one that isn't unpacked is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
@@ -136,6 +136,54 @@ pub fn unpack(
     wanted: impl Fn(&str) -> bool,
 ) -> Result<Unpacked, String> {
     unpack_with(archive, kind, strip, dest, wanted, LIMITS)
+}
+
+/// The one directory every file of an archive is under (`gh_2.108.0_linux_amd64` for
+/// `gh_2.108.0_linux_amd64/bin/gh`), read with the same limits and refusals as [`unpack`] and
+/// writing nothing; `None` when the files aren't all in one.
+pub fn top_dir(archive: &Path, kind: Kind) -> Result<Option<String>, String> {
+    let seen = std::cell::RefCell::new(BTreeSet::new());
+    let nowhere = archive.with_extension("top-dir-unused");
+    unpack_with(
+        archive,
+        kind,
+        None,
+        &nowhere,
+        |p| {
+            seen.borrow_mut()
+                .insert(p.split_once('/').map(|(top, _)| top.to_string()));
+            false
+        },
+        LIMITS,
+    )?;
+    let seen = seen.into_inner();
+    Ok(match seen.into_iter().collect::<Vec<_>>().as_slice() {
+        [Some(top)] => Some(top.clone()),
+        _ => None,
+    })
+}
+
+/// [`unpack`], with `strip_top_dir`: the archive's one top directory left out, or an error
+/// naming `field` when its files aren't in one.
+pub fn unpack_stripped(
+    archive: &Path,
+    kind: Kind,
+    strip_top_dir: bool,
+    field: &str,
+    dest: &Path,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<Unpacked, String> {
+    let top = if strip_top_dir {
+        Some(top_dir(archive, kind)?.ok_or_else(|| {
+            format!(
+                "{}: {field}, but its files aren't all in one top directory",
+                archive.display()
+            )
+        })?)
+    } else {
+        None
+    };
+    unpack(archive, kind, top.as_deref(), dest, wanted)
 }
 
 fn unpack_with(
@@ -703,6 +751,69 @@ pub(crate) mod tests {
         assert_eq!(mode("tool"), 0o755, "no setuid");
         assert_eq!(mode("LICENSE"), 0o644);
         assert!(!dest.join("docs").exists());
+    }
+
+    #[test]
+    fn an_archives_one_top_directory_is_found_and_left_out() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let write = |name: &str, members: &[(&str, u32, &[u8])]| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, tar_gz(members)).expect("write");
+            p
+        };
+        let gz = Kind::Tar(Compression::Gzip);
+        let wrapped = write(
+            "wrapped.tar.gz",
+            &[
+                ("gh_2.0_linux_amd64/", 0o755, b""),
+                ("gh_2.0_linux_amd64/bin/gh", 0o755, b"gh"),
+                ("gh_2.0_linux_amd64/LICENSE", 0o644, b"MIT"),
+            ],
+        );
+        assert_eq!(
+            top_dir(&wrapped, gz).expect("read").as_deref(),
+            Some("gh_2.0_linux_amd64")
+        );
+        let dest = dir.path().join("out");
+        let u = unpack_stripped(&wrapped, gz, true, "build.strip_top_dir", &dest, |p| {
+            p == "bin/gh"
+        })
+        .expect("unpack");
+        assert_eq!(u.files, ["bin/gh"]);
+        // Nothing was written next to the archive while looking.
+        assert!(!wrapped.with_extension("top-dir-unused").exists());
+        // Off: as unpack.
+        let plain = dir.path().join("plain");
+        unpack_stripped(&wrapped, gz, false, "build.strip_top_dir", &plain, |_| true)
+            .expect("unpack");
+        assert!(plain.join("gh_2.0_linux_amd64/bin/gh").is_file());
+
+        // Files at the top, or in two directories: none to leave out.
+        for (name, members) in [
+            ("flat.tar.gz", &[("gh", 0o755, &b"gh"[..])][..]),
+            (
+                "two.tar.gz",
+                &[
+                    ("a/gh", 0o755, &b"gh"[..]),
+                    ("b/LICENSE", 0o644, &b"MIT"[..]),
+                ][..],
+            ),
+        ] {
+            let a = write(name, members);
+            assert_eq!(top_dir(&a, gz).expect("read"), None, "{name}");
+            let e = unpack_stripped(&a, gz, true, "build.darwin.strip_top_dir", &dest, |_| true)
+                .expect_err(name);
+            assert!(
+                e.contains(
+                    "build.darwin.strip_top_dir, but its files aren't all in one top directory"
+                ),
+                "{e}"
+            );
+        }
+        // A broken archive is an error, as for unpack.
+        let broken = dir.path().join("broken.tar.gz");
+        std::fs::write(&broken, b"not gzip").expect("write");
+        assert!(top_dir(&broken, gz).is_err());
     }
 
     #[test]
