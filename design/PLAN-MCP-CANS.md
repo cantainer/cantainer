@@ -2074,7 +2074,7 @@ coverage, `dev/check.sh`, CI green and docs):
   levels; the existing signing and Can Hub; candidates, if shown, in a separate untrusted index.
 - [ ] 15.9 (#130) **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
   metrics, more catalogs only once their reuse terms are checked. Candidates (maintainer asked
-  2026-12-28; not decided): **Go** from source (`go://MODULE@VERSION` via proxy.golang.org)
+  2026-12-28; not decided; #183, #184, Deferred): **Go** from source (`go://MODULE@VERSION` via proxy.golang.org)
   needs a decision against "sources are never built automatically" (CAN-IMPORT.md §3.2): a
   pinned Go toolchain in the runtime table and a sandboxed, reproducible `go build`; Go
   servers that ship release binaries are 15.6's already. **.NET** (NuGet `dotnet tool`
