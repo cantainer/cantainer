@@ -907,7 +907,19 @@ mod tests {
         );
         assert_eq!(codes(&d), [Code::DependencyUnsupported]);
         assert!(d.diagnostics[0].detail.contains("readabilipy @ git+"));
-        // A continuation line belongs to the field before it.
+        // A continuation line belongs to the field before it; one before any field is dropped.
+        let m = Metadata::parse("  stray\nName: tool\nHome-page: https://tool.test\n\nbody");
+        assert_eq!(m.first("Name"), Some("tool"));
+        assert_eq!(
+            metadata_urls(&m).homepage.as_deref(),
+            Some("https://tool.test")
+        );
+        assert_eq!(
+            project_urls(&json!({"home_page": "https://home.test"}))
+                .homepage
+                .as_deref(),
+            Some("https://home.test")
+        );
         let d = with(
             "Description: An old one\n        mcp-name: io.github.o/old\n",
             "",
