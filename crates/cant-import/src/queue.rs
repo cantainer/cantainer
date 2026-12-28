@@ -374,6 +374,11 @@ impl Queue {
         // Who may come in: what the backlog lists or cans has, then verified catalog entries.
         let known: BTreeSet<String> = self.items.iter().map(|i| i.candidate_id.clone()).collect();
         let mut admitted_new = 0usize;
+        // New catalog-only identities come in only on a full read, so the queue grows by at
+        // most `max_new` a full read, not a run (maintainer, 2026-12-28).
+        let registry_full = discoveries
+            .iter()
+            .any(|d| d.source == "mcp-registry" && !d.incremental);
         let mut held: Vec<(String, &str)> = Vec::new();
         found.retain(|id, cs| {
             let matched = known.contains(id)
@@ -386,6 +391,8 @@ impl Queue {
             }
             let why = if !cs.iter().any(|c| c.verified) {
                 "unverified_namespace"
+            } else if !registry_full {
+                "next_full_read"
             } else if admitted_new >= max_new {
                 "over_cap"
             } else {
@@ -395,9 +402,21 @@ impl Queue {
             held.push((id.clone(), why));
             false
         });
-        for (_, why) in &held {
-            if let Some(stats) = self.sources.get_mut("mcp-registry") {
-                *stats.held.entry((*why).to_string()).or_default() += 1;
+        if let Some(stats) = self.sources.get_mut("mcp-registry") {
+            if registry_full {
+                for (_, why) in &held {
+                    *stats.held.entry((*why).to_string()).or_default() += 1;
+                }
+            } else {
+                // The full read's counts stay; this run says only how many wait for the next.
+                let waiting = held.iter().filter(|(_, w)| *w == "next_full_read").count();
+                stats.held.remove("next_full_read");
+                if waiting > 0 {
+                    stats.held.insert(
+                        "next_full_read".into(),
+                        u32::try_from(waiting).unwrap_or(u32::MAX),
+                    );
+                }
             }
         }
         let held_ids: BTreeSet<String> = held.into_iter().map(|(id, _)| id).collect();
@@ -955,6 +974,64 @@ mod tests {
         );
         assert!(q.items.iter().all(|i| i.state != State::Stale));
         assert_eq!(q.sources["mcp-registry"].held.get("over_cap"), None);
+    }
+
+    #[test]
+    fn new_catalog_only_candidates_come_in_only_on_a_full_read() {
+        let mut q = Queue::new();
+        q.reconcile(
+            &[registry(vec![cand(
+                "npm://a",
+                Some("1.0.0"),
+                "mcp-registry:a@1.0.0",
+            )])],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("full");
+        let mut unverified = cand("npm://u", Some("1.0.0"), "mcp-registry:u@1.0.0");
+        unverified.verified = false;
+        let day = |cs: Vec<Candidate>| {
+            let mut d = registry(cs);
+            d.incremental = true;
+            d
+        };
+        // A day's read: a known item updates, new ones wait, the full read's counts stay.
+        for _ in 0..2 {
+            q.reconcile(
+                &[day(vec![
+                    cand("npm://a", Some("1.1.0"), "mcp-registry:a@1.1.0"),
+                    cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0"),
+                    unverified.clone(),
+                ])],
+                &[],
+                &inputs(),
+                usize::MAX,
+            )
+            .expect("incremental");
+        }
+        assert_eq!(item(&q, "npm://a").version.as_deref(), Some("1.1.0"));
+        assert!(q.items.iter().all(|i| i.candidate_id != "npm://b"));
+        let held = &q.sources["mcp-registry"].held;
+        assert_eq!(held.get("next_full_read"), Some(&1));
+        assert_eq!(held.get("unverified_namespace"), None);
+        // A day with nothing waiting clears the count.
+        q.reconcile(&[day(Vec::new())], &[], &inputs(), usize::MAX)
+            .expect("quiet day");
+        assert_eq!(q.sources["mcp-registry"].held.get("next_full_read"), None);
+        // The next full read lets it in.
+        q.reconcile(
+            &[registry(vec![
+                cand("npm://a", Some("1.1.0"), "mcp-registry:a@1.1.0"),
+                cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0"),
+            ])],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("full again");
+        assert_eq!(state(&q, "npm://b"), State::Queued);
     }
 
     #[test]

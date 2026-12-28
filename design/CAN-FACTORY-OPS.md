@@ -55,8 +55,11 @@ The registry alone would make an 8.3 MB queue of 30,191 items. **Maintainer's ch
 - a new identity only the registry lists comes in only when its **namespace is verified**:
   `io.github.OWNER/...` (the registry checked that GitHub login at publishing) with its
   repository under `github.com/OWNER` (the code is that owner's too);
-- at most `--max-new` (500) of those a run, by id; the rest are **held** (`unverified_namespace`,
-  `over_cap`), counted in the report, and may come in on a later run.
+- only on a **full read**, at most `--max-new` (500) of those, by id; the rest are **held**
+  (`unverified_namespace`, `over_cap`), counted in the report, and may come in on a later full
+  read. An incremental day updates what is already queued and only counts the new ones waiting
+  (`next_full_read`): so the queue grows by at most 500 a week (maintainer, 2026-12-28, after
+  the first daily run let 207 in within five hours).
 
 ## The queue
 
@@ -85,7 +88,8 @@ catalog-only candidates (P5); ties by id.
 
 1. `discover` both sources: the registry in full on Sundays (which lets the next 500 held
    candidates in and marks what it no longer lists stale), otherwise from the queue's
-   checkpoint (`--since`, an incremental discovery: what it doesn't list is unchanged);
+   checkpoint (`--since`, an incremental discovery: what it doesn't list is unchanged, and
+   nothing new comes in from the registry alone);
 2. `reconcile` with `recipes/`;
 3. `run --limit 5` with `factory/overrides.toml`;
 4. `report` into the job summary;
