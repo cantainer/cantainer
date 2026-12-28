@@ -1,0 +1,71 @@
+{
+  "schema_version": 2,
+  "package": "github://cli/cli",
+  "resolved_version": "v2.108.0",
+  "distribution": "native_binary",
+  "artifacts": [
+    {
+      "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "platform": "linux/amd64"
+    },
+    {
+      "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz",
+      "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+      "platform": "linux/arm64"
+    },
+    {
+      "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip",
+      "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "platform": "darwin/arm64"
+    }
+  ],
+  "entry_points": [
+    {
+      "name": "gh",
+      "target": "bin/gh",
+      "kind": "executable"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://api.github.com/repos/cli/cli/releases/tags/v2.108.0",
+      "sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+    }
+  ],
+  "provenance": {
+    "identity": "8888888888888888888888888888888888888888888888888888888888888888"
+  },
+  "binary": {
+    "version": "2.108.0",
+    "source_url": "https://github.com/cli/cli/archive/refs/tags/v{version}.tar.gz",
+    "linux": {
+      "url": "https://github.com/cli/cli/releases/download/v{version}/gh_{version}_linux_{arch}.tar.gz",
+      "arch": {
+        "amd64": "amd64",
+        "arm64": "arm64"
+      },
+      "checksums": "https://github.com/cli/cli/releases/download/v{version}/gh_{version}_checksums.txt",
+      "run": "bin/gh",
+      "strip_top_dir": true
+    },
+    "darwin": {
+      "url": "https://github.com/cli/cli/releases/download/v{version}/gh_{version}_macOS_{arch}.zip",
+      "arch": {
+        "arm64": "arm64"
+      },
+      "checksums": "https://github.com/cli/cli/releases/download/v{version}/gh_{version}_checksums.txt",
+      "run": "bin/gh",
+      "strip_top_dir": true
+    }
+  },
+  "upstream": {
+    "repository": "https://github.com/cli/cli",
+    "homepage": "https://cli.github.com"
+  },
+  "description": "GitHub's official command line tool"
+}

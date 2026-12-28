@@ -1,0 +1,53 @@
+{
+  "plan_version": 1,
+  "package": "github://github/github-mcp-server@v2.4.2",
+  "status": "unsupported",
+  "reasons": [
+    {
+      "code": "PLATFORM_UNSUPPORTED",
+      "detail": "assets only for macOS: a binary can is built for Linux too"
+    }
+  ],
+  "entry_point": {
+    "name": "github-mcp-server",
+    "target": "github-mcp-server",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "binary",
+    "why": "a native program from the release's assets"
+  },
+  "classification": {
+    "kind": "cli"
+  },
+  "targets": [
+    "darwin/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "v2.4.2",
+    "documents": [
+      {
+        "url": "https://api.github.com/repos/github/github-mcp-server/releases/tags/v2.4.2",
+        "sha256": "0d87335dc7069d470e84e035125f09284551688fe5bdbbe20ac6140778677796"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Darwin_arm64.tar.gz",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "platform": "darwin/arm64"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 4,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-3"
+  }
+}

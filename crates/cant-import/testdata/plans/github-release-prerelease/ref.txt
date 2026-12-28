@@ -1,0 +1,1 @@
+github://github/github-mcp-server@v2.5.0-rc.1

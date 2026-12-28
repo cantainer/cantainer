@@ -1,0 +1,12 @@
+# What cantainer/cans's github-mcp-server recipe says that a release can't: it is an MCP
+# server, started with `stdio`, that reaches GitHub's API and nothing else.
+[[override]]
+package = "github://github/github-mcp-server"
+versions = "*"
+targets = ["linux/amd64", "linux/arm64", "darwin/arm64"]
+program_args = ["stdio"]
+mcp = true
+capabilities = { network = { allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"], allow_env = ["GITHUB_HOST"] } }
+env = { pass = ["GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST", "GITHUB_TOOLSETS", "GITHUB_MCP_*"] }
+rationale = "GitHub's API (or the GitHub Enterprise host GITHUB_HOST names) and its token; no files"
+reviewed_in = "https://github.com/cantainer/cans/pull/38"

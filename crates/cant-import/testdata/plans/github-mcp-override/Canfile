@@ -1,0 +1,43 @@
+canfile_version = 0
+name = "github-mcp-server"
+version = "2.4.2"
+description = "GitHub's official MCP Server"
+
+[build]
+runtime = "binary"
+url = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"
+checksums = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt"
+run = "github-mcp-server"
+args = ["stdio"]
+spdx = "MIT"
+source_url = "https://github.com/github/github-mcp-server/archive/refs/tags/v{version}.tar.gz"
+base = "debian:trixie@20261215T000000Z"
+
+[build.arch]
+amd64 = "x86_64"
+arm64 = "arm64"
+
+[build.darwin]
+url = "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Darwin_{arch}.tar.gz"
+
+[args]
+operands = "none"
+
+[capabilities]
+unix_sockets = false
+chmod_by_path = false
+
+[capabilities.network]
+allow = ["api.github.com", "uploads.github.com", "raw.githubusercontent.com", "*.ghe.com"]
+allow_env = ["GITHUB_HOST"]
+
+[capabilities.fs]
+
+[env]
+pass = ["GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST", "GITHUB_TOOLSETS", "GITHUB_MCP_*"]
+
+[test]
+mcp = true
+
+[about]
+category = "mcp-server"

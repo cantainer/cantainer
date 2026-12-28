@@ -1,0 +1,66 @@
+{
+  "plan_version": 1,
+  "package": "github://github/github-mcp-server@v2.4.2",
+  "status": "ready_for_lock",
+  "reasons": [],
+  "entry_point": {
+    "name": "github-mcp-server",
+    "target": "github-mcp-server",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "binary",
+    "why": "a native program from the release's assets"
+  },
+  "classification": {
+    "kind": "stdio_mcp",
+    "evidence": "the override reviewed in https://github.com/cantainer/cans/pull/38"
+  },
+  "override": {
+    "reviewed_in": "https://github.com/cantainer/cans/pull/38",
+    "rationale": "GitHub's API (or the GitHub Enterprise host GITHUB_HOST names) and its token; no files"
+  },
+  "targets": [
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "v2.4.2",
+    "documents": [
+      {
+        "url": "https://api.github.com/repos/github/github-mcp-server/releases/tags/v2.4.2",
+        "sha256": "0d87335dc7069d470e84e035125f09284551688fe5bdbbe20ac6140778677796"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Darwin_arm64.tar.gz",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "platform": "darwin/arm64"
+      },
+      {
+        "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Linux_arm64.tar.gz",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "platform": "linux/arm64"
+      },
+      {
+        "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Linux_x86_64.tar.gz",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "platform": "linux/amd64"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 4,
+    "overrides_sha256": "e435807aeca7e7b3fd5f531a0c4074bebd2889ab2172119575a7c7e0546cd639",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-3"
+  },
+  "canfile_sha256": "6092bbac42e9cfdf907ba0f690508c015456e472edfaf5f43151ed57ada17b3e"
+}

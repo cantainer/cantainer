@@ -1,0 +1,61 @@
+{
+  "plan_version": 1,
+  "package": "github://cli/cli@v2.108.0",
+  "status": "ready_for_lock",
+  "reasons": [],
+  "entry_point": {
+    "name": "gh",
+    "target": "bin/gh",
+    "why": "the only one"
+  },
+  "runtime": {
+    "runtime": "binary",
+    "why": "a native program from the release's assets"
+  },
+  "classification": {
+    "kind": "cli"
+  },
+  "targets": [
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "proposals": [],
+  "inputs": {
+    "version": "v2.108.0",
+    "documents": [
+      {
+        "url": "https://api.github.com/repos/cli/cli/releases/tags/v2.108.0",
+        "sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    ],
+    "artifacts": [
+      {
+        "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "platform": "linux/amd64"
+      },
+      {
+        "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz",
+        "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+        "platform": "linux/arm64"
+      },
+      {
+        "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip",
+        "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+        "platform": "darwin/arm64"
+      }
+    ],
+    "generator": "cant-import VERSION",
+    "ruleset": 4,
+    "overrides_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "targets": [
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "base": "debian:trixie@20261215T000000Z",
+    "runtime_table": "golden-3"
+  },
+  "canfile_sha256": "c261a90ae4725b69e7550de7e2403ad82ebe41ba96879e3997841e256fe9069c"
+}

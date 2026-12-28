@@ -1,0 +1,1 @@
+github://cli/cli@v2.108.0

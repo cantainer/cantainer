@@ -2,7 +2,7 @@
 //! descriptor, the ruleset, the overrides, the targets and the runtime table. It reads no file,
 //! environment, clock or network, so the same inputs give the same bytes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cant_build::canfile::{self, About, Build, Canfile, Darwin, Test};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ pub const PLAN_VERSION: u32 = 1;
 
 /// The rules' version. Any change to what a plan says for the same inputs bumps it; the
 /// goldens record the version they were made with.
-pub const RULESET_VERSION: u32 = 3;
+pub const RULESET_VERSION: u32 = 4;
 
 /// The platforms a plan may target.
 pub const TARGETS: &[&str] = &["darwin/arm64", "linux/amd64", "linux/arm64"];
@@ -39,6 +39,8 @@ pub enum Status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Code {
+    /// Several release assets fit a target, or no one URL pattern fits them (ruleset 4).
+    AssetAmbiguous,
     /// A dependency from git, a file, a URL or a workspace: not a registry package (ruleset 2;
     /// PyPI's direct references, `name @ URL`, from ruleset 3).
     DependencyUnsupported,
@@ -66,6 +68,8 @@ pub enum Code {
     NativeAddon,
     /// No artifact for any of the targets.
     PlatformUnsupported,
+    /// The release is a prerelease (ruleset 4).
+    Prerelease,
     /// Upstream or a catalog claims rights the label doesn't grant.
     RightsNeedReview,
     /// Only a source build exists.
@@ -77,6 +81,7 @@ pub enum Code {
 impl Code {
     /// Every code, in order.
     pub const ALL: &[Code] = &[
+        Code::AssetAmbiguous,
         Code::DependencyUnsupported,
         Code::Deprecated,
         Code::DistributionUnsupported,
@@ -90,6 +95,7 @@ impl Code {
         Code::MutableRelease,
         Code::NativeAddon,
         Code::PlatformUnsupported,
+        Code::Prerelease,
         Code::RightsNeedReview,
         Code::SdistOnly,
         Code::VersionYanked,
@@ -107,11 +113,13 @@ impl Code {
             | Code::NativeAddon
             | Code::PlatformUnsupported
             | Code::SdistOnly => Status::Unsupported,
-            Code::Deprecated
+            Code::AssetAmbiguous
+            | Code::Deprecated
             | Code::EntrypointAmbiguous
             | Code::LicenseCopyleftNoSource
             | Code::LicenseUnknown
             | Code::MutableRelease
+            | Code::Prerelease
             | Code::RightsNeedReview
             | Code::VersionYanked => Status::NeedsReview,
         }
@@ -340,6 +348,19 @@ pub struct Override {
     /// The license, as a reviewer read it from the package (an SPDX expression).
     #[serde(default)]
     pub spdx: Option<String>,
+    /// Fixed arguments after the program (the draft's `[build] args`): words, never a shell.
+    #[serde(default)]
+    pub program_args: Option<Vec<String>>,
+    /// The reviewer says whether the program is a stdio MCP server (a release can't).
+    #[serde(default)]
+    pub mcp: Option<bool>,
+    /// GitHub releases: where the program is in the archive (a path, never a command).
+    #[serde(default)]
+    pub program: Option<String>,
+    /// GitHub releases: the asset for each target, by file name, when the patterns don't
+    /// choose one.
+    #[serde(default)]
+    pub assets: BTreeMap<String, String>,
     pub rationale: String,
     /// The pull request that reviewed it: `https://github.com/cantainer/cans/pull/N`.
     pub reviewed_in: String,
@@ -382,6 +403,33 @@ impl Overrides {
                 && !canfile::is_spdx_expression(s)
             {
                 bad.push(at(format!("spdx: `{s}` isn't an SPDX expression")));
+            }
+            let words = o.program_args.iter().flatten();
+            if o.program_args.as_ref().is_some_and(|a| a.len() > 32)
+                || words.clone().any(|w| !crate::descriptor::one_line(w, 256))
+            {
+                bad.push(at("program_args: at most 32 words of one line each".into()));
+            }
+            let github = o.package.starts_with("github://");
+            if (o.program.is_some() || !o.assets.is_empty()) && !github {
+                bad.push(at("program and assets: for github:// releases".into()));
+            }
+            if o.program
+                .as_deref()
+                .is_some_and(|r| !crate::descriptor::inside(r))
+            {
+                bad.push(at("program: a path in the archive".into()));
+            }
+            for (t, name) in &o.assets {
+                if !TARGETS.contains(&t.as_str())
+                    || !crate::descriptor::one_line(name, 256)
+                    || name.contains('/')
+                {
+                    bad.push(at(format!(
+                        "assets: a target ({}) and an asset's file name",
+                        TARGETS.join(", ")
+                    )));
+                }
             }
             if o.rationale.trim().is_empty() {
                 bad.push(at("rationale: say why".into()));
@@ -454,10 +502,11 @@ pub fn plan_import(
     let wanted = match d.distribution {
         Distribution::NpmTarball => Some(EntryKind::NpmBin),
         Distribution::Wheel => Some(EntryKind::ConsoleScript),
+        Distribution::NativeBinary if d.binary.is_some() => Some(EntryKind::Executable),
         Distribution::NativeBinary => {
             reason(
                 Code::DistributionUnsupported,
-                format!("ruleset {} has no draft for native binaries", rules.version),
+                "a native program without the layout of its release's assets".into(),
             );
             None
         }
@@ -566,6 +615,31 @@ pub fn plan_import(
             .or(d.license.spdx.as_deref());
         no_source(d, spdx, python, covered, &mut reason);
     }
+    if wanted == Some(EntryKind::Executable)
+        && !covered.is_empty()
+        && !covered.iter().any(|t| t.starts_with("linux/"))
+    {
+        reason(
+            Code::PlatformUnsupported,
+            "assets only for macOS: a binary can is built for Linux too".into(),
+        );
+    }
+    if d.mutable {
+        reason(
+            Code::MutableRelease,
+            format!(
+                "{} isn't an immutable release: its assets may change (they are pinned by \
+                 their SHA-256)",
+                d.resolved_version
+            ),
+        );
+    }
+    if d.prerelease {
+        reason(
+            Code::Prerelease,
+            format!("{} is a prerelease", d.resolved_version),
+        );
+    }
     if d.yanked {
         reason(
             Code::VersionYanked,
@@ -617,6 +691,10 @@ pub fn plan_import(
     let runtime = match wanted {
         Some(EntryKind::NpmBin) => pick_node(d.runtime.node.as_deref(), runtimes, &mut reason),
         Some(EntryKind::ConsoleScript) => wheels.and_then(|(python, _)| python),
+        Some(EntryKind::Executable) => Some(RuntimeChoice {
+            runtime: "binary".into(),
+            why: "a native program from the release's assets".into(),
+        }),
         _ => None,
     };
 
@@ -628,6 +706,21 @@ pub fn plan_import(
         .unwrap_or(Status::ReadyForLock);
     let resolved = with_version(&pkg, &d.resolved_version);
 
+    // What the package says it is, unless a reviewed override says otherwise.
+    let classification = match applied.and_then(|o| o.mcp.map(|m| (m, o))) {
+        Some((mcp, o)) => ClassificationChoice {
+            kind: if mcp {
+                Classification::StdioMcp
+            } else {
+                Classification::Cli
+            },
+            evidence: Some(format!("the override reviewed in {}", o.reviewed_in)),
+        },
+        None => ClassificationChoice {
+            kind: d.classification,
+            evidence: d.classification_evidence.clone(),
+        },
+    };
     let canfile = match (&entry_point, &runtime) {
         (Some(entry), Some(runtime)) if status != Status::Unsupported => Some(draft(
             &pkg,
@@ -637,6 +730,7 @@ pub fn plan_import(
             &runtimes.base,
             &covered,
             applied,
+            classification.kind,
         )?),
         _ => None,
     };
@@ -652,10 +746,7 @@ pub fn plan_import(
         reasons,
         entry_point,
         runtime,
-        classification: ClassificationChoice {
-            kind: d.classification,
-            evidence: d.classification_evidence.clone(),
-        },
+        classification,
         applied_override: applied.map(|o| Applied {
             reviewed_in: o.reviewed_in.clone(),
             rationale: o.rationale.clone(),
@@ -941,10 +1032,71 @@ fn with_version(r: &PackageRef, v: &str) -> PackageRef {
     }
 }
 
+/// A `binary` draft's `[build]`: the Linux layout (only the planned architectures), and
+/// `[build.darwin]` with what differs on macOS, when it is a target.
+fn binary_build(
+    d: &PackageDescriptor,
+    b: &crate::descriptor::BinaryLayout,
+    entry: &Choice,
+    base: &str,
+    targets: &[String],
+    applied: Option<&Override>,
+    program_args: Vec<String>,
+) -> Result<Build, Vec<String>> {
+    let linux = b
+        .linux
+        .as_ref()
+        .ok_or_else(|| vec!["draft: a binary can needs the release's Linux assets".to_string()])?;
+    let arch: BTreeMap<String, String> = linux
+        .arch
+        .iter()
+        .filter(|(k, _)| targets.contains(&format!("linux/{k}")))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let darwin = b
+        .darwin
+        .as_ref()
+        .filter(|_| targets.iter().any(|t| t == "darwin/arm64"))
+        .map(|m| Darwin {
+            url: Some(m.url.clone()),
+            // Left out only when the draft's own build.arch names arm64 the same.
+            arch: if m.arch.get("arm64") == arch.get("arm64") {
+                BTreeMap::new()
+            } else {
+                m.arch.clone()
+            },
+            checksums: m
+                .checksums
+                .clone()
+                .filter(|_| m.checksums != linux.checksums),
+            run: (m.run != entry.target).then(|| m.run.clone()),
+            strip_top_dir: (m.strip_top_dir != linux.strip_top_dir).then_some(m.strip_top_dir),
+            ..Darwin::default()
+        });
+    Ok(Build {
+        runtime: "binary".into(),
+        url: Some(linux.url.clone()),
+        arch,
+        checksums: linux.checksums.clone(),
+        run: entry.target.clone(),
+        args: program_args,
+        license: b.license_url.clone(),
+        spdx: applied
+            .and_then(|o| o.spdx.clone())
+            .or_else(|| d.license.spdx.clone()),
+        source_url: b.source_url.clone(),
+        strip_top_dir: linux.strip_top_dir,
+        base: Some(base.into()),
+        darwin,
+        ..Build::default()
+    })
+}
+
 /// The draft: the package's source and program, the pinned runtime and base, `[build.darwin]`
 /// when darwin is a target, an MCP test for a stdio MCP server, and deny-all rights unless a
 /// reviewed override gives them.
 /// Written through the Canfile model, which refuses what `cant build` would.
+#[allow(clippy::too_many_arguments)] // each is one input of the draft
 fn draft(
     pkg: &PackageRef,
     d: &PackageDescriptor,
@@ -953,35 +1105,50 @@ fn draft(
     base: &str,
     targets: &[String],
     applied: Option<&Override>,
+    kind: Classification,
 ) -> Result<String, Vec<String>> {
-    let version = &d.resolved_version;
-    let (npm, pypi) = match pkg {
-        PackageRef::Npm { name, .. } => (Some(format!("{name}@{version}")), None),
-        PackageRef::Pypi { name, .. } => (None, Some(format!("{}=={version}", name.as_str()))),
-        // No coordinate for a release yet (15.6): the Canfile model refuses the draft.
-        PackageRef::GithubRelease { .. } => (None, None),
+    let darwin_too = targets.iter().any(|t| t == "darwin/arm64");
+    let program_args = applied
+        .and_then(|o| o.program_args.clone())
+        .unwrap_or_default();
+    let (name, version, build) = match (pkg, &d.binary) {
+        (PackageRef::GithubRelease { .. }, Some(b)) => {
+            let build = binary_build(d, b, entry, base, targets, applied, program_args)?;
+            (entry.name.clone(), b.version.clone(), build)
+        }
+        _ => {
+            let version = &d.resolved_version;
+            let (npm, pypi) = match pkg {
+                PackageRef::Npm { name, .. } => (Some(format!("{name}@{version}")), None),
+                PackageRef::Pypi { name, .. } => {
+                    (None, Some(format!("{}=={version}", name.as_str())))
+                }
+                // A release without its layout: the Canfile model refuses the draft.
+                PackageRef::GithubRelease { .. } => (None, None),
+            };
+            let build = Build {
+                runtime: runtime.to_string(),
+                npm,
+                pypi,
+                run: entry.target.clone(),
+                args: program_args,
+                base: Some(base.into()),
+                darwin: darwin_too.then(Darwin::default),
+                ..Build::default()
+            };
+            (pkg.short_name().to_string(), version.clone(), build)
+        }
     };
-    let mcp = d.classification == Classification::StdioMcp;
+    let mcp = kind == Classification::StdioMcp;
     let c = Canfile {
         canfile_version: canfile::CANFILE_VERSION,
-        name: pkg.short_name().to_string(),
+        name,
         version: version.clone(),
         description: d
             .description
             .clone()
             .unwrap_or_else(|| format!("{pkg} {version}")),
-        build: Build {
-            runtime: runtime.to_string(),
-            npm,
-            pypi,
-            run: entry.target.clone(),
-            base: Some(base.into()),
-            darwin: targets
-                .iter()
-                .any(|t| t == "darwin/arm64")
-                .then(Darwin::default),
-            ..Build::default()
-        },
+        build,
         // Deny-all unless a reviewed override says otherwise.
         args: applied.and_then(|o| o.args.clone()).unwrap_or_default(),
         capabilities: applied
@@ -1507,6 +1674,338 @@ mod tests {
         assert!(p.reasons.is_empty(), "{:?}", p.reasons);
     }
 
+    /// github-mcp-server v2.4.2 as the GitHub adapter describes it: Linux and darwin assets,
+    /// MIT, an immutable release.
+    fn release() -> PackageDescriptor {
+        use crate::descriptor::{BinaryLayout, OsLayout};
+        let mut d = npm_cli();
+        d.package = "github://github/github-mcp-server".into();
+        d.resolved_version = "v2.4.2".into();
+        d.requested_version = None;
+        d.distribution = Distribution::NativeBinary;
+        d.runtime.node = None;
+        d.description = None;
+        d.upstream = crate::descriptor::Upstream::default();
+        let base = "https://github.com/github/github-mcp-server/releases/download/v{version}";
+        d.artifacts = [
+            ("Linux_x86_64", "linux/amd64"),
+            ("Linux_arm64", "linux/arm64"),
+            ("Darwin_arm64", "darwin/arm64"),
+        ]
+        .iter()
+        .map(|(n, p)| Artifact {
+            url: format!(
+                "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_{n}.tar.gz"
+            ),
+            sha256: "3".repeat(64),
+            platform: (*p).into(),
+        })
+        .collect();
+        d.entry_points = vec![EntryPoint {
+            name: "github-mcp-server".into(),
+            target: "github-mcp-server".into(),
+            kind: EntryKind::Executable,
+        }];
+        let os = |name: &str, arch: &[(&str, &str)]| OsLayout {
+            url: format!("{base}/github-mcp-server_{name}_{{arch}}.tar.gz"),
+            arch: arch
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect(),
+            checksums: Some(format!(
+                "{base}/github-mcp-server_{{version}}_checksums.txt"
+            )),
+            run: "github-mcp-server".into(),
+            strip_top_dir: false,
+        };
+        d.binary = Some(BinaryLayout {
+            version: "2.4.2".into(),
+            source_url: Some(
+                "https://github.com/github/github-mcp-server/archive/refs/tags/v{version}.tar.gz"
+                    .into(),
+            ),
+            license_url: None,
+            linux: Some(os("Linux", &[("amd64", "x86_64"), ("arm64", "arm64")])),
+            darwin: Some(os("Darwin", &[("arm64", "arm64")])),
+        });
+        d
+    }
+
+    fn release_plan(d: &PackageDescriptor, o: &Overrides) -> ImportPlan {
+        plan_import(
+            &PackageRef::parse("github://github/github-mcp-server").expect("ref"),
+            d,
+            &Ruleset::CURRENT,
+            o,
+            &TargetSet::parse("linux/amd64 linux/arm64 darwin/arm64").expect("targets"),
+            &runtimes(),
+        )
+        .expect("plan")
+    }
+
+    #[test]
+    fn a_release_is_drafted_as_a_binary_can() {
+        let p = release_plan(&release(), &Overrides::none());
+        assert_eq!(p.status, Status::ReadyForLock, "{:?}", p.reasons);
+        let r = p.runtime.as_ref().expect("runtime");
+        assert_eq!(r.runtime, "binary");
+        let draft = p.canfile.expect("draft");
+        let recipe =
+            cant_build::canfile::parse(&draft, canfile::Options::default()).expect("a Canfile");
+        let b = &recipe.canfile.build;
+        assert_eq!(recipe.canfile.name, "github-mcp-server");
+        assert_eq!(recipe.canfile.version, "2.4.2");
+        assert_eq!(b.runtime, "binary");
+        assert_eq!(
+            b.url.as_deref(),
+            Some(
+                "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz"
+            )
+        );
+        assert_eq!(b.arch.get("amd64").map(String::as_str), Some("x86_64"));
+        assert_eq!(b.spdx.as_deref(), Some("MIT"));
+        assert!(b.checksums.is_some() && b.source_url.is_some() && b.args.is_empty());
+        let darwin = b.darwin.as_ref().expect("darwin");
+        assert!(
+            darwin
+                .url
+                .as_deref()
+                .is_some_and(|u| u.contains("_Darwin_"))
+        );
+        // What is the same on macOS isn't repeated.
+        assert!(darwin.arch.is_empty() && darwin.run.is_none() && darwin.checksums.is_none());
+        assert!(
+            recipe.canfile.test.is_none(),
+            "no MCP test without evidence"
+        );
+
+        // Linux only: no darwin table, and only the planned architectures.
+        let p = plan_import(
+            &PackageRef::parse("github://github/github-mcp-server").expect("ref"),
+            &release(),
+            &Ruleset::CURRENT,
+            &Overrides::none(),
+            &TargetSet::parse("linux/arm64").expect("targets"),
+            &runtimes(),
+        )
+        .expect("plan");
+        let draft = p.canfile.expect("draft");
+        assert!(
+            draft.contains("[build.arch]\narm64 = \"arm64\"\n"),
+            "{draft}"
+        );
+        assert!(!draft.contains("amd64"), "{draft}");
+        assert!(!draft.contains("[build.darwin]"), "{draft}");
+    }
+
+    #[test]
+    fn darwin_says_only_what_differs() {
+        let mut d = release();
+        let b = d.binary.as_mut().expect("layout");
+        let mac = b.darwin.as_mut().expect("darwin");
+        mac.arch = [("arm64".to_string(), "aarch64".to_string())].into();
+        mac.run = "bin/gh".into();
+        mac.checksums = None;
+        mac.strip_top_dir = true;
+        b.license_url = Some("https://raw.githubusercontent.com/o/x/v2.4.2/LICENSE".into());
+        let p = release_plan(&d, &Overrides::none());
+        let recipe =
+            cant_build::canfile::parse(&p.canfile.expect("draft"), canfile::Options::default())
+                .expect("a Canfile");
+        let darwin = recipe.canfile.build.darwin.expect("darwin");
+        assert_eq!(
+            darwin.arch.get("arm64").map(String::as_str),
+            Some("aarch64")
+        );
+        assert_eq!(darwin.run.as_deref(), Some("bin/gh"));
+        assert_eq!(darwin.strip_top_dir, Some(true));
+        assert_eq!(darwin.checksums, None);
+        assert_eq!(
+            recipe.canfile.build.license.as_deref(),
+            Some("https://raw.githubusercontent.com/o/x/v2.4.2/LICENSE")
+        );
+    }
+
+    #[test]
+    fn release_states_and_platforms_need_review_or_are_refused() {
+        let mut d = release();
+        d.mutable = true;
+        d.prerelease = true;
+        let p = release_plan(&d, &Overrides::none());
+        assert_eq!(codes(&p), [Code::MutableRelease, Code::Prerelease]);
+        assert_eq!(p.status, Status::NeedsReview);
+        assert!(p.reasons[0].detail.contains("isn't an immutable release"));
+
+        // macOS assets only: a binary can is built for Linux too.
+        let mut d = release();
+        d.artifacts.retain(|a| a.platform == "darwin/arm64");
+        d.binary.as_mut().expect("layout").linux = None;
+        let p = release_plan(&d, &Overrides::none());
+        assert_eq!(codes(&p), [Code::PlatformUnsupported]);
+        assert!(p.reasons[0].detail.contains("assets only for macOS"));
+        assert!(p.canfile.is_none());
+        // A Linux layout gone missing anyway: refused as a draft, never written wrong.
+        let mut d = release();
+        d.binary.as_mut().expect("layout").linux = None;
+        let e = plan_import(
+            &PackageRef::parse("github://github/github-mcp-server").expect("ref"),
+            &d,
+            &Ruleset::CURRENT,
+            &Overrides::none(),
+            &TargetSet::parse("linux/amd64").expect("targets"),
+            &runtimes(),
+        )
+        .expect_err("no Linux layout");
+        assert!(e[0].contains("needs the release's Linux assets"), "{e:?}");
+
+        // No layout: no draft.
+        let mut d = release();
+        d.binary = None;
+        let p = release_plan(&d, &Overrides::none());
+        assert_eq!(codes(&p), [Code::DistributionUnsupported]);
+    }
+
+    fn release_override(body: &str) -> Overrides {
+        Overrides::parse(&format!(
+            "[[override]]\npackage = \"github://github/github-mcp-server\"\nversions = \"*\"\ntargets = [\"linux/amd64\", \"linux/arm64\", \"darwin/arm64\"]\n{body}\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n"
+        ))
+        .expect("overrides")
+    }
+
+    #[test]
+    fn a_reviewed_override_says_what_a_release_cant() {
+        let o = release_override(
+            "program_args = [\"stdio\"]\nmcp = true\nspdx = \"MIT OR Apache-2.0\"\ncapabilities = { network = { allow = [\"api.github.com\"] } }",
+        );
+        let p = release_plan(&release(), &o);
+        assert_eq!(p.status, Status::ReadyForLock, "{:?}", p.reasons);
+        assert_eq!(p.classification.kind, Classification::StdioMcp);
+        assert_eq!(
+            p.classification.evidence.as_deref(),
+            Some("the override reviewed in https://github.com/cantainer/cans/pull/7")
+        );
+        let recipe =
+            cant_build::canfile::parse(&p.canfile.expect("draft"), canfile::Options::default())
+                .expect("a Canfile");
+        assert_eq!(recipe.canfile.build.args, ["stdio"]);
+        assert_eq!(
+            recipe.canfile.build.spdx.as_deref(),
+            Some("MIT OR Apache-2.0")
+        );
+        assert_eq!(recipe.canfile.test.map(|t| t.mcp), Some(true));
+        assert_eq!(recipe.canfile.about.category.as_deref(), Some("mcp-server"));
+        assert_eq!(recipe.manifest.entrypoint.args, ["stdio"]);
+
+        // An override may say it isn't one, and give program_args to any package.
+        let p = release_plan(&release(), &release_override("mcp = false"));
+        assert_eq!(p.classification.kind, Classification::Cli);
+        let o = Overrides::parse(
+            "[[override]]\npackage = \"npm://prettier\"\nversions = \"*\"\ntargets = [\"linux/amd64\", \"linux/arm64\"]\nprogram_args = [\"--no-color\"]\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n",
+        )
+        .expect("overrides");
+        let draft = with_overrides(&npm_cli(), &o)
+            .expect("plan")
+            .canfile
+            .expect("draft");
+        assert!(draft.contains("args = [\"--no-color\"]"), "{draft}");
+    }
+
+    #[test]
+    fn release_overrides_are_checked() {
+        let bad = |body: &str, package: &str| {
+            Overrides::parse(&format!(
+                "[[override]]\npackage = \"{package}\"\nversions = \"*\"\ntargets = [\"linux/amd64\"]\n{body}\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n"
+            ))
+            .expect_err(body)
+        };
+        let has = |e: &[String], why: &str| {
+            assert!(e.iter().any(|l| l.contains(why)), "{why}: {e:?}");
+        };
+        has(
+            &bad("program = \"bin/x\"", "npm://prettier"),
+            "program and assets: for github:// releases",
+        );
+        has(
+            &bad("program = \"../x\"", "github://o/x"),
+            "program: a path in the archive",
+        );
+        has(
+            &bad("assets = { \"windows/amd64\" = \"x.zip\" }", "github://o/x"),
+            "assets: a target",
+        );
+        has(
+            &bad(
+                "assets = { \"linux/amd64\" = \"dir/x.zip\" }",
+                "github://o/x",
+            ),
+            "assets: a target",
+        );
+        let many = vec!["\"a\""; 33].join(", ");
+        has(
+            &bad(&format!("program_args = [{many}]"), "github://o/x"),
+            "program_args: at most 32 words",
+        );
+        has(
+            &bad("program_args = [\"two\\nlines\"]", "github://o/x"),
+            "program_args: at most 32 words",
+        );
+        let ok = Overrides::parse(
+            "[[override]]\npackage = \"github://cli/cli\"\nversions = \"v2.108.0\"\ntargets = [\"linux/amd64\"]\nprogram = \"bin/gh\"\nassets = { \"linux/amd64\" = \"gh_2.108.0_linux_amd64.tar.gz\" }\nrationale = \"r\"\nreviewed_in = \"https://github.com/cantainer/cans/pull/7\"\n",
+        )
+        .expect("valid");
+        assert_eq!(ok.entries[0].program.as_deref(), Some("bin/gh"));
+    }
+
+    /// The pilot (15.6): github-mcp-server v2.4.2's import, with the override its cans recipe
+    /// amounts to (the golden `github-mcp-override`), has the recipe's label (the copy of
+    /// cantainer/cans's at 2.3.0, in cant-build's testdata), version and description aside.
+    #[test]
+    fn the_imported_github_mcp_server_has_the_recipes_label() {
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |p: &std::path::Path| std::fs::read_to_string(p).expect("read");
+        let opts = canfile::Options::default();
+        let draft = cant_build::canfile::parse(
+            &read(&here.join("testdata/plans/github-mcp-override/Canfile")),
+            opts,
+        )
+        .expect("draft");
+        let recipe = cant_build::canfile::parse(
+            &read(&here.join("../cant-build/src/testdata/recipes/github-mcp-server.Canfile")),
+            opts,
+        )
+        .expect("recipe");
+        let mut label = draft.manifest.clone();
+        label.version = recipe.manifest.version.clone();
+        label.description = recipe.manifest.description.clone();
+        assert_eq!(label, recipe.manifest);
+        let (b, r) = (&draft.canfile.build, &recipe.canfile.build);
+        assert_eq!(
+            (
+                &b.runtime,
+                &b.url,
+                &b.arch,
+                &b.checksums,
+                &b.run,
+                &b.args,
+                &b.spdx,
+                &b.base
+            ),
+            (
+                &r.runtime,
+                &r.url,
+                &r.arch,
+                &r.checksums,
+                &r.run,
+                &r.args,
+                &r.spdx,
+                &r.base
+            )
+        );
+        assert_eq!(b.darwin, r.darwin);
+        // The recipe's source pointer names the tag the same way.
+        assert_eq!(b.source_url, r.source_url);
+    }
+
     #[test]
     fn diagnostics_become_reasons() {
         let mut d = npm_cli();
@@ -1633,6 +2132,7 @@ mod tests {
             canfile::DEFAULT_BASE,
             &[],
             None,
+            Classification::Cli,
         )
         .expect_err("no source");
         assert!(e.iter().all(|l| l.starts_with("draft: ")), "{e:?}");
@@ -1647,7 +2147,7 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted, "codes stay in alphabetical order");
-        assert_eq!(names[0], "\"DEPENDENCY_UNSUPPORTED\"");
+        assert_eq!(names[0], "\"ASSET_AMBIGUOUS\"");
         assert!(names.contains(&"\"ENTRYPOINT_AMBIGUOUS\"".to_string()));
         let mut statuses: Vec<Status> = Code::ALL.iter().map(|c| c.status()).collect();
         statuses.dedup();

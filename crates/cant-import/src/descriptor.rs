@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::reference::PackageRef;
 
-/// The only descriptor schema this crate reads.
-pub const SCHEMA_VERSION: u32 = 1;
+/// The descriptor schema this crate writes. It reads 1 too: 2 (15.6) only adds
+/// `mutable`, `prerelease` and `binary`.
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Platforms an artifact may be for: any, or one a can is built for.
 pub const PLATFORMS: &[&str] = &["any", "linux/amd64", "linux/arm64", "darwin/arm64"];
@@ -56,6 +57,15 @@ pub struct PackageDescriptor {
     pub yanked: bool,
     #[serde(default)]
     pub deprecated: bool,
+    /// A release whose assets may still change (GitHub: not an immutable release).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mutable: bool,
+    /// A release its project marks as a prerelease.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prerelease: bool,
+    /// How a native program's release is laid out, for a `binary` draft (schema 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<BinaryLayout>,
     #[serde(default)]
     pub classification: Classification,
     /// What the classification rests on (`depends on @modelcontextprotocol/sdk`).
@@ -69,6 +79,41 @@ pub struct PackageDescriptor {
     /// For each group of facts (`identity`, `version`, `artifacts`, `entry_points`, `env`,
     /// `license`, `runtime`), the sha256 of the document it came from.
     pub provenance: BTreeMap<String, String>,
+}
+
+/// A native program's release, as the `binary` preset names it: per OS, the asset URL with
+/// `{version}` and `{arch}`, upstream's names for the architectures, its checksum file, where
+/// the program is in the archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BinaryLayout {
+    /// The Canfile's version: the tag, its `v` left out (`v2.4.2` is `2.4.2`).
+    pub version: String,
+    /// The tag's source archive, `{version}` replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    /// The license text's URL, when the archives ship none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux: Option<OsLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub darwin: Option<OsLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OsLayout {
+    /// The asset's URL, with `{version}` and `{arch}`.
+    pub url: String,
+    /// Upstream's names for the architectures (`amd64`, `arm64`).
+    pub arch: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checksums: Option<String>,
+    /// Where the program is in the archive (under its top directory with `strip_top_dir`).
+    pub run: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_top_dir: bool,
 }
 
 /// A finding of the adapter's, as a reason code and its detail.
@@ -210,11 +255,14 @@ impl PackageDescriptor {
     /// Every problem with it, one per line (what [`PackageDescriptor::from_json`] checks).
     pub fn check(&self) -> Result<(), Vec<String>> {
         let mut bad = Vec::new();
-        if self.schema_version != SCHEMA_VERSION {
+        if !(1..=SCHEMA_VERSION).contains(&self.schema_version) {
             bad.push(format!(
-                "schema_version {} is not supported (this reads {SCHEMA_VERSION})",
+                "schema_version {} is not supported (this reads 1 to {SCHEMA_VERSION})",
                 self.schema_version
             ));
+        }
+        if let Some(b) = &self.binary {
+            check_binary(b, self.distribution, &mut bad);
         }
         match self.package_ref() {
             Ok(r) => {
@@ -385,6 +433,49 @@ impl PackageDescriptor {
     }
 }
 
+/// A binary layout: for native programs only; https URLs; plain arch names; a relative `run`.
+fn check_binary(b: &BinaryLayout, distribution: Distribution, bad: &mut Vec<String>) {
+    if distribution != Distribution::NativeBinary {
+        bad.push("binary: for native programs only".into());
+    }
+    if !one_line(&b.version, 128) {
+        bad.push("binary.version: one line".into());
+    }
+    for (field, u) in [
+        ("source_url", &b.source_url),
+        ("license_url", &b.license_url),
+    ] {
+        if u.as_deref().is_some_and(|u| !https(u)) {
+            bad.push(format!("binary.{field}: an https:// URL"));
+        }
+    }
+    if b.linux.is_none() && b.darwin.is_none() {
+        bad.push("binary: a linux or a darwin layout".into());
+    }
+    for (os, keys, l) in [
+        ("linux", &["amd64", "arm64"][..], &b.linux),
+        ("darwin", &["arm64"][..], &b.darwin),
+    ] {
+        let Some(l) = l else { continue };
+        if !https(&l.url) || l.checksums.as_deref().is_some_and(|c| !https(c)) {
+            bad.push(format!("binary.{os}: https:// URLs"));
+        }
+        if l.arch.is_empty()
+            || l.arch
+                .iter()
+                .any(|(k, v)| !keys.contains(&k.as_str()) || v.is_empty() || !command_name(v))
+        {
+            bad.push(format!(
+                "binary.{os}.arch: upstream's names for {}",
+                keys.join(" and ")
+            ));
+        }
+        if !inside(&l.run) {
+            bad.push(format!("binary.{os}.run: a path in the archive"));
+        }
+    }
+}
+
 pub(crate) fn https(u: &str) -> bool {
     u.len() <= 2048
         && u.strip_prefix("https://")
@@ -466,6 +557,9 @@ pub(crate) mod tests {
             install_scripts: false,
             yanked: false,
             deprecated: false,
+            mutable: false,
+            prerelease: false,
+            binary: None,
             classification: Classification::Cli,
             classification_evidence: None,
             diagnostics: vec![],
@@ -499,9 +593,71 @@ pub(crate) mod tests {
             .expect_err("unknown field");
         assert!(e[0].contains("unknown field `surprise`"), "{e:?}");
 
+        for v in [0, 3] {
+            let mut d = npm_cli();
+            d.schema_version = v;
+            has(
+                &d,
+                &format!("schema_version {v} is not supported (this reads 1 to 2)"),
+            );
+        }
         let mut d = npm_cli();
         d.schema_version = 2;
-        has(&d, "schema_version 2 is not supported");
+        assert!(d.check().is_ok(), "schema 2 reads");
+
+        // A binary layout: for native programs, with https URLs, arch names and a run path.
+        let layout = |linux: Option<OsLayout>, darwin: Option<OsLayout>| BinaryLayout {
+            version: "2.4.2".into(),
+            source_url: Some("http://github.com/o/x/archive/v2.4.2.tar.gz".into()),
+            license_url: None,
+            linux,
+            darwin,
+        };
+        let os = |url: &str, arch: &[(&str, &str)], run: &str| OsLayout {
+            url: url.into(),
+            arch: arch
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect(),
+            checksums: Some("ftp://x".into()),
+            run: run.into(),
+            strip_top_dir: false,
+        };
+        let mut d = npm_cli();
+        d.binary = Some(layout(None, None));
+        for why in [
+            "binary: for native programs only",
+            "binary.source_url: an https:// URL",
+            "binary: a linux or a darwin layout",
+        ] {
+            has(&d, why);
+        }
+        let mut d = npm_cli();
+        d.package = "github://o/x".into();
+        d.resolved_version = "v2.4.2".into();
+        d.requested_version = None;
+        d.distribution = Distribution::NativeBinary;
+        d.entry_points.clear();
+        d.binary = Some(layout(
+            Some(os("https://x/{arch}", &[("riscv64", "rv")], "../x")),
+            Some(os("https://x/{arch}", &[], "x")),
+        ));
+        for why in [
+            "binary.linux: https:// URLs",
+            "binary.linux.arch: upstream's names for amd64 and arm64",
+            "binary.linux.run: a path in the archive",
+            "binary.darwin.arch: upstream's names for arm64",
+        ] {
+            has(&d, why);
+        }
+        d.binary = Some(BinaryLayout {
+            version: "two\nlines".into(),
+            ..layout(
+                None,
+                Some(os("https://x/{arch}", &[("arm64", "arm64")], "x")),
+            )
+        });
+        has(&d, "binary.version: one line");
 
         let mut d = npm_cli();
         d.package = "npm://prettier@3.10.3".into();

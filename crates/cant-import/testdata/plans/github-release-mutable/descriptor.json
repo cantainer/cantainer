@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "package": "github://github/github-mcp-server",
+  "resolved_version": "v2.4.2",
+  "distribution": "native_binary",
+  "artifacts": [
+    {
+      "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Linux_x86_64.tar.gz",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "platform": "linux/amd64"
+    },
+    {
+      "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Linux_arm64.tar.gz",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "platform": "linux/arm64"
+    },
+    {
+      "url": "https://github.com/github/github-mcp-server/releases/download/v2.4.2/github-mcp-server_Darwin_arm64.tar.gz",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "platform": "darwin/arm64"
+    }
+  ],
+  "entry_points": [
+    {
+      "name": "github-mcp-server",
+      "target": "github-mcp-server",
+      "kind": "executable"
+    }
+  ],
+  "license": {
+    "spdx": "MIT"
+  },
+  "classification": "cli",
+  "documents": [
+    {
+      "url": "https://api.github.com/repos/github/github-mcp-server/releases/tags/v2.4.2",
+      "sha256": "0d87335dc7069d470e84e035125f09284551688fe5bdbbe20ac6140778677796"
+    }
+  ],
+  "provenance": {
+    "identity": "0d87335dc7069d470e84e035125f09284551688fe5bdbbe20ac6140778677796"
+  },
+  "binary": {
+    "version": "2.4.2",
+    "source_url": "https://github.com/github/github-mcp-server/archive/refs/tags/v{version}.tar.gz",
+    "linux": {
+      "url": "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Linux_{arch}.tar.gz",
+      "arch": {
+        "amd64": "x86_64",
+        "arm64": "arm64"
+      },
+      "checksums": "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt",
+      "run": "github-mcp-server"
+    },
+    "darwin": {
+      "url": "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_Darwin_{arch}.tar.gz",
+      "arch": {
+        "arm64": "arm64"
+      },
+      "checksums": "https://github.com/github/github-mcp-server/releases/download/v{version}/github-mcp-server_{version}_checksums.txt",
+      "run": "github-mcp-server"
+    }
+  },
+  "upstream": {
+    "repository": "https://github.com/github/github-mcp-server"
+  },
+  "description": "GitHub's official MCP Server",
+  "mutable": true
+}
