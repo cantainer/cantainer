@@ -2924,6 +2924,11 @@ aren't native Linux executables. A can is one tool with a label.</p>
 <td><code>binary</code> only: where the program's source is, an https URL to an archive (<code>{version}</code> is replaced), pinned in the lock. The SBOM points to it; set it when <code>spdx</code> is a copyleft license, or <code>cant push</code> refuses the can.</td>
 </tr>
 <tr>
+<td><code>strip_top_dir</code></td>
+<td>no</td>
+<td><code>binary</code> only, since 0.0.60: <code>true</code> when the archive's files are all in one top directory, whatever its name (<code>gh_2.108.0_linux_amd64/bin/gh</code>, <code>ripgrep-14.1.1-x86_64-unknown-linux-musl/rg</code>); it is left out, so <code>run</code> and <code>include</code> are paths under it (<code>run = "bin/gh"</code>) and the same for every architecture. An archive with files outside one directory is refused.</td>
+</tr>
+<tr>
 <td><code>include</code></td>
 <td>no</td>
 <td>Extra paths from the package or archive to ship, beyond what the preset keeps. For <code>binary</code>, the ELF files there (libraries, plugins loaded with <code>dlopen</code>, helper programs) get their system libraries too (§5, <code>cant</code> 0.0.34).</td>
@@ -3091,6 +3096,11 @@ every version for macOS.</p>
 <td><code>include</code></td>
 <td>no</td>
 <td>Paths of the darwin archive to ship (their libraries are <code>.dylib</code>, not <code>.so</code>). Default: <code>build.include</code>.</td>
+</tr>
+<tr>
+<td><code>strip_top_dir</code></td>
+<td>no</td>
+<td>Whether the darwin archive's one top directory is left out. Default: <code>build.strip_top_dir</code>.</td>
 </tr>
 </tbody>
 </table>
