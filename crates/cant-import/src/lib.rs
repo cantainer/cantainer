@@ -9,6 +9,8 @@
 
 #![forbid(unsafe_code)]
 
+/// Discovery for the Can Factory: the MCP Registry and the backlog (15.7).
+pub mod catalog;
 pub mod descriptor;
 /// The GitHub releases adapter (archives need the builder's code: Linux and macOS).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
