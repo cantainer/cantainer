@@ -71,6 +71,7 @@ pub fn mcp_registry(
                     candidates,
                     skipped,
                     checkpoint: Some(started.to_string()),
+                    incremental: since.is_some(),
                 });
             }
             Some(next) => {
@@ -281,6 +282,7 @@ pub fn backlog(bytes: &[u8]) -> Result<Discovery, String> {
         candidates,
         skipped,
         checkpoint: None,
+        incremental: false,
     })
 }
 
@@ -481,6 +483,7 @@ mod tests {
         let src = FixtureSource::open(dir.path()).expect("fixture");
         let d = mcp_registry(&src, Some(since), "2026-12-28T00:00:00Z").expect("discovery");
         assert_eq!(d.candidates.len(), 1);
+        assert!(d.incremental);
 
         // A cursor that comes back.
         let dir = registry(&[vec![], vec![]], None);

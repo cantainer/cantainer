@@ -207,6 +207,9 @@ pub struct Discovery {
     /// Where the next incremental discovery starts, when this one read every page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint: Option<String>,
+    /// Only what changed since the last checkpoint: what it doesn't list is unchanged, not gone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incremental: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -317,7 +320,9 @@ impl Queue {
     /// when its namespace is verified ([`Candidate::verified`]), at most `max_new` of them a
     /// run (by id); the rest are counted as held, and may come in on a later run.
     ///
-    /// Every source of the queue must be among `discoveries`, or its items would go stale.
+    /// Every source of the queue must be among `discoveries`, or its items would go stale. An
+    /// [`Discovery::incremental`] one lists only what changed: its other items keep their state
+    /// and their refs from it, and only a full discovery makes them stale.
     pub fn reconcile(
         &mut self,
         discoveries: &[Discovery],
@@ -326,18 +331,28 @@ impl Queue {
         max_new: usize,
     ) -> Result<(), String> {
         let mut found: BTreeMap<String, Vec<&Candidate>> = BTreeMap::new();
+        // The ref prefixes of incremental sources (`mcp-registry:`).
+        let partial: Vec<String> = discoveries
+            .iter()
+            .filter(|d| d.incremental)
+            .map(|d| format!("{}:", d.source))
+            .collect();
+        let from_partial = |r: &str| partial.iter().any(|p| r.starts_with(p.as_str()));
         for d in discoveries {
             for c in &d.candidates {
                 found.entry(c.id.clone()).or_default().push(c);
             }
-            self.sources.insert(
-                d.source.clone(),
-                SourceStats {
-                    candidates: u32::try_from(d.candidates.len()).unwrap_or(u32::MAX),
-                    held: BTreeMap::new(),
-                    skipped: d.skipped.clone(),
-                },
-            );
+            // An incremental read's counts are of what changed; a full read's replace them.
+            if !d.incremental || !self.sources.contains_key(&d.source) {
+                self.sources.insert(
+                    d.source.clone(),
+                    SourceStats {
+                        candidates: u32::try_from(d.candidates.len()).unwrap_or(u32::MAX),
+                        held: BTreeMap::new(),
+                        skipped: d.skipped.clone(),
+                    },
+                );
+            }
             if let Some(since) = &d.checkpoint {
                 self.checkpoints.insert(
                     d.source.clone(),
@@ -384,9 +399,23 @@ impl Queue {
             cs.sort();
             let version = cs.iter().find_map(|c| c.version.clone());
             let why_not = cs.iter().find_map(|c| c.why_not.clone());
+            // An incremental source's earlier refs stay: it lists only what changed.
+            let kept: Vec<String> = self
+                .items
+                .iter()
+                .find(|i| i.candidate_id == id)
+                .map(|i| {
+                    i.source_refs
+                        .iter()
+                        .filter(|r| from_partial(r))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
             let refs: Vec<String> = cs
                 .iter()
                 .map(|c| c.source_ref.clone())
+                .chain(kept)
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
@@ -478,7 +507,8 @@ impl Queue {
             .filter(|id| !held_ids.contains(id))
             .collect();
         for item in &mut self.items {
-            if !listed.contains(&item.candidate_id) {
+            let unchanged = item.source_refs.iter().any(|r| from_partial(r));
+            if !listed.contains(&item.candidate_id) && !unchanged {
                 item.go(State::Stale)?;
             }
         }
@@ -776,6 +806,7 @@ mod tests {
             candidates: cs,
             skipped: [("remote_only".to_string(), 96)].into(),
             checkpoint: Some("2026-12-28T00:00:00Z".into()),
+            incremental: false,
         }
     }
 
@@ -785,6 +816,7 @@ mod tests {
             candidates: cs,
             skipped: BTreeMap::new(),
             checkpoint: None,
+            incremental: false,
         }
     }
 
@@ -906,6 +938,50 @@ mod tests {
         );
         assert!(q.items.iter().all(|i| i.state != State::Stale));
         assert_eq!(q.sources["mcp-registry"].held.get("over_cap"), None);
+    }
+
+    #[test]
+    fn an_incremental_discovery_changes_only_what_it_lists() {
+        let mut q = Queue::new();
+        q.reconcile(
+            &[registry(vec![
+                cand("npm://a", Some("1.0.0"), "mcp-registry:a@1.0.0"),
+                cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0"),
+            ])],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("full");
+        // Since then, only b changed: a isn't stale, b has its new version and source.
+        let mut since = registry(vec![cand("npm://b", Some("1.1.0"), "mcp-registry:b@1.1.0")]);
+        since.incremental = true;
+        since.skipped = [("status:deleted".to_string(), 1)].into();
+        q.reconcile(&[since], &[], &inputs(), usize::MAX)
+            .expect("incremental");
+        assert_eq!(state(&q, "npm://a"), State::Queued);
+        let b = item(&q, "npm://b");
+        assert_eq!(b.version.as_deref(), Some("1.1.0"));
+        assert_eq!(
+            b.source_refs,
+            ["mcp-registry:b@1.0.0", "mcp-registry:b@1.1.0"]
+        );
+        // The counts are the full read's.
+        assert_eq!(q.sources["mcp-registry"].candidates, 2);
+        // The next full read makes what it doesn't list stale again.
+        q.reconcile(
+            &[registry(vec![cand(
+                "npm://b",
+                Some("1.1.0"),
+                "mcp-registry:b@1.1.0",
+            )])],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("full");
+        assert_eq!(state(&q, "npm://a"), State::Stale);
+        assert_eq!(item(&q, "npm://b").source_refs, ["mcp-registry:b@1.1.0"]);
     }
 
     #[test]
