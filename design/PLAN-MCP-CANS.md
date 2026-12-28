@@ -2073,7 +2073,14 @@ coverage, `dev/check.sh`, CI green and docs):
   gates (test, lint, licenses, sources, scanners, rights diff); qualification reports and
   levels; the existing signing and Can Hub; candidates, if shown, in a separate untrusted index.
 - [ ] 15.9 (#130) **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
-  metrics, more catalogs only once their reuse terms are checked.
+  metrics, more catalogs only once their reuse terms are checked. Candidates (maintainer asked
+  2026-12-28; not decided): **Go** from source (`go://MODULE@VERSION` via proxy.golang.org)
+  needs a decision against "sources are never built automatically" (CAN-IMPORT.md §3.2): a
+  pinned Go toolchain in the runtime table and a sandboxed, reproducible `go build`; Go
+  servers that ship release binaries are 15.6's already. **.NET** (NuGet `dotnet tool`
+  packages, e.g. Azure MCP Server) needs a `dotnet` preset first: a pinned .NET runtime,
+  restore without scripts, locks and SBOM; then an adapter of 15.5's size. Plan the preset
+  before the adapter.
 - [ ] 15.10 (#131) **Beyond MCP servers** (H): general command-line software.
 
 **Decided at 15.1 (2026-12-27):** see CAN-IMPORT.md section 9 and ARCHITECTURE.md "Can import".
