@@ -2666,7 +2666,7 @@ it needs.</p>
 <h2 id="reason-codes">Reason codes<a class="headerlink" href="#reason-codes" title="Permanent link">&para;</a></h2>
 <p>The worst reason decides the status. Codes are a stable contract: new ones are added, none are
 renamed. The rules that give them are versioned (the plan's <code>inputs.ruleset</code>: 2 in 0.0.59, 4
-since 0.0.60).</p>
+in 0.0.60, 5 since 0.0.61).</p>
 <table>
 <thead>
 <tr>
@@ -2680,6 +2680,11 @@ since 0.0.60).</p>
 <td><code>ASSET_AMBIGUOUS</code></td>
 <td>needs review</td>
 <td>Several release assets fit a target, no one URL pattern fits them, or an asset lacks the program; that target is left out.</td>
+</tr>
+<tr>
+<td><code>DEPENDENCY_INSTALL_SCRIPT</code></td>
+<td>needs review</td>
+<td>Found by <code>--lock</code>, not the plan: a locked npm dependency has an install script, which never runs in a can, so the program may not work without it. The draft is written and locked; the status is 1.</td>
 </tr>
 <tr>
 <td><code>DEPENDENCY_UNSUPPORTED</code></td>
