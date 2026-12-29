@@ -1995,9 +1995,10 @@ tested against a private catalog.
 - [ ] 14.8 **Release and migration.** Nothing breaks: `canx NAME` and full references work as
   before. Reserved names are documented. The CHANGELOG, `docs/canx.md` and the reference pages
   are updated, plus a migration note for anyone whose can uses a reserved name.
-- [ ] 14.9 **The Cloudflare Pages mirror** (maintainer, 2026-12-29): the documentation and Can Hub
+- [x] 14.9 **The Cloudflare Pages mirror** (maintainer, 2026-12-29; live the same day, cans#155): the documentation and Can Hub
   as one site at `cantainer.pages.dev`, deployed after either is published, GitHub Pages still
-  primary. Design: CLOUDFLARE-MIRROR.md. Waits for the maintainer's Cloudflare token.
+  primary. Design: CLOUDFLARE-MIRROR.md. The first deployment and a rollback by hand were checked on
+  the live project.
 
 **Decisions for the maintainer (at 14.1's review).**
 1. ~~Where the index lives: HTTPS on Pages, or an OCI artifact, or both.~~ Decided: HTTPS
