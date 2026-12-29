@@ -466,17 +466,25 @@ mod tests {
         let mut gone = item("npm://gone", State::Ready);
         gone.recipe = Some("recipes/gone/Canfile".into());
         gone.upkeep.update_since = Some("2026-12-21".into());
+        let mut still = item("npm://still", State::Testing);
+        still.recipe = Some("recipes/still/Canfile".into());
+        still.upkeep.update_since = Some("2026-12-24".into());
         let mut m = Metrics::new();
-        m.record(&queue(vec![u.clone(), gone.clone()]), "2026-12-25")
-            .expect("ok");
-        assert_eq!(m.rows[0].updates_open.len(), 2);
+        m.record(
+            &queue(vec![u.clone(), gone.clone(), still.clone()]),
+            "2026-12-25",
+        )
+        .expect("ok");
+        assert_eq!(m.rows[0].updates_open.len(), 3);
         // u is published at its new version; gone's recipe was removed: no update done.
         u.state = State::Published;
         u.upkeep.update_since = None;
         gone.state = State::Queued;
         gone.recipe = None;
         gone.upkeep.update_since = None;
-        m.record(&queue(vec![u, gone]), "2026-12-29").expect("ok");
+        m.record(&queue(vec![u, gone, still]), "2026-12-29")
+            .expect("ok");
+        assert!(m.rows[1].updates_open.contains_key("npm://still"));
         assert_eq!(
             m.rows[1].updates_done,
             vec![Done {

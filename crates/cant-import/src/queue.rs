@@ -3107,6 +3107,8 @@ mod tests {
             f("a", "CVE-1", &["2"], "HIGH"),
             f("a", "CVE-2", &[], "critical"),
             f("a", "CVE-3", &["1.1"], "low"),
+            // Fixed in one package already: an unfixed sighting doesn't replace it.
+            f("a", "CVE-3", &[], "low"),
             f("a", "CVE-4", &[], ""),
             f("gone", "CVE-9", &[], "critical"),
         ]);
