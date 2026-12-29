@@ -491,7 +491,11 @@ fn new_packages_are_drafted_checked_and_synced() {
     for want in [
         "Drafted by the Can Factory from `pypi://yamllint==1.38.0`",
         "### The plan",
-        "None: the draft is deny-all",
+        "No override applies: the draft grants nothing beyond what its preset adds",
+        "### The label",
+        "receive the variable HOME  (the python preset: os.path.expanduser",
+        "`recipes/yamllint/accepted-rights.toml` names it",
+        "**Network: none.**",
         "`built` at most: the draft has no `[test]`",
         "- [ ] The license, read from the package",
     ] {

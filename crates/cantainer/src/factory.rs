@@ -583,7 +583,8 @@ fn draft_plan(
         }
     }
     let title = format!("{name}: {r} (Can Factory)");
-    let body = pull_body(plan, r, &found);
+    let label = label_section(&canfile, &name, plan.applied_override.is_some());
+    let body = pull_body(plan, r, &found, &label);
     if let Err(e) = write(&dir.join("title.txt"), &(queue::cap(&title, 190) + "\n"))
         .and_then(|()| write(&dir.join("pr.md"), &body))
     {
@@ -612,6 +613,7 @@ fn pull_body(
     plan: &cant_import::ImportPlan,
     r: &PackageRef,
     lock: &[cant_import::plan::Reason],
+    label: &str,
 ) -> String {
     let fence = |s: &str| s.replace("~~~", "~ ~ ~");
     let mut s = format!(
@@ -639,7 +641,9 @@ fn pull_body(
             "From the override reviewed in {} (`factory/overrides.toml`).\n",
             queue::cap(&o.reviewed_in, 200).replace('`', "'")
         ),
-        None => "None: the draft is deny-all (no override applies).\n".into(),
+        None => "No override applies: the draft grants nothing beyond what its preset adds \
+                 (the label below).\n"
+            .into(),
     };
     if !plan.proposals.is_empty() {
         s += "\nProposed, **not granted** (evidence only):\n\n~~~\n";
@@ -648,6 +652,7 @@ fn pull_body(
         }
         s += "~~~\n";
     }
+    s += label;
     s += "\n### Level as drafted\n\n";
     s += if plan
         .canfile
@@ -666,6 +671,62 @@ fn pull_body(
           - [ ] The name, the upstream and the `description`/`[about]`\n\
           - [ ] Every check green\n\n\
           The factory reads this pull request's checks on its next run (`factory/queue.json`).\n";
+    s
+}
+
+/// The pull request's "The label" section: every right the drafted can's label holds (the
+/// Canfile at `canfile` as `cant build` reads it, the preset's additions included), where each
+/// comes from, and that each needs a reviewed entry in `accepted-rights.toml`. The factory
+/// writes none: a person accepts them (a script never widens rights).
+fn label_section(canfile: &Path, name: &str, from_override: bool) -> String {
+    let recipe = match cant_build::read(canfile) {
+        Ok(r) => r,
+        Err(e) => {
+            return format!(
+                "\n### The label\n\nThe draft's label couldn't be read: `{}`.\n",
+                queue::cap(&e, 300).replace('`', "'")
+            );
+        }
+    };
+    let preset = match recipe.runtime {
+        cant_build::canfile::Runtime::Node { .. } => "node",
+        cant_build::canfile::Runtime::Python { .. } => "python",
+        cant_build::canfile::Runtime::Binary => "binary",
+    };
+    let rights = cant_policy::Rights::of(&recipe.manifest);
+    let mut s = String::from(
+        "\n### The label\n\nWhat the can may do (`cant build --explain` shows the same):\n\n~~~\n",
+    );
+    for line in rights.lines() {
+        let from_preset = recipe.additions.iter().find_map(|a| match a {
+            cant_build::canfile::Addition::EnvPass { name, why }
+                if line.text == format!("receive the variable {name}") =>
+            {
+                Some(*why)
+            }
+            _ => None,
+        });
+        let from = match from_preset {
+            Some(why) => format!("the {preset} preset: {why}"),
+            None if line.text == "no network" => "nothing grants any".into(),
+            None if from_override => "the override".into(),
+            None => "the draft".into(),
+        };
+        s += &format!("{}  ({from})\n", line.text).replace("~~~", "~ ~ ~");
+    }
+    s += "~~~\n";
+    if !rights.added_lines().is_empty() {
+        s += &format!(
+            "\nEach of these is a right a new recipe asks for: `ci/rights.py` fails until \
+             `recipes/{name}/accepted-rights.toml` names it with its reason, the preset's too. \
+             The factory writes none; a person accepts them.\n"
+        );
+    }
+    if rights.lines().iter().any(|l| l.text == "no network") {
+        s += "\n**Network: none.** A server that talks to a service needs an override naming its \
+              hosts in `factory/overrides.toml` (or the maintainer's choice of any host); its tool \
+              calls fail without one.\n";
+    }
     s
 }
 
@@ -1065,16 +1126,77 @@ mod tests {
             code: Code::DependencyInstallScript,
             detail: "esbuild@0.25.0 has ~~~ an install script".into(),
         }];
-        let b = pull_body(&p, &r, &lock);
+        let b = pull_body(&p, &r, &lock, "\n### The label\n\nL\n");
         for want in [
             "### The lock\n\n~~~\nDEPENDENCY_INSTALL_SCRIPT: esbuild@0.25.0 has ~ ~ ~ an install script\n~~~",
             "From the override reviewed in https://github.com/cantainer/cans/pull/'9'",
             "Proposed, **not granted** (evidence only):",
             "env.pass QDRANT_API_KEY (restricted-api-client)",
             "`startup_tested` at most",
+            "~~~\n\n### The label\n\nL\n\n### Level as drafted",
         ] {
             assert!(b.contains(want), "{want}: {b}");
         }
         assert!(b.len() < 60_000);
+    }
+
+    #[test]
+    fn the_label_section_lists_every_right_and_where_it_comes_from() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let write = |name: &str, text: &str| {
+            let p = tmp.path().join(name);
+            std::fs::write(&p, text).expect("write");
+            p
+        };
+        let head = "canfile_version = 0\nname = \"x\"\nversion = \"1.0.0\"\ndescription = \"x\"\n";
+        // A node draft: the preset's HOME, its reason, the instruction, no network.
+        let node = write(
+            "node",
+            &format!(
+                "{head}\n[build]\nruntime = \"node@24.22.3\"\nnpm = \"x@1.0.0\"\nrun = \"index.js\"\n"
+            ),
+        );
+        let s = label_section(&node, "x", false);
+        for want in [
+            "### The label",
+            "receive the variable HOME  (the node preset: os.homedir()",
+            "no network  (nothing grants any)",
+            "`recipes/x/accepted-rights.toml` names it",
+            "**Network: none.**",
+        ] {
+            assert!(s.contains(want), "{want}: {s}");
+        }
+        // An override's rights: any host, a variable; no "Network: none".
+        let granted = write(
+            "granted",
+            &format!(
+                "{head}\n[build]\nruntime = \"node@24.22.3\"\nnpm = \"x@1.0.0\"\nrun = \"index.js\"\n\n\
+                 [capabilities]\nnetwork = true\n\n[env]\npass = [\"API_KEY\"]\n"
+            ),
+        );
+        let s = label_section(&granted, "x", true);
+        assert!(s.contains("network: any host  (the override)"), "{s}");
+        assert!(
+            s.contains("receive the variable API_KEY  (the override)"),
+            "{s}"
+        );
+        assert!(!s.contains("Network: none"), "{s}");
+        let s = label_section(&granted, "x", false);
+        assert!(s.contains("network: any host  (the draft)"), "{s}");
+        // A binary draft asks for nothing: no instruction.
+        let binary = write(
+            "binary",
+            &format!(
+                "{head}\n[build]\nruntime = \"binary\"\n\
+                 url = \"https://example.com/x-{{version}}-{{arch}}.tar.gz\"\n\
+                 arch = {{ amd64 = \"x86_64\", arm64 = \"arm64\" }}\nrun = \"x\"\nspdx = \"MIT\"\n"
+            ),
+        );
+        let s = label_section(&binary, "x", false);
+        assert!(s.contains("no network  (nothing grants any)"), "{s}");
+        assert!(!s.contains("accepted-rights.toml"), "{s}");
+        // Unreadable: said, not guessed.
+        let s = label_section(&tmp.path().join("missing"), "x", false);
+        assert!(s.contains("The draft's label couldn't be read: `"), "{s}");
     }
 }
