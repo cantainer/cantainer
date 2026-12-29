@@ -162,6 +162,13 @@ pub struct Advisories {
     pub severe_unfixed: Vec<String>,
 }
 
+impl Advisories {
+    /// With a fixed version known, or critical or high without one.
+    pub fn notable(&self) -> bool {
+        self.fixable > 0 || !self.severe_unfixed.is_empty()
+    }
+}
+
 /// One advisory finding, as `ci/osv.py --json` writes it (other fields ignored).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Finding {
@@ -464,10 +471,16 @@ impl Item {
         matches!(self.state, State::Published | State::Quarantined)
     }
 
-    /// An update that fixes something: of a quarantined can, or one with known advisories.
+    /// An update that may fix something: of a quarantined can, or one with an advisory that
+    /// has a fixed version or is critical or high. Advisories without either (Debian's
+    /// unfixed base-package CVEs, the same in most cans) don't count: no update fixes them.
     fn remedial(&self) -> bool {
         self.upkeep.quarantine.is_some()
-            || self.upkeep.advisories.as_ref().is_some_and(|a| a.total > 0)
+            || self
+                .upkeep
+                .advisories
+                .as_ref()
+                .is_some_and(Advisories::notable)
     }
 
     /// Due for a re-check on `today`: published and not planned for [`RECHECK_DAYS`].
@@ -1220,7 +1233,7 @@ impl Queue {
         let advised: Vec<String> = recipes
             .iter()
             .filter_map(|i| {
-                let a = i.upkeep.advisories.as_ref()?;
+                let a = i.upkeep.advisories.as_ref().filter(|a| a.notable())?;
                 let fix = if i.current() || i.state == State::Stale {
                     ""
                 } else {
@@ -1244,6 +1257,20 @@ impl Queue {
                 "\n**Published cans with known advisories:** {}: {}\n",
                 advised.len(),
                 advised.join(", ")
+            );
+        }
+        let quiet: Vec<u32> = recipes
+            .iter()
+            .filter_map(|i| i.upkeep.advisories.as_ref().filter(|a| !a.notable()))
+            .map(|a| a.total)
+            .collect();
+        if !quiet.is_empty() {
+            s += &format!(
+                "\n**Advisories without a fixed version or a severity:** {} can{}, {} to {} each (base packages' unfixed CVEs, mostly: no update fixes them)\n",
+                quiet.len(),
+                if quiet.len() == 1 { "" } else { "s" },
+                quiet.iter().min().expect("one at least"),
+                quiet.iter().max().expect("one at least")
             );
         }
         // Signals a person weighs; nothing is quarantined by the factory.
@@ -3258,7 +3285,15 @@ mod tests {
         });
         let mut c = published("npm://c", "c", "1.0.0");
         c.state = State::Stale;
-        q.items = vec![a, b, c];
+        let mut d = published("npm://d", "d", "1.0.0");
+        d.upkeep.advisories = Some(Advisories {
+            total: 18,
+            fixable: 0,
+            worst: None,
+            severe_unfixed: vec![],
+        });
+        assert!(!d.remedial(), "base CVEs no update fixes");
+        q.items = vec![a, b, c, d];
         let r = q.report(5, "2026-12-29");
         assert!(
             r.contains("**Published cans with known advisories:** 2: `a` 3 (1 with a fix, worst critical), `b` 1 (1 with a fix, an update in progress)"),
@@ -3270,6 +3305,13 @@ mod tests {
         );
         assert!(r.contains("`b`: 1.1.0 is yanked upstream"), "{r}");
         assert!(r.contains("`c`: no source lists it any more"), "{r}");
+        assert!(!r.contains("`d` 18"), "{r}");
+        assert!(
+            r.contains(
+                "**Advisories without a fixed version or a severity:** 1 can, 18 to 18 each"
+            ),
+            "{r}"
+        );
         assert!(!r.contains("**Quarantined:**"), "{r}");
     }
 
