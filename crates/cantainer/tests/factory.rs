@@ -542,6 +542,46 @@ fn new_packages_are_drafted_checked_and_synced() {
     std::fs::write(t.join("drafts/yamllint/Canfile"), locked(&renamed)).expect("rename");
     assert!(text(&cant(t, &check).stderr).contains("is named `other`"));
 
+    // A check before its pull request failed (on a copy of the queue): held, its draft
+    // removed, and not held twice.
+    std::fs::copy(t.join("queue.json"), t.join("held.json")).expect("copy");
+    std::fs::create_dir_all(t.join("held/yamllint")).expect("held");
+    std::fs::write(t.join("held/yamllint/Canfile"), "x").expect("draft");
+    let hold = |name: &str| {
+        cant(
+            t,
+            &[
+                "factory",
+                "hold",
+                "--queue",
+                "held.json",
+                "--out",
+                "held",
+                name,
+                "--check",
+                "start-up",
+                "--detail",
+                "exited (1)",
+            ],
+        )
+    };
+    assert_eq!(
+        ok(&hold("yamllint")),
+        "pypi://yamllint: review_required (precheck_failed: start-up)\n"
+    );
+    assert!(!t.join("held/yamllint").exists());
+    assert!(
+        text(&std::fs::read(t.join("held.json")).expect("held"))
+            .contains("\"note\": \"precheck_failed: start-up: exited (1)\"")
+    );
+    let again = hold("yamllint");
+    assert!(
+        text(&again.stderr).contains("no draft `yamllint` waits for its pull request"),
+        "{}",
+        text(&again.stderr)
+    );
+    assert_eq!(hold("Not/A/Name").status.code(), Some(2));
+
     // Its pull request: checks running, then every one passed with a tool call in its test.
     let prs = |checks: serde_json::Value| {
         serde_json::json!([
@@ -570,7 +610,7 @@ fn new_packages_are_drafted_checked_and_synced() {
         ])),
     )
     .expect("prs");
-    assert_eq!(ok(&cant(t, &sync)), "queue.json: 1 recipe pull requests\n");
+    assert_eq!(ok(&cant(t, &sync)), "queue.json: 1 factory pull requests\n");
     assert!(
         text(&std::fs::read(t.join("queue.json")).expect("q")).contains("\"level\": \"built\"")
     );
@@ -794,7 +834,7 @@ fn draft_and_sync_refuse_bad_input() {
                 "prs.json"
             ]
         )),
-        "queue.json: 2 recipe pull requests\n"
+        "queue.json: 2 factory pull requests\n"
     );
     // Nothing ready: nothing to draft.
     std::fs::write(

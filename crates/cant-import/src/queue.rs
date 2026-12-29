@@ -171,6 +171,9 @@ pub struct Pull {
 /// The branch of a factory recipe pull request.
 pub const RECIPE_BRANCH: &str = "factory/recipe/";
 
+/// The branch of a factory update pull request: an existing recipe at a newer version (15.9).
+pub const UPDATE_BRANCH: &str = "factory/update/";
+
 /// Factory recipe pull requests open at once, at most (each takes macOS runners).
 pub const MAX_OPEN_PULLS: usize = 5;
 
@@ -373,6 +376,36 @@ pub fn fingerprint(item: &Item, inputs: &RunInputs) -> String {
 fn same_version(a: &str, b: &str) -> bool {
     let bare = |s: &str| s.strip_prefix('v').unwrap_or(s).to_string();
     bare(a) == bare(b)
+}
+
+/// Whether version `a` of the package `id` is newer than `b`, by its ecosystem's rules: npm's
+/// semver, PyPI's PEP 440, a GitHub tag as semver with its `v` aside. `None` when either
+/// doesn't parse.
+pub fn newer(id: &str, a: &str, b: &str) -> Option<bool> {
+    let bare = |s: &str| s.strip_prefix('v').unwrap_or(s).to_string();
+    match id.split_once("://").map(|(scheme, _)| scheme) {
+        Some("pypi") => {
+            let (a, b) = (
+                a.parse::<pep440_rs::Version>().ok()?,
+                b.parse::<pep440_rs::Version>().ok()?,
+            );
+            Some(a > b)
+        }
+        Some("npm" | "github") => {
+            let (a, b) = (
+                nodejs_semver::Version::parse(bare(a)).ok()?,
+                nodejs_semver::Version::parse(bare(b)).ok()?,
+            );
+            Some(a > b)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `v` is ahead of the recipe's version `recipe`: newer, or not the same and not
+/// comparable (a person then sees it). Never a lower version: catalogs lag the package index.
+fn ahead(id: &str, v: &str, recipe: &str) -> bool {
+    !same_version(v, recipe) && newer(id, v, recipe) != Some(false)
 }
 
 /// Two source refs for one entry of one source, whatever its version
@@ -616,10 +649,13 @@ impl Queue {
                 Some(r) => {
                     item.recipe = Some(r.path.clone());
                     item.published_version = Some(r.version.clone());
-                    let current = item
+                    // An update is a version ahead of the recipe's: the catalog's, or one the
+                    // index gave when planned (a merged update makes the recipe catch up).
+                    let current = !item
                         .version
-                        .as_deref()
-                        .is_none_or(|v| same_version(v, &r.version));
+                        .iter()
+                        .chain(&item.planned_version)
+                        .any(|v| ahead(&id, v, &r.version));
                     if current {
                         item.go(State::Published)?;
                     } else if matches!(item.state, State::Published | State::Queued) {
@@ -709,10 +745,16 @@ impl Queue {
                     version,
                     reasons,
                 } => {
-                    item.go(match status {
-                        crate::plan::Status::ReadyForLock => State::Ready,
-                        crate::plan::Status::NeedsReview => State::ReviewRequired,
-                        crate::plan::Status::Unsupported => State::Unsupported,
+                    let published = item.published_version.clone();
+                    item.go(match (status, published) {
+                        // An update: the index's version, never one at or below the recipe's.
+                        // The recipe settled what a new package's reasons ask (its license,
+                        // its rights); the update's own checks are the recipe's (15.9).
+                        (_, Some(p)) if !ahead(id, &version, &p) => State::Published,
+                        (crate::plan::Status::Unsupported, _) => State::Unsupported,
+                        (_, Some(_)) => State::Ready,
+                        (crate::plan::Status::ReadyForLock, None) => State::Ready,
+                        (crate::plan::Status::NeedsReview, None) => State::ReviewRequired,
                     })?;
                     item.planned_version = Some(version);
                     item.reason_codes = reasons;
@@ -742,9 +784,9 @@ impl Queue {
         Ok(batch)
     }
 
-    /// The items to draft as recipe pull requests: `ready`, new to cans (no recipe), without a
-    /// pull request open, by priority; at most `limit`, and at most [`MAX_OPEN_PULLS`] open in
-    /// all. Updates of existing recipes are 15.9's.
+    /// The items to draft as pull requests: `ready` and without a pull request open, updates of
+    /// existing recipes first, then new ones, by priority; at most `limit`, and at most
+    /// [`MAX_OPEN_PULLS`] open in all.
     pub fn drafts(&self, limit: usize) -> Vec<String> {
         let open = self
             .items
@@ -756,12 +798,12 @@ impl Queue {
             .iter()
             .filter(|i| {
                 i.state == State::Ready
-                    && i.recipe.is_none()
                     && !i.pr.as_ref().is_some_and(|p| p.state == PullState::Open)
             })
             .collect();
         eligible.sort_by_key(|i| {
             (
+                i.recipe.is_none(),
                 i.priority,
                 i.rank.unwrap_or(u32::MAX),
                 i.candidate_id.clone(),
@@ -811,6 +853,23 @@ impl Queue {
         Ok(())
     }
 
+    /// Records that a draft failed a check made before its pull request (15.9: the build, the
+    /// licenses, the start-up): the item drafted as `name`, without a pull request yet, becomes
+    /// `review_required` with the check named, and isn't drafted again until its plan changes.
+    pub fn held(&mut self, name: &str, check: &str, detail: &str) -> Result<String, String> {
+        let item = self
+            .items
+            .iter_mut()
+            .find(|i| {
+                i.draft.as_deref() == Some(name) && i.state == State::Testing && i.pr.is_none()
+            })
+            .ok_or_else(|| format!("no draft `{name}` waits for its pull request"))?;
+        item.go(State::ReviewRequired)?;
+        item.level = None;
+        item.note = Some(cap(&format!("precheck_failed: {check}: {detail}"), 300));
+        Ok(item.candidate_id.clone())
+    }
+
     /// Takes in the factory's recipe pull requests (see [`Pull`]), matched to items by their
     /// draft's branch, the newest per name:
     /// - open with a failed check: `review_required`, the checks named (the level `built` when
@@ -825,7 +884,11 @@ impl Queue {
     pub fn sync(&mut self, pulls: &[Pull]) -> Result<(), String> {
         let mut newest: BTreeMap<&str, &Pull> = BTreeMap::new();
         for p in pulls {
-            let Some(name) = p.branch.strip_prefix(RECIPE_BRANCH) else {
+            let Some(name) = p
+                .branch
+                .strip_prefix(RECIPE_BRANCH)
+                .or_else(|| p.branch.strip_prefix(UPDATE_BRANCH))
+            else {
                 continue;
             };
             if newest.get(name).is_none_or(|q| q.number < p.number) {
@@ -921,6 +984,34 @@ impl Queue {
         for (state, n) in &by_state {
             s += &format!("| {} | {n} |\n", name(state));
         }
+        // Every recipe is a published can, whatever its item's state: an update in progress
+        // doesn't unpublish it.
+        let recipes: Vec<&Item> = self.items.iter().filter(|i| i.recipe.is_some()).collect();
+        let updating: Vec<String> = recipes
+            .iter()
+            .filter(|i| i.state != State::Published)
+            .map(|i| {
+                format!(
+                    "`{}` {} -> {}: {}",
+                    i.candidate_id,
+                    i.published_version.as_deref().unwrap_or("?"),
+                    i.planned_version
+                        .as_deref()
+                        .or(i.version.as_deref())
+                        .unwrap_or("?"),
+                    name(&i.state)
+                )
+            })
+            .collect();
+        s += &format!("\n**Published cans:** {}", recipes.len());
+        if !updating.is_empty() {
+            s += &format!(
+                "; {} with an update in progress: {}",
+                updating.len(),
+                updating.join(", ")
+            );
+        }
+        s += "\n";
         for (source, stats) in &self.sources {
             s += &format!("\n**{source}:** {} candidates", stats.candidates);
             if !stats.skipped.is_empty() {
@@ -1781,15 +1872,19 @@ mod tests {
     }
 
     #[test]
-    fn drafts_are_new_ready_items_within_the_open_cap() {
+    fn drafts_are_ready_items_updates_first_within_the_open_cap() {
         let mut q = Queue::new();
         let ids: Vec<String> = (0..7).map(|n| format!("npm://p{n}")).collect();
         let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
         ready_new(&mut q, &refs[..5]);
         ready_new(&mut q, &refs);
         assert!(q.items.iter().all(|i| i.state == State::Ready));
-        // A recipe makes it an update (15.9's), not a draft.
+        // A recipe makes it an update, drafted first (15.9).
+        q.items[3].recipe = Some("recipes/p3/Canfile".into());
+        assert_eq!(q.drafts(2), ["npm://p3", "npm://p0"]);
+        q.items[3].recipe = None;
         q.items[0].recipe = Some("recipes/p0/Canfile".into());
+        q.items[0].state = State::Published;
         assert_eq!(q.drafts(2), ["npm://p1", "npm://p2"]);
         // Four open: one more at most.
         for (n, id) in ["npm://p1", "npm://p2", "npm://p3", "npm://p4"]
@@ -1824,6 +1919,202 @@ mod tests {
         });
         assert!(q.drafts(5).is_empty());
         assert!(q.drafted("npm://nope", Drafted::Ok("x".into())).is_err());
+    }
+
+    #[test]
+    fn versions_are_compared_by_their_ecosystem() {
+        assert_eq!(newer("pypi://x", "2026.12.25", "2026.11.27"), Some(true));
+        assert_eq!(newer("pypi://x", "1.0rc1", "1.0"), Some(false));
+        assert_eq!(newer("npm://x", "0.2.15", "0.2.22"), Some(false));
+        assert_eq!(newer("npm://x", "1.10.0", "1.9.9"), Some(true));
+        assert_eq!(newer("github://o/r", "v2.4.0", "2.3.0"), Some(true));
+        assert_eq!(newer("npm://x", "latest", "1.0.0"), None);
+        assert_eq!(newer("pypi://x", "1.0", "not a version"), None);
+        assert_eq!(newer("cargo://x", "2.0.0", "1.0.0"), None);
+        // Ahead: newer, or different and not comparable; never lower, never the same.
+        assert!(ahead("npm://x", "1.1.0", "1.0.0"));
+        assert!(ahead("npm://x", "nightly", "1.0.0"));
+        assert!(!ahead("npm://x", "0.9.0", "1.0.0"));
+        assert!(!ahead("github://o/r", "v1.0.0", "1.0.0"));
+    }
+
+    #[test]
+    fn an_update_is_only_ever_a_newer_version() {
+        let recipe = |v: &str| Recipe {
+            path: "recipes/tool/Canfile".into(),
+            id: "npm://tool".into(),
+            version: v.into(),
+        };
+        let seen = |v: &str| {
+            [registry(vec![cand(
+                "npm://tool",
+                Some(v),
+                &format!("mcp-registry:tool@{v}"),
+            )])]
+        };
+        // The catalog lags the index: a lower version isn't an update.
+        let mut q = Queue::new();
+        q.reconcile(&seen("0.2.15"), &[recipe("0.2.22")], &inputs(), usize::MAX)
+            .expect("reconcile");
+        assert_eq!(state(&q, "npm://tool"), State::Published);
+        // A newer one is; the index's latest is what's planned.
+        q.reconcile(&seen("0.2.30"), &[recipe("0.2.22")], &inputs(), usize::MAX)
+            .expect("newer");
+        assert_eq!(state(&q, "npm://tool"), State::UpdateAvailable);
+        let index = |v: &'static str, status: Status| {
+            move |_: &Item| Outcome::Planned {
+                status,
+                version: v.into(),
+                reasons: vec![Code::RightsNeedReview],
+            }
+        };
+        // A new package's reasons don't hold an update: the recipe settled them.
+        q.run(
+            1,
+            "2026-12-29",
+            &inputs(),
+            &mut index("0.2.31", Status::NeedsReview),
+            &mut |_| Ok(()),
+        )
+        .expect("run");
+        let i = item(&q, "npm://tool");
+        assert_eq!(
+            (
+                i.state,
+                i.planned_version.as_deref(),
+                i.reason_codes.clone()
+            ),
+            (State::Ready, Some("0.2.31"), vec![Code::RightsNeedReview])
+        );
+        assert_eq!(q.drafts(5), ["npm://tool"]);
+        // In flight: the catalog's version caught up with the recipe's, the planned one hasn't.
+        q.drafted("npm://tool", Drafted::Ok("tool".into()))
+            .expect("drafted");
+        q.reconcile(&seen("0.2.22"), &[recipe("0.2.22")], &inputs(), usize::MAX)
+            .expect("in flight");
+        assert_eq!(state(&q, "npm://tool"), State::Testing);
+        // Merged: the recipe is at the planned version, published.
+        q.reconcile(&seen("0.2.30"), &[recipe("0.2.31")], &inputs(), usize::MAX)
+            .expect("merged");
+        assert_eq!(state(&q, "npm://tool"), State::Published);
+        // The index has nothing newer than the recipe: published, not an update.
+        q.reconcile(&seen("0.3.0"), &[recipe("0.2.31")], &inputs(), usize::MAX)
+            .expect("catalog ahead");
+        q.run(
+            1,
+            "2026-12-29",
+            &inputs(),
+            &mut index("0.2.31", Status::ReadyForLock),
+            &mut |_| Ok(()),
+        )
+        .expect("run");
+        assert_eq!(state(&q, "npm://tool"), State::Published);
+        // An update this cant can't import stays unsupported.
+        q.reconcile(&seen("0.4.0"), &[recipe("0.2.31")], &inputs(), usize::MAX)
+            .expect("again");
+        q.run(
+            1,
+            "2026-12-29",
+            &inputs(),
+            &mut index("0.4.0", Status::Unsupported),
+            &mut |_| Ok(()),
+        )
+        .expect("run");
+        assert_eq!(state(&q, "npm://tool"), State::Unsupported);
+    }
+
+    #[test]
+    fn a_draft_held_by_a_check_waits_for_its_plan_to_change() {
+        let mut q = Queue::new();
+        ready_new(&mut q, &["npm://a", "npm://b"]);
+        q.drafted("npm://a", Drafted::Ok("a".into()))
+            .expect("drafted");
+        assert_eq!(
+            q.held("a", "start-up", "the server exited (1)").as_deref(),
+            Ok("npm://a")
+        );
+        let a = item(&q, "npm://a");
+        assert_eq!(a.state, State::ReviewRequired);
+        assert_eq!(
+            a.note.as_deref(),
+            Some("precheck_failed: start-up: the server exited (1)")
+        );
+        assert_eq!(q.drafts(5), ["npm://b"]);
+        // Only a draft waiting for its pull request.
+        assert!(q.held("a", "x", "y").is_err());
+        assert!(q.held("b", "x", "y").is_err());
+        // Its plan unchanged: still held. New inputs (a new cant): planned again.
+        let both = [registry(vec![
+            cand("npm://a", Some("1.0.0"), "mcp-registry:npm://a@1.0.0"),
+            cand("npm://b", Some("1.0.0"), "mcp-registry:npm://b@1.0.0"),
+        ])];
+        q.reconcile(&both, &[], &inputs(), usize::MAX)
+            .expect("same");
+        assert_eq!(state(&q, "npm://a"), State::ReviewRequired);
+        let mut newer_cant = inputs();
+        newer_cant.generator = "cant-import 9.9.9".into();
+        q.reconcile(&both, &[], &newer_cant, usize::MAX)
+            .expect("new");
+        assert_eq!(state(&q, "npm://a"), State::Queued);
+    }
+
+    #[test]
+    fn update_pull_requests_are_read_back_like_recipe_ones() {
+        let mut q = Queue::new();
+        ready_new(&mut q, &["npm://a"]);
+        q.drafted("npm://a", Drafted::Ok("a".into()))
+            .expect("drafted");
+        let mut p = pull(
+            31,
+            "a",
+            PullState::Open,
+            &[("can (a) / build (amd64)", CheckOutcome::Pass)],
+            true,
+        );
+        p.branch = format!("{UPDATE_BRANCH}a");
+        q.sync(&[p]).expect("sync");
+        let a = item(&q, "npm://a");
+        assert_eq!(
+            (a.state, a.level),
+            (State::Qualified, Some(Level::Qualified))
+        );
+        // Other branches aren't the factory's.
+        let mut other = pull(32, "a", PullState::Closed, &[], false);
+        other.branch = "feature/a".into();
+        q.sync(&[other]).expect("sync");
+        assert_eq!(item(&q, "npm://a").pr.as_ref().map(|p| p.number), Some(31));
+    }
+
+    #[test]
+    fn the_report_counts_a_can_with_an_update_in_progress_as_published() {
+        let recipes = [
+            Recipe {
+                path: "recipes/a/Canfile".into(),
+                id: "npm://a".into(),
+                version: "1.0.0".into(),
+            },
+            Recipe {
+                path: "recipes/b/Canfile".into(),
+                id: "npm://b".into(),
+                version: "2.0.0".into(),
+            },
+        ];
+        let mut q = Queue::new();
+        q.reconcile(
+            &[registry(vec![
+                cand("npm://a", Some("1.0.0"), "mcp-registry:a@1.0.0"),
+                cand("npm://b", Some("2.1.0"), "mcp-registry:b@2.1.0"),
+            ])],
+            &recipes,
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("reconcile");
+        let r = q.report(5, "2026-12-29");
+        assert!(
+            r.contains("**Published cans:** 2; 1 with an update in progress: `npm://b` 2.0.0 -> 2.1.0: update_available"),
+            "{r}"
+        );
     }
 
     #[test]

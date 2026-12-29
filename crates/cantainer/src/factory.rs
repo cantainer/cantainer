@@ -2,7 +2,8 @@
 //! cantainer/cans's `factory.yml`. Discovery from the MCP Registry and the backlog, the queue
 //! reconciled with cans's recipes, a small batch planned as a dry run, a report; since 15.8,
 //! drafts of new packages as recipe pull requests, checked before they're opened, and those
-//! pull requests' checks read back. The queue and its rules are `cant_import::queue`; this is
+//! pull requests' checks read back; since 15.9, updates of existing recipes the same way, and
+//! drafts held by checks made before their pull requests. The queue and its rules are `cant_import::queue`; this is
 //! files and the network.
 
 use std::path::{Path, PathBuf};
@@ -78,8 +79,9 @@ pub(crate) enum FactoryAction {
         #[arg(long, value_name = "DIR")]
         replay: Option<PathBuf>,
     },
-    /// Draft the next new ready packages as recipes (DIR/NAME/Canfile, locked, with the pull
-    /// request's title.txt and pr.md), saving the queue after each
+    /// Draft the next ready items, updates of existing recipes first, then new packages
+    /// (DIR/NAME/Canfile, locked, with the pull request's title.txt and pr.md), saving the queue
+    /// after each
     Draft {
         #[arg(long, value_name = "FILE")]
         queue: PathBuf,
@@ -116,6 +118,24 @@ pub(crate) enum FactoryAction {
         /// Each open pull request's Canfile as NAME.Canfile (for its tool calls)
         #[arg(long, value_name = "DIR")]
         canfiles: Option<PathBuf>,
+    },
+    /// Hold a draft that failed a check made before its pull request (the build, the licenses,
+    /// the start-up): review_required, its draft removed, not drafted again until its plan
+    /// changes
+    Hold {
+        #[arg(long, value_name = "FILE")]
+        queue: PathBuf,
+        /// The drafts' directory (`draft --out`): the draft is removed from it
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
+        /// The draft's recipe name
+        name: String,
+        /// The check that failed (`build`, `licenses`, `start-up`)
+        #[arg(long)]
+        check: String,
+        /// What it said
+        #[arg(long)]
+        detail: String,
     },
     /// The queue's report, Markdown (or the queue as JSON)
     Report {
@@ -321,13 +341,38 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
             write_atomic(&queue, &q.to_json())?;
             outln!(
                 out,
-                "{}: {} recipe pull requests",
+                "{}: {} factory pull requests",
                 queue.display(),
                 pulls
                     .iter()
-                    .filter(|p| p.branch.starts_with(queue::RECIPE_BRANCH))
+                    .filter(|p| p.branch.starts_with(queue::RECIPE_BRANCH)
+                        || p.branch.starts_with(queue::UPDATE_BRANCH))
                     .count()
             );
+            Ok(())
+        }
+        FactoryAction::Hold {
+            queue,
+            out: dir,
+            name,
+            check,
+            detail,
+        } => {
+            if !recipe_name(&name) {
+                return Err(Failure {
+                    message: format!("`{}` isn't a recipe name", queue::cap(&name, 80)),
+                    code: 2,
+                });
+            }
+            let mut q = load(&queue)?;
+            let id = q.held(&name, &check, &detail).map_err(Failure::new)?;
+            write_atomic(&queue, &q.to_json())?;
+            let draft = dir.join(&name);
+            if draft.exists() {
+                std::fs::remove_dir_all(&draft)
+                    .map_err(|e| Failure::new(format!("{}: {e}", draft.display())))?;
+            }
+            outln!(out, "{id}: review_required (precheck_failed: {check})");
             Ok(())
         }
         FactoryAction::Report {
@@ -408,7 +453,9 @@ fn plan_item(
     overrides: &Overrides,
     targets: &TargetSet,
 ) -> Outcome {
-    let reference = match (&i.version, i.candidate_id.split_once("://")) {
+    // An update plans the package index's latest, not a catalog's version (which lags).
+    let version = i.version.as_ref().filter(|_| i.recipe.is_none());
+    let reference = match (version, i.candidate_id.split_once("://")) {
         (Some(v), Some(("npm", _))) => format!("{}@{v}", i.candidate_id),
         (Some(v), Some(("pypi", _))) => format!("{}=={v}", i.candidate_id),
         (Some(v), Some(("github", _))) => format!("{}@{v}", i.candidate_id),
@@ -495,6 +542,9 @@ fn draft_item(
     targets: &TargetSet,
     out: &mut String,
 ) -> Drafted {
+    if i.recipe.is_some() {
+        return draft_update(i, place, out);
+    }
     let version = i.planned_version.as_ref().or(i.version.as_ref());
     let reference = match (version, i.candidate_id.split_once("://")) {
         (Some(v), Some(("pypi", _))) => format!("{}=={v}", i.candidate_id),
@@ -552,20 +602,50 @@ fn draft_plan(
             note: "its plan isn't ready any more".into(),
         };
     }
-    let dir = place.dir.join(&name);
-    let canfile = dir.join("Canfile");
     let header = format!(
         "# Drafted by the Can Factory: `cant import {r}` (cant-import {}, ruleset {}).\n\
          # Review it before merging (cantainer/cans CONTRIBUTING.md, \"Reviewing a factory PR\").\n",
         env!("CARGO_PKG_VERSION"),
         RULESET_VERSION
     );
+    let from_override = plan.applied_override.is_some();
+    write_draft(
+        place,
+        &name,
+        &format!("{header}{text}"),
+        &format!("{name}: {r} (Can Factory)"),
+        &|canfile, found| {
+            pull_body(
+                plan,
+                r,
+                found,
+                &label_section(canfile, &name, from_override),
+            )
+        },
+        out,
+    )
+}
+
+/// Writes draft `name` (`DIR/NAME/Canfile`), locks it and writes its pull request's
+/// `title.txt` and `pr.md` (`body` given the Canfile and what the lock found). A lock that
+/// fails or finds reasons leaves it for review, the draft removed.
+fn write_draft(
+    place: &DraftPlace,
+    name: &str,
+    text: &str,
+    title: &str,
+    body: &dyn Fn(&Path, &[cant_import::plan::Reason]) -> String,
+    out: &mut String,
+) -> Drafted {
+    let name = name.to_string();
+    let dir = place.dir.join(&name);
+    let canfile = dir.join("Canfile");
     let write = |path: &Path, text: &str| {
         std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(path, text))
             .map_err(|e| format!("{}: {e}", path.display()))
     };
-    if let Err(e) = write(&canfile, &format!("{header}{text}")) {
+    if let Err(e) = write(&canfile, text) {
         return Drafted::Transient(e);
     }
     let mut found = Vec::new();
@@ -576,16 +656,14 @@ fn draft_plan(
                 let _ = std::fs::remove_dir_all(&dir);
                 return Drafted::Review {
                     name,
-                    codes,
+                    codes: Vec::new(),
                     note: format!("the lock failed: {}", f.message),
                 };
             }
         }
     }
-    let title = format!("{name}: {r} (Can Factory)");
-    let label = label_section(&canfile, &name, plan.applied_override.is_some());
-    let body = pull_body(plan, r, &found, &label);
-    if let Err(e) = write(&dir.join("title.txt"), &(queue::cap(&title, 190) + "\n"))
+    let body = body(&canfile, &found);
+    if let Err(e) = write(&dir.join("title.txt"), &(queue::cap(title, 190) + "\n"))
         .and_then(|()| write(&dir.join("pr.md"), &body))
     {
         return Drafted::Transient(e);
@@ -605,6 +683,178 @@ fn draft_plan(
                 .join("; "),
         }
     }
+}
+
+/// Drafts an update of an existing recipe (15.9): its Canfile with the version and the pin
+/// moved to the planned version ([`updated`]), locked again. Everything a reviewer wrote
+/// stays (tests, tool calls, rights, `[about]`); the recipe's own checks qualify it.
+fn draft_update(i: &Item, place: &DraftPlace, out: &mut String) -> Drafted {
+    let review = |name: &str, note: String| Drafted::Review {
+        name: name.to_string(),
+        codes: Vec::new(),
+        note,
+    };
+    let recipe = i.recipe.as_deref().unwrap_or_default();
+    let Some(name) = Path::new(recipe)
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .filter(|n| recipe_name(n))
+    else {
+        return review(
+            "",
+            format!("no recipe name in `{}`", queue::cap(recipe, 200)),
+        );
+    };
+    let (Some(old), Some(new)) = (i.published_version.as_deref(), i.planned_version.as_deref())
+    else {
+        return review(name, "no version to update to".into());
+    };
+    // The recipe's convention: a GitHub tag's `v` only when its version has one.
+    let new = if old.starts_with('v') {
+        new
+    } else {
+        new.strip_prefix('v').unwrap_or(new)
+    };
+    let path = place.recipes.join(name).join("Canfile");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) => return Drafted::Transient(format!("{}: {e}", path.display())),
+    };
+    let Some(text) = updated(&text, &i.candidate_id, old, new) else {
+        return review(
+            name,
+            format!(
+                "update_by_hand: the recipe's `version = \"{old}\"` or its pin isn't where the \
+                 factory looks"
+            ),
+        );
+    };
+    let homepage = github_homepage(&text);
+    let id = i.candidate_id.clone();
+    let (old, new) = (old.to_string(), new.to_string());
+    write_draft(
+        place,
+        name,
+        &text,
+        &format!("{name}: {old} -> {new} (Can Factory)"),
+        &|_, found| update_body(name, &id, &old, &new, homepage.as_deref(), found),
+        out,
+    )
+}
+
+/// The recipe's text moved from version `old` to `new`, above its generated lock (which
+/// `cant build --lock` writes again): its one top-level `version = "OLD"` line, and every
+/// `npm = "PKG@OLD"` or `pypi = "PKG==OLD"` pin of the package (a GitHub recipe's URLs use
+/// `{version}`). `None` when either isn't there, or the old version is still written in a
+/// URL or pin: a person updates those.
+fn updated(text: &str, id: &str, old: &str, new: &str) -> Option<String> {
+    let marker = "# --- generated by `cant build --lock`";
+    let (head, lock) = match text.find(marker) {
+        Some(at) => text.split_at(at),
+        None => (text, ""),
+    };
+    let (scheme, package) = id.split_once("://")?;
+    let pin = match scheme {
+        "npm" => Some((
+            format!("npm = \"{package}@{old}\""),
+            format!("npm = \"{package}@{new}\""),
+        )),
+        "pypi" => Some((
+            format!("pypi = \"{package}=={old}\""),
+            format!("pypi = \"{package}=={new}\""),
+        )),
+        "github" => None,
+        _ => return None,
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let (mut versions, mut pins, mut in_table) = (0, 0, false);
+    for line in head.lines() {
+        in_table |= line.starts_with('[');
+        let out = if !in_table && line == format!("version = \"{old}\"") {
+            versions += 1;
+            format!("version = \"{new}\"")
+        } else if pin.as_ref().is_some_and(|(o, _)| line == o) {
+            pins += 1;
+            pin.as_ref().expect("checked").1.clone()
+        } else {
+            let key = line.split('=').next().unwrap_or("").trim();
+            if matches!(key, "url" | "checksums" | "source_url" | "npm" | "pypi")
+                && line.contains(old)
+            {
+                return None;
+            }
+            line.to_string()
+        };
+        lines.push(out);
+    }
+    if versions != 1 || (pin.is_some() && pins == 0) {
+        return None;
+    }
+    let mut s = lines.join("\n");
+    s.push('\n');
+    Some(s + lock)
+}
+
+/// The recipe's `[about]` homepage when it is a GitHub repository (`https://github.com/O/R`),
+/// for its release notes' link.
+fn github_homepage(text: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let v = l.strip_prefix("homepage = \"")?.strip_suffix('"')?;
+        let rest = v.strip_prefix("https://github.com/")?;
+        let (owner, repo) = rest.split_once('/')?;
+        let ok = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        };
+        (ok(owner) && ok(repo)).then(|| v.to_string())
+    })
+}
+
+/// An update's pull request body: what changed in the recipe, what qualifies it, and what a
+/// reviewer checks.
+fn update_body(
+    name: &str,
+    id: &str,
+    old: &str,
+    new: &str,
+    homepage: Option<&str>,
+    lock: &[cant_import::plan::Reason],
+) -> String {
+    let code = |s: &str| queue::cap(s, 120).replace('`', "'");
+    let mut s = format!(
+        "An update drafted by the Can Factory: `recipes/{name}` from `{}` to `{}` (`{}`, \
+         `cant factory draft`, cant-import {}). Nothing here is published until a person reviews \
+         and merges it.\n\n\
+         Only the version and its pin changed, and the lock was made again (`cant build --lock`). \
+         The recipe's review stays: its tests and tool calls, its rights, its `[about]`. The checks \
+         below are the recipe's own: the build on every platform, its test, the rights diff \
+         against the published can's label (`ci/rights.py`: a new right fails until \
+         `recipes/{name}/accepted-rights.toml` names it), licenses, OSV and the scanners.\n",
+        code(old),
+        code(new),
+        code(id),
+        env!("CARGO_PKG_VERSION"),
+    );
+    if let Some(h) = homepage {
+        s += &format!("\nUpstream's releases: {h}/releases\n");
+    }
+    if !lock.is_empty() {
+        s += "\n### The lock\n\n~~~\n";
+        for x in lock {
+            s += &format!("{}: {}\n", crate::import::code_name(x.code), x.detail)
+                .replace("~~~", "~ ~ ~");
+        }
+        s += "~~~\n";
+    }
+    s += "\n### Before merging\n\n\
+          - [ ] What changed upstream (its release notes): nothing a reviewer would refuse\n\
+          - [ ] The rights diff: a new right is needed, and accepted with its reason\n\
+          - [ ] New dependencies and their licenses\n\
+          - [ ] Every check green\n\n\
+          The factory reads this pull request's checks on its next run (`factory/queue.json`).\n";
+    s
 }
 
 /// A draft's pull request body: the plan, the rights and their evidence, and what a reviewer
@@ -844,7 +1094,10 @@ fn read_pulls(json: &str, canfiles: Option<&Path>) -> Result<Vec<Pull>, String> 
                 (name, outcome)
             })
             .collect();
-        let name = g.head_ref_name.strip_prefix(queue::RECIPE_BRANCH);
+        let name = g
+            .head_ref_name
+            .strip_prefix(queue::RECIPE_BRANCH)
+            .or_else(|| g.head_ref_name.strip_prefix(queue::UPDATE_BRANCH));
         let test_calls = match (state, name, canfiles) {
             (PullState::Open, Some(n), Some(dir)) if recipe_name(n) => {
                 match std::fs::read_to_string(dir.join(format!("{n}.Canfile"))) {
@@ -1198,5 +1451,181 @@ mod tests {
         // Unreadable: said, not guessed.
         let s = label_section(&tmp.path().join("missing"), "x", false);
         assert!(s.contains("The draft's label couldn't be read: `"), "{s}");
+    }
+
+    const RECIPE: &str = "canfile_version = 0\nname = \"tool\"\nversion = \"1.2.0\"\n\
+        description = \"t\"\n\n[build]\nruntime = \"node@24.22.3\"\nnpm = \"@o/tool@1.2.0\"\n\
+        run = \"index.js\"\n\n[test]\nmcp = true\n\n[[test.call]]\ntool = \"t\"\n\n\
+        [about]\nhomepage = \"https://github.com/o/tool\"\n\n\
+        # --- generated by `cant build --lock`; do not edit below this line ---\n\
+        [lock.inputs]\nversion = \"1.2.0\"\n";
+
+    #[test]
+    fn an_update_moves_the_version_and_the_pin_and_nothing_else() {
+        let u = updated(RECIPE, "npm://@o/tool", "1.2.0", "1.3.0").expect("updated");
+        assert!(u.contains("\nversion = \"1.3.0\"\n"), "{u}");
+        assert!(u.contains("npm = \"@o/tool@1.3.0\""), "{u}");
+        // The reviewer's work stays; the lock is left for `cant build --lock`.
+        assert!(u.contains("[[test.call]]\ntool = \"t\""), "{u}");
+        assert!(u.ends_with("[lock.inputs]\nversion = \"1.2.0\"\n"), "{u}");
+        assert_eq!(u.len(), RECIPE.len());
+        // PyPI's pin; a GitHub recipe has none (its URLs use {version}).
+        let py = "name = \"x\"\nversion = \"2026.11.27\"\n\n[build]\npypi = \"x==2026.11.27\"\n";
+        assert_eq!(
+            updated(py, "pypi://x", "2026.11.27", "2026.12.25").as_deref(),
+            Some("name = \"x\"\nversion = \"2026.12.25\"\n\n[build]\npypi = \"x==2026.12.25\"\n")
+        );
+        let gh = "version = \"2.3.0\"\n\n[build]\nurl = \"https://h/v{version}/x.tgz\"\n";
+        assert!(
+            updated(gh, "github://o/x", "2.3.0", "2.4.0")
+                .is_some_and(|u| u.starts_with("version = \"2.4.0\"\n"))
+        );
+        // Refused: no version line, no pin, a URL with the version written out, an unknown
+        // ecosystem, a `version` inside a table only.
+        assert_eq!(
+            updated("[build]\nnpm = \"t@1\"\n", "npm://t", "1", "2"),
+            None
+        );
+        assert_eq!(
+            updated("version = \"1\"\nnpm = \"other@1\"\n", "npm://t", "1", "2"),
+            None
+        );
+        let written = "version = \"2.3.0\"\n[build]\nurl = \"https://h/v2.3.0/x.tgz\"\n";
+        assert_eq!(updated(written, "github://o/x", "2.3.0", "2.4.0"), None);
+        assert_eq!(updated("version = \"1\"\n", "cargo://t", "1", "2"), None);
+        assert_eq!(
+            updated("[x]\nversion = \"1\"\n", "github://o/t", "1", "2"),
+            None
+        );
+    }
+
+    #[test]
+    fn an_update_is_drafted_from_its_recipe() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let recipes = tmp.path().join("recipes");
+        std::fs::create_dir_all(recipes.join("tool")).expect("mkdir");
+        std::fs::write(recipes.join("tool/Canfile"), RECIPE).expect("recipe");
+        let place = DraftPlace {
+            dir: &tmp.path().join("d"),
+            recipes: &recipes,
+            lock: None,
+        };
+        let mut i = item("npm://@o/tool", "v1.3.0");
+        i.recipe = Some("recipes/tool/Canfile".into());
+        i.published_version = Some("1.2.0".into());
+        let mut out = String::new();
+        let none = Overrides::none();
+        let targets = TargetSet::parse("linux/amd64").expect("targets");
+        assert_eq!(
+            draft_item(&i, &place, None, &none, &targets, &mut out),
+            Drafted::Ok("tool".into())
+        );
+        let d = tmp.path().join("d/tool");
+        let read = |f: &str| std::fs::read_to_string(d.join(f)).expect(f);
+        assert!(read("Canfile").contains("npm = \"@o/tool@1.3.0\""));
+        assert_eq!(read("title.txt"), "tool: 1.2.0 -> 1.3.0 (Can Factory)\n");
+        let body = read("pr.md");
+        for want in [
+            "`recipes/tool` from `1.2.0` to `1.3.0` (`npm://@o/tool`",
+            "Upstream's releases: https://github.com/o/tool/releases",
+            "- [ ] The rights diff:",
+        ] {
+            assert!(body.contains(want), "{want}: {body}");
+        }
+        // A recipe the factory can't move: for a person.
+        std::fs::write(recipes.join("tool/Canfile"), "version = \"9\"\n").expect("odd");
+        match draft_item(&i, &place, None, &none, &targets, &mut out) {
+            Drafted::Review { name, note, .. } => {
+                assert_eq!(name, "tool");
+                assert!(note.starts_with("update_by_hand:"), "{note}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // No recipe file, no versions, no recipe name.
+        std::fs::remove_dir_all(recipes.join("tool")).expect("rm");
+        assert!(matches!(
+            draft_item(&i, &place, None, &none, &targets, &mut out),
+            Drafted::Transient(_)
+        ));
+        let mut v = i.clone();
+        v.published_version = None;
+        assert!(matches!(
+            draft_item(&v, &place, None, &none, &targets, &mut out),
+            Drafted::Review { note, .. } if note == "no version to update to"
+        ));
+        let mut n = i.clone();
+        n.recipe = Some("Canfile".into());
+        assert!(matches!(
+            draft_item(&n, &place, None, &none, &targets, &mut out),
+            Drafted::Review { note, .. } if note.starts_with("no recipe name")
+        ));
+    }
+
+    #[test]
+    fn an_update_body_says_what_changed_and_what_qualifies_it() {
+        let lock = [Reason {
+            code: Code::DependencyInstallScript,
+            detail: "esbuild@0.25.0 ~~~".into(),
+        }];
+        let b = update_body("x", "npm://x", "1`0", "1.1", None, &lock);
+        assert!(b.contains("from `1'0` to `1.1`"), "{b}");
+        assert!(
+            b.contains("DEPENDENCY_INSTALL_SCRIPT: esbuild@0.25.0 ~ ~ ~"),
+            "{b}"
+        );
+        assert!(!b.contains("Upstream's releases"), "{b}");
+        assert_eq!(
+            github_homepage("homepage = \"https://github.com/o/r\"\n").as_deref(),
+            Some("https://github.com/o/r")
+        );
+        assert_eq!(
+            github_homepage("homepage = \"https://github.com/o/r/x\"\n"),
+            None
+        );
+        assert_eq!(
+            github_homepage("homepage = \"https://example.com/o/r\"\n"),
+            None
+        );
+        assert_eq!(
+            github_homepage("homepage = \"https://github.com/o/<r>\"\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn an_update_is_planned_at_the_index_version_not_the_catalogs() {
+        let mut i = item("pypi://mcp-server-fetch", "2026.12.25");
+        i.version = Some("2026.11.27".into());
+        let none = Overrides::none();
+        let targets = TargetSet::parse("linux/amd64").expect("targets");
+        let fx = fixture("pypi/mcp-server-fetch-2026.12.25");
+        // A new package: the catalog's version (the fixture has only 2026.12.25).
+        assert!(matches!(
+            plan_item(&i, Some(&fx), &none, &targets),
+            Outcome::Transient(_)
+        ));
+        // An update: the index's latest (the fixture's copy also answers the project's latest).
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let copy = tmp.path().join("fx");
+        std::fs::create_dir_all(copy.join("documents")).expect("mkdir");
+        for e in std::fs::read_dir(fx.join("documents")).expect("documents") {
+            let e = e.expect("entry");
+            std::fs::copy(e.path(), copy.join("documents").join(e.file_name())).expect("copy");
+        }
+        let mut index: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(fx.join("index.json")).expect("index"))
+                .expect("json");
+        let doc = index["https://pypi.org/pypi/mcp-server-fetch/2026.12.25/json"].clone();
+        index.insert("https://pypi.org/pypi/mcp-server-fetch/json".into(), doc);
+        std::fs::write(
+            copy.join("index.json"),
+            serde_json::to_string(&index).expect("json"),
+        )
+        .expect("index");
+        i.recipe = Some("recipes/mcp-server-fetch/Canfile".into());
+        match plan_item(&i, Some(&copy), &none, &targets) {
+            Outcome::Planned { version, .. } => assert_eq!(version, "2026.12.25"),
+            other => panic!("{other:?}"),
+        }
     }
 }
