@@ -2,12 +2,14 @@
 //! cantainer/cans's `factory.yml`. Discovery from the MCP Registry and the backlog, the queue
 //! reconciled with cans's recipes, a small batch planned as a dry run, a report; since 15.8,
 //! drafts of new packages as recipe pull requests, checked before they're opened, and those
-//! pull requests' checks read back; since 15.9, updates of existing recipes the same way, and
-//! drafts held by checks made before their pull requests. The queue and its rules are `cant_import::queue`; this is
-//! files and the network.
+//! pull requests' checks read back; since 15.9, updates of existing recipes the same way,
+//! drafts held by checks made before their pull requests, the published cans' advisories and
+//! quarantine, and a metrics row a day. The queue and its rules are `cant_import::queue` and
+//! `cant_import::metrics`; this is files and the network.
 
 use std::path::{Path, PathBuf};
 
+use cant_import::metrics::Metrics;
 use cant_import::plan::{Overrides, RULESET_VERSION, RuntimeTable, TargetSet};
 use cant_import::queue::{
     self, CheckOutcome, Discovery, Drafted, Item, Outcome, Pull, PullState, Queue, Recipe,
@@ -60,8 +62,31 @@ pub(crate) enum FactoryAction {
         /// The most new catalog-only candidates (verified namespaces) let in this run
         #[arg(long, default_value_t = 500)]
         max_new: usize,
+        /// The quarantined cans (`factory/quarantine.toml`, needs --recipes)
+        #[arg(long, value_name = "FILE", requires = "recipes")]
+        quarantine: Option<PathBuf>,
         #[command(flatten)]
         inputs: InputArgs,
+    },
+    /// Record the published cans' known advisories (`ci/osv.py --json`, run on the recipes'
+    /// locks)
+    Advise {
+        #[arg(long, value_name = "FILE")]
+        queue: PathBuf,
+        /// osv.py's findings
+        #[arg(long, value_name = "FILE")]
+        osv: PathBuf,
+    },
+    /// Stamp the day's states into the queue and add the day's row to the metrics file
+    /// (created when missing)
+    Metrics {
+        #[arg(long, value_name = "FILE")]
+        queue: PathBuf,
+        #[arg(long)]
+        today: String,
+        /// `factory/metrics.json`
+        #[arg(long, value_name = "FILE")]
+        metrics: PathBuf,
     },
     /// Plan the next batch as a dry run, saving the queue after each item
     Run {
@@ -145,6 +170,9 @@ pub(crate) enum FactoryAction {
         limit: usize,
         #[arg(long)]
         today: String,
+        /// The metrics file, for the trend (`cant factory metrics`)
+        #[arg(long, value_name = "FILE")]
+        metrics: Option<PathBuf>,
     },
 }
 
@@ -215,6 +243,7 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
             discoveries,
             recipes,
             max_new,
+            quarantine,
             inputs,
         } => {
             let (_, _, inputs) = inputs.read()?;
@@ -230,7 +259,18 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
                 Some(dir) => read_recipes(dir)?,
                 None => Vec::new(),
             };
-            q.reconcile(&ds, &recipes, &inputs, max_new)
+            let quarantined = match &quarantine {
+                Some(p) => {
+                    queue::parse_quarantine(&read_text(p)?, &recipes).map_err(|message| {
+                        Failure {
+                            message: format!("{}: {message}", p.display()),
+                            code: 2,
+                        }
+                    })?
+                }
+                None => Vec::new(),
+            };
+            q.reconcile(&ds, &recipes, &quarantined, &inputs, max_new)
                 .map_err(Failure::new)?;
             write_atomic(&queue, &q.to_json())?;
             outln!(out, "{}: {} items", queue.display(), q.items.len());
@@ -375,17 +415,63 @@ pub(crate) fn factory_command(a: FactoryAction, out: &mut String) -> Result<(), 
             outln!(out, "{id}: review_required (precheck_failed: {check})");
             Ok(())
         }
+        FactoryAction::Advise { queue, osv } => {
+            let findings: Vec<queue::Finding> = serde_json::from_str(&read_text(&osv)?)
+                .map_err(|e| Failure::new(format!("{}: {e}", osv.display())))?;
+            let mut q = load(&queue)?;
+            q.advise(&findings);
+            write_atomic(&queue, &q.to_json())?;
+            let cans = q
+                .items
+                .iter()
+                .filter(|i| i.upkeep.advisories.is_some())
+                .count();
+            outln!(
+                out,
+                "{}: {cans} published cans with known advisories",
+                queue.display()
+            );
+            Ok(())
+        }
+        FactoryAction::Metrics {
+            queue,
+            today,
+            metrics,
+        } => {
+            queue::check_date(&today).map_err(|message| Failure { message, code: 2 })?;
+            let mut q = load(&queue)?;
+            let mut m = load_metrics(&metrics, true)?;
+            q.stamp(&today);
+            m.record(&q, &today).map_err(Failure::new)?;
+            write_atomic(&queue, &q.to_json())?;
+            write_atomic(&metrics, &m.to_json())?;
+            outln!(out, "{}: {} rows", metrics.display(), m.rows.len());
+            Ok(())
+        }
         FactoryAction::Report {
             queue,
             limit,
             today,
+            metrics,
         } => {
             queue::check_date(&today).map_err(|message| Failure { message, code: 2 })?;
             let q = load(&queue)?;
             out.push_str(&q.report(limit, &today));
+            if let Some(p) = &metrics {
+                out.push_str(&load_metrics(p, false)?.trend());
+            }
             Ok(())
         }
     }
+}
+
+/// The metrics file; a missing one is empty when `create`.
+fn load_metrics(path: &Path, create: bool) -> Result<Metrics, Failure> {
+    if create && !path.exists() {
+        return Ok(Metrics::new());
+    }
+    Metrics::from_json(read_text(path)?.as_bytes())
+        .map_err(|e| Failure::new(format!("{}: {e}", path.display())))
 }
 
 fn state_name(i: &Item) -> String {

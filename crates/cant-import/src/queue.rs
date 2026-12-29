@@ -108,7 +108,146 @@ pub struct Item {
     /// How far its checks got (ADR §9.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<Level>,
+    /// Its upkeep (15.9): dates for the metrics, the last re-check, advisories, quarantine.
+    #[serde(default, skip_serializing_if = "Upkeep::is_empty")]
+    pub upkeep: Upkeep,
 }
+
+/// What the factory keeps about an item over time (15.9).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Upkeep {
+    /// The state it is in, and since when (`YYYY-MM-DD`), as [`Queue::stamp`] last saw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Since>,
+    /// A published can's update: since when a newer version has been known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_since: Option<String>,
+    /// When it was last planned (a published can is planned again weekly: [`RECHECK_DAYS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<String>,
+    /// A published can's known advisories, from its recipe's lock ([`Queue::advise`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advisories: Option<Advisories>,
+    /// Its published version is quarantined (`factory/quarantine.toml`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine: Option<QuarantineRecord>,
+}
+
+impl Upkeep {
+    fn is_empty(&self) -> bool {
+        self == &Upkeep::default()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Since {
+    pub state: State,
+    pub date: String,
+}
+
+/// A published can's known advisories (OSV, `ci/osv.py --json --locks` in cans), summed up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Advisories {
+    pub total: u32,
+    /// With a fixed version known.
+    pub fixable: u32,
+    /// The worst severity OSV gives (`critical`, `high`, `moderate`, `low`), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worst: Option<String>,
+    /// Critical or high advisories without a fixed version: quarantine candidates. Sorted ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub severe_unfixed: Vec<String>,
+}
+
+/// One advisory finding, as `ci/osv.py --json` writes it (other fields ignored).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Finding {
+    /// The recipe's name.
+    pub can: String,
+    pub id: String,
+    #[serde(default)]
+    pub fixed: Vec<String>,
+    #[serde(default)]
+    pub severity: String,
+}
+
+/// A quarantined can, as the queue records it from `factory/quarantine.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuarantineRecord {
+    pub reason: String,
+    pub since: String,
+}
+
+/// One entry of `factory/quarantine.toml`: a person's decision, reviewed by pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuarantineEntry {
+    /// The recipe's name.
+    pub name: String,
+    /// The versions quarantined (a newer one publishes normally).
+    pub versions: Vec<String>,
+    pub reason: String,
+    /// `YYYY-MM-DD`.
+    pub since: String,
+    /// Advisory ids it is for, if any.
+    #[serde(default)]
+    pub advisories: Vec<String>,
+    /// A can to use instead, if any.
+    #[serde(default)]
+    pub instead: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuarantineFile {
+    #[serde(default)]
+    can: Vec<QuarantineEntry>,
+}
+
+/// Reads `factory/quarantine.toml`: each entry a recipe in `recipes`, once, with versions, a
+/// reason and a date.
+pub fn parse_quarantine(text: &str, recipes: &[Recipe]) -> Result<Vec<QuarantineEntry>, String> {
+    let f: QuarantineFile = toml::from_str(text).map_err(|e| e.message().to_string())?;
+    let names: BTreeSet<&str> = recipes.iter().map(|r| recipe_name(&r.path)).collect();
+    let mut seen = BTreeSet::new();
+    for e in &f.can {
+        let n = cap(&e.name, 80);
+        if !names.contains(e.name.as_str()) {
+            return Err(format!("`{n}` isn't a recipe"));
+        }
+        if !seen.insert(e.name.as_str()) {
+            return Err(format!("`{n}` is listed twice"));
+        }
+        if e.versions.is_empty() || e.versions.iter().any(|v| v.trim().is_empty()) {
+            return Err(format!("`{n}`: versions must name at least one version"));
+        }
+        if e.reason.trim().is_empty() {
+            return Err(format!("`{n}`: a reason is required"));
+        }
+        check_date(&e.since).map_err(|why| format!("`{n}`: since: {why}"))?;
+    }
+    Ok(f.can)
+}
+
+/// A recipe's name from its path (`recipes/NAME/Canfile`).
+pub fn recipe_name(path: &str) -> &str {
+    path.strip_suffix("/Canfile")
+        .unwrap_or(path)
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+}
+
+/// Days after which a published can is planned again: an update the catalogs don't list yet,
+/// a deprecation, a yank.
+pub const RECHECK_DAYS: i64 = 7;
+
+/// Re-checks of published cans in one batch, at most, before new packages.
+pub const RECHECKS_FIRST: usize = 2;
 
 /// A factory recipe pull request, as the queue keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,8 +350,7 @@ pub enum Priority {
     P5,
 }
 
-/// Where an item is. `planning` and `building` exist only during a run; `quarantined` comes
-/// with 15.9.
+/// Where an item is. `planning` and `building` exist only during a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -240,6 +378,9 @@ pub enum State {
     UpdateAvailable,
     /// No source lists it any more (kept for history).
     Stale,
+    /// cans has a recipe at this version, and a person quarantined that version
+    /// (`factory/quarantine.toml`): off Can Hub's index, kept for history (15.9).
+    Quarantined,
 }
 
 impl State {
@@ -260,7 +401,7 @@ pub fn allowed(from: State, to: State) -> bool {
     }
     match to {
         // Reconciling: a recipe, a source gone, a new version or new rules.
-        Published | UpdateAvailable | Stale => true,
+        Published | UpdateAvailable | Stale | Quarantined => true,
         Queued => matches!(
             from,
             Discovered
@@ -271,11 +412,19 @@ pub fn allowed(from: State, to: State) -> bool {
                 | Stale
                 | Published
                 | UpdateAvailable
+                | Quarantined
         ),
         Discovered => matches!(from, Queued | Stale),
         // Planning, and (review) drafting or a pull request's checks.
-        Ready => matches!(from, Queued | RetryScheduled | UpdateAvailable | Testing),
-        Unsupported => matches!(from, Queued | RetryScheduled | UpdateAvailable),
+        // A re-check of a published can may find an update (15.9).
+        Ready => matches!(
+            from,
+            Queued | RetryScheduled | UpdateAvailable | Testing | Published | Quarantined
+        ),
+        Unsupported => matches!(
+            from,
+            Queued | RetryScheduled | UpdateAvailable | Published | Quarantined
+        ),
         ReviewRequired => matches!(
             from,
             Queued | RetryScheduled | UpdateAvailable | Ready | Testing | Qualified
@@ -298,6 +447,37 @@ impl Item {
         }
         self.state = to;
         Ok(())
+    }
+
+    /// What a can at its recipe's version is: `published`, or `quarantined` when a person
+    /// quarantined that version.
+    fn at_recipe(&self) -> State {
+        if self.upkeep.quarantine.is_some() {
+            State::Quarantined
+        } else {
+            State::Published
+        }
+    }
+
+    /// A published can, an update aside: at its recipe's version, whatever its state.
+    fn current(&self) -> bool {
+        matches!(self.state, State::Published | State::Quarantined)
+    }
+
+    /// An update that fixes something: of a quarantined can, or one with known advisories.
+    fn remedial(&self) -> bool {
+        self.upkeep.quarantine.is_some()
+            || self.upkeep.advisories.as_ref().is_some_and(|a| a.total > 0)
+    }
+
+    /// Due for a re-check on `today`: published and not planned for [`RECHECK_DAYS`].
+    fn recheck_due(&self, today: &str) -> bool {
+        self.current()
+            && self
+                .upkeep
+                .checked
+                .as_deref()
+                .is_none_or(|d| add_days(d, RECHECK_DAYS).is_ok_and(|due| due.as_str() <= today))
     }
 }
 
@@ -466,10 +646,14 @@ impl Queue {
     /// Every source of the queue must be among `discoveries`, or its items would go stale. An
     /// [`Discovery::incremental`] one lists only what changed: its other items keep their state
     /// and their refs from it, and only a full discovery makes them stale.
+    ///
+    /// A recipe whose version `quarantine` lists is `quarantined` instead of `published`; taken
+    /// off the list, or at another version, it is published (or an update) again.
     pub fn reconcile(
         &mut self,
         discoveries: &[Discovery],
         recipes: &[Recipe],
+        quarantine: &[QuarantineEntry],
         inputs: &RunInputs,
         max_new: usize,
     ) -> Result<(), String> {
@@ -628,6 +812,7 @@ impl Queue {
                     draft: None,
                     pr: None,
                     level: None,
+                    upkeep: Upkeep::default(),
                 });
             }
             let item = self.item_mut(&id).expect("added");
@@ -649,6 +834,16 @@ impl Queue {
                 Some(r) => {
                     item.recipe = Some(r.path.clone());
                     item.published_version = Some(r.version.clone());
+                    item.upkeep.quarantine = quarantine
+                        .iter()
+                        .find(|q| {
+                            q.name == recipe_name(&r.path)
+                                && q.versions.iter().any(|v| same_version(v, &r.version))
+                        })
+                        .map(|q| QuarantineRecord {
+                            reason: cap(&q.reason, 300),
+                            since: q.since.clone(),
+                        });
                     // An update is a version ahead of the recipe's: the catalog's, or one the
                     // index gave when planned (a merged update makes the recipe catch up).
                     let current = !item
@@ -657,8 +852,8 @@ impl Queue {
                         .chain(&item.planned_version)
                         .any(|v| ahead(&id, v, &r.version));
                     if current {
-                        item.go(State::Published)?;
-                    } else if matches!(item.state, State::Published | State::Queued) {
+                        item.go(item.at_recipe())?;
+                    } else if item.current() || item.state == State::Queued {
                         // An update to plan; one already planned or retrying keeps its state.
                         item.go(State::UpdateAvailable)?;
                     }
@@ -666,7 +861,9 @@ impl Queue {
                 None => {
                     item.recipe = None;
                     item.published_version = None;
-                    if matches!(item.state, State::Published | State::UpdateAvailable) {
+                    item.upkeep.quarantine = None;
+                    item.upkeep.advisories = None;
+                    if item.current() || item.state == State::UpdateAvailable {
                         item.go(State::Queued)?;
                     }
                 }
@@ -695,28 +892,48 @@ impl Queue {
         Ok(())
     }
 
-    /// The next batch: queued, update-available and due retry-scheduled items, by priority
-    /// (updates first, then P0-P5 and rank, then id), at most `limit`.
+    /// The next batch, at most `limit`:
+    /// - updates (those of quarantined cans or cans with advisories first);
+    /// - up to [`RECHECKS_FIRST`] published cans not planned for [`RECHECK_DAYS`], the longest
+    ///   unchecked first (an update the catalogs don't list yet, a deprecation, a yank);
+    /// - queued and due retry-scheduled items by priority (P0-P5 and rank, then id);
+    /// - then more re-checks, if there's room.
     pub fn next(&self, limit: usize, today: &str) -> Vec<String> {
         let due = |i: &Item| i.next_attempt.as_deref().is_none_or(|d| d <= today);
-        let mut eligible: Vec<&Item> = self
+        let mut updates: Vec<&Item> = self
             .items
             .iter()
-            .filter(|i| {
-                matches!(i.state, State::Queued | State::UpdateAvailable)
-                    || (i.state == State::RetryScheduled && due(i))
-            })
+            .filter(|i| i.state == State::UpdateAvailable)
             .collect();
-        eligible.sort_by_key(|i| {
+        updates.sort_by_key(|i| {
             (
-                i.state != State::UpdateAvailable,
+                !i.remedial(),
                 i.priority,
                 i.rank.unwrap_or(u32::MAX),
                 i.candidate_id.clone(),
             )
         });
-        eligible
+        let mut rechecks: Vec<&Item> = self.items.iter().filter(|i| i.recheck_due(today)).collect();
+        rechecks.sort_by_key(|i| (i.upkeep.checked.clone(), i.candidate_id.clone()));
+        let mut fresh: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.state == State::Queued || (i.state == State::RetryScheduled && due(i)))
+            .collect();
+        fresh.sort_by_key(|i| {
+            (
+                i.priority,
+                i.rank.unwrap_or(u32::MAX),
+                i.candidate_id.clone(),
+            )
+        });
+        let first = rechecks.len().min(RECHECKS_FIRST);
+        let (early, late) = rechecks.split_at(first);
+        updates
             .into_iter()
+            .chain(early.iter().copied())
+            .chain(fresh)
+            .chain(late.iter().copied())
             .take(limit)
             .map(|i| i.candidate_id.clone())
             .collect()
@@ -739,6 +956,7 @@ impl Queue {
             let outcome = planner(&item);
             let fp = fingerprint(&item, inputs);
             let item = self.item_mut(id).expect("in the queue");
+            let recheck = item.current();
             match outcome {
                 Outcome::Planned {
                     status,
@@ -746,11 +964,12 @@ impl Queue {
                     reasons,
                 } => {
                     let published = item.published_version.clone();
+                    item.upkeep.checked = Some(today.to_string());
                     item.go(match (status, published) {
                         // An update: the index's version, never one at or below the recipe's.
                         // The recipe settled what a new package's reasons ask (its license,
                         // its rights); the update's own checks are the recipe's (15.9).
-                        (_, Some(p)) if !ahead(id, &version, &p) => State::Published,
+                        (_, Some(p)) if !ahead(id, &version, &p) => item.at_recipe(),
                         (crate::plan::Status::Unsupported, _) => State::Unsupported,
                         (_, Some(_)) => State::Ready,
                         (crate::plan::Status::ReadyForLock, None) => State::Ready,
@@ -762,6 +981,11 @@ impl Queue {
                     item.attempts = 0;
                     item.next_attempt = None;
                     item.note = None;
+                }
+                // A re-check that failed: the can stays as it is, checked again in a week.
+                Outcome::Transient(why) if recheck => {
+                    item.upkeep.checked = Some(today.to_string());
+                    item.note = Some(cap(&why, 300));
                 }
                 Outcome::Transient(why) => {
                     item.attempts += 1;
@@ -804,6 +1028,7 @@ impl Queue {
         eligible.sort_by_key(|i| {
             (
                 i.recipe.is_none(),
+                !i.remedial(),
                 i.priority,
                 i.rank.unwrap_or(u32::MAX),
                 i.candidate_id.clone(),
@@ -935,7 +1160,7 @@ impl Queue {
             match p.state {
                 PullState::Merged => {}
                 PullState::Closed => {
-                    if item.state != State::Published {
+                    if !item.current() {
                         item.go(State::ReviewRequired)?;
                         item.note = Some(format!("pr_closed: #{} was closed unmerged", p.number));
                     }
@@ -968,6 +1193,167 @@ impl Queue {
         Ok(())
     }
 
+    /// The published cans' quarantine, advisories and quarantine candidates, for the report.
+    fn upkeep_report(&self, recipes: &[&Item]) -> String {
+        let name_of = |i: &Item| recipe_name(i.recipe.as_deref().unwrap_or("")).to_string();
+        let mut s = String::new();
+        let quarantined: Vec<String> = recipes
+            .iter()
+            .filter_map(|i| {
+                let q = i.upkeep.quarantine.as_ref()?;
+                Some(format!(
+                    "`{}` {}: {} (since {})",
+                    name_of(i),
+                    i.published_version.as_deref().unwrap_or("?"),
+                    q.reason.replace('|', "/"),
+                    q.since
+                ))
+            })
+            .collect();
+        if !quarantined.is_empty() {
+            s += &format!(
+                "\n**Quarantined:** {}: {}\n",
+                quarantined.len(),
+                quarantined.join("; ")
+            );
+        }
+        let advised: Vec<String> = recipes
+            .iter()
+            .filter_map(|i| {
+                let a = i.upkeep.advisories.as_ref()?;
+                let fix = if i.current() || i.state == State::Stale {
+                    ""
+                } else {
+                    ", an update in progress"
+                };
+                Some(format!(
+                    "`{}` {} ({} with a fix{}{})",
+                    name_of(i),
+                    a.total,
+                    a.fixable,
+                    a.worst
+                        .as_ref()
+                        .map(|w| format!(", worst {w}"))
+                        .unwrap_or_default(),
+                    fix
+                ))
+            })
+            .collect();
+        if !advised.is_empty() {
+            s += &format!(
+                "\n**Published cans with known advisories:** {}: {}\n",
+                advised.len(),
+                advised.join(", ")
+            );
+        }
+        // Signals a person weighs; nothing is quarantined by the factory.
+        let mut candidates = Vec::new();
+        for i in recipes.iter().filter(|i| i.upkeep.quarantine.is_none()) {
+            let mut why = Vec::new();
+            if let Some(a) = i
+                .upkeep
+                .advisories
+                .as_ref()
+                .filter(|a| !a.severe_unfixed.is_empty())
+            {
+                why.push(format!(
+                    "critical or high without a fix: {}",
+                    a.severe_unfixed.join(", ")
+                ));
+            }
+            let latest = i.planned_version.as_deref().unwrap_or("?");
+            if i.reason_codes.contains(&Code::Deprecated) {
+                why.push(format!("{latest} is deprecated upstream"));
+            }
+            if i.reason_codes.contains(&Code::VersionYanked) {
+                why.push(format!("{latest} is yanked upstream"));
+            }
+            if i.state == State::Stale {
+                why.push("no source lists it any more".into());
+            }
+            if !why.is_empty() {
+                candidates.push(format!("`{}`: {}", name_of(i), why.join("; ")));
+            }
+        }
+        if !candidates.is_empty() {
+            s += &format!(
+                "\n**Quarantine candidates** (a person decides, in `factory/quarantine.toml`): {}\n",
+                candidates.join("; ")
+            );
+        }
+        s
+    }
+
+    /// Takes in the published cans' known advisories (`ci/osv.py --json --locks` on cans's
+    /// recipes; findings by recipe name). A can with none has its record cleared.
+    pub fn advise(&mut self, findings: &[Finding]) {
+        let mut by_can: BTreeMap<&str, BTreeMap<&str, &Finding>> = BTreeMap::new();
+        for f in findings {
+            // One advisory once per can, whichever package it was found in.
+            let e = by_can.entry(f.can.as_str()).or_default();
+            let keep = e.get(f.id.as_str()).is_none_or(|g| g.fixed.is_empty());
+            if keep {
+                e.insert(f.id.as_str(), f);
+            }
+        }
+        let rank = |s: &str| match s {
+            "critical" => 4,
+            "high" => 3,
+            "moderate" | "medium" => 2,
+            "low" => 1,
+            _ => 0,
+        };
+        for item in &mut self.items {
+            let Some(name) = item.recipe.as_deref().map(recipe_name) else {
+                continue;
+            };
+            item.upkeep.advisories = by_can.get(name).map(|found| {
+                let severe = |f: &&&Finding| rank(&f.severity.to_ascii_lowercase()) >= 3;
+                Advisories {
+                    total: u32::try_from(found.len()).unwrap_or(u32::MAX),
+                    fixable: u32::try_from(found.values().filter(|f| !f.fixed.is_empty()).count())
+                        .unwrap_or(u32::MAX),
+                    worst: found
+                        .values()
+                        .map(|f| f.severity.to_ascii_lowercase())
+                        .filter(|s| rank(s) > 0)
+                        .max_by_key(|s| rank(s)),
+                    severe_unfixed: found
+                        .values()
+                        .filter(severe)
+                        .filter(|f| f.fixed.is_empty())
+                        .map(|f| cap(&f.id, 80))
+                        .collect(),
+                }
+            });
+        }
+    }
+
+    /// Records, as of `today`, since when each item has been in its state and since when a
+    /// published can's update has been known. Run once a day after the day's moves
+    /// (`cant factory metrics`).
+    pub fn stamp(&mut self, today: &str) {
+        for item in &mut self.items {
+            if item
+                .upkeep
+                .since
+                .as_ref()
+                .is_none_or(|s| s.state != item.state)
+            {
+                item.upkeep.since = Some(Since {
+                    state: item.state,
+                    date: today.to_string(),
+                });
+            }
+            let updating = item.recipe.is_some() && !item.current() && item.state != State::Stale;
+            if !updating {
+                item.upkeep.update_since = None;
+            } else if item.upkeep.update_since.is_none() {
+                item.upkeep.update_since = Some(today.to_string());
+            }
+        }
+    }
+
     /// A report for a person: counts by state and by what each source left out, the next
     /// batch, and the items of each reason code. Markdown.
     pub fn report(&self, limit: usize, today: &str) -> String {
@@ -989,7 +1375,7 @@ impl Queue {
         let recipes: Vec<&Item> = self.items.iter().filter(|i| i.recipe.is_some()).collect();
         let updating: Vec<String> = recipes
             .iter()
-            .filter(|i| i.state != State::Published)
+            .filter(|i| !i.current() && i.state != State::Stale)
             .map(|i| {
                 format!(
                     "`{}` {} -> {}: {}",
@@ -1012,6 +1398,7 @@ impl Queue {
             );
         }
         s += "\n";
+        s += &self.upkeep_report(&recipes);
         for (source, stats) in &self.sources {
             s += &format!("\n**{source}:** {} candidates", stats.candidates);
             if !stats.skipped.is_empty() {
@@ -1178,6 +1565,11 @@ pub fn add_days(date: &str, n: i64) -> Result<String, String> {
     Ok(civil(days(date)? + n))
 }
 
+/// Days from `from` to `to` (negative when `to` is earlier).
+pub fn days_between(from: &str, to: &str) -> Result<i64, String> {
+    Ok(days(to)? - days(from)?)
+}
+
 /// Checks a `YYYY-MM-DD` date.
 pub fn check_date(date: &str) -> Result<(), String> {
     days(date).map(|_| ())
@@ -1301,6 +1693,7 @@ mod tests {
                 )]),
             ],
             &[],
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -1353,14 +1746,15 @@ mod tests {
             version: "1.0.0".into(),
         };
         let mut q = Queue::new();
-        q.reconcile(&ds, std::slice::from_ref(&canned), &inputs(), 2)
+        q.reconcile(&ds, std::slice::from_ref(&canned), &[], &inputs(), 2)
             .expect("reconcile");
         let ids: Vec<&str> = q.items.iter().map(|i| i.candidate_id.as_str()).collect();
         assert_eq!(ids, ["npm://a", "npm://b", "npm://canned", "npm://listed"]);
         let held = &q.sources["mcp-registry"].held;
         assert_eq!((held["over_cap"], held["unverified_namespace"]), (1, 1));
         // The next run lets the one over the cap in; what is in stays in (not stale).
-        q.reconcile(&ds, &[canned], &inputs(), 2).expect("again");
+        q.reconcile(&ds, &[canned], &[], &inputs(), 2)
+            .expect("again");
         let ids: Vec<&str> = q.items.iter().map(|i| i.candidate_id.as_str()).collect();
         assert_eq!(
             ids,
@@ -1386,6 +1780,7 @@ mod tests {
                 "mcp-registry:a@1.0.0",
             )])],
             &[],
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -1406,6 +1801,7 @@ mod tests {
                     unverified.clone(),
                 ])],
                 &[],
+                &[],
                 &inputs(),
                 usize::MAX,
             )
@@ -1417,7 +1813,7 @@ mod tests {
         assert_eq!(held.get("next_full_read"), Some(&1));
         assert_eq!(held.get("unverified_namespace"), None);
         // A day with nothing waiting clears the count.
-        q.reconcile(&[day(Vec::new())], &[], &inputs(), usize::MAX)
+        q.reconcile(&[day(Vec::new())], &[], &[], &inputs(), usize::MAX)
             .expect("quiet day");
         assert_eq!(q.sources["mcp-registry"].held.get("next_full_read"), None);
         // The next full read lets it in.
@@ -1426,6 +1822,7 @@ mod tests {
                 cand("npm://a", Some("1.1.0"), "mcp-registry:a@1.1.0"),
                 cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0"),
             ])],
+            &[],
             &[],
             &inputs(),
             usize::MAX,
@@ -1458,6 +1855,7 @@ mod tests {
         q.reconcile(
             &listed(registry(vec![full])),
             &canned,
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -1475,7 +1873,7 @@ mod tests {
         // A day on which the registry doesn't list it: version, env and outcome stay.
         let mut since = registry(Vec::new());
         since.incremental = true;
-        q.reconcile(&listed(since), &canned, &inputs(), usize::MAX)
+        q.reconcile(&listed(since), &canned, &[], &inputs(), usize::MAX)
             .expect("incremental");
         let a = item(&q, "npm://a");
         assert_eq!(a.version.as_deref(), Some("1.1.0"));
@@ -1486,6 +1884,7 @@ mod tests {
         q.reconcile(
             &listed(registry(Vec::new())),
             &canned,
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -1504,6 +1903,7 @@ mod tests {
                 cand("npm://b", Some("1.0.0"), "mcp-registry:b@1.0.0"),
             ])],
             &[],
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -1512,7 +1912,7 @@ mod tests {
         let mut since = registry(vec![cand("npm://b", Some("1.1.0"), "mcp-registry:b@1.1.0")]);
         since.incremental = true;
         since.skipped = [("status:deleted".to_string(), 1)].into();
-        q.reconcile(&[since], &[], &inputs(), usize::MAX)
+        q.reconcile(&[since], &[], &[], &inputs(), usize::MAX)
             .expect("incremental");
         assert_eq!(state(&q, "npm://a"), State::Queued);
         let b = item(&q, "npm://b");
@@ -1528,6 +1928,7 @@ mod tests {
                 Some("1.1.0"),
                 "mcp-registry:b@1.1.0",
             )])],
+            &[],
             &[],
             &inputs(),
             usize::MAX,
@@ -1550,10 +1951,11 @@ mod tests {
             ]),
         ];
         let mut q = Queue::new();
-        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+        q.reconcile(&ds, &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         let once = q.to_json();
-        q.reconcile(&ds, &[], &inputs(), usize::MAX).expect("again");
+        q.reconcile(&ds, &[], &[], &inputs(), usize::MAX)
+            .expect("again");
         assert_eq!(q.to_json(), once, "idempotent");
         let read = Queue::from_json(once.as_bytes()).expect("reads back");
         assert_eq!(read.to_json(), once);
@@ -1602,6 +2004,7 @@ mod tests {
                     ),
                 ]),
             ],
+            &[],
             &[],
             &inputs(),
             usize::MAX,
@@ -1672,12 +2075,12 @@ mod tests {
                 ),
             ]),
         ];
-        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+        q.reconcile(&ds, &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(state(&q, "npm://first"), State::Ready);
         let mut newer = inputs();
         newer.ruleset = 5;
-        q.reconcile(&ds, &[], &newer, usize::MAX)
+        q.reconcile(&ds, &[], &[], &newer, usize::MAX)
             .expect("new rules");
         assert_eq!(state(&q, "npm://first"), State::Queued);
         assert_eq!(state(&q, "npm://second"), State::Queued);
@@ -1691,7 +2094,7 @@ mod tests {
             Some("1.0.0"),
             "mcp-registry:flaky@1.0.0",
         )])];
-        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+        q.reconcile(&ds, &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         let mut down = |_: &Item| Outcome::Transient("HTTP 503\nService Unavailable".into());
         let mut today = "2026-12-28".to_string();
@@ -1715,7 +2118,7 @@ mod tests {
         assert!(q.next(5, "2030-01-01").is_empty());
         // A failure that keeps failing the first time: straight to failed.
         let mut q = Queue::new();
-        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+        q.reconcile(&ds, &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         q.items[0].attempts = MAX_ATTEMPTS - 1;
         q.run(5, "2026-12-28", &inputs(), &mut down, &mut |_| Ok(()))
@@ -1727,7 +2130,7 @@ mod tests {
             Some("1.0.1"),
             "mcp-registry:flaky@1.0.1",
         )])];
-        q.reconcile(&ds, &[], &inputs(), usize::MAX)
+        q.reconcile(&ds, &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         let i = item(&q, "npm://flaky");
         assert_eq!(
@@ -1751,13 +2154,25 @@ mod tests {
             )])]
         };
         let mut q = Queue::new();
-        q.reconcile(&ds("v2.4.2"), &[recipe("2.4.2")], &inputs(), usize::MAX)
-            .expect("reconcile");
+        q.reconcile(
+            &ds("v2.4.2"),
+            &[recipe("2.4.2")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("reconcile");
         let i = item(&q, "github://o/tool");
         assert_eq!(i.state, State::Published, "a tag's v aside");
         assert_eq!(i.recipe.as_deref(), Some("recipes/tool/Canfile"));
-        q.reconcile(&ds("v2.5.0"), &[recipe("2.4.2")], &inputs(), usize::MAX)
-            .expect("newer");
+        q.reconcile(
+            &ds("v2.5.0"),
+            &[recipe("2.4.2")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("newer");
         assert_eq!(state(&q, "github://o/tool"), State::UpdateAvailable);
         // Updates come first.
         let mut both = ds("v2.5.0").to_vec();
@@ -1766,7 +2181,7 @@ mod tests {
             Priority::P0,
             1,
         )]));
-        q.reconcile(&both, &[recipe("2.4.2")], &inputs(), usize::MAX)
+        q.reconcile(&both, &[recipe("2.4.2")], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(q.next(2, "2026-12-28"), ["github://o/tool", "npm://p0"]);
         // Planned, the update keeps its outcome; once the recipe is bumped, it's published.
@@ -1779,14 +2194,14 @@ mod tests {
         )
         .expect("run");
         assert_eq!(state(&q, "github://o/tool"), State::Ready);
-        q.reconcile(&both, &[recipe("2.4.2")], &inputs(), usize::MAX)
+        q.reconcile(&both, &[recipe("2.4.2")], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(state(&q, "github://o/tool"), State::Ready);
-        q.reconcile(&both, &[recipe("2.5.0")], &inputs(), usize::MAX)
+        q.reconcile(&both, &[recipe("2.5.0")], &[], &inputs(), usize::MAX)
             .expect("bumped");
         assert_eq!(state(&q, "github://o/tool"), State::Published);
         // The recipe removed: queued again.
-        q.reconcile(&both, &[], &inputs(), usize::MAX)
+        q.reconcile(&both, &[], &[], &inputs(), usize::MAX)
             .expect("removed");
         let i = item(&q, "github://o/tool");
         assert_eq!((i.state, i.recipe.clone()), (State::Queued, None));
@@ -1798,6 +2213,7 @@ mod tests {
                 path: "recipes/p0/Canfile".into(),
                 version: "3.0.0".into(),
             }],
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -1813,22 +2229,24 @@ mod tests {
             Some("1.0.0"),
             "mcp-registry:gone@1.0.0",
         )])];
-        q.reconcile(&one, &[], &inputs(), usize::MAX)
+        q.reconcile(&one, &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
-        q.reconcile(&[registry(vec![])], &[], &inputs(), usize::MAX)
+        q.reconcile(&[registry(vec![])], &[], &[], &inputs(), usize::MAX)
             .expect("gone");
         assert_eq!(state(&q, "npm://gone"), State::Stale);
-        q.reconcile(&one, &[], &inputs(), usize::MAX).expect("back");
+        q.reconcile(&one, &[], &[], &inputs(), usize::MAX)
+            .expect("back");
         assert_eq!(state(&q, "npm://gone"), State::Queued);
         // A backlog entry without a package, later given one.
         let mut q = Queue::new();
         let mut c = cand("npm://later", None, "backlog:later");
         c.why_not = Some("no package".into());
-        q.reconcile(&[backlog(vec![c])], &[], &inputs(), usize::MAX)
+        q.reconcile(&[backlog(vec![c])], &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         assert_eq!(state(&q, "npm://later"), State::Discovered);
         q.reconcile(
             &[backlog(vec![cand("npm://later", None, "backlog:later")])],
+            &[],
             &[],
             &inputs(),
             usize::MAX,
@@ -1843,7 +2261,7 @@ mod tests {
             .iter()
             .map(|id| cand(id, Some("1.0.0"), &format!("mcp-registry:{id}@1.0.0")))
             .collect();
-        q.reconcile(&[registry(cs)], &[], &inputs(), usize::MAX)
+        q.reconcile(&[registry(cs)], &[], &[], &inputs(), usize::MAX)
             .expect("reconcile");
         q.run(
             ids.len(),
@@ -1954,12 +2372,24 @@ mod tests {
         };
         // The catalog lags the index: a lower version isn't an update.
         let mut q = Queue::new();
-        q.reconcile(&seen("0.2.15"), &[recipe("0.2.22")], &inputs(), usize::MAX)
-            .expect("reconcile");
+        q.reconcile(
+            &seen("0.2.15"),
+            &[recipe("0.2.22")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("reconcile");
         assert_eq!(state(&q, "npm://tool"), State::Published);
         // A newer one is; the index's latest is what's planned.
-        q.reconcile(&seen("0.2.30"), &[recipe("0.2.22")], &inputs(), usize::MAX)
-            .expect("newer");
+        q.reconcile(
+            &seen("0.2.30"),
+            &[recipe("0.2.22")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("newer");
         assert_eq!(state(&q, "npm://tool"), State::UpdateAvailable);
         let index = |v: &'static str, status: Status| {
             move |_: &Item| Outcome::Planned {
@@ -1990,16 +2420,34 @@ mod tests {
         // In flight: the catalog's version caught up with the recipe's, the planned one hasn't.
         q.drafted("npm://tool", Drafted::Ok("tool".into()))
             .expect("drafted");
-        q.reconcile(&seen("0.2.22"), &[recipe("0.2.22")], &inputs(), usize::MAX)
-            .expect("in flight");
+        q.reconcile(
+            &seen("0.2.22"),
+            &[recipe("0.2.22")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("in flight");
         assert_eq!(state(&q, "npm://tool"), State::Testing);
         // Merged: the recipe is at the planned version, published.
-        q.reconcile(&seen("0.2.30"), &[recipe("0.2.31")], &inputs(), usize::MAX)
-            .expect("merged");
+        q.reconcile(
+            &seen("0.2.30"),
+            &[recipe("0.2.31")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("merged");
         assert_eq!(state(&q, "npm://tool"), State::Published);
         // The index has nothing newer than the recipe: published, not an update.
-        q.reconcile(&seen("0.3.0"), &[recipe("0.2.31")], &inputs(), usize::MAX)
-            .expect("catalog ahead");
+        q.reconcile(
+            &seen("0.3.0"),
+            &[recipe("0.2.31")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("catalog ahead");
         q.run(
             1,
             "2026-12-29",
@@ -2010,8 +2458,14 @@ mod tests {
         .expect("run");
         assert_eq!(state(&q, "npm://tool"), State::Published);
         // An update this cant can't import stays unsupported.
-        q.reconcile(&seen("0.4.0"), &[recipe("0.2.31")], &inputs(), usize::MAX)
-            .expect("again");
+        q.reconcile(
+            &seen("0.4.0"),
+            &[recipe("0.2.31")],
+            &[],
+            &inputs(),
+            usize::MAX,
+        )
+        .expect("again");
         q.run(
             1,
             "2026-12-29",
@@ -2048,12 +2502,12 @@ mod tests {
             cand("npm://a", Some("1.0.0"), "mcp-registry:npm://a@1.0.0"),
             cand("npm://b", Some("1.0.0"), "mcp-registry:npm://b@1.0.0"),
         ])];
-        q.reconcile(&both, &[], &inputs(), usize::MAX)
+        q.reconcile(&both, &[], &[], &inputs(), usize::MAX)
             .expect("same");
         assert_eq!(state(&q, "npm://a"), State::ReviewRequired);
         let mut newer_cant = inputs();
         newer_cant.generator = "cant-import 9.9.9".into();
-        q.reconcile(&both, &[], &newer_cant, usize::MAX)
+        q.reconcile(&both, &[], &[], &newer_cant, usize::MAX)
             .expect("new");
         assert_eq!(state(&q, "npm://a"), State::Queued);
     }
@@ -2106,6 +2560,7 @@ mod tests {
                 cand("npm://b", Some("2.1.0"), "mcp-registry:b@2.1.0"),
             ])],
             &recipes,
+            &[],
             &inputs(),
             usize::MAX,
         )
@@ -2287,7 +2742,7 @@ mod tests {
             .iter()
             .map(|id| cand(id, Some("1.0.0"), &format!("mcp-registry:{id}@1.0.0")))
             .collect();
-        q.reconcile(&[registry(cs)], &canned, &inputs(), usize::MAX)
+        q.reconcile(&[registry(cs)], &canned, &[], &inputs(), usize::MAX)
             .expect("merged");
         assert_eq!(state(&q, "npm://b"), State::Published);
         q.sync(&[pull(3, "b", PullState::Closed, &[], false)])
@@ -2311,10 +2766,11 @@ mod tests {
             Stale,
             Testing,
             Qualified,
+            Quarantined,
         ];
         for s in all {
             assert!(allowed(s, s), "{s:?} stays");
-            for to in [Published, UpdateAvailable, Stale] {
+            for to in [Published, UpdateAvailable, Stale, Quarantined] {
                 assert!(allowed(s, to), "{s:?} -> {to:?}");
             }
         }
@@ -2324,7 +2780,8 @@ mod tests {
             (Queued, Testing),
             (Testing, Unsupported),
             (Qualified, Ready),
-            (Published, Ready),
+            (Published, Testing),
+            (Quarantined, RetryScheduled),
             (Failed, RetryScheduled),
             (Queued, Failed),
             (Ready, Discovered),
@@ -2339,6 +2796,10 @@ mod tests {
         }
         for (from, to) in [
             (Queued, Ready),
+            // A re-check of a published can (15.9).
+            (Published, Ready),
+            (Quarantined, Unsupported),
+            (Quarantined, Queued),
             (RetryScheduled, Unsupported),
             (UpdateAvailable, ReviewRequired),
             (UpdateAvailable, RetryScheduled),
@@ -2376,6 +2837,7 @@ mod tests {
             draft: None,
             pr: None,
             level: None,
+            upkeep: Upkeep::default(),
         }
     }
 
@@ -2396,6 +2858,7 @@ mod tests {
                     ..cand("npm://spam", Some("1.0.0"), "mcp-registry:spam")
                 },
             ])],
+            &[],
             &[],
             &inputs(),
             usize::MAX,
@@ -2488,5 +2951,355 @@ mod tests {
             ),
             None
         );
+    }
+
+    fn recipe(name: &str, id: &str, version: &str) -> Recipe {
+        Recipe {
+            path: format!("recipes/{name}/Canfile"),
+            id: id.into(),
+            version: version.into(),
+        }
+    }
+
+    fn quarantine(name: &str, version: &str) -> QuarantineEntry {
+        QuarantineEntry {
+            name: name.into(),
+            versions: vec![version.into()],
+            reason: "CVE-1 in its parser, no fix".into(),
+            since: "2026-12-29".into(),
+            advisories: vec!["CVE-1".into()],
+            instead: None,
+        }
+    }
+
+    #[test]
+    fn a_quarantined_version_is_marked_and_a_new_one_publishes_again() {
+        let mut q = Queue::new();
+        let ds = [backlog(vec![cand("npm://a", None, "backlog:a")])];
+        let qs = [quarantine("a", "1.0.0")];
+        q.reconcile(&ds, &[recipe("a", "npm://a", "1.0.0")], &qs, &inputs(), 0)
+            .expect("ok");
+        assert_eq!(state(&q, "npm://a"), State::Quarantined);
+        let rec = item(&q, "npm://a").upkeep.quarantine.clone().expect("ok");
+        assert_eq!(rec.since, "2026-12-29");
+        // Its update is planned first, a remedy.
+        q.reconcile(
+            &[backlog(vec![cand("npm://a", Some("1.1.0"), "backlog:a")])],
+            &[recipe("a", "npm://a", "1.0.0")],
+            &qs,
+            &inputs(),
+            0,
+        )
+        .expect("ok");
+        assert_eq!(state(&q, "npm://a"), State::UpdateAvailable);
+        // Merged: 1.1.0 isn't quarantined.
+        q.reconcile(
+            &[backlog(vec![cand("npm://a", Some("1.1.0"), "backlog:a")])],
+            &[recipe("a", "npm://a", "1.1.0")],
+            &qs,
+            &inputs(),
+            0,
+        )
+        .expect("ok");
+        assert_eq!(state(&q, "npm://a"), State::Published);
+        assert!(item(&q, "npm://a").upkeep.quarantine.is_none());
+        // Its recipe gone: nothing to quarantine, no advisories.
+        q.items[0].upkeep.advisories = Some(Advisories {
+            total: 1,
+            fixable: 0,
+            worst: None,
+            severe_unfixed: vec![],
+        });
+        q.reconcile(&ds, &[], &qs, &inputs(), 0).expect("ok");
+        assert_eq!(state(&q, "npm://a"), State::Queued);
+        assert_eq!(item(&q, "npm://a").upkeep, Upkeep::default());
+    }
+
+    #[test]
+    fn the_quarantine_file_is_checked() {
+        let rs = [recipe("a", "npm://a", "1.0.0")];
+        let ok = "[[can]]\nname = \"a\"\nversions = [\"1.0.0\"]\nreason = \"r\"\nsince = \"2026-12-29\"\ninstead = \"b\"\n";
+        let e = parse_quarantine(ok, &rs).expect("ok");
+        assert_eq!(e[0].instead.as_deref(), Some("b"));
+        assert!(parse_quarantine("", &rs).expect("ok").is_empty());
+        for (text, why) in [
+            (
+                "[[can]]\nname = \"zz\"\nversions = [\"1\"]\nreason = \"r\"\nsince = \"2026-12-29\"\n",
+                "isn't a recipe",
+            ),
+            (&format!("{ok}{ok}") as &str, "listed twice"),
+            (
+                "[[can]]\nname = \"a\"\nversions = []\nreason = \"r\"\nsince = \"2026-12-29\"\n",
+                "versions",
+            ),
+            (
+                "[[can]]\nname = \"a\"\nversions = [\"1\"]\nreason = \" \"\nsince = \"2026-12-29\"\n",
+                "reason",
+            ),
+            (
+                "[[can]]\nname = \"a\"\nversions = [\"1\"]\nreason = \"r\"\nsince = \"soon\"\n",
+                "since",
+            ),
+            ("[[can]]\nname = \"a\"\nversion = \"1\"\n", "unknown field"),
+        ] {
+            let err = parse_quarantine(text, &rs).expect_err("refused");
+            assert!(err.contains(why), "{text}: {err}");
+        }
+        assert_eq!(recipe_name("recipes/x-y/Canfile"), "x-y");
+        assert_eq!(recipe_name("plain"), "plain");
+    }
+
+    fn published(id: &str, name: &str, version: &str) -> Item {
+        Item {
+            candidate_id: id.into(),
+            state: State::Published,
+            recipe: Some(format!("recipes/{name}/Canfile")),
+            published_version: Some(version.into()),
+            source_refs: vec![format!("backlog:{name}")],
+            ..q_item()
+        }
+    }
+
+    #[test]
+    fn advisories_are_summed_per_can_and_cleared_when_gone() {
+        let mut q = Queue::new();
+        q.items = vec![
+            published("npm://a", "a", "1.0.0"),
+            published("npm://b", "b", "1.0.0"),
+            q_item(),
+        ];
+        let f = |can: &str, id: &str, fixed: &[&str], sev: &str| Finding {
+            can: can.into(),
+            id: id.into(),
+            fixed: fixed.iter().map(|s| s.to_string()).collect(),
+            severity: sev.into(),
+        };
+        q.advise(&[
+            f("a", "CVE-1", &[], "HIGH"),
+            // The same advisory in another package of the can: once, fixed if either is.
+            f("a", "CVE-1", &["2"], "HIGH"),
+            f("a", "CVE-2", &[], "critical"),
+            f("a", "CVE-3", &["1.1"], "low"),
+            f("a", "CVE-4", &[], ""),
+            f("gone", "CVE-9", &[], "critical"),
+        ]);
+        assert_eq!(
+            q.items[0].upkeep.advisories,
+            Some(Advisories {
+                total: 4,
+                fixable: 2,
+                worst: Some("critical".into()),
+                severe_unfixed: vec!["CVE-2".into()],
+            })
+        );
+        assert!(q.items[1].upkeep.advisories.is_none());
+        q.advise(&[f("b", "CVE-5", &[], "moderate")]);
+        assert!(q.items[0].upkeep.advisories.is_none(), "cleared");
+        assert_eq!(
+            q.items[1]
+                .upkeep
+                .advisories
+                .as_ref()
+                .expect("ok")
+                .worst
+                .as_deref(),
+            Some("moderate")
+        );
+    }
+
+    #[test]
+    fn states_and_updates_are_stamped_with_the_day_they_began() {
+        let mut q = Queue::new();
+        let mut u = published("npm://u", "u", "1.0.0");
+        u.state = State::UpdateAvailable;
+        q.items = vec![published("npm://a", "a", "1.0.0"), u];
+        q.stamp("2026-12-20");
+        q.stamp("2026-12-21");
+        let since = |q: &Queue, i: usize| q.items[i].upkeep.since.clone().expect("ok");
+        assert_eq!(since(&q, 0).date, "2026-12-20");
+        assert_eq!(
+            q.items[1].upkeep.update_since.as_deref(),
+            Some("2026-12-20")
+        );
+        assert!(q.items[0].upkeep.update_since.is_none());
+        q.items[1].state = State::Ready;
+        q.stamp("2026-12-22");
+        assert_eq!(since(&q, 1).state, State::Ready);
+        assert_eq!(since(&q, 1).date, "2026-12-22");
+        assert_eq!(
+            q.items[1].upkeep.update_since.as_deref(),
+            Some("2026-12-20")
+        );
+        q.items[1].state = State::Published;
+        q.stamp("2026-12-23");
+        assert!(q.items[1].upkeep.update_since.is_none());
+    }
+
+    #[test]
+    fn published_cans_are_rechecked_weekly_after_updates_and_two_before_new_packages() {
+        let mut q = Queue::new();
+        let mut upd = published("npm://u", "u", "1.0.0");
+        upd.state = State::UpdateAvailable;
+        let mut fix = published("npm://f", "f", "1.0.0");
+        fix.state = State::UpdateAvailable;
+        fix.upkeep.advisories = Some(Advisories {
+            total: 1,
+            fixable: 1,
+            worst: None,
+            severe_unfixed: vec![],
+        });
+        let mut fresh = published("npm://c1", "c1", "1.0.0");
+        fresh.upkeep.checked = Some("2026-12-25".into());
+        let mut old = published("npm://c2", "c2", "1.0.0");
+        old.upkeep.checked = Some("2026-12-01".into());
+        let never = published("npm://c3", "c3", "1.0.0");
+        let mut quar = published("npm://c4", "c4", "1.0.0");
+        quar.state = State::Quarantined;
+        quar.upkeep.checked = Some("2026-12-10".into());
+        let new = Item {
+            candidate_id: "npm://new".into(),
+            ..q_item()
+        };
+        q.items = vec![upd, fix, fresh, old, never, quar, new];
+        q.items.sort_by(|a, b| a.candidate_id.cmp(&b.candidate_id));
+        assert_eq!(
+            q.next(10, "2026-12-29"),
+            [
+                "npm://f",
+                "npm://u",
+                "npm://c3",
+                "npm://c2",
+                "npm://new",
+                "npm://c4"
+            ]
+        );
+        assert_eq!(q.next(4, "2026-12-29").len(), 4);
+    }
+
+    #[test]
+    fn a_recheck_records_what_it_found_and_keeps_the_can_as_it_was() {
+        let mut q = Queue::new();
+        let mut quar = published("npm://q", "q", "1.0.0");
+        quar.state = State::Quarantined;
+        quar.upkeep.quarantine = Some(QuarantineRecord {
+            reason: "r".into(),
+            since: "2026-12-01".into(),
+        });
+        q.items = vec![
+            published("npm://a", "a", "1.0.0"),
+            published("npm://b", "b", "1.0.0"),
+            published("npm://c", "c", "1.0.0"),
+            quar,
+        ];
+        let mut plan = |i: &Item| match i.candidate_id.as_str() {
+            "npm://a" => Outcome::Planned {
+                status: Status::NeedsReview,
+                version: "1.0.0".into(),
+                reasons: vec![Code::Deprecated],
+            },
+            "npm://b" => Outcome::Planned {
+                status: Status::ReadyForLock,
+                version: "1.2.0".into(),
+                reasons: vec![],
+            },
+            "npm://q" => Outcome::Planned {
+                status: Status::ReadyForLock,
+                version: "1.0.0".into(),
+                reasons: vec![],
+            },
+            _ => Outcome::Transient("503".into()),
+        };
+        q.run(4, "2026-12-29", &inputs(), &mut plan, &mut |_| Ok(()))
+            .expect("ok");
+        let a = item(&q, "npm://a");
+        assert_eq!(a.state, State::Published);
+        assert_eq!(a.reason_codes, vec![Code::Deprecated]);
+        assert_eq!(a.upkeep.checked.as_deref(), Some("2026-12-29"));
+        assert_eq!(
+            state(&q, "npm://b"),
+            State::Ready,
+            "an update the catalogs lag on"
+        );
+        assert_eq!(state(&q, "npm://q"), State::Quarantined);
+        let c = item(&q, "npm://c");
+        assert_eq!((c.state, c.attempts), (State::Published, 0));
+        assert_eq!(c.note.as_deref(), Some("503"));
+        assert_eq!(c.upkeep.checked.as_deref(), Some("2026-12-29"));
+        assert!(q.next(5, "2026-12-30").is_empty(), "checked this week");
+        // The deprecation is a quarantine candidate in the report.
+        let r = q.report(5, "2026-12-30");
+        assert!(r.contains("**Quarantine candidates**"), "{r}");
+        assert!(r.contains("`a`: 1.0.0 is deprecated upstream"), "{r}");
+        assert!(
+            r.contains("**Quarantined:** 1: `q` 1.0.0: r (since 2026-12-01)"),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn the_report_lists_advisories_and_their_candidates() {
+        let mut q = Queue::new();
+        let mut a = published("npm://a", "a", "1.0.0");
+        a.upkeep.advisories = Some(Advisories {
+            total: 3,
+            fixable: 1,
+            worst: Some("critical".into()),
+            severe_unfixed: vec!["CVE-2".into()],
+        });
+        let mut b = published("npm://b", "b", "1.0.0");
+        b.state = State::Ready;
+        b.planned_version = Some("1.1.0".into());
+        b.reason_codes = vec![Code::VersionYanked];
+        b.upkeep.advisories = Some(Advisories {
+            total: 1,
+            fixable: 1,
+            worst: None,
+            severe_unfixed: vec![],
+        });
+        let mut c = published("npm://c", "c", "1.0.0");
+        c.state = State::Stale;
+        q.items = vec![a, b, c];
+        let r = q.report(5, "2026-12-29");
+        assert!(
+            r.contains("**Published cans with known advisories:** 2: `a` 3 (1 with a fix, worst critical), `b` 1 (1 with a fix, an update in progress)"),
+            "{r}"
+        );
+        assert!(
+            r.contains("`a`: critical or high without a fix: CVE-2"),
+            "{r}"
+        );
+        assert!(r.contains("`b`: 1.1.0 is yanked upstream"), "{r}");
+        assert!(r.contains("`c`: no source lists it any more"), "{r}");
+        assert!(!r.contains("**Quarantined:**"), "{r}");
+    }
+
+    #[test]
+    fn remedial_updates_are_drafted_first_and_a_quarantined_can_survives_a_closed_pr() {
+        let mut q = Queue::new();
+        let ready = |id: &str, name: &str| Item {
+            state: State::Ready,
+            ..published(id, name, "1.0.0")
+        };
+        let mut fix = ready("npm://z", "z");
+        fix.upkeep.quarantine = Some(QuarantineRecord {
+            reason: "r".into(),
+            since: "2026-12-01".into(),
+        });
+        q.items = vec![ready("npm://a", "a"), fix];
+        assert_eq!(q.drafts(5), ["npm://z", "npm://a"]);
+        let mut quar = published("npm://q", "q", "1.0.0");
+        quar.state = State::Quarantined;
+        quar.draft = Some("q".into());
+        q.items = vec![quar];
+        q.sync(&[Pull {
+            number: 3,
+            branch: format!("{UPDATE_BRANCH}q"),
+            state: PullState::Closed,
+            checks: vec![],
+            test_calls: false,
+        }])
+        .expect("ok");
+        assert_eq!(state(&q, "npm://q"), State::Quarantined);
+        assert_eq!(days_between("2026-12-01", "2026-12-29"), Ok(28));
     }
 }

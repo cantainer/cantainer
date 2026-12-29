@@ -897,3 +897,200 @@ fn a_draft_is_locked_live() {
     );
     assert!(out.contains("npm://@o/elsewhere: ready ("), "{out}");
 }
+
+#[test]
+fn published_cans_are_advised_quarantined_and_measured() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let t = tmp.path();
+    std::fs::write(
+        t.join("backlog.json"),
+        serde_json::json!({"schema_version": 1, "items": [
+            {"id": "github:adrienverge/yamllint", "rank": 1, "priority": "P0",
+             "package_candidate": {"registry": "pypi", "identifier": "yamllint"},
+             "packaging_route": "Python", "source_repo": "adrienverge/yamllint",
+             "source_path": null}
+        ]})
+        .to_string(),
+    )
+    .expect("backlog");
+    std::fs::create_dir_all(t.join("recipes/yamllint")).expect("mkdir");
+    std::fs::write(
+        t.join("recipes/yamllint/Canfile"),
+        "canfile_version = 0\nname = \"yamllint\"\nversion = \"1.0.0\"\ndescription = \"x\"\n\n[build]\nruntime = \"python@3.13.18+20261124\"\npypi = \"yamllint==1.0.0\"\nrun = \"yamllint.cli:run\"\n\n[capabilities]\nnetwork = false\n",
+    )
+    .expect("recipe");
+    ok(&cant(
+        t,
+        &[
+            "factory",
+            "discover",
+            "--source",
+            "backlog",
+            "--backlog",
+            "backlog.json",
+            "-o",
+            "d.json",
+        ],
+    ));
+    std::fs::write(
+        t.join("quarantine.toml"),
+        "[[can]]\nname = \"yamllint\"\nversions = [\"1.0.0\"]\nreason = \"CVE-1, no fix\"\nsince = \"2026-12-29\"\n",
+    )
+    .expect("quarantine");
+    let reconcile = |extra: &[&str]| {
+        let mut a = vec![
+            "factory",
+            "reconcile",
+            "--queue",
+            "queue.json",
+            "--discovery",
+            "d.json",
+            "--recipes",
+            "recipes",
+        ];
+        a.extend_from_slice(extra);
+        cant(t, &a)
+    };
+    ok(&reconcile(&["--quarantine", "quarantine.toml"]));
+    let queue = text(&std::fs::read(t.join("queue.json")).expect("queue"));
+    assert!(queue.contains("\"state\": \"quarantined\""), "{queue}");
+
+    std::fs::write(
+        t.join("osv.json"),
+        serde_json::json!([
+            {"can": "yamllint", "package": "pyyaml", "version": "6.0", "id": "CVE-1",
+             "fixed": [], "severity": "HIGH", "summary": "s"},
+            {"can": "yamllint", "package": "libc6", "version": "2.41", "id": "CVE-2",
+             "fixed": ["2.42"], "severity": "", "summary": "s"}
+        ])
+        .to_string(),
+    )
+    .expect("osv");
+    assert_eq!(
+        ok(&cant(
+            t,
+            &[
+                "factory",
+                "advise",
+                "--queue",
+                "queue.json",
+                "--osv",
+                "osv.json"
+            ]
+        )),
+        "queue.json: 1 published cans with known advisories\n"
+    );
+    let metrics = |day: &str| {
+        cant(
+            t,
+            &[
+                "factory",
+                "metrics",
+                "--queue",
+                "queue.json",
+                "--today",
+                day,
+                "--metrics",
+                "metrics.json",
+            ],
+        )
+    };
+    assert_eq!(ok(&metrics("2026-12-29")), "metrics.json: 1 rows\n");
+    // Out of quarantine: published again.
+    ok(&reconcile(&[]));
+    assert_eq!(ok(&metrics("2026-12-30")), "metrics.json: 2 rows\n");
+    let m = text(&std::fs::read(t.join("metrics.json")).expect("metrics"));
+    assert!(m.contains("\"quarantined\": 1"), "{m}");
+    assert!(m.contains("\"severe_unfixed\": 1"), "{m}");
+    let report = ok(&cant(
+        t,
+        &[
+            "factory",
+            "report",
+            "--queue",
+            "queue.json",
+            "--today",
+            "2026-12-30",
+            "--metrics",
+            "metrics.json",
+        ],
+    ));
+    for want in [
+        "**Published cans with known advisories:** 1: `yamllint` 2 (1 with a fix, worst high)",
+        "`yamllint`: critical or high without a fix: CVE-1",
+        "### Factory metrics, 2026-12-30 (against 2026-12-29)",
+        "| Quarantined | 0 | 1 |",
+    ] {
+        assert!(report.contains(want), "{want}: {report}");
+    }
+    let queue = text(&std::fs::read(t.join("queue.json")).expect("queue"));
+    assert!(
+        queue.contains("\"date\": \"2026-12-30\""),
+        "stamped: {queue}"
+    );
+
+    // Refused: a quarantine of no recipe (2), --quarantine without --recipes (2), osv.py
+    // output that isn't, a metrics file that isn't, a date before the newest row, a bad date.
+    std::fs::write(
+        t.join("bad.toml"),
+        "[[can]]\nname = \"other\"\nversions = [\"1\"]\nreason = \"r\"\nsince = \"2026-12-29\"\n",
+    )
+    .expect("bad");
+    let o = reconcile(&["--quarantine", "bad.toml"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        text(&o.stderr).contains("`other` isn't a recipe"),
+        "{}",
+        text(&o.stderr)
+    );
+    let o = cant(
+        t,
+        &[
+            "factory",
+            "reconcile",
+            "--queue",
+            "queue.json",
+            "--discovery",
+            "d.json",
+            "--quarantine",
+            "quarantine.toml",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(2));
+    std::fs::write(t.join("junk"), "{").expect("junk");
+    let o = cant(
+        t,
+        &[
+            "factory",
+            "advise",
+            "--queue",
+            "queue.json",
+            "--osv",
+            "junk",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(125));
+    assert!(text(&o.stderr).contains("junk"), "{}", text(&o.stderr));
+    let o = cant(
+        t,
+        &[
+            "factory",
+            "report",
+            "--queue",
+            "queue.json",
+            "--today",
+            "2026-12-30",
+            "--metrics",
+            "junk",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(125));
+    let o = metrics("2026-12-01");
+    assert_eq!(o.status.code(), Some(125));
+    assert!(
+        text(&o.stderr).contains("before the newest row"),
+        "{}",
+        text(&o.stderr)
+    );
+    assert_eq!(metrics("2026-13-01").status.code(), Some(2));
+}

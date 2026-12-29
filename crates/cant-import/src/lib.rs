@@ -15,6 +15,8 @@ pub mod descriptor;
 /// The GitHub releases adapter (archives need the builder's code: Linux and macOS).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod github;
+/// The Can Factory's metrics, one row a day (15.9).
+pub mod metrics;
 /// The npm adapter (unpacking needs the builder's archive code: Linux and macOS).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod npm;
