@@ -8,6 +8,20 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant factory` (hidden, for cantainer/cans's Can Factory): updates of existing recipes (the
+  recipe's own Canfile with its version and pin moved to the package index's latest, never a
+  lower version than the published one; versions compared per ecosystem), `cant factory hold`
+  for drafts that fail the factory's checks before a pull request, and pull request text that
+  lists every right of the draft's label and where it comes from. `check-draft` accepts a
+  draft's `license-exceptions.toml`.
+
+### Changed
+
+- `cant build --lock` records python-build-standalone's bundled SQLite as `blessing` (SQLite's
+  public-domain dedication) when its `downloads.json` gives no license.
+
 ## [0.0.61] - 2026-12-28
 
 ### Added
