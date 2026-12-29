@@ -2082,9 +2082,16 @@ coverage, `dev/check.sh`, CI green and docs):
   only with a verified namespace, at most 500 new a run (maintainer's choice); daily incremental
   reads, in full on Sundays; cantainer/cans#130 (`factory/`, `factory.yml`, `factory-check.yml`);
   coverage 97.66% -> 97.70%.
-- [ ] 15.8 (#129) **Qualification and controlled publishing** (F): recipe PRs through the existing
+- [x] 15.8 (#129) **Qualification and controlled publishing** (F): recipe PRs through the existing
   gates (test, lint, licenses, sources, scanners, rights diff); qualification reports and
   levels; the existing signing and Can Hub; candidates, if shown, in a separate untrusted index.
+  Done 2026-12-29 (CAN-IMPORT.md "Built in 15.8", CAN-FACTORY-OPS.md "Recipe pull requests" and
+  "The first pilot"): `cant factory draft|check-draft|sync` and levels in 0.0.61, factory.yml's
+  `propose` job; no candidate index (not shown). Acceptance: arxiv-mcp-server from the MCP
+  Registry to a signed can on Can Hub (cans#149); the browser servers failed and stayed
+  unpublished. The pilot's weaknesses (preset rights missing from the PR text, no license or
+  start-up checks before drafting, network servers drafted without network) go to 15.9.
+  Coverage 97.70% -> 97.73%.
 - [ ] 15.9 (#130) **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
   metrics, more catalogs only once their reuse terms are checked. Candidates (maintainer asked
   2026-12-28; not decided; #183, #184, Deferred): **Go** from source (`go://MODULE@VERSION` via proxy.golang.org)
@@ -2185,6 +2192,12 @@ Plain `canx NAME` and every existing reference keep their meaning.
 
 ## Backlog touched by this plan
 
+- **darwin: a dynamic can's library looked up from its store blob (seen once, 2026-12-28).**
+  After cans#138, qwen3-0.6b's darwin test failed once in `canx` after push and pull: dyld
+  looked for `@rpath/libllama-completion-impl.dylib` relative to the hardlinked blob's path,
+  not the installed file's. The re-run passed, and three local runs (plain, approve + canx,
+  local zot) didn't reproduce it. Watch for it again; suspect `@rpath`/`@loader_path`
+  resolution through the store's hardlinks (dyld may resolve the real path of a link).
 - **`--approve-if-within` from protected locations only**: done in 11.4b (0.0.26).
 - **Test coverage of the whole workspace (deferred 2026-11-29, maintainer's call).** New code
   follows the guideline in CLAUDE.md (Quality bar). Baseline measured 2026-11-29 in

@@ -149,3 +149,42 @@ because changes under `ci/` rebuild every can.
 
 The workflow gets `cant` through `cantainer/setup-cant@v0` at a pinned `CANT_VERSION` (0.0.61
 for recipe pull requests; 0.0.60 first; before it, built from a pinned `CANTAINER_REF`).
+
+## The first pilot (2026-12-29)
+
+Eleven factory runs on cant 0.0.61 drafted eight recipe pull requests (cantainer/cans
+#140, #141, #144, #145, #146, #149, #150, #151). arxiv-mcp-server (#149) reached `qualified`
+after a reviewer's commit (two real tool calls, its rights accepted, two license exceptions)
+and was merged; duckduckgo-mcp-server (#151) got the same review, with unrestricted network
+(the maintainer's choice; override cans#152). The others were closed unmerged with the reason:
+
+| Pull request | Package | Why it failed |
+|---|---|---|
+| #140, #141 | chrome-devtools-mcp, @playwright/mcp | no browser in the can; rights not accepted |
+| #144 | mcp-server-duckdb | `mcp>=1.0.0` locks mcp 2.4.1, and the server fails at startup |
+| #145 | workspace-mcp | 11 unreviewed licenses; needs Google's hosts |
+| #146 | toolbox-sdk-server | the npm package has no license file (`cant build` refuses) |
+| #150 | amq-mcp-server-rabbitmq | connects to any broker a call names (no allow list fits); no network in the draft; no broker to test against |
+
+The deliberately bad candidates (the browser servers) failed their tests and couldn't publish.
+Two workflow fixes came out of it (cans#143: an empty drafts directory; cans#147/#148: the
+arxiv override, then the catalog-declared `ARXIV_STORAGE_PATH` it had to set).
+
+**Weaknesses, for 15.9:**
+- **The PR text says "Rights: none"** while the node and python presets add `env pass HOME`;
+  every draft then fails `ci/rights.py` until a reviewer accepts HOME. The body should list the
+  preset's rights and say they go into `accepted-rights.toml`.
+- **No license-file check before drafting:** #146 failed in CI on what `cant import` could
+  have seen.
+- **No `ci/licenses.py`-style review before drafting:** #145's licenses, and every python
+  recipe's bundled sqlite exception, are found only in CI.
+- **No start-up check of the locked server before a PR:** #144's crash took a full CI run.
+- **Python can't pin a dependency's dependency** (`[build.overrides]` is npm-only), so #144
+  couldn't be fixed in its recipe.
+- **`cant import` doesn't see catalog-declared env names**, unlike `cant factory run`: a local
+  import planned arxiv `ready` while the factory held it.
+- **A network server is drafted with `network = false`** when nothing declares its hosts
+  (cans#150 RabbitMQ, #151 DuckDuckGo): the plan says `ready`, but the can can't do its job.
+  Such a draft should be `review_required` (`network_unknown`) until an override names hosts.
+- **Priority order delays a re-queued item:** an override changes the fingerprint, and the
+  item waits behind higher priorities for a run with room.

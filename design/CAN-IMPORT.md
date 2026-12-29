@@ -612,6 +612,26 @@ design/CAN-FACTORY-OPS.md, and cantainer/cans's `factory/` with `factory.yml`.
   review (the official servers' `SEE LICENSE IN LICENSE`, Supabase's declared env names).
 - **Coverage:** 97.66% -> 97.70%.
 
+**Built in 15.8 (2026-12-29; released in 0.0.61):** recipe pull requests and their read-back,
+as in design/CAN-FACTORY-OPS.md "Recipe pull requests (15.8)".
+- **In cantainer:** the `testing` and `qualified` states, each item's pull request and level,
+  `sync` over a typed list of pull requests, `cant factory draft|check-draft|sync`, the
+  report's open pull requests and failed checks; `DEPENDENCY_INSTALL_SCRIPT` at `--lock`
+  (ruleset 5).
+- **In cantainer/cans:** `factory.yml`'s two jobs (`queue` without secrets, `propose` with the
+  `cantainer-bot` App's token, running no package code), cans#139 and #143; build.yml on
+  0.0.61 (cans#138).
+- **Deviation from the plan:** the level is `startup_tested`, not `tested`, without a tool
+  call; such a pull request is `review_required` (`needs_test_call`).
+- **Acceptance (stage F), live:** arxiv-mcp-server, never listed before, was discovered in
+  the MCP Registry, imported, drafted (cans#149), reviewed (tool calls, rights, license
+  exceptions; its override cans#147/#148), built and tested on three platforms, merged by
+  the maintainer, signed and published by build.yml, pulled without a token, run (a real
+  `get_abstract` call) and listed on Can Hub; no AI in the factory, no paid infrastructure.
+  The bad candidates (the browser servers, cans#140/#141) failed and couldn't publish. The
+  pilot's outcomes and the weaknesses found are in CAN-FACTORY-OPS.md "The first pilot".
+- **Coverage:** 97.70% -> 97.73%.
+
 ## 9. Decisions (approved 2026-12-27, as recommended)
 
 1. **Where the queue lives:** `factory/queue.json` in `cantainer/cans`, changed only by
