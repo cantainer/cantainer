@@ -515,6 +515,10 @@ fn renamed(text: &str, name: &str) -> Option<String> {
 /// characters).
 const DRAFT_FILES: [(&str, u64); 3] = [("Canfile", 8 << 20), ("pr.md", 60_000), ("title.txt", 200)];
 
+/// A draft's optional file: an update's recipe license exceptions with the stale ones removed
+/// (cans's factory/precheck.py; its `propose` job checks it only removes).
+const DRAFT_EXCEPTIONS: (&str, u64) = ("license-exceptions.toml", 200_000);
+
 /// Locks a written draft (`Canfile`, its directory): what the lock found for review.
 type Locker<'a> = &'a dyn Fn(&Path, &Path) -> Result<Vec<cant_import::plan::Reason>, Failure>;
 
@@ -1003,14 +1007,31 @@ fn check_drafts(dir: &Path) -> Result<Vec<String>, Failure> {
             w.sort();
             w
         };
-        if files != want {
+        let with_exceptions = {
+            let mut w = want.clone();
+            w.push(DRAFT_EXCEPTIONS.0.to_string());
+            w.sort();
+            w
+        };
+        if files != want && files != with_exceptions {
             return Err(bad(format!("{name}: holds {files:?}, not {want:?}")));
         }
-        for (f, max) in DRAFT_FILES {
+        let exceptions = (files == with_exceptions).then_some(DRAFT_EXCEPTIONS);
+        for (f, max) in DRAFT_FILES.into_iter().chain(exceptions) {
             let p = e.path().join(f);
             let m = std::fs::symlink_metadata(&p).map_err(|e| bad(e.to_string()))?;
             if !m.file_type().is_file() || m.len() > max || m.len() == 0 {
                 return Err(bad(format!("{name}/{f}: not a file of 1 to {max} bytes")));
+            }
+        }
+        if exceptions.is_some() {
+            let t = read_text(&e.path().join(DRAFT_EXCEPTIONS.0))?;
+            if let Err(err) = t.parse::<toml::Table>() {
+                return Err(bad(format!(
+                    "{name}/{}: {}",
+                    DRAFT_EXCEPTIONS.0,
+                    queue::cap(&err.to_string(), 200)
+                )));
             }
         }
         let title = read_text(&e.path().join("title.txt"))?;

@@ -533,6 +533,13 @@ fn new_packages_are_drafted_checked_and_synced() {
         );
         std::fs::remove_file(&p).expect("rm");
     }
+    // An update's pruned license exceptions: allowed, and TOML.
+    let exceptions = t.join("drafts/yamllint/license-exceptions.toml");
+    std::fs::write(&exceptions, "# kept\n[[exception]]\npackage = \"p\"\n").expect("exceptions");
+    assert_eq!(ok(&cant(t, &check)), "yamllint\n");
+    std::fs::write(&exceptions, "[[exception]\n").expect("broken");
+    assert!(text(&cant(t, &check).stderr).contains("yamllint/license-exceptions.toml: "));
+    std::fs::remove_file(&exceptions).expect("rm");
     std::fs::write(t.join("drafts/yamllint/title.txt"), "a\nb\n").expect("title");
     assert!(text(&cant(t, &check).stderr).contains("title.txt: one line"));
     std::fs::write(t.join("drafts/yamllint/title.txt"), "").expect("title");

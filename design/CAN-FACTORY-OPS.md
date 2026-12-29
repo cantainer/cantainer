@@ -137,6 +137,16 @@ in a staging directory of its own (with the recipe's `license-exceptions.toml` f
 3. the start-up: `ci/can-test.py`'s handshake (`initialize`, `tools/list`) without the
    recipe's `[[test.call]]`s, in an empty store; a Canfile without an MCP `[test]` skips it.
 
+For an update, the recipe's own exceptions that its new lock made stale (the package now names
+a license made only of reviewed ids: SQLite's `blessing`, or an MIT a newer `cant` reads from a
+wheel's classifiers) are removed first; the rest go to the draft's `license-exceptions.toml`,
+which `check-draft` accepts and `propose` applies only after `precheck.py --subset` shows it
+removes and changes nothing else (an empty one deletes the recipe's file). The recipes'
+exceptions moved from `ci/license-exceptions.toml` into their own files for this (cans,
+2026-12-29): an update's pull request touches only its recipe. Checked on the waiting updates:
+mcp-server-fetch lost 4 stale exceptions and kept 2, mcp-server-time its one (the SQLite),
+server-memory had none; all three then passed.
+
 A draft that fails one is held: `cant factory hold` makes it `review_required` with the note
 `precheck_failed: CHECK: DETAIL` and removes the draft, so `propose` never sees it; it isn't
 drafted again until its plan changes (a new `cant`, an override, a new version). The package's
