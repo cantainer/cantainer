@@ -2,8 +2,8 @@
 
 How the factory runs: discovery, the queue, a planned batch, recipe pull requests for new
 packages and their checks read back, the report. Decided in [CAN-IMPORT.md](CAN-IMPORT.md)
-§8–§9 and with the 15.7 and 15.8 plans (ARCHITECTURE.md "Can import"). Updates of existing
-recipes, quarantine and metrics are 15.9.
+§8–§9 and with the 15.7, 15.8 and 15.9 plans (ARCHITECTURE.md "Can import"). 15.9 added
+pre-draft checks, updates of existing recipes, advisories, quarantine and metrics.
 
 ## Where things are
 
@@ -22,12 +22,15 @@ recipes, quarantine and metrics are 15.9.
 |---|---|
 | `cant factory discover --source mcp-registry --started TIME [--since TIME] -o FILE` | Reads the MCP Registry's latest version of every server (only those updated since `--since`), writes a discovery file. `--record DIR`/`--replay DIR` as for `cant import`. |
 | `cant factory discover --source backlog --backlog FILE -o FILE` | Reads the 150-server backlog. |
-| `cant factory reconcile --queue FILE --discovery FILE... [--recipes DIR] [--max-new N]` | Merges every source's discovery and cans's recipes into the queue (created when missing). Pass every source each run: an item no discovery lists goes stale. |
+| `cant factory reconcile --queue FILE --discovery FILE... [--recipes DIR] [--max-new N] [--quarantine FILE]` | Merges every source's discovery and cans's recipes into the queue (created when missing). Pass every source each run: an item no discovery lists goes stale. `--quarantine` (with `--recipes`): `factory/quarantine.toml` (below). |
 | `cant factory run --queue FILE --today DATE [--limit N] [--overrides FILE] [--targets ...]` | Plans the next batch (at most 5) as `cant import` plans, saving the queue after each item. |
 | `cant factory sync --queue FILE --prs FILE [--canfiles DIR]` | Reads `gh pr list --state all --json number,headRefName,state,statusCheckRollup` and each open recipe pull request's Canfile (`DIR/NAME.Canfile`) into the queue (below). |
 | `cant factory draft --queue FILE --out DIR --recipes DIR [--limit N] [--overrides FILE]` | Drafts the next new ready packages: `DIR/NAME/Canfile` (the factory's header, locked by `cant build --lock`), `title.txt`, `pr.md`; saves the queue after each. |
 | `cant factory check-draft DIR` | Checks drafts before their pull requests are opened: recipe names, exactly those three files, sizes (Canfile 8 MiB, body 60,000 bytes, title 200), a Canfile named after its directory whose lock is up to date. |
-| `cant factory report --queue FILE --today DATE [--limit N]` | The queue's report, Markdown: the PR body and the job summary. |
+| `cant factory hold --queue FILE --out DIR NAME --check CHECK --detail TEXT` | Holds a draft that failed a pre-draft check (below). |
+| `cant factory advise --queue FILE --osv FILE` | Records the published cans' known advisories from `ci/osv.py --json` (below). |
+| `cant factory metrics --queue FILE --today DATE --metrics FILE` | Stamps the day's states into the queue and adds the day's row to `factory/metrics.json` (below). |
+| `cant factory report --queue FILE --today DATE [--limit N] [--metrics FILE]` | The queue's report, Markdown: the PR body and the job summary; with `--metrics`, the trend. |
 
 Exit statuses: 0 done, 2 usage, 125 an error of `cant` (a source that can't be read, a broken
 file). An item's failure is its state in the queue, never the run's exit status.
@@ -81,14 +84,17 @@ The registry alone would make an 8.3 MB queue of 30,191 items. **Maintainer's ch
 | `stale` | No source lists it any more (kept for history). |
 | `testing` | Drafted (`draft`, the recipe name it got): its pull request's checks are running. |
 | `qualified` | Its pull request passed every check, with a tool call in its test: a person may merge it. |
+| `quarantined` | cans has a recipe at this version, and a person quarantined that version (15.9, below). |
 
 Every move is checked against one table (`queue::allowed`). A settled outcome is planned again
 only when its **fingerprint** changes: the identity, version and sources, the targets, the
-cant-import version, the ruleset, the overrides' hash and the runtime table. `building`,
-`quarantined` comes with 15.9.
+cant-import version, the ruleset, the overrides' hash and the runtime table. `planning` and
+`building` exist only during a run.
 
-**Priority:** updates to existing cans first, then the backlog's P0–P4 by rank, then
-catalog-only candidates (P5); ties by id.
+**Priority** of a batch: updates to existing cans first (those of quarantined cans and cans
+with advisories an update may fix before the rest), then up to two **re-checks** of published
+cans (below), then the backlog's P0–P4 by rank, then catalog-only candidates (P5), ties by id;
+more re-checks when there's room.
 
 ## Recipe pull requests (15.8)
 
@@ -184,21 +190,63 @@ drafts no longer fail on it.
 - **The report** counts every recipe as a published can, and lists the ones with an update in
   progress (`published 2.15.0 -> 2.15.1: review_required`).
 
+## Advisories, re-checks, quarantine and metrics (15.9)
+
+- **Advisories:** `ci/osv.py --json --locks recipes/*/Canfile` (the OSV lookups the weekly
+  reports and bump-base make) feeds `cant factory advise`, which sums each published can's
+  findings up in its item: total, with a fixed version, worst severity, and critical or high
+  without a fix. The report names the cans with an advisory an update may fix (a fixed version,
+  or critical or high) and sums the rest up in one line. Measured 2026-12-29 on the real queue:
+  every published can has 18 to 27, all Debian base-package CVEs (glibc, gcc-14) without a fixed
+  version or a severity, so none is remedial; the base is bump-base's.
+- **Re-checks:** a published can is planned again once it hasn't been for 7 days (two a
+  batch before new packages). It finds an update the catalogs don't list yet, and a latest
+  version that's deprecated (npm) or yanked (PyPI), recorded as the item's reason codes. A
+  re-check that finds the recipe's version leaves the can as it was; a failed one is tried
+  again in a week, without counting as a transient failure.
+- **Quarantine** (maintainer, 2026-12-29: Can Hub's index only, as the 15.1 ADR says; the
+  factory flags, a person decides):
+  - `factory/quarantine.toml` in cans, by pull request: `[[can]]` `name`, `versions`,
+    `reason`, `since` (`YYYY-MM-DD`), and optionally `advisories` and `instead`. A name that
+    isn't a recipe, twice, without a version, reason or date, is refused (exit 2).
+  - `reconcile --quarantine`: a recipe at a listed version is `quarantined`; at another version
+    (its update merged) or off the list, `published` again. Its update is drafted first.
+  - The report's **quarantine candidates**, never applied: a critical or high advisory without
+    a fix, a deprecated or yanked latest version, a recipe no source lists any more.
+  - Can Hub (`ci/hub.py generate --quarantine`): the can leaves the signed catalog, the lists,
+    topics, feed and llms.txt; its page stays with a banner (the reason, the date, the
+    advisories, what to use instead) and no way to run it; `hub_check.py` refuses a catalog that
+    lists a can whose page says it's quarantined. `build.yml` won't publish a quarantined version
+    again.
+  - Not a revocation: copies already pulled keep running, a pinned reference still pulls it,
+    and `cant` doesn't check quarantine (docs/security, "A quarantined can is taken off Can Hub").
+- **Metrics:** `cant factory metrics` stamps each item with the date it entered its state and
+  the date a published can's update became known, then adds the day's row to
+  `factory/metrics.json` (one per date, 400 at most): items by state, level and ecosystem; the
+  reason codes by ecosystem (the blockers); the factory's pull requests as the queue records
+  them; how many days items have waited on a person (`ready`, `review_required`, `qualified`:
+  median and maximum); updates in progress and those published since the row before with their
+  lead time; advisories; quarantined cans. `report --metrics` compares the newest row with the
+  one 7 runs back. Only the factory's own data: nothing about users.
+
 ## The workflow (cantainer/cans)
 
 1. `discover` both sources: the registry in full on Sundays (which lets the next 500 held
    candidates in and marks what it no longer lists stale), otherwise from the queue's
    checkpoint (`--since`, an incremental discovery: what it doesn't list is unchanged, and
    nothing new comes in from the registry alone);
-2. `reconcile` with `recipes/`;
+2. `reconcile` with `recipes/` and `factory/quarantine.toml`, then `advise` with `ci/osv.py`'s
+   findings for the recipes' locks;
 3. `sync` the factory's pull requests (`gh pr list` with the read-only `GITHUB_TOKEN`, three
    tries, each open one's Canfile at its head);
 4. `run --limit 5` with `factory/overrides.toml`;
 5. `draft` the next updates and new packages, then the pre-draft checks;
-6. `report` into the job summary; the queue, the report and the drafts as an artifact;
+6. `metrics`, then `report --metrics` into the job summary; the queue, the metrics, the report
+   and the drafts as an artifact;
 7. a second job, `propose`, holding the `cantainer-bot` App's token and running no package
    code: `check-draft`, then a pull request per draft and one bookkeeping PR of
-   `factory/queue.json`, its body the report (PRs from `GITHUB_TOKEN` start no CI).
+   `factory/queue.json` and `factory/metrics.json`, its body the report (PRs from
+   `GITHUB_TOKEN` start no CI).
 
 The first job holds no secret: drafting locks packages (npm and pip in cants, no install
 scripts) and that never shares a job with a token that can write.

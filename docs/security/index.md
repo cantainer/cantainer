@@ -127,6 +127,13 @@ design does about each, are in its section 10. In short:
   the claims against the can. The cached copy in `~/.cache/cantainer/catalogs/` is checked when
   fetched, not on every read, so software running as you can edit it; it can only change what
   `cant search` describes, not what runs.
+- **A quarantined can is taken off Can Hub, not revoked.** When a published version turns out
+  vulnerable with no fix, or deprecated or withdrawn upstream, a maintainer can quarantine it:
+  it leaves Can Hub's lists and signed catalog (so `cant search` no longer shows it), its page
+  stays with the reason, and the build won't publish that version again. Copies already pulled
+  keep running, and `cant` doesn't check quarantine when it pulls or runs a can: a pinned
+  reference still pulls it. Check the can's page, or `cant search`, before relying on an old
+  pin.
 - **Network host limits need user namespaces.** Landlock filters ports, not addresses, so a
   `network = { allow = [...] }` cant runs in its own user + network namespace with only
   loopback, behind a filtering `CONNECT` proxy run by `cant` outside it (`cant-proxy`). Where

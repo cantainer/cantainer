@@ -951,6 +951,22 @@ ADR: measurements, sources, threat model).
   the file names.
 - **PyPI references are normalised** by PEP 440 (`1.0-alpha1` is `1.0a1`).
 
+**Decided with the 15.9 plans (maintainer, 2026-12-29):**
+- **An update is the recipe relocked at a newer version**, never a re-import: a reviewer's tests,
+  rights and `[about]` stay. The version is the package index's latest, compared per ecosystem
+  (semver, PEP 440); never a lower one.
+- **Stale license exceptions are removed by the factory, only removed** (`precheck.py --subset`
+  checks it): a script never widens what was reviewed.
+- **Quarantine is Can Hub's listing, not a revocation.** A person lists a published version in
+  `factory/quarantine.toml`; it leaves the signed catalog and the lists, its page stays, the
+  build won't publish it again. `cant` doesn't check it: copies already pulled keep running.
+  The factory only flags candidates.
+  - *Rejected:* `cant` warning or refusing on a quarantined can from the catalog (a revocation
+    that holds only online, needing an override and its own design).
+  - *Rejected:* the factory opening quarantine pull requests itself.
+- **Metrics are the factory's own data**, one row a day in `factory/metrics.json`, computed from
+  the queue alone. No telemetry from users.
+
 ### A wheel's source may be another project's (2026-12-27)
 
 psycopg-binary (LGPL-3.0, pulled in by Postgres MCP Pro's `psycopg[binary]`) has no source
