@@ -188,5 +188,8 @@ arxiv override, then the catalog-declared `ARXIV_STORAGE_PATH` it had to set).
   Such a draft should be `review_required` (`network_unknown`) until an override names hosts.
 - **The sync step's `gh pr list` (200 pull requests with their check rollups) hit a GraphQL
   504 once** (2026-12-29; a re-run passed): it should retry, or ask for fewer at a time.
+- **The report stops counting a can as published once an update is pending:** mcp-searxng
+  2.15.0 is published, but 2.15.1 made its item `review_required` (declared env names), and
+  the count of `published` dropped by one. Report the published version beside the state.
 - **Priority order delays a re-queued item:** an override changes the fingerprint, and the
   item waits behind higher priorities for a run with room.
