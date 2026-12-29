@@ -231,6 +231,12 @@ fn lock_bundled(
 /// The sources behind a python-build-standalone CPython: `cpython` itself, and every library
 /// a module links that `downloads.json` names (by its `library_names`); system libraries
 /// (`libc`, `libm`, …) match no entry.
+/// Licenses of python-build-standalone's components that its downloads.json leaves out, by
+/// component key; used only when downloads.json names none. SQLite is in the public domain
+/// (https://sqlite.org/copyright.html), which SPDX lists as `blessing` (its blessing in place
+/// of a license); every python can links it.
+const KNOWN_BUNDLED_LICENSES: [(&str, &str); 1] = [("sqlite", "blessing")];
+
 fn bundled(info: &Value, downloads: &Value, py: &str) -> Result<BTreeMap<String, Bundled>, String> {
     let entry = |key: &str| -> Result<Bundled, String> {
         let e = &downloads[key];
@@ -249,7 +255,14 @@ fn bundled(info: &Value, downloads: &Value, py: &str) -> Result<BTreeMap<String,
             version: field("version")?,
             url: field("url")?,
             sha256: field("sha256")?,
-            license: (!licenses.is_empty()).then(|| licenses.join(" AND ")),
+            license: if licenses.is_empty() {
+                KNOWN_BUNDLED_LICENSES
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, l)| (*l).to_string())
+            } else {
+                Some(licenses.join(" AND "))
+            },
         })
     };
     let mut out = BTreeMap::new();
@@ -1170,7 +1183,8 @@ mod tests {
             "openssl-3.5": {"version": "3.5.4", "url": "https://openssl/o.tar.gz", "sha256": "cc", "library_names": ["crypto", "ssl"], "licenses": ["Apache-2.0"]},
             "zlib": {"version": "1.3.1", "url": "https://zlib/z.tar.gz", "sha256": "dd", "library_names": ["z"]},
             "readline": {"version": "8.2", "url": "https://gnu/r.tar.gz", "sha256": "ee", "library_names": ["readline"], "licenses": ["GPL-3.0-only"]},
-            "binutils": {"version": "2.44", "url": "https://gnu/b.tar.xz", "sha256": "ff"}
+            "binutils": {"version": "2.44", "url": "https://gnu/b.tar.xz", "sha256": "ff"},
+            "sqlite": {"version": "3.50.4", "url": "https://sqlite.org/s.tar.gz", "sha256": "11", "library_names": ["sqlite3"]}
         });
         let info = serde_json::json!({"build_info": {
             "core": {"links": [{"name": "dl", "system": true}, {"name": "z", "path_static": "z.a"}]},
@@ -1181,14 +1195,17 @@ mod tests {
                     {"variant": "libedit", "links": [{"name": "edit"}]},
                     {"variant": "default", "links": [{"name": "edit"}]}
                 ],
-                "_math": [{"variant": "default"}]
+                "_math": [{"variant": "default"}],
+                "_sqlite3": [{"variant": "default", "links": [{"name": "sqlite3"}]}]
             }
         }});
         let b = bundled(&info, &downloads, "3.12.16").expect("bundled");
         assert_eq!(
             b.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["bdb", "cpython", "openssl-3.5", "zlib"]
+            ["bdb", "cpython", "openssl-3.5", "sqlite", "zlib"]
         );
+        // SQLite has no license in downloads.json: its public-domain blessing, as SPDX names it.
+        assert_eq!(b["sqlite"].license.as_deref(), Some("blessing"));
         assert_eq!(
             b["cpython"].license.as_deref(),
             Some("Python-2.0 AND CNRI-Python")
