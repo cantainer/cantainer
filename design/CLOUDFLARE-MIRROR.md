@@ -9,7 +9,8 @@ Maintainer's brief, 2026-12-29. The Pages project `cantainer` (Direct Upload, pr
 | `/docs/` | the versioned documentation, `/docs/latest/`, `/docs/X.Y.Z/`, `/docs/dev/` | this repository's `gh-pages` branch |
 | `/cans/` | Can Hub | the Pages artifact of `hub.yml`'s last successful deployment |
 
-GitHub Pages stays the primary copy of both, with every URL and workflow as it was.
+Both are still built for and published on GitHub Pages, with every URL and workflow as it was;
+this copy is the one search engines should index ("Search engines", below).
 
 ## How it works
 
@@ -65,26 +66,25 @@ what's published when it starts, so none is lost.
 
 ## Search engines
 
-`canonical` in `mirror/mirror.toml` says which copy is primary. With `"github"` (now), each page
-keeps the canonical link it was built with, to GitHub Pages. Pages aren't `noindex` as well: a
-page that says both "index that one" and "don't index me" gives two different signals.
+`cantainer.pages.dev` is the primary copy for search engines (maintainer, 2026-12-29; GitHub
+Pages was until then). The pages of both copies name its addresses in their canonical link,
+`og:url` and structured data:
+
+| Copy | Where it's set |
+|---|---|
+| Mirror | `canonical = "cloudflare"` in cans `mirror/mirror.toml`: `mirror.py` rewrites every page |
+| Documentation on GitHub Pages | `extra.canonical_root` in `mkdocs.yml`; `publish.py` also moves the versions already published, since `latest` is only built at a release |
+| Can Hub on GitHub Pages | `extra.canonical_root` in `hub/mkdocs.yml`; `CANONICAL` in `ci/hub.py` and `ci/hub_check.py` |
+
+To move again (a custom domain, or back), change them all in one sitting, the mirror first: it
+refuses pages whose canonical address isn't the one it's set to. GitHub Pages can't send
+redirects, so canonical links are the only way to tell engines there.
 
 `/sitemap.xml` is an index of three sitemaps: the landing page's, `/docs/sitemap.xml` (`latest`)
-and `/cans/sitemap.xml`. All list the mirror's own URLs (maintainer, 2026-12-29), since a search
-console takes no other site's. While the canonical links name GitHub Pages, the consoles will
-report most of these pages as alternates of a canonical page elsewhere: expected, not an error.
-IndexNow hears of the same pages when a deployment adds or changes them, with the mirror's own
-key.
-
-### Changing the primary site
-
-1. In one sitting: `canonical = "cloudflare"` in `mirror.toml`, and on the GitHub Pages side
-   the same canonical URLs (`extra.site_root` in `mkdocs.yml`; Can Hub's canonical links and
-   sitemap, `ci/hub.py` and `ci/hub_check.py`). Old documentation versions keep their old
-   canonical links on GitHub Pages until they're republished; the mirror rewrites them all.
-2. Extend `mirror.py`'s rewriting to the new form: once the sources name `cantainer.pages.dev`
-   themselves, its checks refuse what they don't expect, so this can't pass unnoticed.
-3. Add the new site to the search consoles and to IndexNow, whose keys cover one host each.
+and `/cans/sitemap.xml`, all with the mirror's own URLs. GitHub Pages keeps its own sitemaps and
+IndexNow submissions: engines that read the old addresses again find the new canonical ones.
+IndexNow hears of the mirror's pages when a deployment adds or changes them, with the mirror's
+own key.
 
 The catalog's address in `cant` (`https://cantainer.github.io/cans/index.json`) isn't part of
 this, and neither are the predicate types under `cantainer.github.io/cantainer/spec/`, which are

@@ -1996,8 +1996,8 @@ tested against a private catalog.
   before. Reserved names are documented. The CHANGELOG, `docs/canx.md` and the reference pages
   are updated, plus a migration note for anyone whose can uses a reserved name.
 - [x] 14.9 **The Cloudflare Pages mirror** (maintainer, 2026-12-29; live the same day, cans#155): the documentation and Can Hub
-  as one site at `cantainer.pages.dev`, deployed after either is published, GitHub Pages still
-  primary. Design: CLOUDFLARE-MIRROR.md. The first deployment and a rollback by hand were checked on
+  as one site at `cantainer.pages.dev`, deployed after either is published; the copy search
+  engines should index since the same day (maintainer). Design: CLOUDFLARE-MIRROR.md. The first deployment and a rollback by hand were checked on
   the live project.
 
 **Decisions for the maintainer (at 14.1's review).**

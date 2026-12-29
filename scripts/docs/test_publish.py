@@ -79,6 +79,26 @@ class Retired(unittest.TestCase):
                          ["0.0.9", "0.0.9-rc.1"])
 
 
+class MoveCanonical(unittest.TestCase):
+    OLD = "https://cantainer.github.io/cantainer/"
+    NEW = "https://cantainer.pages.dev/docs/"
+
+    def test_moves_only_the_canonical_addresses(self):
+        page = (f'<link rel="canonical" href="{{0}}latest/faq/">\n<meta property="og:url" content="{{0}}latest/faq/">\n'
+                f'        "url": "{{0}}latest/",\n<meta property="og:image" content="{self.OLD}latest/assets/social.jpg">\n'
+                f'<a href="{self.OLD}latest/">latest</a> "url": "https://github.com/cantainer"\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "0.0.1").mkdir()
+            (root / "0.0.1/index.html").write_text(page.replace("{0}", self.OLD))
+            (root / "0.0.1/other.txt").write_text(page.replace("{0}", self.OLD))
+            (root / "latest").symlink_to("0.0.1")
+            self.assertEqual(publish.move_canonical(tmp, self.NEW), 1)
+            self.assertEqual((root / "0.0.1/index.html").read_text(), page.replace("{0}", self.NEW))
+            self.assertIn(self.OLD + "latest/faq/", (root / "0.0.1/other.txt").read_text())
+            self.assertEqual(publish.move_canonical(tmp, self.NEW), 0)
+
+
 def run(*cmd, cwd, env=None, check=True):
     out = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=True)
     if check and out.returncode != 0:
@@ -165,7 +185,7 @@ class Lifecycle(unittest.TestCase):
         self.assertIn('<html lang="en">', root)
         self.assertIn("<h1>", root)
         self.assertIn('<meta name="description" content="Cantainer runs each', root)
-        self.assertIn('<link rel="canonical" href="https://cantainer.github.io/cantainer/latest/">',
+        self.assertIn('<link rel="canonical" href="https://cantainer.pages.dev/docs/latest/">',
                       root)
         self.assertEqual(root.count('http-equiv="refresh"'), 1)
         first = self.tree("0.0.28")
