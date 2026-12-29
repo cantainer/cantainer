@@ -118,6 +118,32 @@ def site_description():
     return m.group(1).strip().strip('"') if m else ""
 
 
+# Where a page says which address is the one to index: canonical link, og:url, JSON-LD "url".
+CANONICAL = re.compile(r'(<link rel="?canonical"? href="?|<meta property="?og:url"? content="?|^\s*"url": ")'
+                       r'(https?://[^"\s>]*?/)(?=latest/)', re.M)
+
+
+def move_canonical(tree, primary):
+    """Point the canonical addresses of every page under `tree` to `primary`: the versions
+    already published keep the address they were built with otherwise, and `latest` is only
+    built again at the next release. Returns how many pages changed."""
+    moved = 0
+    for folder, dirs, files in os.walk(tree):  # doesn't follow `latest`, a link to its version
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for name in files:
+            path = os.path.join(folder, name)
+            if not name.endswith(".html") or os.path.islink(path):
+                continue
+            with open(path, encoding="utf-8", newline="") as f:
+                old = f.read()
+            new = CANONICAL.sub(lambda m: m[1] + primary, old)
+            if new != old:
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write(new)
+                moved += 1
+    return moved
+
+
 def root_page(target, root):
     """The site's root page: a redirect to `target` (latest/ or dev/), readable by crawlers."""
     target = html.escape(target, quote=True)
@@ -169,7 +195,7 @@ NOT_FOUND = """<!DOCTYPE html>
 """
 
 
-def root_files(branch, root, latest_version):
+def root_files(branch, root, primary, latest_version):
     """{name: text} for the site's root, from the version `latest` points to."""
     files = {"robots.txt": ROBOTS.format(root=root),
              "404.html": NOT_FOUND.replace("{path}", urllib.parse.urlsplit(root).path)}
@@ -182,7 +208,7 @@ def root_files(branch, root, latest_version):
     page = git("show", f"{branch}:index.html", check=False)
     m = re.search(r'url=([^"\s]+)', page.stdout) if page.returncode == 0 else None
     if m:
-        files["index.html"] = root_page(m.group(1), root)
+        files["index.html"] = root_page(m.group(1), primary)
     if latest_version:
         own, alias = f"{root}{latest_version}/", f"{root}latest/"
         for name in ["sitemap.xml", "llms.txt"]:
@@ -192,8 +218,8 @@ def root_files(branch, root, latest_version):
     return files
 
 
-def commit_root_files(branch, files):
-    """Commit files at the root of `branch` (a worktree, so the checkout isn't touched)."""
+def commit_root_files(branch, files, primary):
+    """Commit files at the root of `branch`, and every page's canonical address (a worktree, so the checkout isn't touched)."""
     with tempfile.TemporaryDirectory() as tmp:
         wt = os.path.join(tmp, "pages")
         git("worktree", "add", "--quiet", wt, branch)
@@ -201,9 +227,12 @@ def commit_root_files(branch, files):
             for name, text in files.items():
                 with open(os.path.join(wt, name), "w", encoding="utf-8") as f:
                     f.write(text)
-            git("-C", wt, "add", *files)
+            moved = move_canonical(wt, primary)
+            if moved:
+                print(f"publish.py: {moved} pages now name {primary} as canonical")
+            git("-C", wt, "add", "--all")
             if git("-C", wt, "diff", "--cached", "--quiet", check=False).returncode != 0:
-                git("-C", wt, "commit", "--quiet", "-m", "Site root: robots.txt, sitemap.xml, llms.txt, IndexNow key")
+                git("-C", wt, "commit", "--quiet", "-m", "Site root: robots.txt, sitemap.xml, llms.txt, IndexNow key; canonical addresses")
         finally:
             git("worktree", "remove", "--force", wt)
 
@@ -221,12 +250,13 @@ def published_versions(branch):
     return json.loads(out.stdout) if out.returncode == 0 else []
 
 
-def site_root():
-    """extra.site_root from mkdocs.yml: the site's address without a version."""
+def site_root(key="site_root"):
+    """extra.site_root from mkdocs.yml: the site's address without a version; or, with
+    "canonical_root", the address search engines should index."""
     with open("mkdocs.yml", encoding="utf-8") as f:
-        m = re.search(r"^\s*site_root:\s*(\S+)", f.read(), re.M)
+        m = re.search(rf"^\s*{key}:\s*(\S+)", f.read(), re.M)
     if not m:
-        sys.exit("publish.py: mkdocs.yml has no extra.site_root")
+        sys.exit(f"publish.py: mkdocs.yml has no extra.{key}")
     return m.group(1).rstrip("/") + "/"
 
 
@@ -285,8 +315,8 @@ def main():
         print(f"publish.py: no longer kept: {', '.join(gone)}")
     latest = next((v["version"] for v in published_versions(a.branch)
                    if LATEST in v.get("aliases", [])), None)
-    root = site_root()
-    commit_root_files(a.branch, root_files(a.branch, root, latest))
+    root, primary = site_root(), site_root("canonical_root")
+    commit_root_files(a.branch, root_files(a.branch, root, primary, latest), primary)
     print(f"publish.py: {a.version} deployed to {a.branch}"
           f"{' as ' + ', '.join(aliases) if aliases else ''}; the root goes to {default}")
 

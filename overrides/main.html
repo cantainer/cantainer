@@ -5,7 +5,9 @@
 {% set version = config.extra.cant_version %}
 {#- dev and prereleases (X.Y.Z-pre) aren't for search engines; releases are. -#}
 {% set indexable = version != "dev" and "-" not in version %}
-{% set canonical = root ~ "latest/" ~ page.url %}
+{#- extra.canonical_root: the copy of the site that search engines should index. -#}
+{% set primary = config.extra.canonical_root %}
+{% set canonical = primary ~ "latest/" ~ page.url %}
 
 {#- The theme's own block, with one change: the canonical URL is the page in `latest`, so the
     same page in every version counts as one page to search engines. -#}
@@ -65,7 +67,7 @@
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux",
         "license": ["https://opensource.org/licenses/MIT", "https://www.apache.org/licenses/LICENSE-2.0"],
-        "url": "{{ root }}latest/",
+        "url": "{{ primary }}latest/",
         "codeRepository": "https://github.com/cantainer/cantainer",
         "downloadUrl": "https://github.com/cantainer/cantainer/releases",
         {% if indexable %}"softwareVersion": "{{ version }}",{% endif %}

@@ -351,7 +351,8 @@ the `gh-pages` commit record the change; ordinary deploys never rewrite old vers
 once so far: `docs/v0.0.28` (2026-12-11, the comparison section), run 48765781402.
 
 **Search engines and AI assistants.** Every page has a description, Open Graph tags and a
-canonical link to its `latest` copy; `dev` and prereleases carry `noindex`; the home page has
+canonical link to its `latest` copy on `cantainer.pages.dev` (`extra.canonical_root`;
+CLOUDFLARE-MIRROR.md, "Search engines"); `dev` and prereleases carry `noindex`; the home page has
 Schema.org `SoftwareApplication` data. Each version serves `llms.txt` and `llms-full.txt`
 (generated from the pages), and the site's root has `llms.txt` and `sitemap.xml` for `latest`
 plus `robots.txt`. A crawler reads `robots.txt` only at a domain's root, so on
