@@ -67,10 +67,14 @@ what's published when it starts, so none is lost.
 
 `canonical` in `mirror/mirror.toml` says which copy is primary. With `"github"` (now), each page
 keeps the canonical link it was built with, to GitHub Pages. Pages aren't `noindex` as well: a
-page that says both "index that one" and "don't index me" gives two different signals. The
-mirror's `sitemap.xml` lists only the landing page, which exists nowhere else.
-`/docs/sitemap.xml` and `/cans/sitemap.xml` are the originals, naming GitHub Pages, and
-`robots.txt` doesn't mention them.
+page that says both "index that one" and "don't index me" gives two different signals.
+
+`/sitemap.xml` is an index of three sitemaps: the landing page's, `/docs/sitemap.xml` (`latest`)
+and `/cans/sitemap.xml`. All list the mirror's own URLs (maintainer, 2026-12-29), since a search
+console takes no other site's. While the canonical links name GitHub Pages, the consoles will
+report most of these pages as alternates of a canonical page elsewhere: expected, not an error.
+IndexNow hears of the same pages when a deployment adds or changes them, with the mirror's own
+key.
 
 ### Changing the primary site
 
