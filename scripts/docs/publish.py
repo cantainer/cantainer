@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Publish one version of the documentation site to the gh-pages branch, with mike.
 
-    scripts/docs/publish.py VERSION [--push] [--remote origin] [--branch gh-pages]
+    scripts/docs/publish.py VERSION [--push] [--remote origin] [--branch gh-pages] [--keep 10]
 
 VERSION is `dev` (built from main) or a release version such as 0.0.28 or 0.1.0-rc.1.
 
 - The working tree must be clean: mike builds the files on disk, not the commit, so an
   uncommitted edit would end up in the published version.
-- Only VERSION's directory is written; every other version stays as it was.
+- Only VERSION's directory is written; every other version stays as it was, except that
+  releases more than --keep (10) back from the newest are removed: GitHub Pages takes 1 GB
+  for a site. Their addresses lead to the same page in `latest` (the root's 404.html). A
+  removed version stays in gh-pages' history and its docs in its tag; one that old is refused
+  here, since it would be removed at once.
 - `latest` moves to VERSION only if VERSION is a stable release (no `-`) at least as high as
   every stable version already published, so a backfill of an older release or a prerelease
   never moves it backwards. The site's root redirects to `latest`; before any release, to
@@ -31,15 +35,29 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 
 STABLE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 RELEASE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 LATEST = "latest"
+# Releases kept besides the newest one (maintainer, 2026-12-29).
+KEEP = 10
 
 
 def stable_key(version):
     m = STABLE.match(version)
     return tuple(int(x) for x in m.groups()) if m else None
+
+
+def retired(versions, keep=KEEP):
+    """The versions more than `keep` stable releases back from the newest, prereleases among
+    them included. Never dev."""
+    stable = sorted(filter(None, map(stable_key, versions)), reverse=True)
+    if len(stable) <= keep + 1:
+        return []
+    oldest = stable[keep]
+    # A prerelease goes with the release it came before.
+    return [v for v in versions if RELEASE.match(v) and stable_key(v.partition("-")[0]) < oldest]
 
 
 def plan(version, published):
@@ -120,9 +138,41 @@ def root_page(target, root):
             + "</body>\n</html>\n")
 
 
+# GitHub Pages serves this for any address that isn't there, so it also gets the versions no
+# longer kept: /0.0.28/faq/ goes to /latest/faq/. Only for a version that isn't published: a page
+# missing from one that is stays missing.
+NOT_FOUND = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page not found - Cantainer</title>
+<script>
+(function () {
+  var m = /^(.*?\\/)(\\d+\\.\\d+\\.\\d+[^\\/]*)(?:\\/(.*))?$/.exec(window.location.pathname);
+  if (!m) return;
+  fetch(m[1] + "versions.json").then(function (r) { return r.json(); }).then(function (all) {
+    if (all.some(function (v) { return v.version === m[2]; })) return;
+    window.location.replace(m[1] + "latest/" + (m[3] || "") + window.location.search + window.location.hash);
+  });
+})();
+</script>
+</head>
+<body>
+<h1>Page not found</h1>
+<p>The documentation is kept for the newest releases. Read
+<a href="{path}latest/">the latest release's</a>; an older one's is in the
+<a href="https://github.com/cantainer/cantainer/tags">repository, at its tag</a>.</p>
+</body>
+</html>
+"""
+
+
 def root_files(branch, root, latest_version):
     """{name: text} for the site's root, from the version `latest` points to."""
-    files = {"robots.txt": ROBOTS.format(root=root)}
+    files = {"robots.txt": ROBOTS.format(root=root),
+             "404.html": NOT_FOUND.replace("{path}", urllib.parse.urlsplit(root).path)}
     key = indexnow_key()
     if key:
         files[f"{key}.txt"] = key + "\n"
@@ -194,6 +244,7 @@ def main():
     ap.add_argument("--push", action="store_true", help="push the branch after checking it")
     ap.add_argument("--remote", default="origin")
     ap.add_argument("--branch", default="gh-pages")
+    ap.add_argument("--keep", type=int, default=KEEP, help="releases kept besides the newest")
     a = ap.parse_args()
 
     dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
@@ -205,6 +256,8 @@ def main():
         aliases, default = plan(a.version, published)
     except ValueError as e:
         sys.exit(f"publish.py: {e}")
+    if a.version in retired({a.version, *(v["version"] for v in published)}, a.keep):
+        sys.exit(f"publish.py: {a.version} is more than {a.keep} releases back; its docs aren't kept")
 
     env = dict(os.environ, CANT_DOCS_VERSION=a.version, NO_COLOR="1")
     # llms.txt and llms-full.txt name the version in their URLs: write them for this one.
@@ -225,6 +278,11 @@ def main():
     if found != a.version:
         sys.exit(f"publish.py: {a.branch}:{a.version}/index.html names version {found!r}, "
                  f"not {a.version!r}; nothing pushed")
+    gone = retired([v["version"] for v in published_versions(a.branch)], a.keep)
+    if gone:
+        subprocess.run(["mike", "delete", "--branch", a.branch, "--remote", a.remote, *gone],
+                       check=True, env=env)
+        print(f"publish.py: no longer kept: {', '.join(gone)}")
     latest = next((v["version"] for v in published_versions(a.branch)
                    if LATEST in v.get("aliases", [])), None)
     root = site_root()

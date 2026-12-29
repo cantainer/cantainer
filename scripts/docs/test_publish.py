@@ -67,6 +67,18 @@ class Plan(unittest.TestCase):
                 publish.plan(bad, [])
 
 
+class Retired(unittest.TestCase):
+    def test_keeps_the_newest_and_ten_back(self):
+        versions = ["dev"] + [f"0.0.{i}" for i in range(28, 62) if i != 31]
+        self.assertEqual(publish.retired(versions), [f"0.0.{i}" for i in range(28, 51) if i != 31])
+        self.assertEqual(publish.retired(["dev"] + [f"0.0.{i}" for i in range(51, 62)]), [])
+        self.assertEqual(publish.retired([]), [])
+
+    def test_numbers_and_prereleases(self):
+        self.assertEqual(publish.retired(["0.0.9", "0.0.10", "0.1.0", "0.0.9-rc.1", "0.0.10-rc.1", "0.2.0-rc.1"], 1),
+                         ["0.0.9", "0.0.9-rc.1"])
+
+
 def run(*cmd, cwd, env=None, check=True):
     out = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=True)
     if check and out.returncode != 0:
@@ -111,11 +123,11 @@ class Lifecycle(unittest.TestCase):
         run("git", "add", "-A", cwd=repo)
         run("git", "commit", "-q", "-m", message, cwd=repo)
 
-    def publish(self, version, repo=None, check=True):
+    def publish(self, version, repo=None, check=True, keep=publish.KEEP):
         repo = repo or self.repo
         run("git", "fetch", "-q", "origin", "+gh-pages:gh-pages", cwd=repo, check=False)
-        return run(sys.executable, str(HERE / "publish.py"), version, "--push", cwd=repo,
-                   check=check)
+        return run(sys.executable, str(HERE / "publish.py"), version, "--push",
+                   "--keep", str(keep), cwd=repo, check=check)
 
     def remote_json(self):
         out = run("git", "show", "gh-pages:versions.json", cwd=self.remote)
@@ -188,6 +200,18 @@ class Lifecycle(unittest.TestCase):
         self.publish("0.1.0-rc.1")
         self.assertEqual(self.remote_json()["0.1.0-rc.1"], [])
         self.assertEqual(self.remote_json()["0.0.29"], ["latest"])
+
+        # Releases too far back go; what's left is as it was, and one that old isn't taken.
+        kept = {x: self.tree(x) for x in ["0.0.28", "0.0.29", "0.1.0-rc.1"]}
+        self.publish("dev", keep=1)
+        self.assertEqual(set(self.remote_json()), {"dev", *kept})
+        self.assertEqual({x: self.tree(x) for x in kept}, kept)
+        self.assertEqual(self.remote_json()["0.0.29"], ["latest"])
+        self.assertNotEqual(run("git", "cat-file", "-e", "gh-pages:0.0.27/index.html",
+                                cwd=self.remote, check=False).returncode, 0)
+        self.assertIn('<a href="/cantainer/latest/">', self.show("404.html"))
+        self.assertIn("aren't kept", self.publish("0.0.27", check=False, keep=1).stderr)
+        self.publish("0.0.27")
 
         # Repeating a publish changes nothing but the version itself.
         others = {x: self.tree(x) for x in ["0.0.27", "0.0.28", "0.1.0-rc.1"]}

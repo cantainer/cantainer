@@ -98,13 +98,13 @@ Cloudflare's free plan takes 20,000 files of at most 25 MiB each. On 2026-12-29 
 - **Cans:** about 7 files each, so 500 cans take about 3,500. Can Hub's largest file is its
   search index, 0.7 MB for 35 cans; at that rate the 25 MiB limit is over 1,000 cans away. The
   check warns at 80%.
-- **Documentation:** every release adds about 110 files. Over 19,000 files, the oldest versions
-  are left out and their URLs redirect to GitHub Pages, so no address breaks. `latest` and `dev`
-  always stay. With 500 cans that starts at about 135 versions. Cloudflare allows 100 redirects with a wildcard: past 90 versions left out, only
-  the older ones' home pages redirect.
-- **GitHub Pages comes first.** Its limit is 1 GB for a site; `gh-pages` has 195 MB for 34
-  versions, so it's reached at about 170. That needs a decision before then (which old versions
-  to retire), independent of the mirror.
+- **Documentation:** GitHub Pages keeps the newest release and the ten before it (RELEASING.md,
+  "Documentation"), so the documentation stays at about 1,400 files. Before that was decided
+  (2026-12-29) it grew by 110 files a release; if it ever passes 19,000 files again, the oldest
+  versions here redirect to GitHub Pages instead.
+- **Retired versions** leave the mirror with the next deployment. Losing versions is otherwise a
+  reason to refuse one: only releases older than all that remain may go, and at least ten must
+  remain. Their addresses lead to `latest`, by the documentation's own `404.html`.
 
 ## Security
 

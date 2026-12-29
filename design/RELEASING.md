@@ -313,6 +313,12 @@ through the `docs` job at the end of `release.yml`, which calls `docs-publish.ym
 `dev`. `latest` moves only to a stable version at least as high as every published one, so a
 prerelease or an older version never takes it; the site's root redirects to `latest`.
 
+The site keeps `dev`, the newest release and the ten before it (`KEEP` in
+`scripts/docs/publish.py`; maintainer, 2026-12-29), since GitHub Pages takes 1 GB for a site and
+a release adds about 6 MB. Each publish removes what's further back; those addresses, such as
+the ones in old release notes, lead to the same page in `latest`. An older version's docs are in
+its tag and in `gh-pages`' history.
+
 **Comparison pages, every release:** check Cantainer's column on each page in
 `docs/comparisons/` against the release's CHANGELOG (a planned feature that shipped moves to
 implemented), and where the other tools are installed (the `cant-ubuntu` VM), run
