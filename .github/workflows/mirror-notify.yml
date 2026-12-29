@@ -1,0 +1,41 @@
+name: mirror-notify
+
+# Tells cantainer/cans that the documentation was published, so its mirror.yml updates
+# https://cantainer.pages.dev at once (design/CLOUDFLARE-MIRROR.md). A run of its own, after
+# docs-publish or release has ended: whatever happens here can't delay or fail either. Without
+# the App's credentials it does nothing, and mirror.yml's hourly run picks the change up.
+
+on:
+  workflow_run:
+    # A release publishes its documentation inside its own run, which counts as release's.
+    workflows: [docs-publish, release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: mirror-notify
+    env:
+      HAVE_APP: ${{ secrets.CANS_BOT_APP_ID != '' && secrets.CANS_BOT_PRIVATE_KEY != '' }}
+    steps:
+      - if: env.HAVE_APP != 'true'
+        run: echo "::notice::No App credentials in the mirror-notify environment; the mirror's hourly run will see the change (design/RELEASING.md, \"The Cloudflare mirror\")"
+      - id: token
+        name: Token of the cantainer-bot App, for cantainer/cans only
+        if: env.HAVE_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.CANS_BOT_APP_ID }}
+          private-key: ${{ secrets.CANS_BOT_PRIVATE_KEY }}
+          owner: cantainer
+          repositories: cans
+          permission-contents: write # what repository_dispatch needs
+      # The event carries nothing: mirror.yml reads what is published itself.
+      - if: env.HAVE_APP == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: gh api repos/cantainer/cans/dispatches -f event_type=docs-published
