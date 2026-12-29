@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page not found - Cantainer</title>
+<script>
+(function () {
+  var m = /^(.*?\/)(\d+\.\d+\.\d+[^\/]*)(?:\/(.*))?$/.exec(window.location.pathname);
+  if (!m) return;
+  fetch(m[1] + "versions.json").then(function (r) { return r.json(); }).then(function (all) {
+    if (all.some(function (v) { return v.version === m[2]; })) return;
+    window.location.replace(m[1] + "latest/" + (m[3] || "") + window.location.search + window.location.hash);
+  });
+})();
+</script>
+</head>
+<body>
+<h1>Page not found</h1>
+<p>The documentation is kept for the newest releases. Read
+<a href="/cantainer/latest/">the latest release's</a>; an older one's is in the
+<a href="https://github.com/cantainer/cantainer/tags">repository, at its tag</a>.</p>
+</body>
+</html>
