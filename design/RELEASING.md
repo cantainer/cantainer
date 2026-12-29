@@ -375,3 +375,22 @@ is in `scripts/docs/publish.py` (`ROBOTS`), with how to exclude training crawler
 **A custom domain** later: set `site_url` and `extra.site_root` in `mkdocs.yml` to it, add a
 `CNAME` file at the root of `gh-pages` (or set the domain in Settings → Pages), and publish.
 
+## The Cloudflare mirror
+
+<https://cantainer.pages.dev> copies the documentation and Can Hub (design/CLOUDFLARE-MIRROR.md).
+A release needs nothing for it: `mirror-notify.yml` runs after `release` and `docs-publish` and
+asks cantainer/cans's `mirror.yml` to update the mirror. If that run fails, the release and
+GitHub Pages are unaffected; the mirror keeps serving what it did and tries again.
+
+**Setup, once (maintainer), optional:** the `cantainer-bot` App's id and key (the ones
+cantainer/cans has), in an environment only `main` may use. Without them the mirror follows
+within the hour instead of at once.
+
+```sh
+gh api -X PUT repos/cantainer/cantainer/environments/mirror-notify --input - <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+gh api -X POST repos/cantainer/cantainer/environments/mirror-notify/deployment-branch-policies -f name=main
+gh secret set CANS_BOT_APP_ID -R cantainer/cantainer --env mirror-notify
+gh secret set CANS_BOT_PRIVATE_KEY -R cantainer/cantainer --env mirror-notify < the-app-key.pem
+```
