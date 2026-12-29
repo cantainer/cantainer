@@ -1532,6 +1532,24 @@ mod tests {
         ] {
             assert!(body.contains(want), "{want}: {body}");
         }
+        // A recipe whose version keeps a tag's `v` keeps it.
+        std::fs::create_dir_all(recipes.join("gh")).expect("mkdir");
+        std::fs::write(
+            recipes.join("gh/Canfile"),
+            "version = \"v2.3.0\"\n\n[build]\nurl = \"https://h/{version}/x.tgz\"\n",
+        )
+        .expect("gh");
+        let mut g = item("github://o/gh", "v2.4.0");
+        g.recipe = Some("recipes/gh/Canfile".into());
+        g.published_version = Some("v2.3.0".into());
+        assert_eq!(
+            draft_item(&g, &place, None, &none, &targets, &mut out),
+            Drafted::Ok("gh".into())
+        );
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("d/gh/title.txt")).expect("title"),
+            "gh: v2.3.0 -> v2.4.0 (Can Factory)\n"
+        );
         // A recipe the factory can't move: for a person.
         std::fs::write(recipes.join("tool/Canfile"), "version = \"9\"\n").expect("odd");
         match draft_item(&i, &place, None, &none, &targets, &mut out) {

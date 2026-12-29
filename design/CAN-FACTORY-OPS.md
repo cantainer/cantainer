@@ -1,4 +1,4 @@
-# The Can Factory: operations (15.7, 15.8)
+# The Can Factory: operations (15.7, 15.8, 15.9)
 
 How the factory runs: discovery, the queue, a planned batch, recipe pull requests for new
 packages and their checks read back, the report. Decided in [CAN-IMPORT.md](CAN-IMPORT.md)
@@ -92,9 +92,9 @@ catalog-only candidates (P5); ties by id.
 
 ## Recipe pull requests (15.8)
 
-- **Which:** `ready` items that are new to cans (no recipe), have no pull request open and
-  whose name is free, by priority; at most `--limit` (5), and at most **5 open at once** (each
-  takes macOS runners). Updates of existing recipes are 15.9's (maintainer, 2026-12-28).
+- **Which:** `ready` items without a pull request open, updates of existing recipes first
+  (15.9, below), then new packages whose name is free, by priority; at most `--limit` (5), and
+  at most **5 open at once** (each takes macOS runners).
 - **The name** is the package's short name, a scoped npm package's scope first unless the name
   has it (`@playwright/mcp` is `playwright-mcp`). A name another recipe has is
   `review_required` (`name_taken`).
@@ -121,6 +121,58 @@ catalog-only candidates (P5); ties by id.
 
   Cancelled checks (a macOS runner that never came) count as failed: a person re-runs them.
 - **Publishing** is `build.yml` on main after a person merges: the factory never signs.
+- **The label (15.9):** the body lists every right the drafted can's label holds (the
+  Canfile as `cant build` reads it, the preset's additions included), each with where it comes
+  from (the preset and its reason, the override, the draft), says that each goes into
+  `recipes/NAME/accepted-rights.toml` with its reason, and says "Network: none" when there is
+  none. The factory writes no `accepted-rights.toml`: a script never widens rights.
+
+## Pre-draft checks (15.9)
+
+`factory/precheck.py`, in the `queue` job after `draft`, before any pull request: each draft
+in a staging directory of its own (with the recipe's `license-exceptions.toml` for an update)
+
+1. `cant build` (Linux amd64): a package without a license file, or one that won't build;
+2. `ci/licenses.py`: every license the lock pins is reviewed or excepted;
+3. the start-up: `ci/can-test.py`'s handshake (`initialize`, `tools/list`) without the
+   recipe's `[[test.call]]`s, in an empty store; a Canfile without an MCP `[test]` skips it.
+
+A draft that fails one is held: `cant factory hold` makes it `review_required` with the note
+`precheck_failed: CHECK: DETAIL` and removes the draft, so `propose` never sees it; it isn't
+drafted again until its plan changes (a new `cant`, an override, a new version). The package's
+code runs only inside cants, in the job that holds no secret.
+
+Checked on the pilot's failures (2026-12-29, cant at 0.0.62's commits, on a Mac):
+mcp-server-duckdb held at `start-up` (it exits without `--db-path`), @toolbox-sdk/server at
+`build` (no license file), workspace-mcp at `licenses` (10 unreviewed).
+
+The bundled SQLite every python can links has the license `blessing` since 0.0.62 (its
+public-domain dedication; python-build-standalone's downloads.json gives none), so python
+drafts no longer fail on it.
+
+## Updates (15.9)
+
+- **When:** reconcile marks an item `update_available` only when a catalog's version is
+  ahead of the recipe's (npm and GitHub tags by semver, PyPI by PEP 440; different and not
+  comparable counts as ahead, for a person to see). A lower version is never an update:
+  catalogs lag the index (the MCP Registry listed tavily-mcp 0.2.15 and perplexity 0.7.0 while
+  their recipes were at 0.2.22 and 1.5.0).
+- **Which version:** the package index's latest (npm, PyPI, GitHub's latest release), not the
+  catalog's. A plan at or below the recipe's version makes the item `published` again.
+- **What holds one:** not a new package's reasons (`LICENSE_UNKNOWN`, `RIGHTS_NEED_REVIEW`):
+  the recipe settled those. An unsupported plan, the lock (`DEPENDENCY_INSTALL_SCRIPT`, an
+  override that no longer matches), a pre-draft check, or a recipe the factory can't move do.
+- **The draft** is the recipe itself: its one top-level `version` line and every `npm =`/`pypi =`
+  pin of the package moved, the lock made again; tests, tool calls, rights and `[about]` stay.
+  A GitHub recipe's URLs use `{version}`; one with the old version written out in a URL or pin
+  is `review_required` (`update_by_hand`).
+- **The pull request:** branch `factory/update/NAME`, title `NAME: OLD -> NEW (Can Factory)`,
+  the upstream's releases page when the recipe's homepage is a GitHub repository, the lock's
+  findings and a checklist. Its checks are the recipe's own: a new right shows in the rights
+  diff and fails until `accepted-rights.toml` names it. `sync` reads it back as a recipe pull
+  request; merged, the recipe catches up and the item is `published`.
+- **The report** counts every recipe as a published can, and lists the ones with an update in
+  progress (`published 2.15.0 -> 2.15.1: review_required`).
 
 ## The workflow (cantainer/cans)
 
@@ -129,10 +181,10 @@ catalog-only candidates (P5); ties by id.
    checkpoint (`--since`, an incremental discovery: what it doesn't list is unchanged, and
    nothing new comes in from the registry alone);
 2. `reconcile` with `recipes/`;
-3. `sync` the recipe pull requests (`gh pr list` with the read-only `GITHUB_TOKEN`, each open
-   one's Canfile at its head);
+3. `sync` the factory's pull requests (`gh pr list` with the read-only `GITHUB_TOKEN`, three
+   tries, each open one's Canfile at its head);
 4. `run --limit 5` with `factory/overrides.toml`;
-5. `draft` the next new packages;
+5. `draft` the next updates and new packages, then the pre-draft checks;
 6. `report` into the job summary; the queue, the report and the drafts as an artifact;
 7. a second job, `propose`, holding the `cantainer-bot` App's token and running no package
    code: `check-draft`, then a pull request per draft and one bookkeeping PR of
