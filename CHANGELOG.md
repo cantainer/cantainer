@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.64] - 2026-12-30
+
 ### Fixed
 
 - On macOS, a can's program sometimes failed to start with `Library not loaded: @rpath/…`
@@ -1352,7 +1354,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.63...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.64...HEAD
+[0.0.64]: https://github.com/cantainer/cantainer/compare/v0.0.63...v0.0.64
 [0.0.63]: https://github.com/cantainer/cantainer/compare/v0.0.62...v0.0.63
 [0.0.62]: https://github.com/cantainer/cantainer/compare/v0.0.61...v0.0.62
 [0.0.61]: https://github.com/cantainer/cantainer/compare/v0.0.60...v0.0.61
