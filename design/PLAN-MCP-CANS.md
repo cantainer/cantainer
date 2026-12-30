@@ -2202,9 +2202,10 @@ Plain `canx NAME` and every existing reference keep their meaning.
 
 **Goal.** Cantainer installed with Nix, built from source, on Linux x86_64, Linux arm64 and Apple
 silicon: a flake here, NUR and Nixpkgs, updated by each release, at no hosting cost.
-**Plan (proposed):** [NIX.md](NIX.md). Issue #199.
+**Plan:** [NIX.md](NIX.md). Issue #199.
 
-- [ ] 22.1 (#200) The flake: a source-based package for three platforms
+- [x] 22.1 (#200) The flake: a source-based package for three platforms (done 2026-12-30;
+  `nix.yml` builds, tests and installs it on all three; findings for 22.3 in NIX.md)
 - [ ] 22.2 (#201) CI: every platform, reproducibility
 - [ ] 22.3 (#202) NixOS: the sandbox enforced, `/nix/store` programs working
 - [ ] 22.4 (#203) NUR: publish and register

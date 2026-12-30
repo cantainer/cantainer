@@ -1,6 +1,6 @@
 # Phase 22: Cantainer through Nix
 
-Status: **proposed 2026-12-30**, at the maintainer's request; decisions below are open. Issue
+Status: 22.1 approved and done 2026-12-30; the two decisions below are open. Issue
 [#199](https://github.com/cantainer/cantainer/issues/199), steps #200-#206 (their checklists hold
 the details and the status).
 
