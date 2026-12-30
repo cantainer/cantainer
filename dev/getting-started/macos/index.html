@@ -2421,6 +2421,9 @@ the case for third-party cans built for Linux only.</p>
 <li><strong><code>cant build</code> builds darwin cans</strong> (<code>cant</code> 0.0.49): the same can, byte for byte, as Linux
   builds with <code>--platform darwin/arm64</code>, and <code>cant build --lock</code> locks every platform. Linux
   cans are built on Linux.</li>
+<li><strong>An installed can's files are copies of the store's</strong>, not hard links (<code>cant</code> 0.0.64): on
+  APFS they share the store's disk space, on other file systems they take their own. A can
+  installed by an earlier <code>cant</code> is converted the next time it runs.</li>
 <li><strong>Apple deprecated the sandbox interface</strong> <code>cant</code> uses, without a replacement, as Chromium,
   Firefox and Nix also do. A macOS release could change it.</li>
 </ul>
