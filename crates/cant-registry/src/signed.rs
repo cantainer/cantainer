@@ -412,6 +412,13 @@ mod tests {
     /// asked for (nothing listens at this address: a request would leave a note).
     #[test]
     fn reports_need_a_signer_the_policy_trusts() {
+        // The client is an HTTPS one, which needs the system's CA certificates: some build
+        // machines (OBS, Nix's sandbox) have none.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        if reqwest::Client::builder().build().is_err() {
+            eprintln!("skipped: no CA certificates on this machine");
+            return;
+        }
         let digest = format!("sha256:{}", "0".repeat(64));
         let reference = crate::parse("127.0.0.1:1/team/tool:1").expect("reference");
         let dir = tempfile::tempdir().expect("tempdir");
