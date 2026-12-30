@@ -2,7 +2,8 @@ name: nix
 
 # The flake (flake.nix, packaging/nix/package.nix; design/NIX.md): Cantainer built from source
 # with Nix on every system it offers, its unit tests run in Nix's build sandbox, then installed
-# as a user would. A workflow of its own, like macos.yml: macOS runners are often unavailable,
+# as a user would. On x86_64 also on NixOS, in virtual machines (packaging/nix/nixos-test.nix).
+# A workflow of its own, like macos.yml: macOS runners are often unavailable,
 # and a missing one must not hold up ci.yml.
 
 on:
@@ -36,7 +37,7 @@ jobs:
       - name: The lock file is complete, the files are formatted
         run: |
           nix flake lock --no-update-lock-file
-          nix fmt -- --ci flake.nix packaging/nix/package.nix
+          nix fmt -- --ci flake.nix packaging/nix/*.nix
       - name: Build, unit tests, installed files
         run: nix flake check --print-build-logs
       - name: Install it and use it
@@ -64,3 +65,16 @@ jobs:
           if out=$("$cant" run cat ~/.ssh/nix-ci-test 2>&1); then echo "::error::read a file under ~/.ssh"; exit 1; fi
           echo "$out"
           ! grep -q secret <<<"$out"
+      - name: "macOS: a program Nix built runs in a cant"
+        if: runner.os == 'macOS'
+        run: |
+          cant=$HOME/.nix-profile/bin/cant
+          jq=$(nix build --inputs-from . --no-link --print-out-paths nixpkgs#jq^bin)/bin/jq
+          otool -L "$jq"
+          mkdir -p ~/.config/cantainer/cants
+          printf 'manifest_version = 1\nname = "nix-jq"\nversion = "0.1.0"\n[entrypoint]\npath = "%s"\n[args]\noperands = "r"\n' "$jq" \
+            > ~/.config/cantainer/cants/nix-jq.toml
+          cd "$(mktemp -d)"
+          echo '{"a": 41}' > a.json
+          "$cant" run --explain nix-jq a.json
+          [ "$("$cant" run nix-jq . a.json | tr -d ' \n')" = '{"a":41}' ]

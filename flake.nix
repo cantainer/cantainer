@@ -66,9 +66,19 @@
         }
       );
 
-      checks = forAllSystems (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) cantainer;
-      });
+      checks = forAllSystems (
+        pkgs:
+        let
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) cantainer;
+        in
+        {
+          inherit cantainer;
+        }
+        # Virtual machines, which need KVM: GitHub's arm64 runners don't offer it.
+        // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+          nixos = pkgs.callPackage ./packaging/nix/nixos-test.nix { inherit cantainer; };
+        }
+      );
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
     };
