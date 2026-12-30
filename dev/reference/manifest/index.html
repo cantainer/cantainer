@@ -2585,7 +2585,9 @@ another cant's manifest.</p>
 </tbody>
 </table>
 <p>The program must be a native ELF executable. Scripts (<code>#!</code>) are not supported yet.
-<code>argv[0]</code> is the name as found (<code>vim</code>), even when the file is a symlink (<code>vim.basic</code>).</p>
+<code>argv[0]</code> is the name as found (<code>vim</code>), even when the file is a symlink (<code>vim.basic</code>). In a can on
+Linux it's the program's path inside the can (<code>cant</code> 0.0.65), so an interpreter finds itself
+(Python's <code>sys.executable</code>).</p>
 <h2 id="args-the-powerbox"><code>[args]</code>: the powerbox<a class="headerlink" href="#args-the-powerbox" title="Permanent link">&para;</a></h2>
 <p>The command line is the permission. This table tells <code>cant</code> which arguments name files, so it can
 grant exactly those files and nothing else.</p>

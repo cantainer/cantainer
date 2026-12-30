@@ -2991,7 +2991,7 @@ say <code>--now</code>.</p>
 <h2 id="how-a-can-runs">How a can runs<a class="headerlink" href="#how-a-can-runs" title="Permanent link">&para;</a></h2>
 <p><code>cant</code> runs the can's program through the can's <strong>own</strong> loader:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>&lt;root&gt;/lib64/ld-linux-x86-64.so.2 --inhibit-cache --library-path &lt;root&gt;/usr/lib/x86_64-linux-gnu \
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    --argv0 grep &lt;root&gt;/usr/bin/grep TODO notes.txt
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    --argv0 &lt;root&gt;/usr/bin/grep &lt;root&gt;/usr/bin/grep TODO notes.txt
 </code></pre></div>
 <p>Nothing from the host's libraries is used or granted. The can's own files are readable and
 executable by it, never writable. Static programs (most Go programs, for example) start directly.
