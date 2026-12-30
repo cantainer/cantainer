@@ -185,6 +185,31 @@ anyway).
 equivalents, never in `$PATH`. In the situations a sandbox exists for, `$PATH` is controlled by
 whoever wants out.
 
+**NixOS (22.3, 2026-12-30).** Also `/run/current-system/sw/bin` and
+`/etc/profiles/per-user/USER/bin`, where they exist, with USER from the user ID and never `$USER`.
+Only root can change either. *Rejected* (maintainer): `~/.nix-profile/bin`, which any program
+running as the user can write. (Homebrew's directories on macOS have that weakness; they are
+searched because Apple's `git` shim can't run in a cant with Xcode selected.) `/run/wrappers/bin` is left out: setuid does nothing in
+a cant.
+
+### A Nix program's own package (22.3, 2026-12-30)
+
+Labels name `/usr/share/vim` or `/usr/libexec/git-core`; Nix has these in the program's package.
+For a program in `/nix/store/PKG/`, a label's `/usr/X` is also `/nix/store/PKG/X`, with the same
+access. The result must stay in PKG after links are followed. So the label's meaning is the same
+on every system, and nothing it doesn't name is granted.
+
+Three links into the store are followed in the runtime base: the CA bundle, the description of
+the terminal in `TERM`, and the terminal descriptions in the package of a library the program
+links (Nix's ncurses reads those).
+
+*Rejected:* granting the whole package (more than the label says); granting `/nix/store` (every
+user's packages, and configuration files with whatever is in them); a new manifest variable for
+the package (every label would need a second line for Nix).
+
+*Limitations:* programs behind Nix's wrapper scripts are refused like any script. The `cargo`
+labels expect rustup and `/usr`'s compilers.
+
 ### Writable files that don't exist yet
 
 Landlock grants attach to existing inodes. For `vim new.txt` with `operands = "rw"`, `cant` creates

@@ -73,7 +73,7 @@ pass = ["TERM", "LANG", "LC_*", "HOME"]
 
 | Field | Required | Meaning |
 |---|---|---|
-| `path` | yes | An absolute path, `~/...` (a tool installed in your home, such as `~/.cargo/bin/cargo`), or a bare program name. Bare names are looked up in a fixed list of system directories (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin`, `/sbin`; on macOS also Homebrew's `/opt/homebrew/bin` and `/opt/homebrew/sbin`, each before `/usr/bin` and `/usr/sbin`), **never** in the caller's `$PATH`. |
+| `path` | yes | An absolute path, `~/...` (a tool installed in your home, such as `~/.cargo/bin/cargo`), or a bare program name. Bare names are looked up in a fixed list of system directories (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/local/sbin`, `/usr/sbin`, `/sbin`; on macOS also Homebrew's `/opt/homebrew/bin` and `/opt/homebrew/sbin`, each before `/usr/bin` and `/usr/sbin`; on NixOS also `/run/current-system/sw/bin` and `/etc/profiles/per-user/USER/bin`, but not your own Nix profile), **never** in the caller's `$PATH`. |
 | `args` | no | Arguments always placed before the user's arguments. In a can (`manifest_version = 2`), an argument that is exactly `$CAN` or starts with `$CAN/` becomes that path inside the can, so an interpreter can be given its script: `args = ["$CAN/app/server.js"]`. Nothing else is expanded (`~`, `$CWD` and `--opt=$CAN/x` stay literal). |
 | `own_exe` | no | In a can: `true` when the program needs `/proc/self/exe` to be itself. A dynamic can's program starts itself, with the can's loader as its interpreter, wherever user namespaces work (`cant` 0.0.35); elsewhere it starts through the loader, so `/proc/self/exe` is the loader. A can with `own_exe = true` is refused there, with the fix. Default `false`. |
 
@@ -177,6 +177,10 @@ Paths in `fs.ro`, `fs.rw` and `exec` take one of these forms:
 
 Relative paths, `~user`, other variables and `.`/`..` components are rejected. Paths that don't
 exist are skipped; `--explain` lists them.
+
+For a program that Nix installed, a `/usr/...` path also means that path in the program's own
+package: `/usr/share/vim` is `/nix/store/HASH-vim-VERSION/share/vim`. Only that one package:
+no cant can read `/nix/store` as a whole. A cant that passes `TZ` on NixOS needs `TZDIR` too.
 
 The program's own executable, its ELF interpreter and its shared libraries are granted
 automatically. So is a small runtime base: the loader cache, locale, time zone and terminfo

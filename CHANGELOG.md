@@ -12,8 +12,11 @@ Security-relevant changes are listed under **Security**.
 
 - A Nix flake that builds Cantainer from source on Linux (x86_64, arm64) and Apple silicon Macs:
   `nix run github:cantainer/cantainer -- check`, or `nix profile install
-  github:cantainer/cantainer` for `cant`, `canx`, their completions and man pages. New, and not
-  yet tested on NixOS.
+  github:cantainer/cantainer` for `cant`, `canx`, their completions and man pages.
+- NixOS: the built-in cants find the programs of the system configuration and of the user's
+  packages in it, `git` and `vim` find their own files, and certificates, locales and terminals
+  work. A cant still can't read other packages in `/nix/store`. The `cargo` cants and programs
+  behind Nix's wrapper scripts don't work there.
 
 ### Changed
 
@@ -26,6 +29,9 @@ Security-relevant changes are listed under **Security**.
   subprocess failed (mcp-server-fetch 2026.12.25). A can's program now gets its path inside
   the can as `argv[0]`, and can start itself by it wherever it starts itself (user namespaces);
   through the can's loader (Docker without them) only the loader may run, as before.
+- `--explain` said a can would start its program itself where this system has no loader to stand
+  in for (NixOS without its stub loader, Alpine). It starts through the can's loader there, and
+  `--explain` now says so.
 - On x86_64, the dynamic loader of a program built with Nix was reported as a library that
   wasn't found, though the program ran with it, and `cant pack` refused such a program.
 

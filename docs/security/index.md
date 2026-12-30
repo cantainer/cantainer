@@ -250,6 +250,10 @@ These are current gaps. Most are kernel limits, and some are planned work.
   `/etc/pki/tls/certs` and where their entries point), so TLS works without a grant in each
   label. It holds only public certificates; `/etc/ssl/private` and `/etc/pki/tls/private` are
   not granted. A cant can therefore see which CAs the host trusts, including a company's own.
+- **On NixOS**, a cant can read its program's own libraries and, where the label names a
+  `/usr/...` path, that path in the program's own package. It can't list `/nix/store` or read
+  other packages, unless its label or the command line names them. A bare program name is
+  found only in the directories of the system configuration, which only root can change.
 - **Every cant can read the CPU count and topology**
   (`/sys/devices/system/cpu/{online,possible,present}` and each `cpuN/topology`), so programs
   choose their thread count as they would outside. A program learns about as much from
