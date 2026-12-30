@@ -23,7 +23,8 @@ mod rights;
 pub use access::Access;
 pub use build::{
     Built, Context, NIX_STORE, PolicyError, SYSTEM_BIN_DIRS, Skipped, UserGrant, build,
-    display_path, find_program, links_on, program_dirs, program_dirs_text, resolve_entrypoint,
+    display_path, find_program, find_program_or_on, links_on, program_dirs, program_dirs_text,
+    resolve_entrypoint,
 };
 pub use dirs::Xdg;
 pub use policy::{Grant, Origin, Policy, UserHostGrant, intersect, not_permitted_by, union_allow};

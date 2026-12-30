@@ -687,16 +687,15 @@ mod tests {
                 .contains("/no/such")
         );
         // In a build sandbox's user namespace (Nix) nothing belongs to root.
-        if std::fs::metadata("/").expect("/").uid() != 0 {
-            return;
+        if std::fs::metadata("/").expect("/").uid() == 0 {
+            // /tmp is writable by everyone (sticky): refused even when owned by root.
+            let e = root_owned(std::path::Path::new("/tmp")).expect_err("tmp");
+            assert!(
+                e.contains("/tmp can be written by its group or others"),
+                "{e}"
+            );
+            root_owned(std::path::Path::new("/usr/bin")).expect("system directories");
         }
-        // /tmp is writable by everyone (sticky): refused even when owned by root.
-        let e = root_owned(std::path::Path::new("/tmp")).expect_err("tmp");
-        assert!(
-            e.contains("/tmp can be written by its group or others"),
-            "{e}"
-        );
-        root_owned(std::path::Path::new("/usr/bin")).expect("system directories");
     }
 
     #[test]

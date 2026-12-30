@@ -126,15 +126,9 @@ mod roundtrip {
 
     // GNU grep, not cat: on Ubuntu 26.04 cat is a uutils multi-call program that refuses to
     // run when /proc/self/exe isn't itself, as happens through the loader (CANS.md Decision C).
-    // By its path where `cant` doesn't find it by name (NixOS, a Nix build).
+    // By its path, so it's found on NixOS and in a Nix build too.
     static GREP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        if cant_policy::find_program("grep").is_some() {
-            return BARE_GREP.into();
-        }
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let grep = std::env::split_paths(&path)
-            .map(|d| d.join("grep"))
-            .find(|p| p.is_file())
+        let grep = cant_policy::find_program_or_on("grep", std::env::var_os("PATH").as_deref())
             .expect("grep");
         BARE_GREP.replace("path = \"grep\"", &format!("path = {grep:?}"))
     });
