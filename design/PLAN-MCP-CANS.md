@@ -2096,8 +2096,12 @@ coverage, `dev/check.sh`, CI green and docs):
   unpublished. The pilot's weaknesses (preset rights missing from the PR text, no license or
   start-up checks before drafting, network servers drafted without network) go to 15.9.
   Coverage 97.70% -> 97.73%.
-- [ ] 15.9 (#130) **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
-  metrics, more catalogs only once their reuse terms are checked. Candidates (maintainer asked
+- [x] 15.9 (#130) **Maintenance and more adapters** (H): updates, advisories, quarantine semantics,
+  metrics, more catalogs only once their reuse terms are checked. Done 2026-12-30 (CAN-IMPORT.md
+  "Built in 15.9", CAN-FACTORY-OPS.md "Pre-draft checks", "Updates", "Advisories, re-checks,
+  quarantine and metrics"): pre-draft checks, updates and `hold` in 0.0.62 (cans#162);
+  `advise`, re-checks, quarantine and metrics in 0.0.63 (cans#163); the factory's first update
+  PRs cans#166-#170. Coverage 97.73% -> 97.80%. The adapters below stay Deferred. Candidates (maintainer asked
   2026-12-28; not decided; #183, #184, Deferred): **Go** from source (`go://MODULE@VERSION` via proxy.golang.org)
   needs a decision against "sources are never built automatically" (CAN-IMPORT.md §3.2): a
   pinned Go toolchain in the runtime table and a sandboxed, reproducible `go build`; Go

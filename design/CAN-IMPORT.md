@@ -632,6 +632,29 @@ as in design/CAN-FACTORY-OPS.md "Recipe pull requests (15.8)".
   pilot's outcomes and the weaknesses found are in CAN-FACTORY-OPS.md "The first pilot".
 - **Coverage:** 97.70% -> 97.73%.
 
+**Built in 15.9 (2026-12-29/30; released in 0.0.62 and 0.0.63):** maintenance, as in
+design/CAN-FACTORY-OPS.md "Pre-draft checks", "Updates" and "Advisories, re-checks, quarantine
+and metrics".
+- **Part 1 (0.0.62, cans#162):** updates of existing recipes (the index's latest, never lower
+  than the published version, compared per ecosystem), `cant factory hold` for drafts that fail
+  `factory/precheck.py` (build, licenses, start-up) before any pull request, the label's rights
+  and their sources in the PR text, per-recipe `license-exceptions.toml`; python-build-standalone's
+  SQLite as `blessing`.
+- **Part 2 (0.0.63, cans#163):** `advise` (OSV per published can), re-checks every 7 days,
+  `reconcile --quarantine` with a reviewed `factory/quarantine.toml` (Can Hub's index only; the
+  factory flags candidates, a person decides), `metrics` and `report --metrics`.
+- **Found on the way (0.0.64):** on macOS a can's root held hard links to the store, and the
+  kernel could name the program by its store path, so qwen3-0.6b's `@rpath` libraries failed
+  to load in cans#163's first test-darwin; roots are APFS clones since (ARCHITECTURE.md
+  "macOS can roots are clones").
+- **Acceptance, live (2026-12-30, factory run 52740104090):** five update PRs drafted, prechecked
+  and opened by the factory (cans#166 arxiv-mcp-server 0.8.5, #167 mcp-server-fetch, #168
+  mcp-server-git, #169 mcp-server-time 2026.12.25, #170 server-memory 2.2.4), each touching only
+  its recipe, the python ones dropping the exceptions their new locks made stale.
+- **Not in 15.9:** the Go and .NET adapters (#183, #184) stay Deferred; more catalogs wait for
+  their reuse terms.
+- **Coverage:** 97.73% -> 97.80%.
+
 ## 9. Decisions (approved 2026-12-27, as recommended)
 
 1. **Where the queue lives:** `factory/queue.json` in `cantainer/cans`, changed only by
