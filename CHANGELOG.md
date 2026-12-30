@@ -20,6 +20,11 @@ Security-relevant changes are listed under **Security**.
 - `cant install` refuses to copy a `cant` built by Nix: the copy would stop working once Nix
   removed the libraries it uses. `--force` still copies it.
 
+### Fixed
+
+- On x86_64, the dynamic loader of a program built with Nix was reported as a library that
+  wasn't found, though the program ran with it, and `cant pack` refused such a program.
+
 ## [0.0.64] - 2026-12-30
 
 ### Fixed

@@ -549,6 +549,9 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
         };
         out.interpreter_literal = Some(PathBuf::from(interp));
     }
+    let loader_name = (main.interp.as_deref())
+        .and_then(|i| i.rsplit('/').next())
+        .map(String::from);
     // glibc: DT_RPATH of the executable applies to all its dependencies unless DT_RUNPATH exists.
     let exe_rpath: Vec<String> = if main.runpath.is_empty() {
         main.rpath.clone()
@@ -600,7 +603,15 @@ fn resolve_with(binary: &Path, search: &Search<'_>) -> Result<Resolved, ElfError
                     .find(|p| p.is_file() && kind_of(p) == kind)
             };
             let Some(found) = found else {
-                out.missing.push(name.clone());
+                // The loader knows itself by name wherever it is: x86_64 glibc's libc.so.6
+                // needs `ld-linux-x86-64.so.2`, which in /nix/store is in no searched directory.
+                let is_loader = out
+                    .interpreter
+                    .as_ref()
+                    .is_some_and(|i| i.is_file() && loader_name.as_deref() == Some(name));
+                if !is_loader {
+                    out.missing.push(name.clone());
+                }
                 continue;
             };
             // Optimized variants the loader may prefer (glibc-hwcaps).
@@ -794,7 +805,9 @@ mod tests {
                     && let Some(path) = rest.split_whitespace().next()
                 {
                     let p = std::fs::canonicalize(path).expect("ldd path exists");
-                    assert!(r.libs.contains(&p), "ldd found {p:?}, we did not: {r:?}");
+                    // x86_64's libc needs the loader, which is `interpreter` here.
+                    let known = r.libs.contains(&p) || r.interpreter.as_ref() == Some(&p);
+                    assert!(known, "ldd found {p:?}, we did not: {r:?}");
                 }
             }
         }
@@ -1178,6 +1191,30 @@ mod tests {
         let expected: Vec<PathBuf> = expected.iter().map(|p| root.join(p)).collect();
         assert_eq!(r.libs, expected);
         assert_eq!(r.found.len(), 5, "{r:?}"); // every DT_NEEDED found, not the hwcaps one
+    }
+
+    #[test]
+    fn a_library_that_needs_the_loader_gets_the_programs_own() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical");
+        let prog = root.join("prog");
+        let synth = Synth {
+            interp: Some("/store/glibc/ld-test.so"),
+            needed: vec!["ld-test.so", "ld-other.so"],
+            ..Synth::default()
+        };
+        std::fs::write(&prog, synth.build().bytes).expect("write");
+        // No loader there: missing like any library.
+        let r = resolve_in(&prog, &root, None).expect("resolve_in");
+        assert_eq!(r.missing, ["ld-test.so", "ld-other.so"], "{r:?}");
+        // The loader, in a directory that isn't searched: found, as the interpreter only.
+        let ld = root.join("store/glibc/ld-test.so");
+        std::fs::create_dir_all(ld.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&ld, Synth::default().build().bytes).expect("write");
+        let r = resolve_in(&prog, &root, None).expect("resolve_in");
+        assert_eq!(r.missing, ["ld-other.so"], "{r:?}");
+        assert_eq!(r.interpreter.as_deref(), Some(ld.as_path()));
+        assert!(r.libs.is_empty() && r.found.is_empty(), "{r:?}");
     }
 
     #[test]
