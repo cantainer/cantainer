@@ -2194,6 +2194,20 @@ Plain `canx NAME` and every existing reference keep their meaning.
 - [ ] 20.4 (#182) **Benchmark:** cold import, cache hit and warm start against plain `npx` and `uvx`,
   with the environment disclosed.
 
+## Phase 22: Nix distribution (maintainer, 2026-12-30)
+
+**Goal.** Cantainer installed with Nix, built from source, on Linux x86_64, Linux arm64 and Apple
+silicon: a flake here, NUR and Nixpkgs, updated by each release, at no hosting cost.
+**Plan (proposed):** [NIX.md](NIX.md). Issue #199.
+
+- [ ] 22.1 (#200) The flake: a source-based package for three platforms
+- [ ] 22.2 (#201) CI: every platform, reproducibility
+- [ ] 22.3 (#202) NixOS: the sandbox enforced, `/nix/store` programs working
+- [ ] 22.4 (#203) NUR: publish and register
+- [ ] 22.5 (#204) Nixpkgs: the package and the maintainer entry
+- [ ] 22.6 (#205) Releases update and check the Nix packages
+- [ ] 22.7 (#206) Documentation
+
 ## Backlog touched by this plan
 
 - **darwin: a dynamic can's library looked up from its store blob (seen once, 2026-12-28).**
