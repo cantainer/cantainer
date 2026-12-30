@@ -587,6 +587,11 @@ mod tests {
         } else {
             r.expect("a case-sensitive file system holds both");
         }
+        // What the refusal says, on a file system that tells the two names apart too.
+        let exists = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
+        let e = folded("readme", &root2, exists).to_string();
+        assert!(e.contains("the same name as `readme`"), "{e}");
+        assert!(e.contains("can't be installed here"), "{e}");
         // Any other failure keeps its full path.
         let gone = dir.path().join("gone");
         let e = build_root(&gone, &[file("x", &d)], &store).expect_err("no root");

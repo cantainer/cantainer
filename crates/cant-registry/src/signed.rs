@@ -408,6 +408,37 @@ mod tests {
         }
     }
 
+    /// Without a signer the policy trusts there's no one to vouch for a report, so none is even
+    /// asked for (nothing listens at this address: a request would leave a note).
+    #[test]
+    fn reports_need_a_signer_the_policy_trusts() {
+        // The client is an HTTPS one, which needs the system's CA certificates: some build
+        // machines (OBS, Nix's sandbox) have none.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        if reqwest::Client::builder().build().is_err() {
+            eprintln!("skipped: no CA certificates on this machine");
+            return;
+        }
+        let digest = format!("sha256:{}", "0".repeat(64));
+        let reference = crate::parse("127.0.0.1:1/team/tool:1").expect("reference");
+        let dir = tempfile::tempdir().expect("tempdir");
+        for text in [
+            "[[trust]]\nmatch = \"127.0.0.1:1/team/*\"\nsignature = \"none\"\n",
+            "", // no entry for this registry
+        ] {
+            let got = crate::runtime().expect("runtime").block_on(reports(
+                &crate::client(&reference),
+                &reference,
+                &RegistryAuth::Anonymous,
+                &digest,
+                &policy(text),
+                dir.path(),
+                &|_| {},
+            ));
+            assert_eq!(got, (Vec::new(), Vec::new()), "{text}");
+        }
+    }
+
     #[test]
     fn a_record_is_checked_against_the_policy_as_it_is_now() {
         let (cans, gh) = crate::trust::BUILT_IN;

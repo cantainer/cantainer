@@ -3,13 +3,14 @@ name: nix
 # The flake (flake.nix, packaging/nix/package.nix; design/NIX.md): Cantainer built from source
 # with Nix on every system it offers, its unit tests run in Nix's build sandbox, then installed
 # as a user would. On x86_64 also on NixOS, in virtual machines (packaging/nix/nixos-test.nix).
+# `nur` does the same for the package NUR gets.
 # A workflow of its own, like macos.yml: macOS runners are often unavailable,
 # and a missing one must not hold up ci.yml.
 
 on:
   push:
     branches: [main]
-    paths: &paths ["flake.nix", "flake.lock", "packaging/nix/**", "Cargo.lock", ".github/workflows/nix.yml"]
+    paths: &paths ["flake.nix", "flake.lock", "packaging/nix/**", "packaging/obs/sources.sh", "Cargo.lock", ".github/workflows/nix.yml"]
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -37,7 +38,7 @@ jobs:
       - name: The lock file is complete, the files are formatted
         run: |
           nix flake lock --no-update-lock-file
-          nix fmt -- --ci flake.nix packaging/nix/*.nix
+          nix fmt -- --ci flake.nix packaging/nix/*.nix packaging/nix/nur/*.nix
       - name: Build, unit tests, installed files
         run: nix flake check --print-build-logs
       - name: Install it and use it
@@ -78,3 +79,29 @@ jobs:
           echo '{"a": 41}' > a.json
           "$cant" run --explain nix-jq a.json
           [ "$("$cant" run nix-jq . a.json | tr -d ' \n')" = '{"a":41}' ]
+
+  # The Nix User Repository's package (packaging/nix/nur.sh), as the next release would write it:
+  # from this commit's own source tarball, checked and built by the repository's own check.sh. The
+  # tarball is put into the Nix store by its hash, so the release's address is never asked for it.
+  nur:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+      - name: The NUR repository for this commit
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)
+          packaging/obs/sources.sh "$version" "$RUNNER_TEMP/dist" HEAD
+          packaging/nix/nur.sh "$version" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/nur-packages"
+          nix-store --add-fixed sha256 "$RUNNER_TEMP/dist/cantainer-$version.tar.xz"
+      - name: NUR's evaluation, the build, and a cant
+        run: $RUNNER_TEMP/nur-packages/check.sh

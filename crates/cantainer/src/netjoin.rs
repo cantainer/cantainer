@@ -971,9 +971,20 @@ mod tests {
         assert!(err.contains("at most 64 can have a TCP endpoint"), "{err}");
     }
 
+    /// Held by each test that makes a [`Supervisor`]. Their directories are named after this
+    /// process, so a name one test has just freed could be another's before the first has
+    /// checked that it's gone.
+    #[cfg(target_os = "linux")]
+    fn supervisors_in_turn() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_supervisor_refuses_a_stranger_and_cleans_up() {
+        let _turn = supervisors_in_turn();
         let s = Supervisor::new("x", Vec::new(), Vec::new(), false).expect("supervisor");
         let path = s.path().to_path_buf();
         let dir = path.parent().expect("dir").to_path_buf();
@@ -1005,6 +1016,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn listeners_the_supervisor_didnt_ask_for_are_refused() {
+        let _turn = supervisors_in_turn();
         use cant_manifest::net::UserHost;
         use std::io::Read as _;
         let me = i32::try_from(std::process::id()).expect("pid");
@@ -1045,6 +1057,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_cant_that_cant_enter_sends_no_listener() {
+        let _turn = supervisors_in_turn();
         let s = Supervisor::new("x", Vec::new(), Vec::new(), false).expect("supervisor");
         let path = s.path().to_path_buf();
         let me = i32::try_from(std::process::id()).expect("pid");

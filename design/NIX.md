@@ -1,6 +1,6 @@
 # Phase 22: Cantainer through Nix
 
-Status: 22.1 and 22.3 approved and done 2026-12-30; the two decisions below are open. Issue
+Status: 22.1 and 22.3 done 2026-12-30; 22.4 approved and started the same day. One decision is open. Issue
 [#199](https://github.com/cantainer/cantainer/issues/199), steps #200-#206 (their checklists hold
 the details and the status).
 
@@ -26,7 +26,8 @@ Nixpkgs. Releases update it automatically. Nothing costs anything to host.
 
 - **One recipe.** A single `rustPlatform.buildRustPackage` expression. The flake builds it from
   the checkout with the committed `Cargo.lock` (every crate is from crates.io, so no extra
-  hash); NUR and Nixpkgs build the release tag with fixed hashes. It installs what
+  hash); NUR builds the release's source tarball, crates included; Nixpkgs will build the
+  release tag with fixed hashes. It installs what
   `packaging/obs/cantainer.spec` installs: `cant`, `canx`, completions, man pages, licenses,
   `cant-seccomp.json`.
 - **Source builds only.** No prebuilt binary, no binary cache of ours. Until Nixpkgs has the
@@ -89,6 +90,27 @@ machine, with a signed can from GHCR too. The design is in ARCHITECTURE.md ("Bar
   Ubuntu with Nix, host allow lists need the `.deb`.
 - A cant that passes `TZ` needs `TZDIR` too.
 
+## NUR (22.4)
+
+NUR is a list of repositories (`repos.json`); each keeps its own packages and NUR hosts nothing.
+Ours is `cantainer/nur-packages` (maintainer, 2026-12-30), and `packaging/nix/nur.sh` writes every
+file in it for a release: nothing there is edited by hand.
+
+- **The source is `cantainer-VERSION.tar.xz`**, the release file made for OBS. It holds every crate
+  (`vendor/`), and its hash is in the signed `SHA256SUMS`. So there is one download and one hash,
+  and none that needs Nix to compute. Rejected: the tag's archive with a copy of `Cargo.lock`,
+  which adds a hash of Nix's own kind and hundreds of downloads.
+- `package.nix` is a copy of the flake's. It takes the crates as `cargoDeps` (flake) or as
+  `cargoVendorDir` (NUR).
+- `check.sh` there runs NUR's evaluation (no network, no other files), the build and a cant.
+  `nix.yml` here runs the same script on what the next release would write, so a broken package
+  shows before the tag.
+- 0.0.66 is the first version for it: 0.0.64 has none of the Nix fixes, and a unit test of 0.0.65
+  fails at random (about 1 build in 150), which would fail a user's install.
+- The repository's files are MIT, which NUR's form asks contributors to confirm.
+- Until 22.6 a release is brought to NUR by hand (RELEASING.md, "NUR"). The deploy key comes with
+  22.6, where it's first used.
+
 ## Nixpkgs' rules (read 2026-12-30)
 
 From its [Automation/AI policy](https://github.com/NixOS/nixpkgs/blob/master/CONTRIBUTING.md#automationai-policy)
@@ -103,12 +125,9 @@ and `pkgs/README.md`:
   submitting their own project is named as a frequent sign that it's too early. Cantainer is
   0.0.x, experimental and unaudited: a refusal is possible, and nothing else depends on it.
 
-## Open decisions (maintainer)
+## Open decision (maintainer)
 
-1. **NUR's home.** Recommended: a new `cantainer/nur-packages`, written by the release with a
-   deploy key of its own (`NUR_DEPLOY_KEY`, `release` environment), like the Homebrew tap.
-   Registering this repository instead needs no key, but it isn't small.
-2. **When to submit to Nixpkgs.** Recommended: once 22.3 passes and NUR is live.
+1. **When to submit to Nixpkgs.** Recommended: once 22.3 passes and NUR is live.
 
 External PRs (NUR, Nixpkgs) each need the maintainer's OK before they're sent.
 
