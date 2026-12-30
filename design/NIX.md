@@ -105,7 +105,8 @@ file in it for a release: nothing there is edited by hand.
 - `check.sh` there runs NUR's evaluation (no network, no other files), the build and a cant.
   `nix.yml` here runs the same script on what the next release would write, so a broken package
   shows before the tag.
-- 0.0.65 is the first version for it: 0.0.64 has none of the Nix fixes.
+- 0.0.66 is the first version for it: 0.0.64 has none of the Nix fixes, and a unit test of 0.0.65
+  fails at random (about 1 build in 150), which would fail a user's install.
 - The repository's files are MIT, which NUR's form asks contributors to confirm.
 - Until 22.6 a release is brought to NUR by hand (RELEASING.md, "NUR"). The deploy key comes with
   22.6, where it's first used.

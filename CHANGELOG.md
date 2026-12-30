@@ -8,6 +8,11 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- Building Cantainer from source with its unit tests, as Nix does, could fail at random: two tests
+  used the same temporary directory name at the same time.
+
 ## [0.0.65] - 2026-12-30
 
 ### Added
