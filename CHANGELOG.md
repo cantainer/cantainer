@@ -8,6 +8,17 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- `cant factory` (hidden, for cantainer/cans's Can Factory): `advise` records OSV's known
+  advisories for each published can, and updates that may fix one (a fixed version, or a
+  critical/high advisory) are planned and drafted first; published cans are checked again every
+  7 days; `reconcile --quarantine FILE` reads a reviewed quarantine list and moves the listed
+  versions to a new `quarantined` state, and the report lists quarantine candidates for a person
+  to decide on (nothing is quarantined automatically); `metrics` keeps one row a day of the
+  queue's counts, waiting times, update lead times and advisories, and `report --metrics`
+  compares it with 7 runs back.
+
 ## [0.0.62] - 2026-12-29
 
 ### Added
