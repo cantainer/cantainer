@@ -124,9 +124,16 @@ fn age(meta: &std::fs::Metadata, now: SystemTime) -> Duration {
         .unwrap_or_default()
 }
 
-/// Bytes of the files under `path` (not following symlinks). With `unlinked_only`, only files
-/// no other name links to: in a can's root, a hard link to a store object frees nothing.
-fn bytes_under(path: &Path, unlinked_only: bool) -> u64 {
+/// Bytes of the files under `path` (not following symlinks). With `store_dev` (the store's
+/// device), `path` is a can's directory and only the files of its `root` that free space when
+/// removed count: not a hard link to a store object (Linux), nor, on macOS, a clone of one,
+/// which shares the object's blocks (any root file on the store's file system; where APFS
+/// can't clone, install's copy is not counted either).
+fn bytes_under(path: &Path, store_dev: Option<u64>) -> u64 {
+    walk_bytes(path, store_dev, false, true)
+}
+
+fn walk_bytes(path: &Path, store_dev: Option<u64>, in_root: bool, top: bool) -> u64 {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return 0;
     };
@@ -134,14 +141,36 @@ fn bytes_under(path: &Path, unlinked_only: bool) -> u64 {
         std::fs::read_dir(path)
             .map(|rd| {
                 rd.flatten()
-                    .map(|e| bytes_under(&e.path(), unlinked_only))
+                    .map(|e| {
+                        let root =
+                            in_root || (top && store_dev.is_some() && e.file_name() == "root");
+                        walk_bytes(&e.path(), store_dev, root, false)
+                    })
                     .sum()
             })
             .unwrap_or(0)
-    } else if meta.is_file() && (!unlinked_only || meta.nlink() == 1) {
+    } else if meta.is_file() && (!in_root || frees(&meta, store_dev.unwrap_or_default())) {
         meta.len()
     } else {
         0
+    }
+}
+
+/// The device of `data`'s store (0 if it has none: then no root file is the store's).
+fn store_dev(data: &Path) -> u64 {
+    std::fs::metadata(data.join("store"))
+        .map(|m| m.dev())
+        .unwrap_or(0)
+}
+
+/// Whether removing a file of a can's root frees its bytes (see [`bytes_under`]).
+fn frees(meta: &std::fs::Metadata, store_dev: u64) -> bool {
+    #[cfg(target_os = "macos")]
+    return meta.nlink() == 1 && meta.dev() != store_dev;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = store_dev;
+        meta.nlink() == 1
     }
 }
 
@@ -287,14 +316,15 @@ pub fn collect(data: &Path, opts: &Options) -> Result<Report, Error> {
     }
     dead_objects.sort();
 
-    // What it frees: the objects, copies in removed roots (a hard link frees nothing), and the
-    // leftovers.
+    // What it frees: the objects, copies in removed roots (a hard link or a clone frees
+    // nothing), and the leftovers.
     report.objects = dead_objects.len();
+    let store_dev = store_dev(data);
     report.bytes = dead_objects
         .iter()
-        .map(|p| bytes_under(p, false))
-        .chain(removed.iter().map(|p| bytes_under(p, true)))
-        .chain(leftovers.iter().map(|p| bytes_under(p, false)))
+        .map(|p| bytes_under(p, None))
+        .chain(removed.iter().map(|p| bytes_under(p, Some(store_dev))))
+        .chain(leftovers.iter().map(|p| bytes_under(p, None)))
         .sum();
     report.leftovers = leftovers.clone();
     if opts.dry_run {
@@ -330,7 +360,8 @@ mod tests {
     const DAY: Duration = Duration::from_secs(24 * 3600);
 
     /// A fake installed can in `data` with files of the given contents, laid out as
-    /// `install` lays it out (objects in the store, hard links in the root).
+    /// `install` lays it out (objects in the store; in the root, hard links on Linux and
+    /// clones on macOS).
     fn can(data: &Path, name: &str, files: &[&str]) -> Digest {
         let store = FsStore::open(&data.join("store")).expect("store");
         let mut entries = vec![serde_json::json!({"path": "bin", "type": "dir"})];
@@ -357,7 +388,8 @@ mod tests {
         .expect("config");
         std::fs::write(dir.join("complete"), "").expect("complete");
         for (path, d) in &digests {
-            std::fs::hard_link(store.path_of(d), dir.join("root").join(path)).expect("link");
+            crate::install::place_file(&store.path_of(d), &dir.join("root").join(path))
+                .expect("place");
         }
         digest
     }
@@ -429,8 +461,8 @@ mod tests {
             "o1 and o2; `shared` is kept by the pinned can"
         );
         // o1 and o2, and the removed can's own files (its tree, manifest, use record); its
-        // root's hard links free nothing.
-        assert_eq!(dry.bytes, 4 + bytes_under(&old_dir, true));
+        // root's hard links (clones on macOS) free nothing.
+        assert_eq!(dry.bytes, 4 + bytes_under(&old_dir, Some(store_dev(data))));
         assert!(old_dir.is_dir());
         assert_eq!(objects(data), 5);
 
@@ -547,13 +579,29 @@ mod tests {
         assert_eq!(report.leftovers, vec![data.join(".pull-bbbb")]);
     }
 
+    /// A root's files that share the store's objects (hard links on Linux, clones on macOS)
+    /// free nothing; the can's own files do.
+    #[test]
+    fn a_roots_shared_files_count_as_nothing_freed() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let data = tmp.path();
+        let d = can(data, "c", &["abcdef", "ghi"]);
+        let dir = data.join("cans").join(d.hex());
+        let root = bytes_under(&dir.join("root"), None);
+        assert_eq!(root, 9, "both files, counted alone");
+        let own = bytes_under(&dir, None) - root;
+        assert_eq!(bytes_under(&dir, Some(store_dev(data))), own);
+        assert_eq!(store_dev(&data.join("none")), 0);
+    }
+
     #[test]
     fn copies_in_a_removed_root_count_as_freed() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let data = tmp.path();
         let old = can(data, "old", &["abc"]);
         let dir = data.join("cans").join(old.hex());
-        // Where hard links failed, install copied the object.
+        // Where hard links failed, install copied the object (Linux; on macOS a root file on
+        // the store's file system counts as a clone, so the copy isn't counted).
         let f = dir.join("root/bin/f0");
         std::fs::remove_file(&f).expect("rm");
         std::fs::write(&f, "abc").expect("copy");
@@ -562,8 +610,8 @@ mod tests {
         std::fs::set_permissions(dir.join("root/bin"), std::fs::Permissions::from_mode(0o555))
             .expect("chmod");
         set_age(&dir.join("complete"), 30 * DAY);
-        let own = bytes_under(&dir, true);
-        assert!(own > 3, "the copy and the can's own files");
+        let own = bytes_under(&dir, Some(store_dev(data)));
+        assert!(own > 3, "the copy (Linux) and the can's own files");
         let report = collect(data, &opts(&[])).expect("gc");
         assert_eq!(
             report.bytes,
@@ -641,7 +689,7 @@ mod tests {
         let m = std::fs::metadata(tmp.path().join(USED)).expect("used");
         assert!(age(&m, SystemTime::now()) < Duration::from_secs(60));
         touch_used(Path::new("/proc/no-such-dir"));
-        assert_eq!(bytes_under(Path::new("/no/such"), false), 0);
+        assert_eq!(bytes_under(Path::new("/no/such"), None), 0);
     }
 
     #[test]

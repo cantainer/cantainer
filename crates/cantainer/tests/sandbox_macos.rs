@@ -1125,6 +1125,171 @@ fn a_darwin_can_runs_a_homebrew_program_with_its_libraries() {
     assert!(stdout(&o).starts_with("git version "), "{}", stdout(&o));
 }
 
+/// A darwin can whose program finds its library beside itself (`@rpath` through
+/// `@executable_path`, as llama.cpp's do) loads it even while something looks its store
+/// objects up by their own names. macOS names a hard-linked file by a path it was recently
+/// reached through, and dyld then looked for the library beside the store object (0.0.63
+/// and earlier: cans#163's qwen3-0.6b, `Library not loaded: @rpath/…`).
+#[test]
+fn a_darwin_cans_program_finds_its_own_libraries_while_its_store_objects_are_looked_up() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let app = f.root.join("app");
+    std::fs::create_dir(&app).expect("mkdir");
+    std::fs::write(app.join("lib.c"), "int answer(void) { return 42; }\n").expect("write");
+    std::fs::write(
+        app.join("main.c"),
+        "#include <stdio.h>\nint answer(void);\nint main(void) { printf(\"%d\\n\", answer()); \
+         return 0; }\n",
+    )
+    .expect("write");
+    let built = Command::new("cc")
+        .current_dir(&app)
+        .args([
+            "-dynamiclib",
+            "-install_name",
+            "@rpath/libx.dylib",
+            "-o",
+            "libx.dylib",
+        ])
+        .arg("lib.c")
+        .status()
+        .is_ok_and(|s| s.success())
+        && Command::new("cc")
+            .current_dir(&app)
+            .args([
+                "-o",
+                "prog",
+                "main.c",
+                "-L.",
+                "-lx",
+                "-Wl,-rpath,@executable_path",
+            ])
+            .status()
+            .is_ok_and(|s| s.success());
+    if !built {
+        eprintln!("SKIP: no C compiler (cc)");
+        return;
+    }
+    for c in ["lib.c", "main.c"] {
+        std::fs::remove_file(app.join(c)).expect("rm");
+    }
+    let dir = app.to_str().expect("utf8");
+    let m = f.home.join("rpath.toml");
+    std::fs::write(
+        &m,
+        format!(
+            "manifest_version = 2\nname = \"rpath\"\nversion = \"0.0.0\"\n\
+             description = \"test\"\n[entrypoint]\npath = \"{dir}/prog\"\n\
+             [args]\noperands = \"none\"\n[pack]\ninclude = [\"{dir}\"]\n"
+        ),
+    )
+    .expect("write manifest");
+    let can = f.root.join("rpath.can");
+    let o = f.cant(&[
+        "pack",
+        m.to_str().expect("utf8"),
+        "-o",
+        can.to_str().expect("utf8"),
+    ]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    let can = can.to_str().expect("utf8");
+    let o = f.cant(&["run", can]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert_eq!(stdout(&o), "42\n");
+    // Something else looks the store objects up by their own names while the program starts
+    // (on a CI runner, whatever scans freshly written files; here a thread), and `cant`'s own
+    // look at the root just before can't settle which name the program gets.
+    fn stat_all(p: &Path) {
+        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+            if let Ok(meta) = std::fs::symlink_metadata(e.path())
+                && meta.is_dir()
+            {
+                stat_all(&e.path());
+            }
+        }
+    }
+    let store = f.home.join(".local/share/cantainer/store");
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let looker = {
+        let done = done.clone();
+        std::thread::spawn(move || {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                stat_all(&store);
+            }
+        })
+    };
+    let runs: Vec<Output> = (0..30).map(|_| f.cant(&["run", can])).collect();
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    looker.join().expect("join");
+    for o in runs {
+        assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+        assert_eq!(stdout(&o), "42\n");
+    }
+
+    // Every root file is a clone, not a hard link; a root installed with hard links (0.0.63
+    // and earlier) is repaired when the can is next opened.
+    use std::os::unix::fs::MetadataExt as _;
+    let roots = installed_cans(&f);
+    assert_eq!(roots.len(), 1);
+    let installed = roots[0]
+        .join("root")
+        .join(app.strip_prefix("/").expect("absolute"));
+    for name in ["prog", "libx.dylib"] {
+        let meta = std::fs::metadata(installed.join(name)).expect("installed file");
+        assert_eq!(meta.nlink(), 1, "{name}");
+    }
+    let prog = installed.join("prog");
+    let bytes = std::fs::read(&prog).expect("read");
+    let hex = {
+        let o = Command::new("/usr/bin/shasum")
+            .args(["-a", "256"])
+            .arg(&prog)
+            .output()
+            .expect("shasum");
+        String::from_utf8_lossy(&o.stdout)
+            .split_whitespace()
+            .next()
+            .expect("digest")
+            .to_string()
+    };
+    let object = f.home.join(format!(
+        ".local/share/cantainer/store/blobs/sha256/{}/{hex}",
+        &hex[..2]
+    ));
+    let old_install = || {
+        std::fs::remove_file(&prog).expect("rm");
+        std::fs::hard_link(&object, &prog).expect("link");
+        assert_eq!(std::fs::metadata(&prog).expect("meta").nlink(), 2);
+    };
+    old_install();
+    let o = f.cant(&["run", can]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+    assert_eq!(
+        std::fs::metadata(&prog).expect("meta").nlink(),
+        1,
+        "repaired"
+    );
+    assert_eq!(std::fs::read(&prog).expect("read"), bytes);
+
+    // Where the repair can't write, the can doesn't run (and says which file).
+    use std::os::unix::fs::PermissionsExt as _;
+    old_install();
+    let mode = std::fs::metadata(&installed)
+        .expect("meta")
+        .permissions()
+        .mode();
+    std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+    let o = f.cant(&["run", can]);
+    std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    assert!(!o.status.success());
+    assert!(stderr(&o).contains("prog"), "{}", stderr(&o));
+    let o = f.cant(&["run", can]);
+    assert!(o.status.success(), "{}{}", stdout(&o), stderr(&o));
+}
+
 fn installed_cans(f: &Fixture) -> Vec<PathBuf> {
     std::fs::read_dir(f.home.join(".local/share/cantainer/cans"))
         .map(|rd| {
@@ -1180,29 +1345,30 @@ fn a_darwin_can_runs_from_the_store_under_its_label() {
     assert!(o.status.success(), "{}", stderr(&o));
     let roots = installed_cans(&f);
     assert_eq!(roots.len(), 2);
+    // Each root holds a clone of the one object (APFS shares the blocks), never a hard link:
+    // a hard-linked program can be named by its store path (see the `@rpath` test above).
     use std::os::unix::fs::MetadataExt as _;
-    let program = roots[0]
-        .join("root")
-        .join(prog.strip_prefix("/").expect("absolute"));
-    assert!(
-        std::fs::metadata(&program)
-            .expect("installed program")
-            .nlink()
-            >= 3,
-        "the store's object and both cans' roots"
-    );
+    let bytes = std::fs::read(&prog).expect("program");
+    for root in &roots {
+        let program = root
+            .join("root")
+            .join(prog.strip_prefix("/").expect("absolute"));
+        let meta = std::fs::metadata(&program).expect("installed program");
+        assert_eq!(meta.nlink(), 1, "{}", program.display());
+        assert_eq!(std::fs::read(&program).expect("read"), bytes);
+    }
 
-    // A changed installed program is refused.
+    // A changed installed program is refused (each root's copy changed: they're separate files).
     use std::os::unix::fs::PermissionsExt as _;
+    let mut changed = bytes.clone();
+    changed[300] ^= 0xff;
     for root in &roots {
         let p = root
             .join("root")
             .join(prog.strip_prefix("/").expect("absolute"));
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        std::fs::write(&p, &changed).expect("write");
     }
-    let mut bytes = std::fs::read(&program).expect("read");
-    bytes[300] ^= 0xff;
-    std::fs::write(&program, &bytes).expect("write");
     let o = f.cant(&["run", &can, "notes.txt"]);
     assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
     assert!(

@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, a can's program sometimes failed to start with `Library not loaded: @rpath/…`
+  when it loads libraries from beside itself (llama.cpp's do): its files were hard links to
+  the store, and macOS could name the program by its store path. An installed can's files are
+  now clones of the store's (no extra space on APFS), and cans installed earlier are converted
+  the next time they run.
+
 ## [0.0.63] - 2026-12-30
 
 ### Added

@@ -124,8 +124,8 @@ fn unpack_bundle(
     Ok(out)
 }
 
-/// Makes the can's files under `root` (empty): directories, symlinks, and files hard-linked
-/// from the store (copied where it's on another file system).
+/// Makes the can's files under `root` (empty): directories, symlinks, and files from the store
+/// ([`place_file`]).
 fn build_root(root: &Path, entries: &[crate::tree::Entry], store: &FsStore) -> Result<(), Error> {
     for e in entries {
         let at = root.join(&e.path);
@@ -134,18 +134,66 @@ fn build_root(root: &Path, entries: &[crate::tree::Entry], store: &FsStore) -> R
             Kind::Symlink => {
                 std::os::unix::fs::symlink(e.target.as_deref().expect("validated"), &at)
             }
-            Kind::File => {
-                let obj = store.path_of(&e.file_digest().expect("validated"));
-                match std::fs::hard_link(&obj, &at) {
-                    // Another filesystem: copy, with the object's mode.
-                    Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
-                        std::fs::copy(&obj, &at).map(|_| ())
-                    }
-                    other => other,
-                }
-            }
+            Kind::File => place_file(&store.path_of(&e.file_digest().expect("validated")), &at),
         };
         made.map_err(|err| folded(&e.path, &at, err))?;
+    }
+    Ok(())
+}
+
+/// Linux: a store object hard-linked into a can's root (copied where the store is on another
+/// file system), with the object's mode.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn place_file(obj: &Path, at: &Path) -> std::io::Result<()> {
+    match std::fs::hard_link(obj, at) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+            std::fs::copy(obj, at).map(|_| ())
+        }
+        other => other,
+    }
+}
+
+/// macOS: a clone of the store object (APFS shares its blocks; elsewhere a copy), with the
+/// object's mode, never a hard link. macOS names a hard-linked file by whichever of its paths
+/// was looked up lately, and dyld finds a program's `@executable_path`/`@loader_path`
+/// libraries from that name: a lookup of the store object while the program started sent
+/// dyld beside the store object (0.0.63 and earlier). The clone is made under a temporary
+/// name and linked to its own, so a name this file system folds into another's still fails
+/// with "already exists" ([`folded`]); the temporary name is then removed.
+#[cfg(target_os = "macos")]
+pub(crate) fn place_file(obj: &Path, at: &Path) -> std::io::Result<()> {
+    let tmp = clone_beside(obj, at)?;
+    let linked = std::fs::hard_link(&tmp, at);
+    let removed = std::fs::remove_file(&tmp);
+    linked.and(removed)
+}
+
+/// A clone of `src` under a new temporary name in `at`'s directory.
+#[cfg(target_os = "macos")]
+fn clone_beside(src: &Path, at: &Path) -> std::io::Result<PathBuf> {
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = at.with_file_name(format!(".{name}.{}.clone", std::process::id()));
+    std::fs::copy(src, &tmp)?;
+    Ok(tmp)
+}
+
+/// macOS: replaces the files of a can's root that are hard links (installed by `cant` 0.0.63
+/// or earlier, see [`place_file`]) with clones of themselves, each renamed over its name.
+#[cfg(target_os = "macos")]
+fn unlink_root(root: &Path, entries: &[crate::tree::Entry]) -> Result<(), Error> {
+    for e in entries.iter().filter(|e| e.kind == Kind::File) {
+        let at = root.join(&e.path);
+        let meta = std::fs::symlink_metadata(&at).map_err(io(&at))?;
+        if meta.nlink() > 1 {
+            let tmp = clone_beside(&at, &at).map_err(io(&at))?;
+            std::fs::rename(&tmp, &at).map_err(|err| {
+                let _ = std::fs::remove_file(&tmp);
+                Error::Io {
+                    path: at.clone(),
+                    source: err,
+                }
+            })?;
+        }
     }
     Ok(())
 }
@@ -402,6 +450,9 @@ pub(crate) fn open_installed_at(dir: &Path, t0: SystemTime) -> Result<Installed,
     };
     let (manifest, tree) = parse(&read("config.toml")?, &read("tree.json")?)?;
     let root = dir.join("root");
+    // Before the stamps: a repaired file is a new file, hashed again and stamped.
+    #[cfg(target_os = "macos")]
+    unlink_root(&root, &tree.entries)?;
     let critical: Vec<&str> = std::iter::once(tree.entrypoint.path.as_str())
         .chain(tree.entrypoint.loader.as_deref())
         .collect();

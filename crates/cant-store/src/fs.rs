@@ -8,7 +8,8 @@
 //! Objects are written to `tmp/` while being hashed and only renamed to their name once the
 //! digest is known (and matches the expected one, if given), so a reader never sees a partial or
 //! wrong object under a digest's name. Objects are mode 0555: the same object is hard-linked into
-//! every can that contains it, hard links share one mode, and some of those files are programs.
+//! every can that contains it on Linux (cloned on macOS, with its mode), hard links share one
+//! mode, and some of those files are programs.
 
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;

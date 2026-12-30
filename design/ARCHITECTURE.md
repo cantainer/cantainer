@@ -681,6 +681,39 @@ or libseccomp in C); fanotify (unprivileged marks aren't recursive and never see
 static analysis (paths built at run time); a tracer in every `cant run` (the no-supervisor
 decision stands: only lint traces).
 
+### macOS can roots are clones, not hard links (2026-12-30, `cant` 0.0.64)
+
+On macOS, `install` places each file of a can's root as an APFS clone of its store object
+(`std::fs::copy`: `fclonefileat`, a copy where the volume can't clone), never a hard link; Linux
+keeps hard links. Found by cantainer/cans#163: qwen3-0.6b's darwin test aborted with
+`Library not loaded: @rpath/libllama-completion-impl.dylib`, dyld looking beside the store object.
+
+- **Why:** macOS names a hard-linked file by whichever of its paths was looked up lately, and the
+  kernel hands dyld that name as the executable path; dyld resolves `@executable_path`,
+  `@loader_path` and `@rpath` from it. A lookup of the store object's name while the program
+  started (on CI runners, something scanning newly written files) sent dyld to the store. Measured
+  on a Mac: no failures in 200 runs with no other lookups; 9 to 32 failures in 50 runs right after
+  a `stat`, `cat` or run of the store name; none with a clone. `cant`'s own stamp check looks
+  up the root names just before exec, so only a concurrent lookup triggers it
+  (`sandbox_macos`'s `@rpath` test reproduces it with a thread).
+- A clone has its own inode and one name, shares the object's blocks (no extra space on APFS)
+  and keeps the code signature (the same bytes).
+- The case-folding check stays exact: the clone is made under a temporary name and hard-linked to
+  its own name, which fails with "already exists" where the volume folds two names; the
+  temporary name is then removed.
+- Roots installed by 0.0.63 or earlier are repaired when the can is next opened: a root file
+  with more than one link is replaced by a clone of itself (renamed over it), then hashed and
+  stamped as a new file. No download.
+- `cant gc` counts a root file on the store's file system as freeing nothing on macOS (a clone
+  shares the object's blocks; a copy where APFS can't clone is under-counted).
+
+Rejected:
+- **Running the program by its store path:** its libraries aren't beside it.
+- **`DYLD_LIBRARY_PATH` and friends:** macOS strips them for protected processes, and they'd let
+  the environment pick a can's libraries.
+- **Full copies per can:** the disk the store exists to save, on volumes that can clone.
+- **Looking the root path up again just before exec:** narrows the race, doesn't close it.
+
 ### Mach-O libraries on macOS (2026-12-19, Phase 12.14)
 
 A program outside macOS (Homebrew's) links its own libraries, which the Seatbelt profile
@@ -1299,7 +1332,7 @@ the macOS test registry):
   (launch constraints), so a copy is killed at start (found building 12.6: a `cp` of
   `/usr/bin/grep` exits 137, a program built with `cc` runs from anywhere).
 - A darwin can runs like a manifest cant, from its installed root (hard links into the store,
-  which keep code signatures). A can with a loader on macOS is a Linux can: `LinuxCan`.
+  which keep code signatures; clones since 0.0.64, see "macOS can roots are clones"). A can with a loader on macOS is a Linux can: `LinuxCan`.
 - The store clones on APFS through `std::fs::copy` (`fclonefileat`; 195 MB stored used no
   space), no new unsafe code.
 - Case and normalization: the root is built in an empty directory from distinct tree paths, so

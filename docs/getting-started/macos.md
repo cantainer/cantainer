@@ -117,6 +117,9 @@ The [requirements](requirements.md#macos-experimental) and the
 - **`cant build` builds darwin cans** (`cant` 0.0.49): the same can, byte for byte, as Linux
   builds with `--platform darwin/arm64`, and `cant build --lock` locks every platform. Linux
   cans are built on Linux.
+- **An installed can's files are copies of the store's**, not hard links (`cant` 0.0.64): on
+  APFS they share the store's disk space, on other file systems they take their own. A can
+  installed by an earlier `cant` is converted the next time it runs.
 - **Apple deprecated the sandbox interface** `cant` uses, without a replacement, as Chromium,
   Firefox and Nix also do. A macOS release could change it.
 

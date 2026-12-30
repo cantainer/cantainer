@@ -316,6 +316,30 @@ mod roundtrip {
         assert_ne!(std::fs::read(&stamps).expect("read"), b"not json");
     }
 
+    /// A can's files are hard links to the store's objects on Linux (clones on macOS:
+    /// `sandbox_macos`'s `@rpath` test).
+    #[test]
+    fn installed_files_are_hard_links_to_the_store() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = std::fs::canonicalize(dir.path()).expect("canonical");
+        let packed = pack_grep(&tmp);
+        let can = crate::install::install(&packed.dir, &tmp.join("data")).expect("install");
+        for e in can
+            .tree
+            .entries
+            .iter()
+            .filter(|e| e.kind == crate::tree::Kind::File)
+        {
+            let at = can.root.join(&e.path);
+            assert!(
+                std::fs::metadata(&at).expect("meta").nlink() >= 2,
+                "{}",
+                at.display()
+            );
+        }
+    }
+
     /// The window 0.0.52's OBS builds hit: a same-size rewrite in the same clock tick as the
     /// install keeps every stamp field. A file is trusted by its stamp only once it has
     /// settled, so a fresh install's files are hashed, whatever the clock's granularity.
