@@ -42,6 +42,85 @@ pub const SYSTEM_BIN_DIRS: &[&str] = &[
     "/sbin",
 ];
 
+/// NixOS: the programs of the system configuration, and of each user in it. Only root can change
+/// either, like `/usr/bin` elsewhere. A user's own Nix profile (`~/.nix-profile/bin`) isn't
+/// searched: any program running as the user can write there (maintainer, 2026-12-30). Nor is
+/// `/run/wrappers/bin`: its setuid programs can't gain rights in a cant.
+#[cfg(target_os = "linux")]
+const NIXOS_SYSTEM_BIN: &str = "/run/current-system/sw/bin";
+#[cfg(target_os = "linux")]
+const NIXOS_USER_PROFILES: &str = "/etc/profiles/per-user";
+
+/// The directories searched for bare program names: [`SYSTEM_BIN_DIRS`], then on NixOS its own
+/// where they exist.
+pub fn program_dirs() -> Vec<PathBuf> {
+    #[allow(unused_mut)]
+    let mut dirs: Vec<PathBuf> = SYSTEM_BIN_DIRS.iter().map(PathBuf::from).collect();
+    #[cfg(target_os = "linux")]
+    dirs.extend(nixos_bin_dirs(
+        Path::new(NIXOS_SYSTEM_BIN),
+        Path::new(NIXOS_USER_PROFILES),
+        || user_name(Path::new("/etc/passwd"), rustix::process::getuid().as_raw()),
+    ));
+    dirs
+}
+
+/// NixOS's program directories that exist: `system`, and `profiles/USER/bin`.
+#[cfg(target_os = "linux")]
+fn nixos_bin_dirs(
+    system: &Path,
+    profiles: &Path,
+    user: impl FnOnce() -> Option<String>,
+) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if system.is_dir() {
+        dirs.push(system.to_path_buf());
+    }
+    if profiles.is_dir()
+        && let Some(user) = user()
+    {
+        let bin = profiles.join(user).join("bin");
+        if bin.is_dir() {
+            dirs.push(bin);
+        }
+    }
+    dirs
+}
+
+/// The name of the user `uid` in `passwd`. Never `$USER`, which the caller chooses.
+#[cfg(target_os = "linux")]
+fn user_name(passwd: &Path, uid: u32) -> Option<String> {
+    let text = std::fs::read(passwd).ok()?;
+    String::from_utf8_lossy(&text).lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        let id: u32 = fields.nth(1)?.parse().ok()?;
+        (id == uid && !matches!(name, "" | "." | "..") && !name.contains('/'))
+            .then(|| name.to_owned())
+    })
+}
+
+/// [`program_dirs`] for a message.
+pub fn program_dirs_text() -> String {
+    let dirs: Vec<String> = program_dirs()
+        .iter()
+        .map(|d| d.display().to_string())
+        .collect();
+    dirs.join(", ")
+}
+
+/// Where Nix keeps every package, each in a directory of its own.
+pub const NIX_STORE: &str = "/nix/store";
+
+/// The package directory in `store` that holds `file` (canonical): `/nix/store/HASH-git-2.56.1`.
+fn package_in(store: &Path, file: &Path) -> Option<PathBuf> {
+    let mut rest = file.strip_prefix(store).ok()?.components();
+    let package = rest.next()?;
+    // A program that is itself a store entry has no directory of its own.
+    rest.next()?;
+    Some(store.join(package))
+}
+
 /// Inputs that come from the environment of `cant` itself.
 #[derive(Debug, Clone)]
 pub struct Context {
@@ -199,7 +278,7 @@ pub enum PolicyError {
         message: String,
     },
     /// The entrypoint or an exec target could not be found.
-    #[error("{cant}: program `{name}` not found in {}", SYSTEM_BIN_DIRS.join(", "))]
+    #[error("{cant}: program `{name}` not found in {}", program_dirs_text())]
     ProgramNotFound {
         /// Cant name.
         cant: String,
@@ -257,10 +336,10 @@ pub fn links_on(path: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Finds a bare program name in [`SYSTEM_BIN_DIRS`], the first executable file in their order.
+/// Finds a bare program name in [`program_dirs`], the first executable file in their order.
 pub fn find_program(name: &str) -> Option<PathBuf> {
-    SYSTEM_BIN_DIRS.iter().find_map(|dir| {
-        let candidate = Path::new(dir).join(name);
+    program_dirs().iter().find_map(|dir| {
+        let candidate = dir.join(name);
         let meta = std::fs::metadata(&candidate).ok()?;
         (meta.is_file() && meta.permissions().mode() & 0o111 != 0).then_some(candidate)
     })
@@ -272,6 +351,8 @@ struct Builder<'a> {
     unlocked: Vec<(PathBuf, Access)>,
     policy: Policy,
     skipped: Vec<Skipped>,
+    /// The program's own package, if Nix installed it ([`package_in`]).
+    package: Option<PathBuf>,
 }
 
 impl Builder<'_> {
@@ -366,6 +447,31 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// A Nix package has what other systems put in `/usr` in its own directory: a manifest's
+    /// `/usr/share/vim` is also that path in the program's own package, with the same access.
+    /// Only that package, and nothing a link in it leads to elsewhere. Whether there was one.
+    fn grant_in_package(
+        &mut self,
+        raw: &str,
+        access: Access,
+        origin: &Origin,
+    ) -> Result<bool, PolicyError> {
+        let Some(package) = &self.package else {
+            return Ok(false);
+        };
+        let Some(rest) = raw.strip_prefix("/usr/").filter(|r| !r.is_empty()) else {
+            return Ok(false);
+        };
+        let Ok(path) = std::fs::canonicalize(package.join(rest)) else {
+            return Ok(false);
+        };
+        if path == *package || !path.starts_with(package) {
+            return Ok(false);
+        }
+        self.grant(path, access, origin.clone(), false)?;
+        Ok(true)
+    }
+
     /// Grants a manifest path if it exists.
     fn grant_spec(&mut self, raw: &str, access: Access, origin: Origin) -> Result<(), PolicyError> {
         let spec = PathSpec::parse(raw, matches!(origin, Origin::ManifestExec))
@@ -373,6 +479,7 @@ impl Builder<'_> {
         if spec == PathSpec::CwdChildren {
             return self.grant_cwd_children(access, origin);
         }
+        let in_package = self.grant_in_package(raw, access, &origin)?;
         let path = match &spec {
             PathSpec::Bare(name) => match find_program(name) {
                 Some(p) => p,
@@ -409,6 +516,7 @@ impl Builder<'_> {
                 }
                 self.grant(canonical, access, origin, false)
             }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && in_package => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 self.skipped.push(Skipped { path, origin });
                 Ok(())
@@ -583,6 +691,7 @@ pub fn build(
             grants: Vec::new(),
         },
         skipped: Vec::new(),
+        package: None,
     };
 
     // 1. The user's explicit grants come first: they unlock protected paths.
@@ -611,6 +720,7 @@ pub fn build(
         });
     }
     let (program, program_canonical) = resolve_entrypoint(manifest, &ctx.home, ctx.can.as_deref())?;
+    b.package = package_in(Path::new(NIX_STORE), &program_canonical);
     b.grant(
         program_canonical.clone(),
         Access::RX,
@@ -891,6 +1001,127 @@ mod tests {
         std::os::unix::fs::symlink("loop-b", root.join("loop-a")).expect("link");
         std::os::unix::fs::symlink("loop-a", root.join("loop-b")).expect("link");
         assert_eq!(links_on(&root.join("loop-a/x")).len(), 40);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nixos_directories_are_the_systems_and_the_users_own() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (system, profiles) = (dir.path().join("sw/bin"), dir.path().join("per-user"));
+        // Another system: neither exists, and nobody asks who the user is.
+        assert!(nixos_bin_dirs(&system, &profiles, || panic!("asked")).is_empty());
+        std::fs::create_dir_all(&system).expect("system");
+        std::fs::create_dir_all(profiles.join("ann/bin")).expect("ann");
+        std::fs::create_dir_all(profiles.join("bob/bin")).expect("bob");
+        let dirs = |user: Option<&str>| nixos_bin_dirs(&system, &profiles, || user.map(Into::into));
+        assert_eq!(
+            dirs(Some("ann")),
+            [system.clone(), profiles.join("ann/bin")]
+        );
+        assert_eq!(dirs(Some("eve")), std::slice::from_ref(&system));
+        assert_eq!(dirs(None), std::slice::from_ref(&system));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_user_is_named_by_uid_and_only_by_a_plain_name() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let passwd = dir.path().join("passwd");
+        std::fs::write(
+            &passwd,
+            "root:x:0:0::/root:/bin/sh\nbroken\nann:x:501:100::/home/ann:/bin/sh\n\
+             ../eve:x:502:100:::\n..:x:503:100:::\n:x:504:100:::\nbad:x:-1:::\n",
+        )
+        .expect("write");
+        assert_eq!(user_name(&passwd, 501).as_deref(), Some("ann"));
+        assert_eq!(user_name(&passwd, 0).as_deref(), Some("root"));
+        let unusable = [502, 503, 504, 505].map(|id| user_name(&passwd, id));
+        assert_eq!(unusable, [None, None, None, None]);
+        assert_eq!(user_name(&dir.path().join("missing"), 0), None);
+    }
+
+    #[test]
+    fn program_dirs_start_with_the_systems() {
+        let dirs = program_dirs();
+        for (dir, expected) in dirs.iter().zip(SYSTEM_BIN_DIRS) {
+            assert_eq!(dir, Path::new(expected));
+        }
+        assert!(dirs.len() >= SYSTEM_BIN_DIRS.len());
+        assert!(program_dirs_text().starts_with(&SYSTEM_BIN_DIRS.join(", ")));
+    }
+
+    #[test]
+    fn a_store_file_belongs_to_one_package() {
+        let of = |p: &str| package_in(Path::new(NIX_STORE), Path::new(p));
+        assert_eq!(
+            of("/nix/store/abc-git-2/bin/git"),
+            Some("/nix/store/abc-git-2".into())
+        );
+        for none in [
+            "/nix/store",
+            "/nix/store/abc-tool",
+            "/usr/bin/git",
+            "/nix/storeroom/a/b",
+        ] {
+            assert_eq!(of(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn usr_paths_are_also_looked_up_in_the_programs_own_package_and_nowhere_else() {
+        let f = fixture();
+        let store = f.home.join("store");
+        let (own, other) = (store.join("own"), store.join("other"));
+        std::fs::create_dir_all(own.join("share/tool-x")).expect("own");
+        std::fs::create_dir_all(other.join("share/tool-x")).expect("other");
+        std::fs::write(other.join("share/secret"), "s").expect("secret");
+        std::os::unix::fs::symlink(other.join("share"), own.join("share/away")).expect("link");
+        std::os::unix::fs::symlink(".", own.join("self")).expect("link");
+        let manifest = Manifest::from_toml_str(&CAT).expect("manifest");
+        let ctx = Context::new(f.home.clone(), f.work.clone());
+        let grants = |raw: &str, access: Access, package: Option<&PathBuf>| {
+            let mut b = Builder {
+                manifest: &manifest,
+                ctx: &ctx,
+                unlocked: Vec::new(),
+                policy: Policy::default(),
+                skipped: Vec::new(),
+                package: package.cloned(),
+            };
+            b.grant_spec(raw, access, Origin::Manifest).expect("grant");
+            let grants: Vec<(PathBuf, Access)> = b
+                .policy
+                .grants
+                .into_iter()
+                .map(|g| (g.path, g.access))
+                .collect();
+            (grants, b.skipped.len())
+        };
+        let mine = own.join("share/tool-x");
+        // With the access the label gives, and not reported as missing.
+        assert_eq!(
+            grants("/usr/share/tool-x", Access::R, Some(&own)),
+            (vec![(mine.clone(), Access::R)], 0)
+        );
+        assert_eq!(
+            grants("/usr/share/tool-x", Access::RX, Some(&own)),
+            (vec![(mine, Access::RX)], 0)
+        );
+        // Not in the package, a link or `..` out of it, the package itself, another prefix, or
+        // a program that isn't Nix's: nothing.
+        for raw in [
+            "/usr/share/tool-y",
+            "/usr/share/away/secret",
+            "/usr/share/away",
+            "/usr/self",
+            "/opt/share/tool-x",
+        ] {
+            assert_eq!(grants(raw, Access::R, Some(&own)), (vec![], 1), "{raw}");
+        }
+        assert_eq!(grants("/usr/share/tool-x", Access::R, None), (vec![], 1));
+        // Paths on this system are granted as before, beside the package's.
+        let (both, _) = grants("/usr", Access::R, Some(&own));
+        assert!(both.iter().all(|(p, _)| !p.starts_with(&store)), "{both:?}");
     }
 
     /// `name`, which `cant` finds in the system's directories; where it isn't there (NixOS, a Nix
@@ -1530,6 +1761,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
             unlocked: Vec::new(),
             policy: Policy::default(),
             skipped: Vec::new(),
+            package: None,
         };
         let e = b.grant_ensure("$CAN/data", true).expect_err("not a can");
         assert!(e.to_string().contains("$CAN"), "{e}");

@@ -4511,7 +4511,7 @@ fn new(program: &str, force: bool, out: &mut String) -> Result<ExitCode, Failure
         let found = cant_policy::find_program(program).ok_or_else(|| {
             Failure::new(format!(
                 "no program `{program}` in {}; give its absolute path instead",
-                cant_policy::SYSTEM_BIN_DIRS.join(", ")
+                cant_policy::program_dirs_text()
             ))
         })?;
         (program.to_owned(), program.to_owned(), found)

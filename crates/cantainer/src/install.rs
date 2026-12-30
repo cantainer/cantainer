@@ -8,6 +8,7 @@
 //! ([`MARKER`]), not by running it: an installer running as root must not execute whatever it
 //! finds in the target directory.
 
+use cant_policy::NIX_STORE;
 use std::path::{Path, PathBuf};
 
 use crate::apparmor;
@@ -121,9 +122,6 @@ impl std::fmt::Display for Version {
 /// Where `--system` installs by default.
 pub const SYSTEM_DIR: &str = "/usr/local/bin";
 
-/// Where Nix keeps what it builds. A `cant` from there is linked to libraries beside it.
-const NIX_STORE: &str = "/nix/store";
-
 /// What `install` reads from the system; [`Host::real`] outside tests.
 #[derive(Debug, Clone)]
 pub struct Host {
@@ -185,6 +183,7 @@ pub fn install(host: &Host, req: &Request) -> Result<String, String> {
              would make a second copy that apt or dnf won't update (--force does it anyway)"
         ));
     }
+    // A `cant` that Nix built is linked to libraries beside it.
     if req.source.starts_with(NIX_STORE) && !req.force {
         return Err(format!(
             "{src} was installed with Nix, and uses libraries in {NIX_STORE}; a copy would stop \

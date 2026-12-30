@@ -291,6 +291,7 @@ version = "0.0.64"
 dependencies = [
  "cant-manifest",
  "proptest",
+ "rustix",
  "serde",
  "tempfile",
  "thiserror",
