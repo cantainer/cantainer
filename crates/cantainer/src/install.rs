@@ -121,6 +121,9 @@ impl std::fmt::Display for Version {
 /// Where `--system` installs by default.
 pub const SYSTEM_DIR: &str = "/usr/local/bin";
 
+/// Where Nix keeps what it builds. A `cant` from there is linked to libraries beside it.
+const NIX_STORE: &str = "/nix/store";
+
 /// What `install` reads from the system; [`Host::real`] outside tests.
 #[derive(Debug, Clone)]
 pub struct Host {
@@ -180,6 +183,13 @@ pub fn install(host: &Host, req: &Request) -> Result<String, String> {
         return Err(format!(
             "{src} comes from your package manager and is installed already; `cant install` \
              would make a second copy that apt or dnf won't update (--force does it anyway)"
+        ));
+    }
+    if req.source.starts_with(NIX_STORE) && !req.force {
+        return Err(format!(
+            "{src} was installed with Nix, and uses libraries in {NIX_STORE}; a copy would stop \
+             working when Nix's garbage collector removes them. Let Nix put it on PATH: \
+             `nix profile install github:cantainer/cantainer` (--force copies it anyway)"
         ));
     }
     let bytes = std::fs::read(&req.source).map_err(|e| format!("reading {src}: {e}"))?;
@@ -442,7 +452,7 @@ mod tests {
                     etc,
                     enabled,
                     root: false,
-                    parser: cant_policy::find_program("true").expect("true"),
+                    parser: crate::apparmor::tests::host_program("true"),
                     root_owned: |_| Ok(()),
                 },
             };
@@ -654,6 +664,16 @@ mod tests {
         };
         let e = install(&f.host, &pkg).expect_err("package");
         assert!(e.contains("comes from your package manager"), "{e}");
+        // Nix's: a copy would lose its libraries. --force goes on (to a file that isn't there).
+        let mut nix = Request {
+            source: "/nix/store/0-cantainer-1.0.0/bin/cant".into(),
+            ..f.request("1.0.0")
+        };
+        let e = install(&f.host, &nix).expect_err("nix");
+        assert!(e.contains("`nix profile install "), "{e}");
+        nix.force = true;
+        let e = install(&f.host, &nix).expect_err("no such file");
+        assert!(e.starts_with("reading /nix/store/0-"), "{e}");
         // A source that isn't a cant, or isn't there.
         let not = f.dir.path().join("not-cant");
         std::fs::write(&not, "x").expect("write");
@@ -809,7 +829,7 @@ mod tests {
         std::fs::write(&root.apparmor.enabled, "Y\n").expect("on");
         let failing = Host {
             apparmor: apparmor::Host {
-                parser: cant_policy::find_program("false").expect("false"),
+                parser: crate::apparmor::tests::host_program("false"),
                 ..root.apparmor.clone()
             },
             ..root.clone()
