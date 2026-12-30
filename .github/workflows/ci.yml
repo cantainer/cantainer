@@ -588,6 +588,8 @@ jobs:
       - run: packaging/npm/test/npm-sh.test.sh
       # The Homebrew formula's text (macos.yml installs it).
       - run: packaging/homebrew-test.sh
+      # The NUR repository's files (nix.yml evaluates and builds them).
+      - run: packaging/nix/nur-test.sh
       - name: Packages
         run: |
           version="$(ls dist | sed -n 's/^cant-v\(.*\)-x86_64-unknown-linux-musl\.tar\.gz$/\1/p')"

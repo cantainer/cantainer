@@ -1,5 +1,6 @@
-# Cantainer built from source (design/NIX.md, step 22.1), for `callPackage`. The flake passes the
-# checkout and its Cargo.lock; another package set passes a release's source and `cargoDeps`.
+# Cantainer built from source (design/NIX.md), for `callPackage`. The crates come as `cargoDeps` (the
+# flake, from the checkout's Cargo.lock) or in the source as `cargoVendorDir` (NUR, from a release's
+# own tarball: packaging/nix/nur.sh copies this file there).
 # Installs what packaging/obs/cantainer.spec installs, except the AppArmor profile, which is for
 # /usr/bin/cant.
 {
@@ -11,7 +12,8 @@
   gitMinimal,
   src,
   version,
-  cargoDeps,
+  cargoDeps ? null,
+  cargoVendorDir ? null,
 }:
 
 let
@@ -20,7 +22,12 @@ let
 in
 rustPlatform.buildRustPackage {
   pname = "cantainer";
-  inherit src version cargoDeps;
+  inherit
+    src
+    version
+    cargoDeps
+    cargoVendorDir
+    ;
 
   cargoBuildFlags = [
     "--package=cantainer"
