@@ -750,6 +750,19 @@ mod tests {
     }
 
     #[test]
+    fn past_the_directory_limit_nothing_more_is_read() {
+        let (_d, work) = project();
+        let mut w = Walker {
+            cwd: &work,
+            snap: Snapshot::default(),
+            dirs_seen: MAX_DIRS,
+        };
+        w.project("", 0);
+        assert!(w.snap.truncated);
+        assert!(w.snap.entries.is_empty(), "{:?}", w.snap.entries);
+    }
+
+    #[test]
     fn names_with_a_newline_and_unlistable_directories_are_left_out() {
         let (_d, work) = project();
         // Linux and macOS both allow a newline in a name; nothing a tool looks for has one.
