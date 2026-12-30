@@ -91,6 +91,9 @@ pub const RUNTIME_READ: &[&str] = &[
     "/usr/lib/terminfo",
     "/lib/terminfo",
     "/etc/terminfo",
+    // NixOS, whose glibc reads its locales here.
+    "/etc/zoneinfo",
+    "/run/current-system/sw/lib/locale/locale-archive",
     // The host's public CA trust store, for TLS (Debian/Ubuntu, Fedora/RHEL, Alpine, openSUSE).
     // Only these: never `/etc/ssl` or `/etc/pki` as a whole, which hold `private/` key
     // directories. Symlinked entries resolve into the directories listed after them.
@@ -110,6 +113,41 @@ pub const RUNTIME_READ: &[&str] = &[
     "/dev/urandom",
     "/dev/random",
 ];
+
+/// The CA bundle by its own name, for NixOS, where it's a link out of the directories in
+/// [`RUNTIME_READ`] (to a package in `/nix/store`). Elsewhere they already cover it.
+#[cfg(target_os = "linux")]
+pub const CA_BUNDLES: &[&str] = &[
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/ssl/certs/ca-bundle.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+];
+
+/// The terminal descriptions of this system.
+#[cfg(target_os = "linux")]
+pub const TERMINFO: &str = "/etc/terminfo";
+
+/// The description of the terminal `term` in `dir`: `x/xterm`. On NixOS it's a link to a file
+/// in another package. `None` for a name that isn't a plain file name.
+#[cfg(target_os = "linux")]
+pub fn terminfo_entry(dir: &Path, term: &str) -> Option<PathBuf> {
+    let first = term.chars().next()?;
+    if !first.is_ascii_alphanumeric() || term.contains('/') {
+        return None;
+    }
+    let entry = std::fs::canonicalize(dir.join(first.to_string()).join(term)).ok()?;
+    entry.is_file().then_some(entry)
+}
+
+/// The terminal descriptions beside a library `lib` (canonical) that is in Nix's `store`: Nix's
+/// ncurses reads the ones in its own package.
+#[cfg(target_os = "linux")]
+pub fn terminfo_beside(store: &Path, lib: &Path) -> Option<PathBuf> {
+    let package = lib.strip_prefix(store).ok()?.components().next()?;
+    let package = store.join(package);
+    let dir = std::fs::canonicalize(package.join("share/terminfo")).ok()?;
+    dir.starts_with(&package).then_some(dir)
+}
 
 /// Where the kernel lists the CPUs.
 pub const CPU_DIR: &str = "/sys/devices/system/cpu";
@@ -804,6 +842,40 @@ pub(crate) fn coverage_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn terminal_descriptions_are_found_through_links_and_by_plain_names_only() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = std::fs::canonicalize(dir.path()).expect("canonical");
+        let info = store.join("ncurses/share/terminfo");
+        std::fs::create_dir_all(info.join("x")).expect("x");
+        std::fs::write(info.join("x/xterm"), "").expect("xterm");
+        // NixOS: /etc/terminfo/x is a link into the package.
+        let etc = store.join("etc");
+        std::fs::create_dir(&etc).expect("etc");
+        std::os::unix::fs::symlink(info.join("x"), etc.join("x")).expect("link");
+        assert_eq!(terminfo_entry(&etc, "xterm"), Some(info.join("x/xterm")));
+        for bad in ["", "xnone", "x/../x/xterm", "../x", ".", "x/"] {
+            assert_eq!(terminfo_entry(&etc, bad), None, "{bad}");
+        }
+
+        std::fs::create_dir(store.join("ncurses/lib")).expect("lib");
+        let lib = store.join("ncurses/lib/libncursesw.so.6");
+        assert_eq!(terminfo_beside(&store, &lib), Some(info.clone()));
+        assert_eq!(
+            terminfo_beside(&store, Path::new("/usr/lib/libc.so.6")),
+            None
+        );
+        // A package without them, or whose directory is a link to another package's.
+        assert_eq!(
+            terminfo_beside(&store, &store.join("glibc/lib/libc.so.6")),
+            None
+        );
+        std::fs::create_dir_all(store.join("fake/share")).expect("fake");
+        std::os::unix::fs::symlink(&info, store.join("fake/share/terminfo")).expect("link");
+        assert_eq!(terminfo_beside(&store, &store.join("fake/lib/l.so")), None);
+    }
 
     #[test]
     fn cpu_facts_are_the_count_and_each_cpus_topology() {

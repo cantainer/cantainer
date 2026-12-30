@@ -31,6 +31,25 @@ fn add_existing(policy: &mut Policy, path: &Path, access: Access, origin: Origin
     }
 }
 
+/// Whether this system has the file a can's loader is bound over: its program's interpreter.
+fn can_bind_over(interp: Option<&str>) -> Result<(), String> {
+    match interp {
+        Some(i) if !Path::new(i).exists() => Err(format!("this system has no {i}")),
+        _ => Ok(()),
+    }
+}
+
+/// Lets the cant read `path` (canonical), unless a grant already does.
+fn add_uncovered(policy: &mut Policy, path: PathBuf, origin: Origin) {
+    let covered = policy
+        .grants
+        .iter()
+        .any(|g| g.access.contains(Access::R) && path.starts_with(&g.path));
+    if !covered {
+        add_existing(policy, &path, Access::R, origin);
+    }
+}
+
 pub fn plan(
     manifest: &Manifest,
     built: Built,
@@ -44,6 +63,18 @@ pub fn plan(
 
     for path in RUNTIME_READ {
         add_existing(&mut policy, Path::new(path), Access::R, Origin::Runtime);
+    }
+    // Links out of the directories above (NixOS): the file they lead to. Where a grant covers it
+    // already, nothing is added.
+    let term = std::env::var("TERM")
+        .ok()
+        .filter(|_| policy.passes_env("TERM"));
+    let linked = crate::CA_BUNDLES
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .chain(term.and_then(|t| crate::terminfo_entry(Path::new(crate::TERMINFO), &t)));
+    for path in linked.collect::<Vec<_>>() {
+        add_uncovered(&mut policy, path, Origin::Runtime);
     }
     for path in RUNTIME_READ_WRITE {
         add_existing(&mut policy, Path::new(path), Access::RW, Origin::Runtime);
@@ -106,6 +137,9 @@ pub fn plan(
         }
         for lib in &r.libs {
             add_existing(&mut policy, lib, Access::R, Origin::Library);
+            if let Some(dir) = crate::terminfo_beside(Path::new(cant_policy::NIX_STORE), lib) {
+                add_uncovered(&mut policy, dir, Origin::Library);
+            }
         }
         for name in r.missing {
             if !missing_libs.contains(&name) {
@@ -152,6 +186,9 @@ pub fn plan(
             (None, Ok(())) => Ok(()),
         };
         let interp = elf::read_dyn_info(&entrypoint)?.interp;
+        // The can's loader is bound over this machine's: without one (NixOS with its stub loader
+        // off, Alpine) there is nothing to bind over.
+        let direct = direct.and_then(|()| can_bind_over(interp.as_deref()));
         match (direct, interp) {
             (Ok(()), Some(interp)) => {
                 start = Start::Direct {
@@ -416,6 +453,36 @@ fn abi_note(policy: &Policy, abi: i32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_can_starts_itself_only_where_its_interpreter_exists() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let here = dir.path().join("ld.so");
+        std::fs::write(&here, "").expect("write");
+        assert_eq!(can_bind_over(here.to_str()), Ok(()));
+        assert_eq!(can_bind_over(None), Ok(()));
+        let e = can_bind_over(Some("/no/such/ld.so")).expect_err("missing");
+        assert_eq!(e, "this system has no /no/such/ld.so");
+    }
+
+    #[test]
+    fn a_linked_file_is_granted_only_where_nothing_covers_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dir = std::fs::canonicalize(dir.path()).expect("canonical");
+        std::fs::create_dir(dir.join("certs")).expect("certs");
+        std::fs::write(dir.join("certs/a"), "").expect("a");
+        std::fs::write(dir.join("b"), "").expect("b");
+        let mut policy = Policy::default();
+        add_existing(&mut policy, &dir.join("certs"), Access::R, Origin::Runtime);
+        add_uncovered(&mut policy, dir.join("certs/a"), Origin::Runtime);
+        add_uncovered(&mut policy, dir.join("b"), Origin::Runtime);
+        add_uncovered(&mut policy, dir.join("b"), Origin::Runtime);
+        let paths: Vec<_> = policy.grants.iter().map(|g| (&g.path, g.access)).collect();
+        assert_eq!(
+            paths,
+            [(&dir.join("certs"), Access::R), (&dir.join("b"), Access::R)]
+        );
+    }
 
     /// Inside a namespace already made (`mounted`), the interpreter path is resolved and bound;
     /// each failure names the file, and leaves the loader launch to fall back on. Outside one

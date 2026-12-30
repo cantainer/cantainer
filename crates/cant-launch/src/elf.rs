@@ -31,7 +31,7 @@ pub enum ElfError {
         source: std::io::Error,
     },
     /// The file starts with `#!`.
-    #[error("{0} is a script; cants must currently be native ELF executables")]
+    #[error("{0} is a script; cants must currently be native ELF executables{hint}", hint = wrapper_hint(.0))]
     Script(PathBuf),
     /// Not an ELF file, or a malformed one.
     #[error("{path} is not a usable ELF executable: {reason}")]
@@ -57,6 +57,15 @@ pub struct Resolved {
     /// Each library as found: the path where its `DT_NEEDED` name was found (so its file name
     /// is the name the loader looks for), and the canonical file. Used by `cant pack`.
     pub found: Vec<(PathBuf, PathBuf)>,
+}
+
+/// Nix often puts a script in front of a program, to set it up.
+fn wrapper_hint(path: &Path) -> &'static str {
+    if path.starts_with(cant_policy::NIX_STORE) {
+        ". It may be a Nix wrapper: name the program that it starts in a manifest"
+    } else {
+        ""
+    }
 }
 
 const PT_LOAD: u32 = 1;
@@ -818,7 +827,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("s");
         std::fs::write(&script, "#!/bin/sh\necho hi\n").expect("write");
-        assert!(matches!(resolve(&script), Err(ElfError::Script(_))));
+        let e = resolve(&script).expect_err("a script");
+        assert!(matches!(e, ElfError::Script(_)));
+        assert!(e.to_string().ends_with("native ELF executables"), "{e}");
+        let e = ElfError::Script("/nix/store/x-vim-9/bin/vim".into());
+        assert!(e.to_string().contains("a Nix wrapper"), "{e}");
         let junk = dir.path().join("j");
         std::fs::write(&junk, vec![0u8; 100]).expect("write");
         assert!(matches!(resolve(&junk), Err(ElfError::Malformed { .. })));
