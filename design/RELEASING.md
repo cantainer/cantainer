@@ -254,6 +254,21 @@ CI short.
 
 Design and decisions: [OBS.md](OBS.md).
 
+## NUR (by hand until step 22.6)
+
+After a stable release, from a checkout of its tag, with a clone of
+[cantainer/nur-packages](https://github.com/cantainer/nur-packages) beside it
+([NIX.md](NIX.md), "NUR"):
+
+```sh
+gh release download vX.Y.Z --dir dist --pattern 'cantainer-*.tar.xz' --pattern 'SHA256SUMS*'
+gpg --verify dist/SHA256SUMS.asc dist/SHA256SUMS     # the package signing key below
+(cd dist && sha256sum --check --ignore-missing SHA256SUMS)
+packaging/nix/nur.sh X.Y.Z dist ../nur-packages
+```
+
+Commit and push `nur-packages`; its own CI builds it. NUR looks for updates by itself.
+
 ## One-time setup (done 2026-11-12)
 
 | Where | What |
