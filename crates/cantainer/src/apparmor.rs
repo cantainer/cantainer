@@ -137,10 +137,14 @@ pub fn setup(host: &Host, exe: &Path, action: Action) -> Result<String, String> 
     }
     if action == Action::Install {
         (host.root_owned)(exe).map_err(|e| {
+            let instead = if exe.starts_with(cant_policy::NIX_STORE) {
+                "For host allow lists here, install the .deb instead"
+            } else {
+                "Install the .deb, or put cant in a directory only root can write and run this there"
+            };
             format!(
                 "won't give {} a profile ({e}): anything that can replace it would get the \
-                 profile's rights. Install the .deb, or put cant in a directory only root can \
-                 write and run this there",
+                 profile's rights. {instead}",
                 exe.display()
             )
         })?;
@@ -345,6 +349,13 @@ pub(crate) mod tests {
         assert!(!t.file.exists());
         let e = setup(&host, &exe, Action::Remove).expect_err("gone");
         assert!(e.contains("there is no profile"), "{e}");
+    }
+
+    #[test]
+    fn a_nix_built_cant_gets_no_profile() {
+        let exe = Path::new("/nix/store/x-cantainer-1/bin/cant");
+        let e = setup(&Host::real(), exe, Action::Install).expect_err("the store");
+        assert!(e.contains("install the .deb"), "{e}");
     }
 
     #[test]
