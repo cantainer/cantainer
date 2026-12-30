@@ -1,6 +1,6 @@
 # Phase 22: Cantainer through Nix
 
-Status: 22.1 approved and done 2026-12-30; the two decisions below are open. Issue
+Status: 22.1 and 22.3 approved and done 2026-12-30; the two decisions below are open. Issue
 [#199](https://github.com/cantainer/cantainer/issues/199), steps #200-#206 (their checklists hold
 the details and the status).
 
@@ -72,6 +72,22 @@ Nixpkgs. Releases update it automatically. Nothing costs anything to host.
   `elf.rs`) called it missing: in `/nix/store` it's in no searched directory. Fixed: the
   program's own loader answers for its name. arm64's glibc doesn't have this.
 - `cant install` refuses to copy a `cant` out of `/nix/store` (the copy would lose its libraries).
+
+## NixOS (22.3, 2026-12-30)
+
+`packaging/nix/nixos-checks.sh` is what must work and what must stay refused. `nixos-test.nix`
+runs it on two virtual machines: a plain NixOS, and one with AppArmor on and the stub loader off.
+x86_64 only, since GitHub's arm64 runners have no KVM; arm64 was checked by hand on an OrbStack
+machine, with a signed can from GHCR too. The design is in ARCHITECTURE.md ("Bare program names",
+"A Nix program's own package").
+
+- Works: the built-in labels but `cargo`, cans (started by themselves with the stub loader,
+  through their own loader without it), host allow lists with AppArmor on and off.
+- Doesn't: the `cargo` labels (they expect rustup and `/usr`'s compilers), and programs behind
+  Nix's wrapper scripts (the message says to name the program the script starts).
+- `cant setup apparmor` still refuses a `cant` in `/nix/store`, and the message says why. On
+  Ubuntu with Nix, host allow lists need the `.deb`.
+- A cant that passes `TZ` needs `TZDIR` too.
 
 ## Nixpkgs' rules (read 2026-12-30)
 
