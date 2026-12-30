@@ -2110,6 +2110,16 @@ coverage, `dev/check.sh`, CI green and docs):
   restore without scripts, locks and SBOM; then an adapter of 15.5's size. Plan the preset
   before the adapter.
 - [ ] 15.10 (#131) **Beyond MCP servers** (H): general command-line software.
+- [ ] 15.11 (#210) **External discoverability and distribution of MCP cans** (maintainer,
+  2026-12-30; issues only, nothing built): 17.8's checklist (CAN-HUB-DISTRIBUTION.md) made a
+  generated, gated and tracked factory output. Every external send needs the maintainer's OK;
+  listings are third-party builds under `io.github.cantainer/…`; deterministic, $0, no AI.
+  Steps: 15.11.1 `server.json` and the registry eligibility spike (#211); 15.11.2 registry
+  publishing, a pilot of 3-5 cans (cans#174, after .1); 15.11.3 upstream README snippets,
+  `canx` beside `npx`/`uvx`/Docker (cans#175); 15.11.4 Glama, Smithery, PulseMCP, MCP Market,
+  MCP.so (#212, after .1); 15.11.5 a proposal for native `canx` support in the registry spec
+  (#213, after .1); 15.11.6 lifecycle sync and upstream deprecations (cans#176, after .2 and
+  15.9); 15.11.7 per-can tracking (cans#177, after .2-.4).
 
 **Decided at 15.1 (2026-12-27):** see CAN-IMPORT.md section 9 and ARCHITECTURE.md "Can import".
 

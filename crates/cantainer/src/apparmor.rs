@@ -300,14 +300,7 @@ pub(crate) mod tests {
 
     /// A program of this system: where `cant` looks, or on PATH (NixOS, a Nix build).
     pub(crate) fn host_program(name: &str) -> PathBuf {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        cant_policy::find_program(name)
-            .or_else(|| {
-                std::env::split_paths(&path)
-                    .map(|d| d.join(name))
-                    .find(|p| p.is_file())
-            })
-            .expect(name)
+        cant_policy::find_program_or_on(name, std::env::var_os("PATH").as_deref()).expect(name)
     }
 
     fn truth(ok: bool) -> String {

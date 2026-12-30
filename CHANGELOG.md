@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.65] - 2026-12-30
+
 ### Added
 
 - A Nix flake that builds Cantainer from source on Linux (x86_64, arm64) and Apple silicon Macs:
@@ -1381,7 +1383,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.64...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.65...HEAD
+[0.0.65]: https://github.com/cantainer/cantainer/compare/v0.0.64...v0.0.65
 [0.0.64]: https://github.com/cantainer/cantainer/compare/v0.0.63...v0.0.64
 [0.0.63]: https://github.com/cantainer/cantainer/compare/v0.0.62...v0.0.63
 [0.0.62]: https://github.com/cantainer/cantainer/compare/v0.0.61...v0.0.62

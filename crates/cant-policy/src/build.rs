@@ -60,7 +60,7 @@ pub fn program_dirs() -> Vec<PathBuf> {
     dirs.extend(nixos_bin_dirs(
         Path::new(NIXOS_SYSTEM_BIN),
         Path::new(NIXOS_USER_PROFILES),
-        || user_name(Path::new("/etc/passwd"), rustix::process::getuid().as_raw()),
+        this_user,
     ));
     dirs
 }
@@ -85,6 +85,12 @@ fn nixos_bin_dirs(
         }
     }
     dirs
+}
+
+/// The name of the user `cant` runs as, from `/etc/passwd`.
+#[cfg(target_os = "linux")]
+fn this_user() -> Option<String> {
+    user_name(Path::new("/etc/passwd"), rustix::process::getuid().as_raw())
 }
 
 /// The name of the user `uid` in `passwd`. Never `$USER`, which the caller chooses.
@@ -338,7 +344,18 @@ pub fn links_on(path: &Path) -> Vec<PathBuf> {
 
 /// Finds a bare program name in [`program_dirs`], the first executable file in their order.
 pub fn find_program(name: &str) -> Option<PathBuf> {
-    program_dirs().iter().find_map(|dir| {
+    executable_in(program_dirs(), name)
+}
+
+/// [`find_program`], or else the first executable `name` in `path` (a `PATH` value): a program
+/// of this machine where it isn't in the system's directories (NixOS, a Nix build).
+pub fn find_program_or_on(name: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    find_program(name).or_else(|| executable_in(std::env::split_paths(path?), name))
+}
+
+/// The first executable file `name` in `dirs`.
+fn executable_in(dirs: impl IntoIterator<Item = PathBuf>, name: &str) -> Option<PathBuf> {
+    dirs.into_iter().find_map(|dir| {
         let candidate = dir.join(name);
         let meta = std::fs::metadata(&candidate).ok()?;
         (meta.is_file() && meta.permissions().mode() & 0o111 != 0).then_some(candidate)
@@ -1010,6 +1027,8 @@ mod tests {
         let (system, profiles) = (dir.path().join("sw/bin"), dir.path().join("per-user"));
         // Another system: neither exists, and nobody asks who the user is.
         assert!(nixos_bin_dirs(&system, &profiles, || panic!("asked")).is_empty());
+        // This machine's own user is in its passwd (as on every system the tests run on).
+        assert!(this_user().is_some_and(|u| !u.is_empty()));
         std::fs::create_dir_all(&system).expect("system");
         std::fs::create_dir_all(profiles.join("ann/bin")).expect("ann");
         std::fs::create_dir_all(profiles.join("bob/bin")).expect("bob");
@@ -1124,19 +1143,35 @@ mod tests {
         assert!(both.iter().all(|(p, _)| !p.starts_with(&store)), "{both:?}");
     }
 
-    /// `name`, which `cant` finds in the system's directories; where it isn't there (NixOS, a Nix
-    /// build), the one on PATH, by its path.
+    /// `name` on this machine, by its path ([`find_program_or_on`]).
     fn host_program(name: &str) -> String {
-        if find_program(name).is_some() {
-            return name.into();
-        }
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .map(|d| d.join(name))
-            .find(|p| p.is_file())
+        find_program_or_on(name, std::env::var_os("PATH").as_deref())
             .expect(name)
             .display()
             .to_string()
+    }
+
+    #[test]
+    fn a_program_not_in_the_systems_directories_is_found_on_path() {
+        let f = fixture();
+        let dir = f.home.join("bin");
+        std::fs::create_dir_all(&dir).expect("bin");
+        let name = "cant-only-on-this-path";
+        let prog = dir.join(name);
+        std::fs::write(&prog, "#!/bin/sh\n").expect("write");
+        assert_eq!(
+            find_program_or_on(name, Some(dir.as_os_str())),
+            None,
+            "not executable"
+        );
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        assert_eq!(find_program_or_on(name, Some(dir.as_os_str())), Some(prog));
+        assert_eq!(find_program_or_on(name, None), None);
+        // The system's directories come first.
+        assert_eq!(
+            find_program_or_on("sh", Some(dir.as_os_str())),
+            find_program("sh")
+        );
     }
 
     static CAT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
