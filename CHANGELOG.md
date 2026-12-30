@@ -8,6 +8,18 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- A Nix flake that builds Cantainer from source on Linux (x86_64, arm64) and Apple silicon Macs:
+  `nix run github:cantainer/cantainer -- check`, or `nix profile install
+  github:cantainer/cantainer` for `cant`, `canx`, their completions and man pages. New, and not
+  yet tested on NixOS.
+
+### Changed
+
+- `cant install` refuses to copy a `cant` built by Nix: the copy would stop working once Nix
+  removed the libraries it uses. `--force` still copies it.
+
 ## [0.0.64] - 2026-12-30
 
 ### Fixed

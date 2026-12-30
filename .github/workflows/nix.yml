@@ -1,0 +1,66 @@
+name: nix
+
+# The flake (flake.nix, packaging/nix/package.nix; design/NIX.md): Cantainer built from source
+# with Nix on every system it offers, its unit tests run in Nix's build sandbox, then installed
+# as a user would. A workflow of its own, like macos.yml: macOS runners are often unavailable,
+# and a missing one must not hold up ci.yml.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths ["flake.nix", "flake.lock", "packaging/nix/**", "Cargo.lock", ".github/workflows/nix.yml"]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: The lock file is complete, the files are formatted
+        run: |
+          nix flake lock --no-update-lock-file
+          nix fmt -- --ci flake.nix packaging/nix/package.nix
+      - name: Build, unit tests, installed files
+        run: nix flake check --print-build-logs
+      - name: Install it and use it
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)
+          [ "$(nix run . -- --version)" = "cant $version" ]
+          [ "$(nix run .#canx -- --version)" = "canx $version" ]
+          nix profile install .
+          bin=$HOME/.nix-profile/bin share=$HOME/.nix-profile/share
+          [ "$("$bin/cant" --version)" = "cant $version" ]
+          [ "$("$bin/canx" --version)" = "canx $version" ]
+          test -s "$share/bash-completion/completions/cant.bash"
+          test -s "$share/zsh/site-functions/_canx"
+          test -s "$share/man/man1/cant.1.gz"
+          if out=$("$bin/cant" install 2>&1); then echo "::error::cant install copied a Nix build"; exit 1; fi
+          grep -q 'nix profile install' <<<"$out"
+      - name: A cant reads the file it was given and nothing else
+        run: |
+          cant=$HOME/.nix-profile/bin/cant
+          "$cant" check
+          cd "$(mktemp -d)"
+          echo granted > notes.txt
+          mkdir -p ~/.ssh && echo secret > ~/.ssh/nix-ci-test
+          [ "$("$cant" run cat notes.txt)" = granted ]
+          if out=$("$cant" run cat ~/.ssh/nix-ci-test 2>&1); then echo "::error::read a file under ~/.ssh"; exit 1; fi
+          echo "$out"
+          ! grep -q secret <<<"$out"
