@@ -78,7 +78,9 @@ pass = ["TERM", "LANG", "LC_*", "HOME"]
 | `own_exe` | no | In a can: `true` when the program needs `/proc/self/exe` to be itself. A dynamic can's program starts itself, with the can's loader as its interpreter, wherever user namespaces work (`cant` 0.0.35); elsewhere it starts through the loader, so `/proc/self/exe` is the loader. A can with `own_exe = true` is refused there, with the fix. Default `false`. |
 
 The program must be a native ELF executable. Scripts (`#!`) are not supported yet.
-`argv[0]` is the name as found (`vim`), even when the file is a symlink (`vim.basic`).
+`argv[0]` is the name as found (`vim`), even when the file is a symlink (`vim.basic`). In a can on
+Linux it's the program's path inside the can (`cant` 0.0.65), so an interpreter finds itself
+(Python's `sys.executable`).
 
 ## `[args]`: the powerbox
 

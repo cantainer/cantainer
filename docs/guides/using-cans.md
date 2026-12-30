@@ -393,7 +393,7 @@ say `--now`.
 
 ```
 <root>/lib64/ld-linux-x86-64.so.2 --inhibit-cache --library-path <root>/usr/lib/x86_64-linux-gnu \
-    --argv0 grep <root>/usr/bin/grep TODO notes.txt
+    --argv0 <root>/usr/bin/grep <root>/usr/bin/grep TODO notes.txt
 ```
 
 Nothing from the host's libraries is used or granted. The can's own files are readable and

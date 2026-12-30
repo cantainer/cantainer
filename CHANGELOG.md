@@ -22,6 +22,10 @@ Security-relevant changes are listed under **Security**.
 
 ### Fixed
 
+- On Linux, Python in a can had an empty `sys.executable`, so servers that start Python in a
+  subprocess failed (mcp-server-fetch 2026.12.25). A can's program now gets its path inside
+  the can as `argv[0]`, and can start itself by it wherever it starts itself (user namespaces);
+  through the can's loader (Docker without them) only the loader may run, as before.
 - On x86_64, the dynamic loader of a program built with Nix was reported as a library that
   wasn't found, though the program ran with it, and `cant pack` refused such a program.
 

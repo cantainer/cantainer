@@ -2978,6 +2978,74 @@ fn a_helper_the_program_starts_from_the_can_runs() {
     f.works(&[&can], "main\nhelper ran\n");
 }
 
+/// A can's program gets its path inside the can as `argv[0]` (0.0.65), so a program that
+/// starts itself again by it runs (CPython's `sys.executable` comes from `argv[0]`;
+/// mcp-server-fetch 2026.12.25 starts Python in a subprocess). Through the can's loader it
+/// still gets the path, but only the loader may be executed there.
+#[test]
+fn a_cans_program_gets_its_path_as_argv0_and_can_start_itself() {
+    if !library_ready(&["grep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    let bin = f.home.join("self-can/bin");
+    std::fs::create_dir_all(&bin).expect("mkdir");
+    let src = f.home.join("again.c");
+    std::fs::write(
+        &src,
+        "#include <stdio.h>\n#include <unistd.h>\n\
+         int main(int argc, char **argv) {\n  printf(\"%s %s\\n\", argc > 1 ? \"again\" : \"first\", argv[0]);\n\
+           if (argc > 1) return 0;\n  fflush(stdout);\n\
+           char *a[] = {argv[0], \"x\", 0};\n  execv(argv[0], a);\n  perror(\"exec\");\n  return 3;\n}\n",
+    )
+    .expect("write");
+    match Command::new("cc")
+        .arg("-o")
+        .arg(bin.join("again"))
+        .arg(&src)
+        .output()
+    {
+        Ok(o) if o.status.success() => {}
+        _ => {
+            eprintln!("SKIP: no cc");
+            return;
+        }
+    }
+    let dir = bin.to_str().expect("utf8");
+    let can = pack_manifest(
+        &f,
+        "again",
+        &format!(
+            "[entrypoint]\npath = \"{dir}/again\"\n[args]\noperands = \"none\"\n\
+             [pack]\ninclude = [\"{dir}\"]\nelf_roots = [\"{dir}\"]\n\
+             [capabilities]\nnetwork = false\n"
+        ),
+    );
+    let o = f.cant(&["run", &can]);
+    let out = stdout(&o);
+    let first = out.lines().next().unwrap_or_default();
+    let path = first.strip_prefix("first ").unwrap_or_default();
+    assert!(
+        path.starts_with('/') && path.ends_with(&format!("/root{dir}/again")),
+        "{out}{}",
+        stderr(&o)
+    );
+    let explain = stdout(&f.cant(&["run", "--explain", &can]));
+    assert!(explain.contains(&format!("--argv0 {path}")), "{explain}");
+    if starts_itself(&f) {
+        assert!(o.status.success(), "{out}{}", stderr(&o));
+        assert_eq!(out, format!("first {path}\nagain {path}\n"));
+    } else {
+        eprintln!("SKIP: a can's program doesn't start itself here");
+        assert_eq!(o.status.code(), Some(3), "{out}{}", stderr(&o));
+        assert!(
+            stderr(&o).contains("exec: Permission denied"),
+            "{}",
+            stderr(&o)
+        );
+    }
+}
+
 /// A can whose label runs a program of this machine (6.8: mcp-server-git runs this machine's
 /// git) starts through its loader, so that program keeps this machine's loader, and its
 /// libraries are granted. A can needing its own `/proc/self/exe` can't run one.

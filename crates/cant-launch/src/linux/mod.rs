@@ -116,11 +116,19 @@ pub fn plan(
 
     let effective = crate::attenuate(manifest, parent, &built.program_canonical, &policy, home)?;
     let env = crate::environment(&policy, &built.env_set, &effective);
-    let argv0 = crate::argv0(&built.program);
+    // A can's program gets its path inside the can as `argv[0]`, the path `/proc/self/exe`
+    // names where it starts itself: interpreters find themselves from it (CPython's
+    // `sys.executable` looks a bare name up on PATH, where a can's program isn't). A host
+    // cant's program keeps the name it was found by, as from a shell.
+    let argv0 = if can.is_some() {
+        built.program_canonical.clone().into_os_string()
+    } else {
+        crate::argv0(&built.program)
+    };
     let mut args: Vec<OsString> = built.entry_args;
     args.extend(user_args.iter().cloned());
 
-    // A dynamically linked can runs as `<loader> --library-path … --argv0 NAME PROGRAM ARGS`.
+    // A dynamically linked can runs as `<loader> --library-path … --argv0 PATH PROGRAM ARGS`.
     let entrypoint = built.program_canonical;
     let mut program = entrypoint.clone();
     let mut start = Start::Planned;

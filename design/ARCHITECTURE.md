@@ -520,6 +520,19 @@ Rejected:
   path. It fixes only llama.cpp, gives up its automatic CPU choice, and leaves uutils and
   helpers broken.
 
+**A can's program gets its path as `argv[0]` (2026-12-30, `cant` 0.0.65, Linux).** It was the
+bare file name (`python3.12`), as for a host cant. CPython on Linux derives `sys.executable`
+from `argv[0]`, looking a bare name up on `PATH`, where a can's program isn't; it was `''`, so
+a server that starts Python in a subprocess failed (mcp-server-fetch 2026.12.25, cans#167).
+Now `argv[0]` is the path inside the can's root, the one `/proc/self/exe` names in the direct
+start, in both starts. A host cant keeps the name it was found by. The program can run itself
+again by that path where it starts itself; through the loader only the loader is executable,
+as with `own_exe`. macOS is unchanged: CPython finds itself through `_NSGetExecutablePath`.
+Rejected:
+- The can's `bin` on `PATH`: it changes which programs bare names find.
+- `PYTHONEXECUTABLE`: CPython honours it only on macOS.
+- A manifest field: older `cant` would refuse every python can.
+
 ### Programs of this machine in a can (2026-12-24, Phase 6.8)
 
 `mcp-server-git` runs the host's git (maintainer, 2026-12-02): GitPython runs one executable
