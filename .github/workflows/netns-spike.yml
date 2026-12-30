@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Build the spike (static, so it also runs in containers)
@@ -82,7 +82,7 @@ jobs:
             echo "== docker run ${opts:-(default)}"
             docker run --rm $opts -v /usr/local/bin/netns-spike:/s/netns-spike:ro -v /usr/local/bin/cant:/c:ro ubuntu:24.04 sh -c "$check"
           done 2>&1 | tee docker.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: netns-spike-${{ matrix.runner }}
           path: "*.txt"

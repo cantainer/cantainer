@@ -18,7 +18,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show   # installs the toolchain from rust-toolchain.toml
       # Compiled dependencies (about 250 crates), per job; saved only from main, so a pull
       # request can read the cache but never write it. release.yml's verify job reads the test
@@ -43,7 +43,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show
       # shared-key `test`: release.yml's verify job restores this cache (never saves it).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -61,7 +61,7 @@ jobs:
     # kernel cannot sandbox, so this job reports Landlock support instead of failing on it.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -86,7 +86,7 @@ jobs:
     # The .deb's AppArmor profile gets its own job in Phase 6.5.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -110,7 +110,7 @@ jobs:
     env:
       TARGET: x86_64-unknown-linux-musl
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show && rustup target add "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -195,7 +195,7 @@ jobs:
     # here and mounted at the same path; the image matches the runner's Ubuntu (glibc).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -252,14 +252,14 @@ jobs:
     # profile); see design/PLAN-MCP-CANS.md, Backlog.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # build tests date cans by git commit times
       - run: rustup show && rustup component add llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov
       - name: Programs the tests use
@@ -278,7 +278,7 @@ jobs:
           cargo llvm-cov --no-report --locked -p cantainer --test sandbox \
             -- --ignored signed_cans_pull_only_with_their_signers_signature
           cargo llvm-cov report --lcov --output-path lcov.info
-      - uses: codecov/codecov-action@v5
+      - uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: lcov.info
@@ -304,7 +304,7 @@ jobs:
           - target: riscv64gc-unknown-linux-gnu
             packages: gcc-riscv64-linux-gnu libc6-dev-riscv64-cross
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show && rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -323,7 +323,7 @@ jobs:
     # The static aarch64 build that releases ship, tested natively, sandbox tests included.
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show && rustup target add aarch64-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -347,14 +347,14 @@ jobs:
   cans-cant:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show && rustup target add x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: dev/apt-install.sh musl-tools
       - run: cargo build --release --locked --target x86_64-unknown-linux-musl -p cantainer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cant-musl
           path: target/x86_64-unknown-linux-musl/release/cant
@@ -362,7 +362,7 @@ jobs:
         run: |
           bin=target/x86_64-unknown-linux-musl/release/cant
           packaging/tarball.sh "$("$bin" --version | cut -d' ' -f2)" x86_64-unknown-linux-musl "$bin" dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tarball-x86_64
           path: dist/*.tar.gz
@@ -371,11 +371,11 @@ jobs:
     needs: cans-cant
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh pack cans
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: cans-ubuntu, path: cans }
 
   cans-pack-fedora:
@@ -386,11 +386,11 @@ jobs:
       options: --security-opt seccomp=unconfined
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False git
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh pack cans
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: cans-fedora, path: cans }
 
   cans-run-on-fedora:
@@ -401,10 +401,10 @@ jobs:
       options: --security-opt seccomp=unconfined
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False git
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cans-ubuntu, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
@@ -414,13 +414,13 @@ jobs:
     needs: cans-cant
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # the can is dated by the Canfile's last commit
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/repro.sh digest-ubuntu.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: repro-ubuntu, path: digest-ubuntu.txt }
 
   repro-fedora:
@@ -431,21 +431,21 @@ jobs:
       options: --security-opt seccomp=unconfined
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - run: git config --global --add safe.directory "$PWD"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/repro.sh digest-fedora.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: repro-fedora, path: digest-fedora.txt }
 
   repro-compare:
     needs: [repro-ubuntu, repro-fedora]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: repro-*, merge-multiple: true }
       - run: |
           cat digest-ubuntu.txt digest-fedora.txt
@@ -458,10 +458,10 @@ jobs:
     needs: cans-pack-fedora
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cans-fedora, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
@@ -472,14 +472,14 @@ jobs:
   cans-cant-arm64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup show && rustup target add aarch64-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: dev/apt-install.sh musl-tools
       - run: cargo build --release --locked --target aarch64-unknown-linux-musl -p cantainer
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cant-musl-arm64
           path: target/aarch64-unknown-linux-musl/release/cant
@@ -487,7 +487,7 @@ jobs:
         run: |
           bin=target/aarch64-unknown-linux-musl/release/cant
           packaging/tarball.sh "$("$bin" --version | cut -d' ' -f2)" aarch64-unknown-linux-musl "$bin" dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tarball-aarch64
           path: dist/*.tar.gz
@@ -496,26 +496,26 @@ jobs:
     needs: cans-cant-arm64
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl-arm64, path: bin }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh pack cans
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: cans-arm64, path: cans }
 
   cans-merge:
     needs: [cans-pack-ubuntu, cans-pack-arm64]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cant-musl, path: bin }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cans-ubuntu, path: amd64 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cans-arm64, path: arm64 }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh merge cans amd64 arm64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: cans-merged, path: cans }
 
   cans-run-merged:
@@ -528,10 +528,10 @@ jobs:
           - { runner: ubuntu-24.04-arm, cant: cant-musl-arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: "${{ matrix.cant }}", path: bin }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: cans-merged, path: cans }
       - run: chmod +x bin/cant && CANT=$PWD/bin/cant dev/can-smoke.sh run cans
 
@@ -540,7 +540,7 @@ jobs:
   install-script:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Lint and offline tests
         run: |
           sudo apt-get install -y -qq busybox shellcheck > /dev/null
@@ -575,11 +575,11 @@ jobs:
       # Only Linux tarballs here; the macOS package is built and used in macos.yml.
       NPM_PLATFORMS: linux-x64 linux-arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: tarball-*, path: dist, merge-multiple: true }
       - name: Launcher tests (every line covered)
         run: |
@@ -588,6 +588,8 @@ jobs:
       - run: packaging/npm/test/npm-sh.test.sh
       # The Homebrew formula's text (macos.yml installs it).
       - run: packaging/homebrew-test.sh
+      # OMG Security's report script (omg.yml runs it against the API).
+      - run: python3 -I dev/omg.py --self-test
       # The NUR repository's files (nix.yml evaluates and builds them).
       - run: packaging/nix/nur-test.sh
       - name: Packages
@@ -606,7 +608,7 @@ jobs:
           done
       - name: Publish (dry run)
         run: NPM_DRY_RUN=1 packaging/npm-publish.sh "$VERSION" npm-out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: npm-packages
           path: npm-out/*.tgz
@@ -615,11 +617,11 @@ jobs:
     needs: npm
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: npm-packages, path: npm-out }
       - run: node --test packaging/npm/test/launcher.test.js
       - name: Installed and used on arm64
@@ -638,9 +640,9 @@ jobs:
       # Only Linux tarballs here; the macOS wheel is built and used in macos.yml.
       PYPI_PLATFORMS: x86_64 aarch64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: tarball-*, path: dist, merge-multiple: true }
       - name: Shim and builder tests (every line and branch covered)
         run: |
@@ -666,7 +668,7 @@ jobs:
             docker run --rm --security-opt seccomp=unconfined -v "$PWD:/src:ro" "$image" \
               bash -c "$setup && /src/packaging/wheels-test.sh $VERSION /src/wheels-out"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheels
           path: wheels-out/*.whl
@@ -675,9 +677,9 @@ jobs:
     needs: pypi
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { name: wheels, path: wheels-out }
       - name: Installed and used on arm64
         env:

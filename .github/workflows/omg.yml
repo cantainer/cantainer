@@ -1,0 +1,83 @@
+name: omg
+
+# OMG Security (https://security.getomg.dev; design/OMG-SECURITY.md): a second view of the
+# dependencies and workflows, in monitoring mode. dev/omg.py asks the API and writes our own
+# SARIF: clean, findings, or incomplete (never shown as clean). Nothing here fails a build on
+# what it finds or misses; existing checks (CodeQL, ci.yml) are unchanged.
+#
+# OMG_API_KEY (a repository secret) raises the rate limit; without it (forks) the public tier.
+# Only public package coordinates and this public repository's workflow files are sent.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - Cargo.lock
+      - requirements-*.txt
+      - .github/workflows/**
+      - packaging/nix/nur/.github/**
+      - dev/omg.py
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "37 4 * * 1" # weekly: advisories change while the lock doesn't
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: omg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [deps, workflows]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # `git describe` finds the last release (our npm packages' version)
+      - run: python3 -I dev/omg.py --self-test
+      - name: Scan (report only)
+        id: scan
+        env:
+          OMG_API_KEY: ${{ secrets.OMG_API_KEY }}
+        run: python3 -I dev/omg.py "${{ matrix.what }}" --sarif "omg-${{ matrix.what }}.sarif" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: omg-${{ matrix.what }}
+          path: omg-${{ matrix.what }}.sarif
+          retention-days: 14
+
+  # Code scanning: one category per scan. Only this job may write security events; pull requests
+  # from forks get no upload (their token can't write them).
+  upload:
+    needs: scan
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [deps, workflows]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: omg-${{ matrix.what }}
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: omg-${{ matrix.what }}.sarif
+          category: omg-${{ matrix.what }}

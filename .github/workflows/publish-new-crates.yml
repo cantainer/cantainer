@@ -33,7 +33,7 @@ jobs:
           for c in $CRATES; do
             [[ "$c" =~ ^cant-[a-z]+$ ]] || { echo "::error::bad crate name $c"; exit 1; }
           done
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false

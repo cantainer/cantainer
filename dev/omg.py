@@ -1,0 +1,557 @@
+#!/usr/bin/env python3
+"""Cantainer's dependencies and workflows through OMG Security (https://security.getomg.dev):
+report only (design/OMG-SECURITY.md).
+
+    omg.py deps [--root DIR] [--npm-version X.Y.Z] [--sarif OUT] [--json OUT]
+        Cargo.lock's crates.io packages, the docs' pinned Python packages
+        (requirements-docs.txt, requirements-mike.txt) and our npm packages at the last
+        release (`git describe`), in one batch audit.
+    omg.py workflows [--root DIR] [--sarif OUT] [--json OUT] [FILE...]
+        The workflow files (default: .github/workflows/*.yml and packaging/nix/nur's).
+    omg.py sbom [--sarif OUT] [--json OUT] SBOM.json
+        A CycloneDX SBOM (the release's), through the batch audit of its purls.
+    omg.py --self-test
+
+A Markdown report goes to stdout (for $GITHUB_STEP_SUMMARY). The verdict is one of three, and
+never two of them at once:
+
+  clean       every package was looked up by its exact version and nothing was found;
+  findings    something was found (listed, with what is or isn't known about the rest);
+  incomplete  the scan can't vouch for everything: an HTTP error, a 422, a 429 after the waits
+              it asks for, a partial audit (X-OMG-Audit-Partial), a match that isn't exact,
+              a result limit reached, unresolved ("scoped") advisories, or a package it doesn't
+              know or that can't be asked about (a git pin). Incomplete with findings is
+              "findings" in the verdict's first word and "incomplete" in its second.
+
+An incomplete scan's SARIF says so: `invocations[0].executionSuccessful` is false and the
+reasons are its notifications, so code scanning and Can Hub never show it as clean.
+
+Monitoring mode: the exit status is 0 whatever was found or missed (2 for wrong usage). With
+$GITHUB_OUTPUT set, `verdict=` is written there too; with $GITHUB_ACTIONS, an annotation.
+
+OMG_API_KEY, if set, is sent as a bearer token (the free account's rate limit); without it, the
+public tier. The key is never printed. Only public package coordinates and workflow files of a
+public repository are sent.
+"""
+
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.request
+
+API = "https://security.getomg.dev"
+AGENT = "cantainer-ci (+https://github.com/cantainer/cantainer)"
+BATCH = 500          # the batch audit's limit
+WAITS = 3            # 429s waited out before the scan counts as incomplete
+MAX_WAIT = 120       # seconds, at most, for one Retry-After
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+NPM_PACKAGES = ["@cantainer/canx", "@cantainer/canx-linux-x64", "@cantainer/canx-linux-arm64",
+                "@cantainer/canx-darwin-arm64"]
+PYTHON_FILES = ["requirements-docs.txt", "requirements-mike.txt"]
+LEVEL_SCORES = {"critical": 9.5, "high": 8.0, "moderate": 5.5, "medium": 5.5, "low": 2.0}
+
+
+# --- what to ask about -------------------------------------------------------------------
+
+def cargo_packages(lock_text):
+    """crates.io packages in a Cargo.lock: ([coordinate], [not checkable label])."""
+    lock = tomllib.loads(lock_text)
+    found, other = [], []
+    for p in lock.get("package", []):
+        source = p.get("source")
+        if source is None:
+            continue  # the workspace's own crates
+        if source == CRATES_IO:
+            found.append({"ecosystem": "crates.io", "name": p["name"], "version": p["version"]})
+        else:
+            other.append(f"{p['name']} {p['version']} ({source.split('+', 1)[0]} source)")
+    return found, other
+
+
+def python_packages(text):
+    """Pinned `name==version` lines of a requirements file; anything else that names a package
+    (a git or URL pin) can't be looked up by version."""
+    found, other = [], []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip().rstrip("\\").strip()
+        if not line or line.startswith("-"):
+            continue
+        m = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*==\s*([^\s;]+)", line)
+        if m:
+            found.append({"ecosystem": "PyPI", "name": m.group(1).lower(), "version": m.group(3)})
+        elif re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*", line):
+            name = re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*", line).group(0)
+            other.append(f"{name} (not pinned to a release: {line[:80]})")
+    return found, other
+
+
+def last_release(root):
+    """X.Y.Z of the newest release tag reachable from HEAD."""
+    out = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match",
+                          "v[0-9]*.[0-9]*.[0-9]*"], capture_output=True, text=True, check=True)
+    return out.stdout.strip().removeprefix("v")
+
+
+def npm_packages(version):
+    return [{"ecosystem": "npm", "name": n, "version": version} for n in NPM_PACKAGES]
+
+
+PURL_ECOSYSTEMS = {"cargo": "crates.io", "npm": "npm", "pypi": "PyPI", "golang": "Go"}
+
+
+def sbom_packages(sbom):
+    """Packages of a CycloneDX SBOM by purl ([coordinate], [not checkable label])."""
+    found, other = [], []
+    todo = list(sbom.get("components", []))
+    while todo:
+        c = todo.pop(0)
+        todo.extend(c.get("components", []))
+        m = re.match(r"^pkg:([^/]+)/([^@?#]+)@([^?#]+)", c.get("purl", ""))
+        eco = PURL_ECOSYSTEMS.get(m.group(1)) if m else None
+        if not eco:
+            other.append(f"{c.get('name', '?')} {c.get('version', '')} ({c.get('purl') or 'no purl'})")
+            continue
+        name = urllib.request.unquote(m.group(2))
+        found.append({"ecosystem": eco, "name": name, "version": urllib.request.unquote(m.group(3))})
+    return found, other
+
+
+def workflow_files(root):
+    out = []
+    for d in (".github/workflows", "packaging/nix/nur/.github/workflows"):
+        full = os.path.join(root, d)
+        if os.path.isdir(full):
+            out += [os.path.join(d, f) for f in sorted(os.listdir(full)) if f.endswith((".yml", ".yaml"))]
+    return out
+
+
+# --- asking ------------------------------------------------------------------------------
+
+class Incomplete(Exception):
+    """The service didn't give a whole answer."""
+
+
+def http_post(path, body, sleep=time.sleep, opener=urllib.request.urlopen):
+    """(status headers dict, JSON body) of a POST; 429s waited out WAITS times."""
+    headers = {"Content-Type": "application/json", "User-Agent": AGENT}
+    key = os.environ.get("OMG_API_KEY", "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    data = json.dumps(body).encode()
+    for attempt in range(WAITS + 1):
+        req = urllib.request.Request(API + path, data=data, method="POST", headers=headers)
+        try:
+            with opener(req, timeout=120) as r:
+                return {k.lower(): v for k, v in r.headers.items()}, json.load(r)
+        except urllib.error.HTTPError as e:
+            problem = problem_of(e)
+            if e.code == 429 and attempt < WAITS:
+                wait = retry_after(e.headers.get("Retry-After"))
+                sleep(wait)
+                continue
+            raise Incomplete(f"HTTP {e.code} from {path}{': ' + problem if problem else ''}") from None
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            raise Incomplete(f"no answer from {path}: {e}") from None
+    raise Incomplete(f"rate-limited by {path}")  # pragma: no cover (the loop returns or raises)
+
+
+def retry_after(value):
+    try:
+        return max(1, min(MAX_WAIT, int(value)))
+    except (TypeError, ValueError):
+        return 60
+
+
+def problem_of(e):
+    """The `code` or `title` of an RFC 9457 problem body, if there is one."""
+    try:
+        body = json.loads(e.read().decode("utf-8", "replace"))
+        return str(body.get("code") or body.get("title") or "")[:120]
+    except Exception:
+        return ""
+
+
+# --- the packages report -----------------------------------------------------------------
+
+def cvss3_score(vector):
+    """The CVSS 3.x base score of a vector string, or None."""
+    m = re.match(r"^CVSS:3\.[01]/(.*)$", vector or "")
+    if not m:
+        return None
+    try:
+        v = dict(p.split(":", 1) for p in m.group(1).split("/"))
+        av = {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2}[v["AV"]]
+        ac = {"L": 0.77, "H": 0.44}[v["AC"]]
+        ui = {"N": 0.85, "R": 0.62}[v["UI"]]
+        changed = v["S"] == "C"
+        pr = {"N": 0.85, "L": 0.68 if changed else 0.62, "H": 0.5 if changed else 0.27}[v["PR"]]
+        c, i, a = ({"H": 0.56, "L": 0.22, "N": 0.0}[v[k]] for k in ("C", "I", "A"))
+    except (KeyError, ValueError):
+        return None
+    iss = 1 - (1 - c) * (1 - i) * (1 - a)
+    impact = 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 if changed else 6.42 * iss
+    if impact <= 0:
+        return 0.0
+    exploit = 8.22 * av * ac * pr * ui
+    base = min(1.08 * (impact + exploit), 10) if changed else min(impact + exploit, 10)
+    return math.ceil(base * 10 - 1e-9) / 10
+
+
+def score_of(severity):
+    """A security-severity (0-10) from OMG's severity: a CVSS 3 vector or a level name."""
+    s = cvss3_score(severity)
+    if s is not None:
+        return s
+    return LEVEL_SCORES.get(str(severity or "").strip().lower())
+
+
+def audit_packages(packages, post=http_post):
+    """Ask about every package in batches: (findings, reasons the scan is incomplete)."""
+    findings, reasons = [], []
+    for start in range(0, len(packages), BATCH):
+        batch = packages[start:start + BATCH]
+        try:
+            headers, body = post("/api/v1/packages/audit", {"packages": batch})
+        except Incomplete as e:
+            reasons.append(str(e))
+            continue
+        findings += body.get("findings", [])
+        reasons += batch_gaps(batch, headers, body)
+    return findings, reasons
+
+
+def batch_gaps(batch, headers, body):
+    """Why one batch's answer doesn't cover all of it (empty when it does)."""
+    gaps = []
+    if headers.get("x-omg-audit-partial", "false").lower() != "false":
+        gaps.append("the audit was partial (X-OMG-Audit-Partial)")
+    scope = headers.get("x-omg-match-scope", "")
+    if scope != "exact_version":
+        gaps.append(f"matches weren't by exact version (X-OMG-Match-Scope: {scope or 'missing'})")
+    if headers.get("x-omg-result-limit-reached", "false").lower() != "false" or body.get("result_limit_reached"):
+        gaps.append("the result limit was reached, so findings may be missing")
+    if body.get("queried") != len(batch):
+        gaps.append(f"{body.get('queried')} of {len(batch)} packages were queried")
+    scoped = body.get("scoped_advisories") or []
+    if scoped:
+        gaps.append(f"{len(scoped)} advisories couldn't be resolved for the versions asked about")
+    unknown = sorted({f"{batch[b['package_index']]['ecosystem']} {batch[b['package_index']]['name']} "
+                      f"{batch[b['package_index']]['version']}"
+                      for b in body.get("behavior", [])
+                      if (b.get("report") or {}).get("status") == "unavailable"
+                      and 0 <= b.get("package_index", -1) < len(batch)})
+    if unknown:
+        gaps.append(f"not known to it: {', '.join(unknown[:20])}{' …' if len(unknown) > 20 else ''}")
+    return gaps
+
+
+def verdict(findings, reasons):
+    if reasons:
+        return "findings, incomplete" if findings else "incomplete"
+    return "findings" if findings else "clean"
+
+
+def packages_report(title, packages, uncheckable, post=http_post):
+    findings, reasons = audit_packages(packages, post) if packages else ([], [])
+    if uncheckable:
+        reasons.append(f"{len(uncheckable)} can't be looked up by version: {', '.join(uncheckable[:20])}")
+    if not packages:
+        reasons.append("no package to ask about")
+    return {"title": title, "kind": "packages", "asked": len(packages), "findings": findings,
+            "reasons": reasons, "verdict": verdict(findings, reasons)}
+
+
+# --- the workflows report ----------------------------------------------------------------
+
+def workflows_report(root, files, post=http_post):
+    body = {"files": [{"path": f, "content": open(os.path.join(root, f), encoding="utf-8").read()}
+                      for f in files]}
+    reasons, findings = [], []
+    if not files:
+        reasons.append("no workflow file")
+    else:
+        try:
+            _, answer = post("/api/v1/workflows/audit", body)
+            findings = answer.get("findings", [])
+            if answer.get("truncated"):
+                reasons.append("the answer was truncated (per-file or total finding limit)")
+            if answer.get("files_scanned") != len(files):
+                reasons.append(f"{answer.get('files_scanned')} of {len(files)} files were scanned")
+        except Incomplete as e:
+            reasons.append(str(e))
+    return {"title": "Workflows", "kind": "workflows", "asked": len(files), "findings": findings,
+            "reasons": reasons, "verdict": verdict(findings, reasons)}
+
+
+# --- output ------------------------------------------------------------------------------
+
+def markdown(report):
+    out = [f"### OMG Security: {report['title']}", "",
+           f"**Verdict: {report['verdict']}** ({report['asked']} "
+           f"{'files' if report['kind'] == 'workflows' else 'packages'} asked about; monitoring "
+           "mode, nothing blocks)", ""]
+    if report["findings"]:
+        if report["kind"] == "workflows":
+            out += ["| Rule | Severity | Where | Title |", "|---|---|---|---|"]
+            for f in report["findings"]:
+                out.append(f"| `{f.get('rule_id')}` | {f.get('severity')} | {f.get('path')}:{f.get('line')} "
+                           f"| {cell(f.get('title'))} |")
+        else:
+            out += ["| Package | Version | Advisory | Severity | Fixed in |", "|---|---|---|---|---|"]
+            for f in report["findings"]:
+                score = score_of(f.get("severity"))
+                out.append(f"| {f.get('ecosystem')} {f.get('package_name')} | {f.get('queried_version')} "
+                           f"| [{f.get('id')}]({f.get('detail_url') or ''}) | {score if score is not None else '-'}"
+                           f"{' KEV' if f.get('in_kev') else ''}{' malware' if f.get('is_malware') else ''} "
+                           f"| {', '.join(f.get('fixed_versions') or []) or '-'} |")
+        out.append("")
+    if report["reasons"]:
+        out += ["**Incomplete, so not clean:**", ""] + [f"- {cell(r)}" for r in report["reasons"]] + [""]
+    return "\n".join(out)
+
+
+def cell(text):
+    return str(text or "").replace("|", "\\|").replace("\n", " ")
+
+
+def sarif(report):
+    rules, results = {}, []
+    for f in report["findings"]:
+        if report["kind"] == "workflows":
+            rid = f.get("rule_id") or "omg-workflow"
+            score = LEVEL_SCORES.get(str(f.get("severity", "")).lower())
+            text = f"{f.get('title')}: {f.get('message')}"
+            loc = {"artifactLocation": {"uri": f.get("path")},
+                   "region": {"startLine": max(1, int(f.get("line") or 1))}}
+            help_uri = f"{API}/docs/"
+        else:
+            rid = f.get("id") or "omg-advisory"
+            score = score_of(f.get("severity"))
+            fixed = ", ".join(f.get("fixed_versions") or []) or "no fix listed"
+            text = (f"{f.get('ecosystem')} {f.get('package_name')} {f.get('queried_version')}: {rid}"
+                    f" ({f.get('summary') or 'no summary'}); fixed in {fixed}")
+            where = report.get("locations", {}).get(f.get("ecosystem"), report.get("location", "Cargo.lock"))
+            loc = {"artifactLocation": {"uri": where}}
+            help_uri = f.get("detail_url") or f"{API}/docs/"
+        props = {"security-severity": str(score)} if score is not None else {}
+        rules.setdefault(rid, {"id": rid, "shortDescription": {"text": (f.get("title") or f.get("summary") or rid)[:200]},
+                               "helpUri": help_uri, "properties": props})
+        level = "error" if f.get("is_malware") or f.get("in_kev") else "warning"
+        results.append({"ruleId": rid, "level": level, "message": {"text": text},
+                        "locations": [{"physicalLocation": loc}], "properties": props})
+    invocation = {"executionSuccessful": not report["reasons"],
+                  "toolExecutionNotifications": [{"level": "warning", "message": {"text": r}}
+                                                 for r in report["reasons"]]}
+    return {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "runs": [{"tool": {"driver": {"name": "OMG Security", "informationUri": API,
+                                          "rules": list(rules.values())}},
+                      "invocations": [invocation], "results": results,
+                      "properties": {"verdict": report["verdict"]}}]}
+
+
+def emit(report, sarif_out, json_out):
+    print(markdown(report))
+    if sarif_out:
+        with open(sarif_out, "w") as f:
+            json.dump(sarif(report), f, indent=1)
+    if json_out:
+        with open(json_out, "w") as f:
+            json.dump(report, f, indent=1)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(f"verdict={report['verdict']}\n")
+    if os.environ.get("GITHUB_ACTIONS") and report["verdict"] != "clean":
+        print(f"::warning title=OMG Security: {report['title']}::{report['verdict']}"
+              f"{': ' + report['reasons'][0][:200] if report['reasons'] else ''}", file=sys.stderr)
+
+
+# --- tests -------------------------------------------------------------------------------
+
+def self_test():
+    assert cvss3_score("CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H") == 6.2
+    assert cvss3_score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") == 9.8
+    assert cvss3_score("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H") == 9.9
+    assert cvss3_score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N") == 0.0
+    assert cvss3_score("CVSS:4.0/AV:N") is None and cvss3_score("CVSS:3.1/AV:X") is None
+    assert score_of("HIGH") == 8.0 and score_of("") is None
+
+    lock = '''version = 4
+[[package]]
+name = "cantainer"
+version = "0.0.66"
+[[package]]
+name = "serde"
+version = "1.0.228"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+[[package]]
+name = "forked"
+version = "0.1.0"
+source = "git+https://example.com/forked#abc"
+'''
+    found, other = cargo_packages(lock)
+    assert found == [{"ecosystem": "crates.io", "name": "serde", "version": "1.0.228"}], found
+    assert other == ["forked 0.1.0 (git source)"], other
+    req = "click==8.5.1 \\\n    --hash=sha256:aa\n# via x\nJinja2[i18n]==3.1.6\nmike @ git+https://x/mike@2d4\n"
+    found, other = python_packages(req)
+    assert [p["name"] for p in found] == ["click", "jinja2"], found
+    assert other and other[0].startswith("mike"), other
+    sbom = {"components": [{"name": "serde", "version": "1", "purl": "pkg:cargo/serde@1"},
+                           {"name": "node", "version": "24", "purl": "pkg:generic/node@24",
+                            "components": [{"name": "x", "purl": "pkg:npm/%40a/x@2"}]}]}
+    found, other = sbom_packages(sbom)
+    assert found == [{"ecosystem": "crates.io", "name": "serde", "version": "1"},
+                     {"ecosystem": "npm", "name": "@a/x", "version": "2"}], found
+    assert len(other) == 1 and "generic" in other[0], other
+
+    good = {"x-omg-audit-partial": "false", "x-omg-match-scope": "exact_version",
+            "x-omg-result-limit-reached": "false"}
+    one = [{"ecosystem": "crates.io", "name": "time", "version": "0.1.43"}]
+    finding = {"id": "RUSTSEC-2020-0071", "ecosystem": "crates.io", "package_name": "time",
+               "queried_version": "0.1.43", "severity": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+               "fixed_versions": ["0.2.0"], "summary": "segfault", "in_kev": False, "is_malware": False}
+
+    def answering(headers, body):
+        return lambda path, b: (headers, body)
+
+    clean = packages_report("t", one, [], answering(good, {"queried": 1, "findings": []}))
+    assert clean["verdict"] == "clean" and not clean["reasons"], clean
+    s = sarif(clean)["runs"][0]
+    assert s["invocations"][0]["executionSuccessful"] is True and s["results"] == []
+    found = packages_report("t", one, [], answering(good, {"queried": 1, "findings": [finding]}))
+    assert found["verdict"] == "findings", found
+    r = sarif(found)["runs"][0]["results"][0]
+    assert r["ruleId"] == "RUSTSEC-2020-0071" and r["properties"]["security-severity"] == "6.2", r
+    found["locations"] = {"crates.io": "Cargo.lock"}
+    assert sarif(found)["runs"][0]["results"][0]["locations"][0]["physicalLocation"][
+        "artifactLocation"]["uri"] == "Cargo.lock"
+
+    # The false clean: a package it can't place (bare "Debian", a name it doesn't know) comes
+    # back with no findings, HTTP 200 and a partial audit; that is incomplete, never clean.
+    partial = dict(good, **{"x-omg-audit-partial": "true"})
+    unknown = {"queried": 1, "findings": [], "behavior": [
+        {"package_index": 0, "report": {"status": "unavailable"}}]}
+    rep = packages_report("t", one, [], answering(partial, unknown))
+    assert rep["verdict"] == "incomplete", rep
+    assert any("partial" in x for x in rep["reasons"]) and any("not known" in x for x in rep["reasons"])
+    s = sarif(rep)["runs"][0]
+    assert s["invocations"][0]["executionSuccessful"] is False
+    assert s["invocations"][0]["toolExecutionNotifications"], s
+    scoped = packages_report("t", one, [], answering(good, {"queried": 1, "findings": [finding],
+                                                             "scoped_advisories": [{"id": "X"}]}))
+    assert scoped["verdict"] == "findings, incomplete", scoped
+    inexact = packages_report("t", one, [], answering(dict(good, **{"x-omg-match-scope": "name"}),
+                                                       {"queried": 1, "findings": []}))
+    assert inexact["verdict"] == "incomplete", inexact
+    assert packages_report("t", one, ["mike (git)"], answering(good, {"queried": 1}))["verdict"] == "incomplete"
+    assert packages_report("t", [], [], answering(good, {}))["verdict"] == "incomplete"
+
+    # HTTP: a 422 is incomplete; 429s are waited out (Retry-After) and then incomplete.
+    class Fake:
+        def __init__(self, codes):
+            self.codes, self.calls = list(codes), 0
+
+        def __call__(self, req, timeout):
+            self.calls += 1
+            code = self.codes.pop(0)
+            if code == 200:
+                class R:
+                    headers = {"X-OMG-Audit-Partial": "false"}
+                    def __enter__(s): return s
+                    def __exit__(s, *a): return False
+                    def read(s, *a): return b'{"queried": 1}'
+                return R()
+            raise urllib.error.HTTPError(req.full_url, code, "x", {"Retry-After": "7"},
+                                         __import__("io").BytesIO(b'{"code": "incomplete_advisory_lookup"}'))
+
+    waits = []
+    try:
+        http_post("/x", {}, sleep=waits.append, opener=Fake([422]))
+        raise AssertionError("a 422 passed")
+    except Incomplete as e:
+        assert "422" in str(e) and "incomplete_advisory_lookup" in str(e), e
+    fake = Fake([429, 429, 200])
+    headers, body = http_post("/x", {}, sleep=waits.append, opener=fake)
+    assert body == {"queried": 1} and waits == [7, 7] and fake.calls == 3, (waits, fake.calls)
+    try:
+        http_post("/x", {}, sleep=waits.append, opener=Fake([429] * (WAITS + 1)))
+        raise AssertionError("endless 429s passed")
+    except Incomplete as e:
+        assert "429" in str(e), e
+    assert retry_after("999") == MAX_WAIT and retry_after(None) == 60
+
+    def failing(path, b):
+        raise Incomplete("HTTP 503 from /api/v1/packages/audit")
+    assert packages_report("t", one, [], failing)["verdict"] == "incomplete"
+
+    # Workflows: findings, truncation, a file not scanned.
+    wf = {"rule_id": "GHA-SCRIPT-INJECTION", "severity": "high", "path": ".github/workflows/a.yml",
+          "line": 11, "title": "Untrusted expression", "message": "m"}
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    files = workflow_files(root)[:1]
+    rep = workflows_report(root, files, answering({}, {"files_scanned": 1, "findings": [wf]}))
+    assert rep["verdict"] == "findings", rep
+    r = sarif(rep)["runs"][0]["results"][0]
+    assert r["locations"][0]["physicalLocation"]["region"]["startLine"] == 11
+    assert r["properties"]["security-severity"] == "8.0"
+    rep = workflows_report(root, files, answering({}, {"files_scanned": 0, "findings": [], "truncated": True}))
+    assert rep["verdict"] == "incomplete" and len(rep["reasons"]) == 2, rep
+    assert "Incomplete, so not clean" in markdown(rep)
+    print("omg.py: self-test passed")
+
+
+def main(argv):
+    if argv == ["--self-test"]:
+        self_test()
+        return 0
+    if not argv or argv[0] not in ("deps", "workflows", "sbom"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmd, args = argv[0], argv[1:]
+    opts, rest = {"--root": ".", "--sarif": None, "--json": None, "--npm-version": None}, []
+    while args:
+        a = args.pop(0)
+        if a in opts:
+            if not args:
+                print(f"omg.py: {a} needs a value", file=sys.stderr)
+                return 2
+            opts[a] = args.pop(0)
+        else:
+            rest.append(a)
+    root = opts["--root"]
+    if cmd == "deps":
+        with open(os.path.join(root, "Cargo.lock"), encoding="utf-8") as f:
+            packages, uncheckable = cargo_packages(f.read())
+        for name in PYTHON_FILES:
+            path = os.path.join(root, name)
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    p, u = python_packages(f.read())
+                packages += p
+                uncheckable += u
+        packages += npm_packages(opts["--npm-version"] or last_release(root))
+        report = packages_report("Dependencies (Cargo.lock, docs' Python, npm packages)", packages, uncheckable)
+        report["location"] = "Cargo.lock"
+        report["locations"] = {"crates.io": "Cargo.lock", "PyPI": "requirements-docs.txt",
+                               "npm": "packaging/npm.sh"}
+    elif cmd == "workflows":
+        report = workflows_report(root, rest or workflow_files(root))
+    else:
+        if len(rest) != 1:
+            print("omg.py sbom: one SBOM file", file=sys.stderr)
+            return 2
+        with open(rest[0], encoding="utf-8") as f:
+            packages, uncheckable = sbom_packages(json.load(f))
+        report = packages_report(f"SBOM {os.path.basename(rest[0])}", packages, uncheckable)
+        report["location"] = os.path.basename(rest[0])
+    emit(report, opts["--sarif"], opts["--json"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
