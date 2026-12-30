@@ -1,5 +1,9 @@
 # canx
 
+[![OMG Security: canx on PyPI](https://security.getomg.dev/badge/PyPI/canx.svg)](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security)
+
+<sub>OMG's live view of this package by name; it shows "clean" for names it doesn't know too. Our own scans of every channel are the record: [Security](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security).</sub>
+
 <img src="https://raw.githubusercontent.com/cantainer/cantainer/main/misc/can.png" width="240" alt="A can labelled cantainer, grep 3.11: program + libc + ld.so, manifest + SBOM. MAY: read (args only); not net; not ~/.ssh. sha256:71e5b8...">
 
 `canx` runs a signed program (a *can*) in a sandbox the kernel enforces (Linux, or macOS on Apple silicon): it gets only the

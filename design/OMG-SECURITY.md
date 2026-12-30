@@ -77,6 +77,20 @@ notifications.
   - release.yml's `publish` job has broad write permissions. Each one is needed and commented
     there (GitHub release, Trusted Publishing, the image, obs-watch).
 
+## After the fixes (2026-12-31)
+
+All five scans are **clean**:
+- **deps** (319 packages): the five advisories are gone. serde_json 1.0.158, url 2.5.9, and
+  oci-client 0.20, which dropped chrono. OSV settled the 26 advisories OMG couldn't resolve
+  (none affect our versions). mike's commit was looked up in OSV (none). The npm platform
+  packages are noted as covered by Cargo.lock.
+- **workflows** (16 files): every action pinned by SHA; release.yml's jobs at two write scopes
+  each.
+- **published** (15 packages at 0.0.66: crates.io, npm, PyPI).
+- **channel-workflows** (4 files of setup-cant, homebrew-tap, packages and nur-packages).
+- **release-sbom:** incomplete until 0.0.67, the first release with an SBOM. The SBOM from main
+  scans clean (241 components).
+
 ## Limitations
 
 - A third-party service: no legal entity is named in its docs, there are no published terms and
@@ -92,8 +106,10 @@ notifications.
 
 ## Steps (issue #215)
 
-1. `dev/omg.py` and `omg.yml` (this note): dependencies, workflows, SARIF, weekly, monitoring.
-2. A release SBOM (CycloneDX) in the signed SHA256SUMS, scanned in the release.
+1. `dev/omg.py` and `omg.yml` (this note): dependencies, workflows, published packages, the
+   channel repositories, SARIF, weekly, monitoring. Done.
+2. A release SBOM (CycloneDX) in the signed SHA256SUMS, scanned in the release. Done (ships
+   with 0.0.67).
 3. Badges with their caveat; docs, SECURITY.md, ARCHITECTURE.md.
 4. cans: omg as a scanner of every can before publication (gate mode `report`).
 5. cans: Can Hub's omg row and weekly rescans.

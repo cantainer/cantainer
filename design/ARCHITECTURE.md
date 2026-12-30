@@ -1479,6 +1479,37 @@ is the user outside any cant, who can already change `cant`'s configuration).
 micro-VM (Virtualization.framework, libkrun, Apple's Containerization). It was the earlier
 recommendation, for keeping one artifact and one security model.
 
+### Self-scans with OMG Security, monitoring first (2026-12-31, maintainer; design/OMG-SECURITY.md)
+
+Cantainer's dependencies (`Cargo.lock`, the docs' pinned Python, the npm launcher), its
+workflows, what every registry serves for the last release, the delivery repositories'
+workflows and the release's own SBOM (`cantainer-X.Y.Z.cdx.json`, CycloneDX 1.6, signed in
+`SHA256SUMS` from 0.0.67) are scanned by OMG Security on each change and weekly (`omg.yml`).
+The results go to code scanning.
+
+- **Three results:** clean, findings, or incomplete; an incomplete scan is never shown as clean
+  (`executionSuccessful: false` in its SARIF).
+- **Monitoring mode:** nothing blocks. Rules come after the coverage is measured, with the
+  maintainer's OK.
+- **The SBOM is what the binary links:** `cargo tree -p cantainer -e normal --target T` per
+  shipped target. `cargo metadata`'s graph was rejected: it resolves the workspace's features,
+  dev-dependencies included, and listed about 20 test-only crates. The release's `verify` and
+  ci.yml check it against `Cargo.lock` (every component, version and hash). It's reproducible:
+  no timestamp, no serial number.
+- **Least privilege in release.yml:** no job holds more than two write scopes. The image is its
+  own job; obs-watch.yml starts on `workflow_run` rather than being dispatched.
+- **Every action is pinned by commit SHA.**
+
+**Rejected:**
+- OMG's own GitHub Action: no published release or SHA to pin, and it wants
+  `pull-requests: write`.
+- OMG's badges as evidence: they're name-level and say "clean" for unknown names. They're shown
+  with that caveat.
+- Replacing OSV, CodeQL or the cans' scanners: OMG is an additional view.
+- Trusting OMG's "partial" flag as an advisory gap: it reflects its sampled behaviour analysis.
+  Advisory completeness is judged by the match scope, result limit, count and unresolved
+  advisories; OSV settles those.
+
 ## Cans (design only)
 
 ### `cant build`: recipes for cans (2026-11-29, in progress)

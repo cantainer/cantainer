@@ -5,8 +5,17 @@ name: omg
 # SARIF: clean, findings, or incomplete (never shown as clean). Nothing here fails a build on
 # what it finds or misses; existing checks (CodeQL, ci.yml) are unchanged.
 #
+# What is scanned (one SARIF category each):
+#   deps               Cargo.lock, the docs' pinned Python packages, our npm launcher
+#   workflows          this repository's workflows
+#   published          what crates.io, npm and PyPI serve for the last release
+#   channel-workflows  the repositories that deliver the other channels (setup-cant,
+#                      homebrew-tap, packages, nur-packages)
+#   release-sbom       the last release's signed SBOM: the crates in the cant binary that every
+#                      channel ships (GitHub release, .deb/.rpm, image, Homebrew, OBS, NUR)
+#
 # OMG_API_KEY (a repository secret) raises the rate limit; without it (forks) the public tier.
-# Only public package coordinates and this public repository's workflow files are sent.
+# Only public package coordinates and public repositories' workflow files are sent.
 
 on:
   push:
@@ -17,6 +26,7 @@ on:
       - .github/workflows/**
       - packaging/nix/nur/.github/**
       - dev/omg.py
+      - packaging/sbom.py
   pull_request:
     paths: *paths
   schedule:
@@ -38,18 +48,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [deps, workflows]
+        what: &what [deps, workflows, published, channel-workflows, release-sbom]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 0 # `git describe` finds the last release (our npm packages' version)
       - run: python3 -I dev/omg.py --self-test
+      - name: The last release's SBOM
+        if: matrix.what == 'release-sbom'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*')
+          mkdir release && gh release download "$tag" --dir release --pattern 'cantainer-*.cdx.json' \
+            || echo "$tag has no SBOM"
       - name: Scan (report only)
         id: scan
         env:
           OMG_API_KEY: ${{ secrets.OMG_API_KEY }}
-        run: python3 -I dev/omg.py "${{ matrix.what }}" --sarif "omg-${{ matrix.what }}.sarif" >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ github.token }} # reads the channel repositories' workflows
+          WHAT: ${{ matrix.what }}
+        run: |
+          args=("$WHAT")
+          if [ "$WHAT" = release-sbom ]; then
+            found=(release/cantainer-*.cdx.json) # the pattern itself when the release has none
+            args=(sbom "${found[0]}")
+          fi
+          python3 -I dev/omg.py "${args[@]}" --sarif "omg-$WHAT.sarif" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: omg-${{ matrix.what }}
@@ -69,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [deps, workflows]
+        what: *what
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

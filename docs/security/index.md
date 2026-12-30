@@ -219,6 +219,59 @@ macOS services included. Its limits, beyond those listed below:
   (Seatbelt allows signals only within the cant's own sandbox). On a disk that ignores case,
   `.ENVRC` is `.envrc`, and the session sees it as such.
 
+## Dependency scanning (OMG Security)
+
+Cantainer's own dependencies, workflows and releases are scanned by
+[OMG Security](https://security.getomg.dev), a free supply-chain API. The scans run on every
+change that touches them and weekly, and the results go to GitHub code scanning. This is
+**monitoring mode**: nothing blocks a build or release yet. Blocking rules come after a few
+weeks' results are measured. These scans run beside CodeQL and the cans' own scanners
+(OSV, gitleaks, GuardDog); they replace nothing.
+
+What is scanned, and how each channel is covered:
+
+| Scan | What | Channels it covers |
+|---|---|---|
+| `deps` | `Cargo.lock`'s crates, the documentation's pinned Python packages, the `@cantainer/canx` launcher | the source of every build |
+| `release-sbom` | the release's SBOM, `cantainer-X.Y.Z.cdx.json` (CycloneDX 1.6, signed in `SHA256SUMS`, from 0.0.67): the crates linked into `cant` | the GitHub release, `.deb`, `.rpm`, the APT/RPM repositories, Homebrew, the container image, OBS, NUR, setup-cant: they all ship this binary |
+| `published` | what crates.io, npm and PyPI serve for the last release | crates.io, npm, PyPI |
+| `workflows` | this repository's GitHub workflows | the release pipeline |
+| `channel-workflows` | the workflows of setup-cant, homebrew-tap, packages and nur-packages, and setup-cant's `action.yml` | the GitHub Action, Homebrew, APT/RPM and `install.sh`, NUR |
+
+Each scan has one of three results:
+
+- **clean:** every package was looked up by its exact version and nothing was found;
+- **findings:** something was found;
+- **incomplete:** the answer doesn't cover everything. For example the service didn't answer,
+  a match wasn't by exact version, or a package can't be looked up. An incomplete scan is
+  reported as such, **never as clean**.
+
+Advisories that OMG can't resolve for a version are settled by [OSV](https://osv.dev) for that
+exact version. A dependency pinned to a git commit is looked up by its commit in OSV.
+
+**Limitations:**
+- OMG is a third-party service. Its documentation names no company, publishes no terms, and
+  claims no certifications. Uptime is best effort. A scan that can't reach it is incomplete,
+  and nothing else depends on it.
+- What leaves our CI: only public package names and versions, and the public repositories'
+  workflow files. OMG says it keeps none of it.
+- OMG's malware heuristics analyse only a sample of each batch. Known malware records are looked
+  up for every package.
+- **The badges** in the README and on npm and PyPI are OMG's live view of a package by name.
+  They show "clean" for names it doesn't know too, so they're no evidence on their own. These
+  scans are the record.
+- A distribution package is only placed correctly with its release (Debian 13, not "Debian").
+  Without it the service answers with no advisories, which would read as clean. The scans always
+  name the release, and treat any package they can't place as incomplete.
+
+To check a release's SBOM yourself:
+
+```console
+$ curl -fsSLO https://github.com/cantainer/cantainer/releases/download/v0.0.67/cantainer-0.0.67.cdx.json
+$ curl -fsSLO https://github.com/cantainer/cantainer/releases/download/v0.0.67/SHA256SUMS
+$ sha256sum --check --ignore-missing SHA256SUMS     # and SHA256SUMS.asc as in Install
+```
+
 ## Known limitations
 
 (Functional limitations, such as `git config` in the `git` cant and programs that check

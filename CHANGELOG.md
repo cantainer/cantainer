@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Added
+
+- Each release has an SBOM, `cantainer-X.Y.Z.cdx.json` (CycloneDX 1.6): the crates linked into
+  `cant`, with their licenses and Cargo.lock hashes, per target. It's signed in `SHA256SUMS` with
+  the other files, reproducible from the tag, and checked against `Cargo.lock` before the
+  release is approved.
+
 ### Security
 
 - Dependencies with known advisories updated: serde_json 1.0.158 (RUSTSEC-2026-0649, -0650,

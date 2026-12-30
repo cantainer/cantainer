@@ -10,6 +10,12 @@ report only (design/OMG-SECURITY.md).
         The workflow files (default: .github/workflows/*.yml and packaging/nix/nur's).
     omg.py sbom [--sarif OUT] [--json OUT] SBOM.json
         A CycloneDX SBOM (the release's), through the batch audit of its purls.
+    omg.py published [--root DIR] [--npm-version X.Y.Z] [--sarif OUT] [--json OUT]
+        What every registry channel serves, at the last release: our crates on crates.io, our
+        npm packages, `canx` on PyPI (malware records and OMG's analysis of the published files).
+    omg.py channel-workflows [--sarif OUT] [--json OUT]
+        The workflows (and setup-cant's action.yml) of the repositories that deliver the other
+        channels: setup-cant, homebrew-tap, packages (APT/RPM, install.sh), nur-packages.
     omg.py --self-test
 
 A Markdown report goes to stdout (for $GITHUB_STEP_SUMMARY). The verdict is one of three, and
@@ -64,6 +70,10 @@ ECOSYSTEMS = {"crates.io", "npm", "PyPI", "Go"}
 PARTIAL_RETRIES = 2  # a partial audit OMG calls retryable is asked again this often
 PARTIAL_WAIT = 20
 PYTHON_FILES = ["requirements-docs.txt", "requirements-mike.txt"]
+# The repositories that deliver channels besides the registries and the GitHub release, and the
+# files of theirs that run code: their workflows, and setup-cant's composite action.
+CHANNEL_REPOS = {"cantainer/setup-cant": ["action.yml"], "cantainer/homebrew-tap": [],
+                 "cantainer/packages": [], "cantainer/nur-packages": []}
 LEVEL_SCORES = {"critical": 9.5, "high": 8.0, "moderate": 5.5, "medium": 5.5, "low": 2.0}
 
 
@@ -113,6 +123,62 @@ def last_release(root):
 
 def npm_packages(version):
     return [{"ecosystem": "npm", "name": n, "version": version} for n in NPM_PACKAGES]
+
+
+def published_crates(root):
+    """Names of the workspace's crates that are published (not `publish = false`)."""
+    names = []
+    crates = os.path.join(root, "crates")
+    for d in sorted(os.listdir(crates)):
+        path = os.path.join(crates, d, "Cargo.toml")
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                package = tomllib.load(f).get("package", {})
+            if package.get("publish", True) is not False:
+                names.append(package["name"])
+    return names
+
+
+def published_packages(root, version):
+    """Every package a registry serves for this release."""
+    return ([{"ecosystem": "crates.io", "name": n, "version": version} for n in published_crates(root)]
+            + [{"ecosystem": "npm", "name": n, "version": version} for n in NPM_PACKAGES + NPM_COVERED]
+            + [{"ecosystem": "PyPI", "name": "canx", "version": version}])
+
+
+def github_get(url):
+    headers = {"User-Agent": AGENT, "Accept": "application/vnd.github+json"}
+    token = os.environ.get("GH_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+        return r.read()
+
+
+def channel_files(get=github_get):
+    """[(display path, content)] of the channel repositories' code-running files, from their
+    default branches; and the reasons any couldn't be read."""
+    files, reasons = [], []
+    for repo, extra in CHANNEL_REPOS.items():
+        try:
+            listing = json.loads(get(f"https://api.github.com/repos/{repo}/contents/.github/workflows"))
+            paths = [e["path"] for e in listing if e.get("name", "").endswith((".yml", ".yaml"))]
+        except urllib.error.HTTPError as e:
+            if e.code != 404:  # a repository without workflows has no such directory
+                reasons.append(f"couldn't list {repo}'s workflows: HTTP {e.code}")
+                continue
+            paths = []
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            reasons.append(f"couldn't list {repo}'s workflows: {e}")
+            continue
+        for path in extra + sorted(paths):
+            try:
+                content = get(f"https://raw.githubusercontent.com/{repo}/HEAD/{path}").decode("utf-8")
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+                reasons.append(f"couldn't read {repo}/{path}: {e}")
+                continue
+            files.append((f"channels/{repo.split('/', 1)[1]}/{path}", content))
+    return files, reasons
 
 
 PURL_ECOSYSTEMS = {"cargo": "crates.io", "npm": "npm", "pypi": "PyPI", "golang": "Go"}
@@ -394,9 +460,12 @@ def packages_report(title, packages, uncheckable, post=http_post, osv=None, cove
 
 # --- the workflows report ----------------------------------------------------------------
 
-def workflows_report(root, files, post=http_post):
-    body = {"files": [{"path": f, "content": open(os.path.join(root, f), encoding="utf-8").read()}
-                      for f in files]}
+def workflows_report(root, files, post=http_post, contents=None, title="Workflows"):
+    """Workflow files by path under `root`, or `contents` [(path, text)] given directly."""
+    contents = contents if contents is not None else [
+        (f, open(os.path.join(root, f), encoding="utf-8").read()) for f in files]
+    files = [p for p, _ in contents]
+    body = {"files": [{"path": p, "content": c} for p, c in contents]}
     reasons, findings = [], []
     if not files:
         reasons.append("no workflow file")
@@ -410,7 +479,7 @@ def workflows_report(root, files, post=http_post):
                 reasons.append(f"{answer.get('files_scanned')} of {len(files)} files were scanned")
         except Incomplete as e:
             reasons.append(str(e))
-    return {"title": "Workflows", "kind": "workflows", "asked": len(files), "findings": findings,
+    return {"title": title, "kind": "workflows", "asked": len(files), "findings": findings,
             "reasons": reasons, "verdict": verdict(findings, reasons)}
 
 
@@ -676,6 +745,24 @@ source = "git+https://example.com/forked#abc"
     rep = workflows_report(root, files, answering({}, {"files_scanned": 0, "findings": [], "truncated": True}))
     assert rep["verdict"] == "incomplete" and len(rep["reasons"]) == 2, rep
     assert "Incomplete, so not clean" in markdown(rep)
+    # Published packages: the workspace's crates that are published, and every npm/PyPI package.
+    names = {p["name"] for p in published_packages(root, "1.0.0")}
+    assert {"cantainer", "@cantainer/canx", "@cantainer/canx-darwin-arm64", "canx"} <= names, names
+    # Channel repositories: listed workflows and extra files read; a repository without workflows
+    # (404) is fine; another error is a gap.
+    def get(url):
+        if url.endswith("setup-cant/contents/.github/workflows"):
+            return json.dumps([{"name": "release.yml", "path": ".github/workflows/release.yml"}]).encode()
+        if "/contents/" in url and "homebrew-tap" in url:
+            raise urllib.error.HTTPError(url, 500, "x", {}, None)
+        if "/contents/" in url:
+            raise urllib.error.HTTPError(url, 404, "x", {}, None)
+        return b"name: x\n"
+    files, reasons = channel_files(get)
+    assert [p for p, _ in files] == ["channels/setup-cant/action.yml", "channels/setup-cant/.github/workflows/release.yml"], files
+    assert reasons == ["couldn't list cantainer/homebrew-tap's workflows: HTTP 500"], reasons
+    rep = workflows_report(root, [], answering({}, {"files_scanned": 2, "findings": []}), contents=files)
+    assert rep["verdict"] == "clean" and rep["asked"] == 2, rep
     print("omg.py: self-test passed")
 
 
@@ -683,7 +770,7 @@ def main(argv):
     if argv == ["--self-test"]:
         self_test()
         return 0
-    if not argv or argv[0] not in ("deps", "workflows", "sbom"):
+    if not argv or argv[0] not in ("deps", "workflows", "sbom", "published", "channel-workflows"):
         print(__doc__, file=sys.stderr)
         return 2
     cmd, args = argv[0], argv[1:]
@@ -718,10 +805,28 @@ def main(argv):
                                "npm": "packaging/npm.sh"}
     elif cmd == "workflows":
         report = workflows_report(root, rest or workflow_files(root))
+    elif cmd == "published":
+        version = opts["--npm-version"] or last_release(root)
+        report = packages_report(f"What the registries serve for {version} (crates.io, npm, PyPI)",
+                                 published_packages(root, version), [])
+        report["location"] = "Cargo.toml"
+        report["locations"] = {"crates.io": "Cargo.toml", "npm": "packaging/npm.sh", "PyPI": "packaging/pypi-release.sh"}
+    elif cmd == "channel-workflows":
+        contents, unread = channel_files()
+        report = workflows_report(root, [], contents=contents,
+                                  title="Channel repositories (setup-cant, homebrew-tap, packages, nur-packages)")
+        report["reasons"] = unread + report["reasons"]
+        report["verdict"] = verdict(report["findings"], report["reasons"])
     else:
         if len(rest) != 1:
             print("omg.py sbom: one SBOM file", file=sys.stderr)
             return 2
+        if not os.path.exists(rest[0]):
+            # The release has none (releases before 0.0.67): a gap, never clean.
+            report = packages_report(f"SBOM {os.path.basename(rest[0])}", [], [])
+            report["reasons"] = [f"no SBOM to scan: {rest[0]} doesn't exist (releases before 0.0.67 have none)"]
+            emit(report, opts["--sarif"], opts["--json"])
+            return 0
         with open(rest[0], encoding="utf-8") as f:
             packages, uncheckable = sbom_packages(json.load(f))
         report = packages_report(f"SBOM {os.path.basename(rest[0])}", packages, uncheckable)

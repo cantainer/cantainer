@@ -30,6 +30,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: No aws-lc (signature checks use ring, cant-registry/src/sigstore.rs)
         run: "! cargo tree --workspace --locked -e normal -i aws-lc-sys"
+      - name: The release's SBOM can be made and matches Cargo.lock (packaging/sbom.py)
+        run: |
+          python3 -I packaging/sbom.py --self-test
+          workspace=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)
+          python3 -I packaging/sbom.py "$workspace" > "$RUNNER_TEMP/sbom.cdx.json"
+          python3 -I packaging/sbom.py --check "$workspace" "$RUNNER_TEMP/sbom.cdx.json"
       - name: The OBS spec builds this version (dev/release.sh sets both; design/OBS.md)
         run: |
           workspace=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)

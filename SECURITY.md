@@ -10,6 +10,14 @@ Please report vulnerabilities privately through GitHub's
 repository. Don't open a public issue. We'll acknowledge the report, work on a fix with you, and
 credit you unless you prefer otherwise.
 
+## Scans of Cantainer itself
+
+Cantainer's dependencies, workflows, published packages and release SBOMs are scanned by OMG
+Security on each change and weekly. Results go to GitHub code scanning, in monitoring mode for
+now; an incomplete scan is reported as incomplete, never as clean. What is scanned per channel,
+and the limitations:
+[Security: dependency scanning](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security).
+
 ## Threat model and limitations
 
 The threat model (what a cant is meant to stop and what it trusts), who enforces what (the

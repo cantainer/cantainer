@@ -72,6 +72,13 @@ jobs:
         run: dev/apt-install.sh vim curl jq tree ripgrep
       - run: cargo test --workspace --locked
       - run: cargo publish --dry-run --workspace --locked
+      # The release's SBOM (packaging/sbom.py): made and checked here, before anyone approves it,
+      # as publish will make it.
+      - name: SBOM (CycloneDX), checked against Cargo.lock
+        run: |
+          python3 -I packaging/sbom.py --self-test
+          python3 -I packaging/sbom.py "${{ steps.version.outputs.version }}" > "$RUNNER_TEMP/sbom.cdx.json"
+          python3 -I packaging/sbom.py --check "${{ steps.version.outputs.version }}" "$RUNNER_TEMP/sbom.cdx.json"
       # The documentation this release will publish builds strictly, before anyone approves it.
       - name: Documentation (dev/docs.sh check)
         run: dev/docs.sh check
@@ -203,10 +210,21 @@ jobs:
             git fetch --quiet --depth=1 origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
             packaging/obs/sources.sh "$VERSION" dist "$GITHUB_REF_NAME"
           fi
+          # The SBOM of the crates linked into cant (CycloneDX 1.6; design/OMG-SECURITY.md),
+          # signed in SHA256SUMS with the rest and attached to the release.
+          python3 -I packaging/sbom.py "$VERSION" > "dist/cantainer-$VERSION.cdx.json"
+          python3 -I packaging/sbom.py --check "$VERSION" "dist/cantainer-$VERSION.cdx.json"
           cd dist
           sha256sum -- * > SHA256SUMS
           gpg --batch --local-user "$SIGNING_KEY_FPR" --armor --detach-sign SHA256SUMS
           cat SHA256SUMS
+
+      # OMG Security on the SBOM, report only (monitoring mode): never fails the release.
+      - name: SBOM through OMG Security (report only)
+        continue-on-error: true
+        env:
+          OMG_API_KEY: ${{ secrets.OMG_API_KEY }}
+        run: python3 -I dev/omg.py sbom "dist/cantainer-$VERSION.cdx.json" >> "$GITHUB_STEP_SUMMARY"
 
       # --- crates.io ---------------------------------------------------------------------
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
