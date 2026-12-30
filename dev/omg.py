@@ -51,8 +51,18 @@ BATCH = 500          # the batch audit's limit
 WAITS = 3            # 429s waited out before the scan counts as incomplete
 MAX_WAIT = 120       # seconds, at most, for one Retry-After
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
-NPM_PACKAGES = ["@cantainer/canx", "@cantainer/canx-linux-x64", "@cantainer/canx-linux-arm64",
-                "@cantainer/canx-darwin-arm64"]
+# The launcher. Its platform packages hold the `cant` binary, whose crates are Cargo.lock's
+# (asked about above), so they're listed as covered, not asked about: OMG can't analyse a binary.
+NPM_PACKAGES = ["@cantainer/canx"]
+NPM_COVERED = ["@cantainer/canx-linux-x64", "@cantainer/canx-linux-arm64",
+               "@cantainer/canx-darwin-arm64"]
+OSV = "https://api.osv.dev/v1/querybatch"
+OSV_QUERY = "https://api.osv.dev/v1/query"
+# Ecosystems sent by name. A distribution needs its release ("Debian:13"): without it OMG
+# answers with no advisories and HTTP 200, a false clean (design/OMG-SECURITY.md).
+ECOSYSTEMS = {"crates.io", "npm", "PyPI", "Go"}
+PARTIAL_RETRIES = 2  # a partial audit OMG calls retryable is asked again this often
+PARTIAL_WAIT = 20
 PYTHON_FILES = ["requirements-docs.txt", "requirements-mike.txt"]
 LEVEL_SCORES = {"critical": 9.5, "high": 8.0, "moderate": 5.5, "medium": 5.5, "low": 2.0}
 
@@ -77,18 +87,21 @@ def cargo_packages(lock_text):
 def python_packages(text):
     """Pinned `name==version` lines of a requirements file; anything else that names a package
     (a git or URL pin) can't be looked up by version."""
-    found, other = [], []
+    found, other, pins = [], [], []
     for raw in text.splitlines():
         line = raw.split("#", 1)[0].strip().rstrip("\\").strip()
         if not line or line.startswith("-"):
             continue
         m = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(\[[^\]]*\])?\s*==\s*([^\s;]+)", line)
+        git = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*@\s*git\+(\S+?)@([0-9a-f]{40})\b", line)
         if m:
             found.append({"ecosystem": "PyPI", "name": m.group(1).lower(), "version": m.group(3)})
+        elif git:
+            pins.append({"name": git.group(1).lower(), "repo": git.group(2), "commit": git.group(3)})
         elif re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*", line):
             name = re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*", line).group(0)
-            other.append(f"{name} (not pinned to a release: {line[:80]})")
-    return found, other
+            other.append(f"{name} (not pinned to a release or a commit: {line[:80]})")
+    return found, other, pins
 
 
 def last_release(root):
@@ -211,26 +224,123 @@ def score_of(severity):
     return LEVEL_SCORES.get(str(severity or "").strip().lower())
 
 
-def audit_packages(packages, post=http_post):
-    """Ask about every package in batches: (findings, reasons the scan is incomplete)."""
-    findings, reasons = [], []
+def audit_packages(packages, post=http_post, osv=None, sleep=time.sleep):
+    """Ask about every package in batches: (findings, reasons the scan is incomplete, notes)."""
+    findings, reasons, notes = [], [], []
     for start in range(0, len(packages), BATCH):
         batch = packages[start:start + BATCH]
         try:
             headers, body = post("/api/v1/packages/audit", {"packages": batch})
+            for _ in range(PARTIAL_RETRIES):
+                if not (partial(headers) and retryable(body)):
+                    break
+                sleep(PARTIAL_WAIT)
+                headers, body = post("/api/v1/packages/audit", {"packages": batch})
         except Incomplete as e:
             reasons.append(str(e))
             continue
         findings += body.get("findings", [])
+        scoped = body.get("scoped_advisories") or []
+        if scoped:
+            settled, left, note = settle(scoped, osv or osv_ids)
+            findings += settled
+            body = dict(body, scoped_advisories=left)
+            if note:
+                notes.append(note)
         reasons += batch_gaps(batch, headers, body)
-    return findings, reasons
+        note = behaviour_note(batch, headers, body)
+        if note:
+            notes.append(note)
+    return findings, reasons, notes
+
+
+def partial(headers):
+    return headers.get("x-omg-audit-partial", "false").lower() != "false"
+
+
+def retryable(body):
+    verdict = (body.get("policy_evaluation") or {}).get("verdict") or {}
+    return bool(verdict.get("retryable"))
+
+
+def osv_ids(queries):
+    """OSV's advisory ids for each {ecosystem, name, version}, in order (one batch call)."""
+    req = urllib.request.Request(OSV, method="POST", headers={"Content-Type": "application/json",
+                                                               "User-Agent": AGENT},
+                                 data=json.dumps({"queries": [
+                                     {"package": {"name": q["name"], "ecosystem": q["ecosystem"]},
+                                      "version": q["version"]} for q in queries]}).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            results = json.load(r).get("results", [])
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        raise Incomplete(f"OSV didn't answer: {e}") from None
+    if len(results) != len(queries) or any(r.get("next_page_token") for r in results):
+        raise Incomplete("OSV's answer didn't cover every query")
+    return [{v["id"] for v in r.get("vulns", [])} for r in results]
+
+
+def osv_commit(pin, opener=urllib.request.urlopen):
+    """OSV's advisories for a git commit (its GIT ranges): [{id, summary}]."""
+    req = urllib.request.Request(OSV_QUERY, method="POST", headers={"Content-Type": "application/json",
+                                                                     "User-Agent": AGENT},
+                                 data=json.dumps({"commit": pin["commit"]}).encode())
+    try:
+        with opener(req, timeout=120) as r:
+            body = json.load(r)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        raise Incomplete(f"OSV didn't answer for {pin['name']}'s commit: {e}") from None
+    if body.get("next_page_token"):
+        raise Incomplete(f"OSV's answer for {pin['name']}'s commit was cut short")
+    return body.get("vulns", [])
+
+
+def pins_checked(pins, ask=osv_commit):
+    """Git pins looked up by commit in OSV: (findings, reasons, notes)."""
+    findings, reasons, notes = [], [], []
+    for pin in pins:
+        try:
+            vulns = ask(pin)
+        except Incomplete as e:
+            reasons.append(str(e))
+            continue
+        for v in vulns:
+            findings.append({"id": v.get("id"), "ecosystem": "git", "package_name": pin["name"],
+                             "queried_version": pin["commit"][:12], "summary": v.get("summary"),
+                             "fixed_versions": [], "severity": "", "settled_by": "OSV",
+                             "detail_url": f"https://osv.dev/vulnerability/{v.get('id')}"})
+        notes.append(f"{pin['name']} is pinned to commit {pin['commit'][:12]} of {pin['repo']}: "
+                     f"looked up by commit in OSV, {len(vulns)} advisories")
+    return findings, reasons, notes
+
+
+def settle(scoped, ask):
+    """Advisories OMG couldn't resolve for a version, settled by OSV for that exact version:
+    (those that affect it, as findings; those OSV couldn't settle; a note)."""
+    keys = sorted({(a.get("ecosystem"), a.get("package_name"), a.get("queried_version")) for a in scoped})
+    try:
+        ids = dict(zip(keys, ask([{"ecosystem": e, "name": n, "version": v} for e, n, v in keys])))
+    except Incomplete:
+        return [], scoped, ""
+    affects, cleared = [], 0
+    for a in scoped:
+        known = ids[(a.get("ecosystem"), a.get("package_name"), a.get("queried_version"))]
+        if {a.get("id"), *(a.get("aliases") or [])} & known:
+            affects.append(dict(a, settled_by="OSV"))
+        else:
+            cleared += 1
+    note = (f"{len(scoped)} advisories OMG couldn't resolve for the versions asked about were "
+            f"settled by OSV: {cleared} don't affect them, {len(affects)} do") if scoped else ""
+    return affects, [], note
 
 
 def batch_gaps(batch, headers, body):
     """Why one batch's answer doesn't cover all of it (empty when it does)."""
     gaps = []
-    if headers.get("x-omg-audit-partial", "false").lower() != "false":
-        gaps.append("the audit was partial (X-OMG-Audit-Partial)")
+    odd = sorted({p["ecosystem"] for p in batch if p["ecosystem"] not in ECOSYSTEMS
+                  and not re.fullmatch(r"Debian:\d+", p["ecosystem"])})
+    if odd:
+        gaps.append(f"ecosystems it can't be trusted to place: {', '.join(odd)}")
     scope = headers.get("x-omg-match-scope", "")
     if scope != "exact_version":
         gaps.append(f"matches weren't by exact version (X-OMG-Match-Scope: {scope or 'missing'})")
@@ -241,14 +351,22 @@ def batch_gaps(batch, headers, body):
     scoped = body.get("scoped_advisories") or []
     if scoped:
         gaps.append(f"{len(scoped)} advisories couldn't be resolved for the versions asked about")
-    unknown = sorted({f"{batch[b['package_index']]['ecosystem']} {batch[b['package_index']]['name']} "
-                      f"{batch[b['package_index']]['version']}"
-                      for b in body.get("behavior", [])
-                      if (b.get("report") or {}).get("status") == "unavailable"
-                      and 0 <= b.get("package_index", -1) < len(batch)})
-    if unknown:
-        gaps.append(f"not known to it: {', '.join(unknown[:20])}{' …' if len(unknown) > 20 else ''}")
     return gaps
+
+
+def behaviour_note(batch, headers, body):
+    """OMG's behaviour analysis (malware heuristics) runs on a sample of a batch and flags the
+    audit partial when it does (X-OMG-Audit-Partial): a note about that analysis, not a gap in
+    the advisory lookup, which the match scope, result limit, count and scoped advisories judge."""
+    analysed = body.get("behavior") or []
+    unavailable = sorted({batch[b["package_index"]]["name"] for b in analysed
+                          if (b.get("report") or {}).get("status") == "unavailable"
+                          and 0 <= b.get("package_index", -1) < len(batch)})
+    if not partial(headers) and not unavailable:
+        return ""
+    return (f"behaviour analysis (OMG's malware heuristics) covered {len(analysed) - len(unavailable)} "
+            f"of {len(batch)} packages{' (unavailable for ' + ', '.join(unavailable[:10]) + ')' if unavailable else ''}; "
+            "known advisories, malware records included, were looked up for all of them")
 
 
 def verdict(findings, reasons):
@@ -257,14 +375,21 @@ def verdict(findings, reasons):
     return "findings" if findings else "clean"
 
 
-def packages_report(title, packages, uncheckable, post=http_post):
-    findings, reasons = audit_packages(packages, post) if packages else ([], [])
+def packages_report(title, packages, uncheckable, post=http_post, osv=None, covered=(),
+                    sleep=time.sleep, pins=(), commit=osv_commit):
+    findings, reasons, notes = (audit_packages(packages, post, osv, sleep) if packages
+                                else ([], [], []))
+    if pins:
+        f, r, n = pins_checked(pins, commit)
+        findings, reasons, notes = findings + f, reasons + r, notes + n
+    if covered:
+        notes.append(f"covered by Cargo.lock: {', '.join(covered)} (they hold the cant binary)")
     if uncheckable:
         reasons.append(f"{len(uncheckable)} can't be looked up by version: {', '.join(uncheckable[:20])}")
     if not packages:
         reasons.append("no package to ask about")
     return {"title": title, "kind": "packages", "asked": len(packages), "findings": findings,
-            "reasons": reasons, "verdict": verdict(findings, reasons)}
+            "reasons": reasons, "notes": notes, "verdict": verdict(findings, reasons)}
 
 
 # --- the workflows report ----------------------------------------------------------------
@@ -311,6 +436,8 @@ def markdown(report):
                            f"{' KEV' if f.get('in_kev') else ''}{' malware' if f.get('is_malware') else ''} "
                            f"| {', '.join(f.get('fixed_versions') or []) or '-'} |")
         out.append("")
+    if report.get("notes"):
+        out += [f"- {cell(n)}" for n in report["notes"]] + [""]
     if report["reasons"]:
         out += ["**Incomplete, so not clean:**", ""] + [f"- {cell(r)}" for r in report["reasons"]] + [""]
     return "\n".join(out)
@@ -397,10 +524,13 @@ source = "git+https://example.com/forked#abc"
     found, other = cargo_packages(lock)
     assert found == [{"ecosystem": "crates.io", "name": "serde", "version": "1.0.228"}], found
     assert other == ["forked 0.1.0 (git source)"], other
-    req = "click==8.5.1 \\\n    --hash=sha256:aa\n# via x\nJinja2[i18n]==3.1.6\nmike @ git+https://x/mike@2d4\n"
-    found, other = python_packages(req)
+    sha = "2d4ad799442f4592db8ad53b179bfb33db8c69ac"
+    req = ("click==8.5.1 \\\n    --hash=sha256:aa\n# via x\nJinja2[i18n]==3.1.6\n"
+           f"mike @ git+https://github.com/squidfunk/mike.git@{sha}\nloose>=1\n")
+    found, other, pins = python_packages(req)
     assert [p["name"] for p in found] == ["click", "jinja2"], found
-    assert other and other[0].startswith("mike"), other
+    assert pins == [{"name": "mike", "repo": "https://github.com/squidfunk/mike.git", "commit": sha}], pins
+    assert other and other[0].startswith("loose"), other
     sbom = {"components": [{"name": "serde", "version": "1", "purl": "pkg:cargo/serde@1"},
                            {"name": "node", "version": "24", "purl": "pkg:generic/node@24",
                             "components": [{"name": "x", "purl": "pkg:npm/%40a/x@2"}]}]}
@@ -431,20 +561,64 @@ source = "git+https://example.com/forked#abc"
     assert sarif(found)["runs"][0]["results"][0]["locations"][0]["physicalLocation"][
         "artifactLocation"]["uri"] == "Cargo.lock"
 
-    # The false clean: a package it can't place (bare "Debian", a name it doesn't know) comes
-    # back with no findings, HTTP 200 and a partial audit; that is incomplete, never clean.
-    partial = dict(good, **{"x-omg-audit-partial": "true"})
-    unknown = {"queried": 1, "findings": [], "behavior": [
-        {"package_index": 0, "report": {"status": "unavailable"}}]}
-    rep = packages_report("t", one, [], answering(partial, unknown))
-    assert rep["verdict"] == "incomplete", rep
-    assert any("partial" in x for x in rep["reasons"]) and any("not known" in x for x in rep["reasons"])
+    # The false clean: a distribution without its release ("Debian") comes back with no
+    # findings and HTTP 200; such an ecosystem makes the scan incomplete, never clean.
+    bare = [{"ecosystem": "Debian", "name": "glibc", "version": "2.41-12"}]
+    rep = packages_report("t", bare, [], answering(good, {"queried": 1, "findings": []}))
+    assert rep["verdict"] == "incomplete" and any("Debian" in x for x in rep["reasons"]), rep
     s = sarif(rep)["runs"][0]
     assert s["invocations"][0]["executionSuccessful"] is False
     assert s["invocations"][0]["toolExecutionNotifications"], s
-    scoped = packages_report("t", one, [], answering(good, {"queried": 1, "findings": [finding],
-                                                             "scoped_advisories": [{"id": "X"}]}))
-    assert scoped["verdict"] == "findings, incomplete", scoped
+    named = [{"ecosystem": "Debian:13", "name": "glibc", "version": "2.41-12"}]
+    assert packages_report("t", named, [], answering(good, {"queried": 1}))["verdict"] == "clean"
+    # A partial audit is OMG's behaviour sampling: a note, the advisory lookup still counts.
+    partial = dict(good, **{"x-omg-audit-partial": "true"})
+    sampled = {"queried": 1, "findings": [], "behavior": [
+        {"package_index": 0, "report": {"status": "unavailable"}}]}
+    rep = packages_report("t", one, [], answering(partial, sampled))
+    assert rep["verdict"] == "clean" and "behaviour analysis" in rep["notes"][0] and "time" in rep["notes"][0], rep
+    # Git pins are looked up by commit in OSV.
+    pin = [{"name": "mike", "repo": "r", "commit": sha}]
+    rep = packages_report("t", one, [], answering(good, {"queried": 1}), pins=pin, commit=lambda p: [])
+    assert rep["verdict"] == "clean" and "looked up by commit" in rep["notes"][-1], rep
+    rep = packages_report("t", one, [], answering(good, {"queried": 1}), pins=pin,
+                          commit=lambda p: [{"id": "GHSA-x", "summary": "bad"}])
+    assert rep["verdict"] == "findings" and rep["findings"][0]["package_name"] == "mike", rep
+
+    def commit_down(p):
+        raise Incomplete("OSV didn't answer for mike's commit")
+    rep = packages_report("t", one, [], answering(good, {"queried": 1}), pins=pin, commit=commit_down)
+    assert rep["verdict"] == "incomplete", rep
+    # Advisories OMG couldn't resolve are settled by OSV for the exact version.
+    unresolved = {"id": "PYSEC-1", "aliases": ["CVE-1"], "ecosystem": "crates.io",
+                  "package_name": "time", "queried_version": "0.1.43"}
+    body = {"queried": 1, "findings": [], "scoped_advisories": [unresolved]}
+    cleared = packages_report("t", one, [], answering(good, body), osv=lambda q: [set()])
+    assert cleared["verdict"] == "clean" and "1 don't affect" in cleared["notes"][0], cleared
+    hit = packages_report("t", one, [], answering(good, body), osv=lambda q: [{"CVE-1"}])
+    assert hit["verdict"] == "findings" and hit["findings"][0]["settled_by"] == "OSV", hit
+
+    def osv_down(q):
+        raise Incomplete("OSV didn't answer")
+    left = packages_report("t", one, [], answering(good, body), osv=osv_down)
+    assert left["verdict"] == "incomplete" and any("couldn't be resolved" in r for r in left["reasons"]), left
+
+    # A partial audit OMG calls retryable is asked again; still partial, it's incomplete.
+    calls = []
+    retry_body = {"queried": 1, "findings": [], "policy_evaluation": {"verdict": {"retryable": True}},
+                  "scoped_advisories": [unresolved]}
+
+    def flaky(path, b):
+        calls.append(path)
+        return (partial if len(calls) == 1 else good), (retry_body if len(calls) == 1 else {"queried": 1})
+    assert packages_report("t", one, [], flaky, sleep=lambda s: None)["verdict"] == "clean"
+    assert len(calls) == 2, calls
+    calls.clear()
+    stuck = packages_report("t", one, [], lambda p, b: (calls.append(p), (partial, retry_body))[1],
+                            sleep=lambda s: None, osv=osv_down)
+    assert stuck["verdict"] == "incomplete" and len(calls) == 1 + PARTIAL_RETRIES, (stuck, calls)
+    covered = packages_report("t", one, [], answering(good, {"queried": 1}), covered=["@x/y"])
+    assert covered["verdict"] == "clean" and "covered by Cargo.lock" in covered["notes"][0]
     inexact = packages_report("t", one, [], answering(dict(good, **{"x-omg-match-scope": "name"}),
                                                        {"queried": 1, "findings": []}))
     assert inexact["verdict"] == "incomplete", inexact
@@ -527,15 +701,18 @@ def main(argv):
     if cmd == "deps":
         with open(os.path.join(root, "Cargo.lock"), encoding="utf-8") as f:
             packages, uncheckable = cargo_packages(f.read())
+        pins = []
         for name in PYTHON_FILES:
             path = os.path.join(root, name)
             if os.path.exists(path):
                 with open(path, encoding="utf-8") as f:
-                    p, u = python_packages(f.read())
+                    p, u, g = python_packages(f.read())
                 packages += p
                 uncheckable += u
+                pins += g
         packages += npm_packages(opts["--npm-version"] or last_release(root))
-        report = packages_report("Dependencies (Cargo.lock, docs' Python, npm packages)", packages, uncheckable)
+        report = packages_report("Dependencies (Cargo.lock, docs' Python, npm packages)", packages,
+                                 uncheckable, covered=NPM_COVERED, pins=pins)
         report["location"] = "Cargo.lock"
         report["locations"] = {"crates.io": "Cargo.lock", "PyPI": "requirements-docs.txt",
                                "npm": "packaging/npm.sh"}

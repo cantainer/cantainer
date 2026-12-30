@@ -9,8 +9,8 @@ name: obs-watch
 #   3. a user's install, upgrade, a cant and removal on each distribution and architecture,
 #      from the OBS repositories; AlmaLinux 10 also on its own kernel, SELinux enforcing.
 #
-# Started by release.yml's publish job (gh workflow run, after its `fire` step) and by obs.yml;
-# or by hand, to watch again. It needs no secret and no approval, and touches nothing: a red run
+# Started when a stable release's run completes (workflow_run on release.yml; the publish job
+# needs no `actions: write` to start it) and by obs.yml; or by hand, to watch again. It needs no secret and no approval, and touches nothing: a red run
 # here is a report about OBS, never about the release's other channels.
 
 on:
@@ -24,12 +24,15 @@ on:
       version:
         type: string
         required: true
+  workflow_run:
+    workflows: [release]
+    types: [completed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: obs-watch-${{ inputs.version }}
+  group: obs-watch-${{ inputs.version || github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 env:
@@ -39,18 +42,35 @@ env:
 
 jobs:
   builds:
+    # After release.yml: only a stable release (a tag vX.Y.Z) whose run succeeded.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+        && startsWith(github.event.workflow_run.head_branch, 'v')
+        && !contains(github.event.workflow_run.head_branch, '-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: The version (an input, or the release's tag)
+        id: version
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          [ -n "$VERSION" ] || VERSION="${TAG#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::'$VERSION' isn't a stable release version (X.Y.Z)"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: The release's OBS input, signed in its SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-            || { echo "::error::'$VERSION' isn't a stable release version (X.Y.Z)"; exit 1; }
           mkdir inputs && cd inputs
           gh release download "v$VERSION" --pattern "cantainer-$VERSION.tar.xz" --pattern 'SHA256SUMS*'
           gpg --batch --quiet --import ../packaging/signing-key.asc
@@ -66,6 +86,8 @@ jobs:
 
   install:
     needs: builds
+    env:
+      VERSION: ${{ needs.builds.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +114,8 @@ jobs:
   # a KVM virtual machine (x86-64; GitHub's arm64 runners have no KVM).
   el10:
     needs: builds
+    env:
+      VERSION: ${{ needs.builds.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

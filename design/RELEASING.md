@@ -39,7 +39,8 @@ builds and publishes everything after a maintainer approves.
 |---|---|---|
 | `verify` | tag = crate version, tag is on `main`, changelog section exists, fmt, clippy, tests, `cargo publish --dry-run` | restores main's compiled dependencies from ci.yml's `test` job (`shared-key: test`), never saves |
 | `build` | (alongside `verify`, not after it) static musl binaries for x86_64 (`ubuntu-latest`) and aarch64 (`ubuntu-24.04-arm`), checks they are static and print the right version, runs the sandbox tests against them; since 0.0.45 also `aarch64-apple-darwin` on `macos-15` (only macOS's own libraries, signed ad hoc by the linker, `cant check`, the `sandbox_macos` tests; checked on every change by `macos.yml` too). Packs `cant-vX-TARGET.tar.gz` (GNU tar, `gtar` on macOS). Only the GitHub release and `cargo binstall` use the darwin tarball: every other channel names its Linux tarballs | `packaging/tarball.sh` |
-| `publish` | environment `release`, after approval | steps below, in order |
+| `publish` | environment `release`, after approval; `contents: write` and `id-token: write` only | steps below, in order |
+| `image` | after `publish` (so after the approval); `packages: write` and `id-token: write` only (since 0.0.67: least privilege, two write scopes per job) | the container image, below |
 
 `publish` steps:
 
@@ -60,7 +61,7 @@ builds and publishes everything after a maintainer approves.
    uses them on the runner (`npm-test.sh`), then publishes through trusted publishing with
    provenance, platform packages first, `next` dist-tag for pre-releases. Versions already on
    npm are skipped. Needs the trusted publishers (see "npm" below).
-5. **Container image**: `packaging/image.sh push` packs the two static binaries from the
+5. **Container image** (the `image` job): `packaging/image.sh push` packs the two static binaries from the
    tarballs into `ghcr.io/cantainer/cant:VERSION` (and `:latest` for a non-pre-release), one
    index for amd64 and arm64, reproducible from the tag's commit time. `cosign sign` then signs
    it by digest, keyless: the certificate names `release.yml` at this tag.
@@ -225,8 +226,10 @@ already-approved `publish` job).
    15, 30, 60, 120 and 240 s apart; the source service again while a run fails or hasn't
    delivered after 5 minutes, 4 runs, 1, 3 and 7 minutes apart. Usually a few minutes; at most
    40 (the step's timeout), which only delays the `docs` job.
-3. **Forget:** `gh workflow run obs-watch.yml` (retried 4 times) starts the watch in its own run,
-   without secrets or approval:
+3. **Forget:** `obs-watch.yml` starts by itself when the release's run completes successfully
+   (a `workflow_run` trigger, stable tags only; since 0.0.67, so the `publish` job needs no
+   `actions: write`). It runs on its own, without secrets or approval. If the release run
+   didn't succeed, start it by hand with the version:
    - OBS's sources are the version, the input byte for byte (checked again against the signed
      `SHA256SUMS`);
    - every repository and architecture builds and publishes (16); any target that fails or is

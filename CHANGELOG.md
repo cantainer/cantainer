@@ -8,6 +8,22 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- Dependencies with known advisories updated: serde_json 1.0.158 (RUSTSEC-2026-0649, -0650,
+  -0659: parsing untrusted JSON could overflow the stack, and more) and url 2.5.9
+  (RUSTSEC-2026-0592: a stack overflow in `Url::origin()`). chrono, which is unmaintained
+  (RUSTSEC-2026-0543), is no longer a dependency: oci-client 0.20 uses jiff.
+- Cantainer's own dependencies and workflows are scanned by OMG Security on every change and
+  weekly, with the results in GitHub code scanning. Every GitHub Action is pinned by commit, and
+  no release job holds more than two write permissions: the container image is pushed and signed
+  by a job of its own.
+
+### Changed
+
+- A registry answering HTTP 429 or 5xx with an error body is now retried like one answering
+  without a body (oci-client 0.20 reports the status of both).
+
 ## [0.0.66] - 2026-12-30
 
 ### Fixed
