@@ -2641,6 +2641,10 @@ macOS services included. Its limits, beyond those listed below:</p>
   <code>/etc/pki/tls/certs</code> and where their entries point), so TLS works without a grant in each
   label. It holds only public certificates; <code>/etc/ssl/private</code> and <code>/etc/pki/tls/private</code> are
   not granted. A cant can therefore see which CAs the host trusts, including a company's own.</li>
+<li><strong>On NixOS</strong>, a cant can read its program's own libraries and, where the label names a
+  <code>/usr/...</code> path, that path in the program's own package. It can't list <code>/nix/store</code> or read
+  other packages, unless its label or the command line names them. A bare program name is
+  found only in the directories of the system configuration, which only root can change.</li>
 <li><strong>Every cant can read the CPU count and topology</strong>
   (<code>/sys/devices/system/cpu/{online,possible,present}</code> and each <code>cpuN/topology</code>), so programs
   choose their thread count as they would outside. A program learns about as much from
