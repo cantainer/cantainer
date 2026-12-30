@@ -126,11 +126,24 @@ mod roundtrip {
 
     // GNU grep, not cat: on Ubuntu 26.04 cat is a uutils multi-call program that refuses to
     // run when /proc/self/exe isn't itself, as happens through the loader (CANS.md Decision C).
-    const GREP: &str = "manifest_version = 1\nname = \"grep\"\nversion = \"1.0\"\n\
+    // By its path where `cant` doesn't find it by name (NixOS, a Nix build).
+    static GREP: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        if cant_policy::find_program("grep").is_some() {
+            return BARE_GREP.into();
+        }
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let grep = std::env::split_paths(&path)
+            .map(|d| d.join("grep"))
+            .find(|p| p.is_file())
+            .expect("grep");
+        BARE_GREP.replace("path = \"grep\"", &format!("path = {grep:?}"))
+    });
+
+    const BARE_GREP: &str = "manifest_version = 1\nname = \"grep\"\nversion = \"1.0\"\n\
                        [entrypoint]\npath = \"grep\"\n[args]\noperands = \"r\"\n";
 
     fn pack_grep(tmp: &Path) -> crate::pack::Packed {
-        let m = Manifest::from_toml_str(GREP).expect("manifest");
+        let m = Manifest::from_toml_str(&GREP).expect("manifest");
         crate::pack::pack(&m, tmp, &tmp.join("grep.can")).expect("pack")
     }
 
@@ -186,7 +199,7 @@ mod roundtrip {
         assert!(packed.stored < packed.bytes, "{packed:?}");
 
         // Compression is deterministic: packing again gives the same can.
-        let m = Manifest::from_toml_str(GREP).expect("manifest");
+        let m = Manifest::from_toml_str(&GREP).expect("manifest");
         let twice = crate::pack::pack(&m, &tmp, &tmp.join("grep2.can")).expect("pack");
         let layers = |d: &Path| {
             crate::layout::Reader::open(d)
@@ -857,7 +870,7 @@ mod roundtrip {
         std::fs::write(pkg.join("sub/same.py"), "x = 0\n".repeat(50)).expect("write");
         std::fs::write(pkg.join("big.dat"), vec![b'a'; 70 * 1024]).expect("write");
         std::fs::write(stage.join("opt/can/grep/LICENSE"), "GPL\n").expect("write");
-        let mut m = Manifest::from_toml_str(GREP).expect("manifest");
+        let mut m = Manifest::from_toml_str(&GREP).expect("manifest");
         m.manifest_version = cant_manifest::CAN_MANIFEST_VERSION;
         m.pack = Some(cant_manifest::PackSpec {
             include: vec![stage.join("opt/can/grep").to_string_lossy().into_owned()],
@@ -1338,7 +1351,7 @@ mod roundtrip {
         let stage = tmp.join("stage");
         let s = |p: &str| stage.join(p).to_string_lossy().into_owned();
         let grep = |include: Vec<String>, elf_roots: Vec<String>| {
-            let mut m = Manifest::from_toml_str(GREP).expect("manifest");
+            let mut m = Manifest::from_toml_str(&GREP).expect("manifest");
             m.pack = Some(cant_manifest::PackSpec {
                 include,
                 elf_roots,
@@ -1363,7 +1376,7 @@ mod roundtrip {
 
         // The program is /usr/bin/grep; a staged usr/bin/grep would be the same path in the can.
         let program = cant_policy::resolve_entrypoint(
-            &Manifest::from_toml_str(GREP).expect("manifest"),
+            &Manifest::from_toml_str(&GREP).expect("manifest"),
             &tmp,
             None,
         )
@@ -1579,7 +1592,7 @@ mod roundtrip {
         let stage = tmp.join("stage");
         std::fs::create_dir_all(stage.join("opt/can/grep")).expect("mkdir");
         std::fs::write(stage.join("opt/can/grep/LICENSE"), "GPL\n").expect("write");
-        let mut m = Manifest::from_toml_str(GREP).expect("manifest");
+        let mut m = Manifest::from_toml_str(&GREP).expect("manifest");
         m.manifest_version = cant_manifest::CAN_MANIFEST_VERSION;
         m.pack = Some(cant_manifest::PackSpec {
             include: vec![stage.join("opt/can/grep").to_string_lossy().into_owned()],

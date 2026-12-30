@@ -227,7 +227,7 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -281,16 +281,33 @@ mod tests {
             enabled,
             root: true,
             parser: parser.into(),
-            root_owned: cant_launch::netns::root_owned,
+            // The real check, except for the stand-in, which isn't root's alone everywhere
+            // (/nix/store is writable by Nix's build users).
+            root_owned: |p| {
+                if std::fs::canonicalize("/bin/sh").is_ok_and(|sh| sh == p) {
+                    return Ok(());
+                }
+                cant_launch::netns::root_owned(p)
+            },
         };
         let exe = std::fs::canonicalize("/bin/sh").expect("sh");
         (dir, host, exe)
     }
 
-    fn truth(ok: bool) -> String {
-        let name = if ok { "true" } else { "false" };
+    /// A program of this system: where `cant` looks, or on PATH (NixOS, a Nix build).
+    pub(crate) fn host_program(name: &str) -> PathBuf {
+        let path = std::env::var_os("PATH").unwrap_or_default();
         cant_policy::find_program(name)
+            .or_else(|| {
+                std::env::split_paths(&path)
+                    .map(|d| d.join(name))
+                    .find(|p| p.is_file())
+            })
             .expect(name)
+    }
+
+    fn truth(ok: bool) -> String {
+        host_program(if ok { "true" } else { "false" })
             .display()
             .to_string()
     }

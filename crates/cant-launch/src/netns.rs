@@ -110,19 +110,19 @@ pub fn root_owned(path: &std::path::Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     for p in path.ancestors() {
         let m = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
-        if m.uid() != 0 {
-            return Err(format!(
-                "{} belongs to uid {}, not root",
-                p.display(),
-                m.uid()
-            ));
-        }
-        if m.mode() & 0o022 != 0 {
-            return Err(format!(
-                "{} can be written by its group or others",
-                p.display()
-            ));
-        }
+        only_root_writes(p, m.uid(), m.mode())?;
+    }
+    Ok(())
+}
+
+/// Whether only root can write `path`, which has this owner and mode.
+fn only_root_writes(path: &std::path::Path, uid: u32, mode: u32) -> Result<(), String> {
+    let path = path.display();
+    if uid != 0 {
+        return Err(format!("{path} belongs to uid {uid}, not root"));
+    }
+    if mode & 0o022 != 0 {
+        return Err(format!("{path} can be written by its group or others"));
     }
     Ok(())
 }
@@ -657,6 +657,20 @@ mod tests {
     }
 
     #[test]
+    fn only_root_may_write_a_profiled_path() {
+        let check = |uid, mode| only_root_writes(std::path::Path::new("/x"), uid, mode);
+        assert_eq!(check(0, 0o755), Ok(()));
+        assert_eq!(
+            check(1000, 0o755).expect_err("uid"),
+            "/x belongs to uid 1000, not root"
+        );
+        for mode in [0o775, 0o757, 0o1777] {
+            let e = check(0, mode).expect_err("writable");
+            assert_eq!(e, "/x can be written by its group or others");
+        }
+    }
+
+    #[test]
     fn only_root_owned_paths_can_get_a_profile() {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("cant");
@@ -672,6 +686,10 @@ mod tests {
                 .expect_err("missing")
                 .contains("/no/such")
         );
+        // In a build sandbox's user namespace (Nix) nothing belongs to root.
+        if std::fs::metadata("/").expect("/").uid() != 0 {
+            return;
+        }
         // /tmp is writable by everyone (sticky): refused even when owned by root.
         let e = root_owned(std::path::Path::new("/tmp")).expect_err("tmp");
         assert!(

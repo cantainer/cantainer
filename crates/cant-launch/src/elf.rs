@@ -642,15 +642,26 @@ mod tests {
     use super::*;
 
     /// This system's `cat` as an ELF program, resolved: `/bin/cat`, or where it is a shebang
-    /// script (coreutils-single, as in AlmaLinux 10's image), the multi-call binary it runs.
+    /// script (coreutils-single, as in AlmaLinux 10's image), the multi-call binary it runs;
+    /// or the `cat` on PATH where neither exists (NixOS, a Nix build).
     #[cfg(target_os = "linux")]
     fn host_program() -> (PathBuf, Resolved) {
-        first_elf(&["/bin/cat", "/usr/bin/coreutils"])
+        first_elf(&host_cats())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn host_cats() -> Vec<PathBuf> {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        ["/bin/cat", "/usr/bin/coreutils"]
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(std::env::split_paths(&path).map(|d| d.join("cat")))
+            .collect()
     }
 
     /// The first of `names` that exists and is an ELF program, resolved.
     #[cfg(target_os = "linux")]
-    fn first_elf(names: &[&str]) -> (PathBuf, Resolved) {
+    fn first_elf(names: &[PathBuf]) -> (PathBuf, Resolved) {
         names
             .iter()
             .filter_map(|name| std::fs::canonicalize(name).ok())
@@ -670,12 +681,9 @@ mod tests {
         let script = dir.path().join("cat");
         std::fs::write(&script, "#!/bin/sh\nexec /bin/cat \"$@\"\n").expect("write");
         let missing = dir.path().join("none");
-        let (path, _) = first_elf(&[
-            missing.to_str().expect("utf-8"),
-            script.to_str().expect("utf-8"),
-            "/bin/cat",
-            "/usr/bin/coreutils",
-        ]);
+        let mut names = vec![missing, script.clone()];
+        names.extend(host_cats());
+        let (path, _) = first_elf(&names);
         assert_ne!(path, script);
         assert!(read_dyn_info(&path).is_ok(), "{}", path.display());
     }
@@ -802,7 +810,9 @@ mod tests {
         std::fs::write(&junk, vec![0u8; 100]).expect("write");
         assert!(matches!(resolve(&junk), Err(ElfError::Malformed { .. })));
         let truncated = dir.path().join("t");
-        let mut bytes = std::fs::read("/bin/cat").expect("read cat");
+        // This test program: a real executable of the system's own format, on any system.
+        let exe = std::env::current_exe().expect("this program");
+        let mut bytes = std::fs::read(exe).expect("read this program");
         bytes.truncate(200);
         std::fs::write(&truncated, bytes).expect("write");
         assert!(resolve(&truncated).is_err());

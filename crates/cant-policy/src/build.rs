@@ -893,7 +893,29 @@ mod tests {
         assert_eq!(links_on(&root.join("loop-a/x")).len(), 40);
     }
 
-    const CAT: &str = r#"
+    /// `name`, which `cant` finds in the system's directories; where it isn't there (NixOS, a Nix
+    /// build), the one on PATH, by its path.
+    fn host_program(name: &str) -> String {
+        if find_program(name).is_some() {
+            return name.into();
+        }
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&path)
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+            .expect(name)
+            .display()
+            .to_string()
+    }
+
+    static CAT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        BARE_CAT.replace(
+            "path = \"cat\"",
+            &format!("path = {:?}", host_program("cat")),
+        )
+    });
+
+    const BARE_CAT: &str = r#"
 manifest_version = 1
 name = "cat"
 version = "0.1.0"
@@ -938,7 +960,7 @@ operands = "r"
         let f = fixture();
         std::fs::write(f.home.join(".bashrc"), "").expect("write");
         let err = |extra: &str, cwd: &Path| {
-            let m = format!("{CAT}\n[capabilities]\n{extra}\n");
+            let m = format!("{}\n[capabilities]\n{extra}\n", *CAT);
             let manifest = Manifest::from_toml_str(&m).expect("manifest");
             let ctx = Context::new(f.home.clone(), cwd.to_path_buf());
             build(&manifest, &ctx, &[], &[])
@@ -967,7 +989,10 @@ operands = "r"
             "{e}"
         );
         // A program an exec list names that isn't installed: skipped, not an error.
-        let m = format!("{CAT}\n[capabilities]\nexec = [\"no-such-program-here\"]\n");
+        let m = format!(
+            "{}\n[capabilities]\nexec = [\"no-such-program-here\"]\n",
+            *CAT
+        );
         let manifest = Manifest::from_toml_str(&m).expect("manifest");
         let ctx = Context::new(f.home.clone(), f.work.clone());
         let built = build(&manifest, &ctx, &[], &[]).expect("built");
@@ -1143,7 +1168,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         let f = fixture();
         let mut ctx = Context::new(f.home.clone(), f.work.clone());
         ctx.allow_loopback = true;
-        let e = build(&Manifest::from_toml_str(CAT).expect("cat"), &ctx, &[], &[])
+        let e = build(&Manifest::from_toml_str(&CAT).expect("cat"), &ctx, &[], &[])
             .expect_err("no network")
             .to_string();
         assert!(
@@ -1178,7 +1203,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     }
 
     fn cwd_children_manifest(extra: &str) -> String {
-        format!("{CAT}\n[capabilities]\nfs.rw = [\"$CWD/*\"]\n{extra}\n")
+        format!("{}\n[capabilities]\nfs.rw = [\"$CWD/*\"]\n{extra}\n", *CAT)
     }
 
     #[test]
@@ -1288,7 +1313,9 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         let f = fixture();
         let root = f.home.join("can-root");
         std::fs::create_dir_all(root.join("usr/bin")).expect("mkdir");
-        std::fs::copy("/bin/cat", root.join("usr/bin/cat")).expect("copy");
+        // Any program will do; /bin/cat isn't on every system (NixOS, a Nix build).
+        let exe = std::env::current_exe().expect("this program");
+        std::fs::copy(exe, root.join("usr/bin/cat")).expect("copy");
         let m = "manifest_version = 2\nname = \"cat\"\nversion = \"1\"\n\
                  [entrypoint]\npath = \"$CAN/usr/bin/cat\"\n\
                  args = [\"$CAN/usr/share/x.js\", \"~/x\", \"-n\"]\n\
@@ -1317,7 +1344,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     #[test]
     fn powerbox_grants_named_file() {
         let f = fixture();
-        let built = run(CAT, &f, &["notes.txt"], &[]).expect("ok");
+        let built = run(&CAT, &f, &["notes.txt"], &[]).expect("ok");
         let notes = f.work.join("notes.txt");
         assert!(built.policy.permits(&notes, Access::R));
         assert!(!built.policy.permits(&notes, Access::RW));
@@ -1327,7 +1354,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     #[test]
     fn protected_file_is_refused_with_hint() {
         let f = fixture();
-        let err = run(CAT, &f, &["../.ssh/id_rsa"], &[]).expect_err("refused");
+        let err = run(&CAT, &f, &["../.ssh/id_rsa"], &[]).expect_err("refused");
         let msg = err.to_string();
         assert!(
             msg.starts_with("cat can't read ~/.ssh/id_rsa (~/.ssh is protected"),
@@ -1339,12 +1366,12 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     #[test]
     fn missing_protected_file_is_still_refused() {
         let f = fixture();
-        let err = run(CAT, &f, &["../.ssh/nope"], &[]).expect_err("refused");
+        let err = run(&CAT, &f, &["../.ssh/nope"], &[]).expect_err("refused");
         assert!(err.to_string().contains("~/.ssh is protected"), "{err}");
-        let err = run(CAT, &f, &["../.aws/credentials"], &[]).expect_err("refused");
+        let err = run(&CAT, &f, &["../.aws/credentials"], &[]).expect_err("refused");
         assert!(err.to_string().contains("~/.aws is protected"), "{err}");
         // A missing, unprotected file is simply not granted.
-        assert!(run(CAT, &f, &["missing.txt"], &[]).is_ok());
+        assert!(run(&CAT, &f, &["missing.txt"], &[]).is_ok());
     }
 
     #[test]
@@ -1352,13 +1379,13 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         let f = fixture();
         let yarnrc = f.home.join(".yarnrc.yml");
         std::fs::write(&yarnrc, "npmAuthToken: x\n").expect("write");
-        let err = run(CAT, &f, &["../.yarnrc.yml"], &[]).expect_err("refused");
+        let err = run(&CAT, &f, &["../.yarnrc.yml"], &[]).expect_err("refused");
         assert!(
             err.to_string().contains("~/.yarnrc.yml (protected)"),
             "{err}"
         );
         let path = yarnrc.to_str().expect("utf8");
-        let built = run(CAT, &f, &[path], &[path]).expect("granted");
+        let built = run(&CAT, &f, &[path], &[path]).expect("granted");
         assert!(built.policy.permits(&yarnrc, Access::R));
     }
 
@@ -1367,7 +1394,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         let f = fixture();
         std::os::unix::fs::symlink(f.home.join(".ssh/id_rsa"), f.work.join("innocent"))
             .expect("symlink");
-        let err = run(CAT, &f, &["innocent"], &[]).expect_err("refused");
+        let err = run(&CAT, &f, &["innocent"], &[]).expect_err("refused");
         assert!(err.to_string().contains("~/.ssh/id_rsa"), "{err}");
     }
 
@@ -1376,7 +1403,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         let f = fixture();
         let key = f.home.join(".ssh/id_rsa");
         let key_s = key.to_str().expect("utf8");
-        let built = run(CAT, &f, &[key_s], &[key_s]).expect("unlocked");
+        let built = run(&CAT, &f, &[key_s], &[key_s]).expect("unlocked");
         assert!(built.policy.permits(&key, Access::R));
         // Unlocking read does not unlock write.
         let vim = CAT.replace(r#"operands = "r""#, r#"operands = "rw""#);
@@ -1386,7 +1413,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     #[test]
     fn cwd_grant_containing_secrets_is_refused() {
         let f = fixture();
-        let m = format!("{CAT}\n[capabilities]\nfs.rw = [\"$CWD\"]\n");
+        let m = format!("{}\n[capabilities]\nfs.rw = [\"$CWD\"]\n", *CAT);
         let manifest = Manifest::from_toml_str(&m).expect("manifest");
         let ctx = Context::new(f.home.clone(), f.home.clone());
         let err = build(&manifest, &ctx, &[], &[]).expect_err("home contains .ssh");
@@ -1426,11 +1453,15 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     #[test]
     fn missing_manifest_paths_are_skipped() {
         let f = fixture();
-        let m = format!("{CAT}\n[capabilities]\nfs.ro = [\"~/.vimrc\", \"/usr\"]\n");
+        std::fs::create_dir(f.home.join("share")).expect("mkdir");
+        let m = format!(
+            "{}\n[capabilities]\nfs.ro = [\"~/.vimrc\", \"~/share\"]\n",
+            *CAT
+        );
         let built = run(&m, &f, &[], &[]).expect("ok");
         assert_eq!(built.skipped.len(), 1);
         assert_eq!(built.skipped[0].path, f.home.join(".vimrc"));
-        assert!(built.policy.permits(Path::new("/usr/bin"), Access::R));
+        assert!(built.policy.permits(&f.home.join("share/x"), Access::R));
     }
 
     #[test]
@@ -1447,7 +1478,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         assert!(e.contains("$CAN/data"), "{e}");
         let e = err(&cat("[env]\nset = { DATA = \"$CAN/share\" }\n"), &[]);
         assert!(e.contains("$CAN/share"), "{e}");
-        let m = v2.replace("path = \"cat\"", "path = \"cat\"\nargs = [\"$CAN/x.js\"]");
+        let m = v2.replace("[args]", "args = [\"$CAN/x.js\"]\n[args]");
         let e = err(&m, &[]);
         assert!(e.contains("$CAN/x.js"), "{e}");
         // A path through a regular file is an error (not a directory), not "missing".
@@ -1456,7 +1487,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
             &[],
         );
         assert!(e.contains("notes.txt/x"), "{e}");
-        let e = err(CAT, &["notes.txt/x"]);
+        let e = err(&CAT, &["notes.txt/x"]);
         assert!(e.contains("notes.txt/x"), "{e}");
         std::fs::write(f.home.join(".cache"), "").expect("write");
         let e = err(
@@ -1465,7 +1496,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
         );
         assert!(e.contains(".cache/tool"), "{e}");
         let bad = f.work.join("notes.txt/prog");
-        let m = CAT.replace("path = \"cat\"", &format!("path = \"{}\"", bad.display()));
+        let m = BARE_CAT.replace("path = \"cat\"", &format!("path = \"{}\"", bad.display()));
         let e = err(&m, &[]);
         assert!(e.contains("notes.txt/prog"), "{e}");
         assert!("".parse::<UserGrant>().is_err());
@@ -1491,7 +1522,7 @@ pass = ["DATABASE_URI", "MYSQL_*", "CH_*", "NO_HOST"]
     #[test]
     fn paths_validation_would_refuse_are_refused_here_too() {
         let f = fixture();
-        let manifest = Manifest::from_toml_str(CAT).expect("manifest");
+        let manifest = Manifest::from_toml_str(&CAT).expect("manifest");
         let ctx = Context::new(f.home.clone(), f.work.clone());
         let mut b = Builder {
             manifest: &manifest,
