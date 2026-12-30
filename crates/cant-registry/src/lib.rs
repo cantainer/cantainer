@@ -109,9 +109,9 @@ fn explain(e: &oci_client::errors::OciDistributionError) -> String {
         E::UnauthorizedError { url } => {
             format!("not authorised (check CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN): {url}")
         }
-        E::AuthenticationFailure(m) => {
-            format!("authentication failed (check CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN): {m}")
-        }
+        E::AuthenticationFailure { status, reason } => format!(
+            "authentication failed (HTTP {status}; check CANT_REGISTRY_USER and CANT_REGISTRY_TOKEN): {reason}"
+        ),
         E::RequestError(r) if r.is_timeout() => {
             let url = r.url().map_or(String::new(), |u| format!(": {u}"));
             format!("the registry stopped answering (timed out){url}")
@@ -128,6 +128,8 @@ fn transient(e: &Error) -> bool {
     match e {
         Error::Registry(E::RequestError(r)) => !r.is_builder() && !r.is_redirect(),
         Error::Registry(E::ServerError { code, .. }) => *code == 429 || *code >= 500,
+        // oci-client 0.20 keeps the HTTP status of an error envelope too.
+        Error::Registry(E::RegistryError { code, .. }) if *code == 429 || *code >= 500 => true,
         Error::Registry(E::RegistryError { envelope, .. }) => envelope
             .errors
             .iter()
@@ -207,7 +209,9 @@ async fn pause() {
 fn rate_limited(e: &Error) -> bool {
     use oci_client::errors::OciDistributionError as E;
     match e {
-        Error::Registry(E::ServerError { code: 429, .. }) => true,
+        Error::Registry(E::ServerError { code: 429, .. } | E::RegistryError { code: 429, .. }) => {
+            true
+        }
         Error::Registry(E::RegistryError { envelope, .. }) => envelope
             .errors
             .iter()
@@ -1472,8 +1476,14 @@ mod tests {
         );
         assert!(server(429).to_string().contains("rate limited"));
         assert!(server(500).to_string().contains("answered 500: m"));
-        let auth = Error::Registry(E::AuthenticationFailure("no".into()));
-        assert!(auth.to_string().contains("authentication failed"), "{auth}");
+        let auth = Error::Registry(E::AuthenticationFailure {
+            status: 401,
+            reason: "no".into(),
+        });
+        assert!(
+            auth.to_string().contains("authentication failed (HTTP 401"),
+            "{auth}"
+        );
         assert!(!transient(&auth));
     }
 
@@ -1580,6 +1590,7 @@ mod tests {
         use oci_client::errors::OciDistributionError as E;
         let envelope = |code: &str| {
             Error::Registry(E::RegistryError {
+                code: 400,
                 envelope: serde_json::from_str(&format!(r#"{{"errors":[{{"code":"{code}"}}]}}"#))
                     .expect("envelope"),
                 url: "u".into(),
@@ -1589,6 +1600,20 @@ mod tests {
         assert!(rate_limited(&limited) && transient(&limited));
         let unknown = envelope("MANIFEST_UNKNOWN");
         assert!(!rate_limited(&unknown) && !transient(&unknown));
+        // HTTP 429 is a rate limit whatever the envelope names (oci-client 0.20 keeps the code).
+        let answered_429 = Error::Registry(E::RegistryError {
+            code: 429,
+            envelope: serde_json::from_str(r#"{"errors":[{"code":"MANIFEST_UNKNOWN"}]}"#)
+                .expect("envelope"),
+            url: "u".into(),
+        });
+        assert!(rate_limited(&answered_429) && transient(&answered_429));
+        let answered_503 = Error::Registry(E::RegistryError {
+            code: 503,
+            envelope: serde_json::from_str(r#"{"errors":[]}"#).expect("envelope"),
+            url: "u".into(),
+        });
+        assert!(!rate_limited(&answered_503) && transient(&answered_503));
     }
 
     #[test]
