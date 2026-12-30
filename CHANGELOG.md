@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.66] - 2026-12-30
+
 ### Fixed
 
 - Building Cantainer from source with its unit tests, as Nix does, could fail at random: two tests
@@ -1388,7 +1390,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.65...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.66...HEAD
+[0.0.66]: https://github.com/cantainer/cantainer/compare/v0.0.65...v0.0.66
 [0.0.65]: https://github.com/cantainer/cantainer/compare/v0.0.64...v0.0.65
 [0.0.64]: https://github.com/cantainer/cantainer/compare/v0.0.63...v0.0.64
 [0.0.63]: https://github.com/cantainer/cantainer/compare/v0.0.62...v0.0.63
