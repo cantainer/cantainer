@@ -49,11 +49,29 @@ Nixpkgs. Releases update it automatically. Nothing costs anything to host.
   - A dynamic can's loader is bound over the program's interpreter path. NixOS puts a stub at
     `/lib64/ld-linux-x86-64.so.2` by default (`environment.stub-ld`); without it the loader
     launch is the fallback.
-  - Some unit tests expect `/bin/cat` or `/usr/bin/coreutils`, which a Nix build doesn't have.
   - The AppArmor profile names `/usr/bin/cant`.
 - A Nix-built `hello` already ran as a cant (docs/comparisons/nix-guix.md).
 - NUR wants small repositories with a top-level `default.nix`, checks for updates once a day and
   has a public address that asks for a refresh.
+
+## Found building it (22.1, 2026-12-30)
+
+- **`cant` won't find programs by name on NixOS.** It looks for a bare name (`cat`, `git`) only in
+  `SYSTEM_BIN_DIRS` (cant-policy), never on PATH, on purpose. NixOS has its programs in
+  `/run/current-system/sw/bin` and per-user profiles, so the built-in cants don't start there; an
+  absolute path does work. Which directories to add is a security decision (who can write them),
+  for 22.3's plan.
+- `cant setup apparmor` refuses a `cant` in `/nix/store`: the store is writable by Nix's build
+  users' group. It matters for host allow lists on Ubuntu with Nix (22.3).
+- 44 unit tests assumed `/usr/bin` and `/bin`, or directories owned by root. They now also run in
+  Nix's build sandbox on Linux, none skipped.
+- Ten unit tests are skipped by name in the macOS build (packaging/nix/package.nix): Nix builds
+  inside a macOS sandbox, which allows no second one and starts no setuid program (`/bin/ps`).
+  macos.yml runs them.
+- On x86_64, glibc's `libc.so.6` needs the loader by name, and the library search (cant-launch
+  `elf.rs`) called it missing: in `/nix/store` it's in no searched directory. Fixed: the
+  program's own loader answers for its name. arm64's glibc doesn't have this.
+- `cant install` refuses to copy a `cant` out of `/nix/store` (the copy would lose its libraries).
 
 ## Nixpkgs' rules (read 2026-12-30)
 
