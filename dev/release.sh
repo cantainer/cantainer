@@ -66,6 +66,16 @@ if [ -z "${RELEASE_SKIP_OBS_CHECK:-}" ] && [[ "$new" != *-* ]]; then
   fi
 fi
 
+# The Nix package (nix.yml: the flake's and NUR's, design/NIX.md) must build from this commit on
+# Linux too: asked for now, waited for before the commit and tag. macOS runners are often missing,
+# so macOS doesn't decide.
+nix_run=
+if [ -z "${RELEASE_SKIP_NIX_CHECK:-}" ] && [[ "$new" != *-* ]]; then
+  command -v gh >/dev/null || die "gh is needed for the Nix builds (or set RELEASE_SKIP_NIX_CHECK=1)"
+  nix_run="$(dev/nix-check.sh start "$(git rev-parse HEAD)")" \
+    || die "no Nix build for this commit; run nix.yml by hand (or set RELEASE_SKIP_NIX_CHECK=1)"
+fi
+
 # The workspace version is the first `version = "..."` line, in [workspace.package].
 current="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n1)"
 [ -n "$current" ] || die "cannot find the workspace version in Cargo.toml"
@@ -112,6 +122,12 @@ if [ -n "$obs_run" ] && [ "$obs_run" != passed ]; then
   gh run watch "$obs_run" --exit-status --interval 60 >/dev/null \
     || die "the OBS builds failed: $repo_url/actions/runs/$obs_run (the bump is left uncommitted: git checkout -- .)"
   echo "release: the OBS builds passed"
+fi
+
+if [ -n "$nix_run" ]; then
+  echo "release: checking the Nix builds ($repo_url/actions/runs/$nix_run)"
+  dev/nix-check.sh wait "$nix_run" \
+    || die "the Nix builds didn't pass: $repo_url/actions/runs/$nix_run (the bump is left uncommitted: git checkout -- .)"
 fi
 
 # --- Commit and tag --------------------------------------------------------------------------
