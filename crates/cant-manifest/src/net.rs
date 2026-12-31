@@ -327,6 +327,12 @@ impl UserHost {
     /// (`mongodb://a:27017,b:27017/`, libpq's `postgresql://a,b/db`) gives several hosts.
     pub fn from_env_value(value: &str) -> Result<Vec<Self>, String> {
         let Some((scheme, rest)) = value.split_once("://") else {
+            // `user:password@host` without a scheme would be quoted by parse's errors.
+            if value.contains('@') {
+                return Err("has a user name or password, or isn't a URL; give a host, \
+                            `host:port` or a URL"
+                    .into());
+            }
             return Self::parse(value).map(|h| vec![h]);
         };
         let scheme = scheme.to_ascii_lowercase();
@@ -339,7 +345,7 @@ impl UserHost {
             );
         }
         let Some(&(_, default)) = DATABASE_SCHEMES.iter().find(|(s, _)| *s == scheme) else {
-            return Self::from_url(value).map(|h| vec![h]);
+            return Self::from_env_url(&scheme, rest).map(|h| vec![h]);
         };
         // The authority ends at the path, query or fragment (a login can't hold those
         // characters unescaped); the login, up to its last `@`, is left out.
@@ -358,6 +364,35 @@ impl UserHost {
                     .map_err(|e| format!("a host of the `{scheme}://` URL {e}"))
             })
             .collect()
+    }
+
+    /// [`UserHost::from_url`] for an `allow_env` value (`scheme://rest`), whose errors never
+    /// quote it: an `http(s)://` URL may hold a login or a token in its query, and an unknown
+    /// scheme may be a database's whose URL holds one (`sqlserver://user:password@host`).
+    fn from_env_url(scheme: &str, rest: &str) -> Result<Self, String> {
+        let default = match scheme {
+            "https" => 443,
+            "http" => 80,
+            _ => {
+                let known: Vec<String> = DATABASE_SCHEMES
+                    .iter()
+                    .map(|(s, _)| format!("{s}://"))
+                    .collect();
+                return Err(format!(
+                    "a `{scheme}://` URL names no host `cant` can read (it reads http://, \
+                     https:// and {})",
+                    known.join(", ")
+                ));
+            }
+        };
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(format!(
+                "the `{scheme}://` URL has a user name or password; leave it out"
+            ));
+        }
+        Self::parse_with_port(&authority.to_ascii_lowercase(), default)
+            .map_err(|e| format!("the `{scheme}://` URL's host: {e}"))
     }
 
     /// Whether an `allow_env` value is a database URL ([`DATABASE_SCHEMES`], or
@@ -567,13 +602,26 @@ mod tests {
                 "a host of the `redis://` URL",
             ),
             ("https://u:secret@a.com", "user name or password"),
+            // Schemes `cant` doesn't read (DBHub's, 2026-12-31) and URLs whose host is wrong:
+            // their logins and tokens aren't quoted either.
+            (
+                "sqlserver://u:secret@db.example.com:1433/x",
+                "a `sqlserver://` URL names no host",
+            ),
+            (
+                "mariadb://u:secret@db.example.com/x",
+                "it reads http://, https:// and postgres://",
+            ),
+            (
+                "https://a%2ecom/?token=secret",
+                "the `https://` URL's host: ",
+            ),
+            ("http://a.com:99999/?secret", "port"),
+            ("u:secret@db.example.com", "has a user name or password"),
         ] {
             let e = UserHost::from_env_value(bad).expect_err(bad);
             assert!(e.contains(why), "{bad}: {e}");
-            if bad.starts_with("https") {
-                continue;
-            }
-            // A database's login never appears in a message.
+            // No message quotes the value: a login or a token never appears.
             assert!(!e.contains("secret"), "{bad}: {e}");
         }
         // The `{ host, port }` form: a host without a port of its own.

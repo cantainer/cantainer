@@ -1335,9 +1335,10 @@ set = { FIXED = "fixed.example.com:8443" }
             .expect_err("userinfo")
             .to_string();
         assert!(
-            e.contains("remote: can't allow the host in SERVER_URL: `https://u:p@x.com` has a user name or password"),
+            e.contains("remote: can't allow the host in SERVER_URL: the `https://` URL has a user name or password"),
             "{e}"
         );
+        assert!(!e.contains("u:p@"), "the value isn't quoted: {e}");
         let args = [OsString::from("https://bad%2ehost/")];
         let e = build(&manifest, &ctx, &args, &[])
             .expect_err("url")

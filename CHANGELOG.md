@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- An `allow_env` value is never quoted in a message, as the manifest reference says. When a
+  value was a URL `cant` couldn't read, the refusal quoted it whole, with its login or token:
+  a database URL with an unknown scheme (`sqlserver://user:password@host`, DBHub's), an
+  `https://` URL with a login, or a bad host with a token in the query. Now the message names
+  the variable and the scheme only.
+
 ### Fixed
 
 - `cant build` strips a native file inside `node_modules` (an npm add-on that still has its
