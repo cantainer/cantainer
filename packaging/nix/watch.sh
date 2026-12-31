@@ -46,21 +46,32 @@ case "${1:-}" in
     ref="${2:-}" version="${3:-}"
     [ -n "$ref" ] && [ -n "$version" ] || usage
     work="$(mktemp -d)"
-    secret="$HOME/.ssh/cantainer-nix-watch"
-    trap 'rm -rf "$work" "$secret"' EXIT
+    trap 'rm -rf "$work"' EXIT
     nix profile install --print-build-logs --profile "$work/profile" "$ref"
     cant="$work/profile/bin/cant"
     [ "$("$cant" --version)" = "cant $version" ] || fail "$ref is $("$cant" --version), not $version"
     [ "$("$work/profile/bin/canx" --version)" = "canx $version" ] || fail "canx isn't $version"
     "$cant" check
-    mkdir -p "$work/project" ~/.ssh
+    mkdir "$work/project"
     cd "$work/project"
     echo granted > notes.txt
-    echo secret > "$secret"
-    [ "$("$cant" run cat notes.txt)" = granted ] || fail "the cant couldn't read the file it was given"
-    if out="$("$cant" run cat "$secret" 2>&1)"; then fail "the cant read a file under ~/.ssh"; fi
+    echo hidden > other.txt
+    # As nur-packages' check.sh: `cat other.txt FILE`, where only FILE, named on the command line,
+    # is granted. `cat` by its path, since not every system with Nix has it in /bin.
+    cat > two.toml <<TOML
+manifest_version = 1
+name = "two"
+version = "0.1.0"
+[entrypoint]
+path = "$(command -v cat)"
+args = ["other.txt"]
+[args]
+operands = "r"
+TOML
+    out="$("$cant" run ./two.toml notes.txt 2>&1)" || true
     echo "$out"
-    if grep -qx secret <<< "$out"; then fail "the cant read a file under ~/.ssh"; fi
+    grep -qx granted <<< "$out" || fail "the cant couldn't read the file it was given"
+    if grep -qx hidden <<< "$out"; then fail "the cant read a file it wasn't given"; fi
     echo "watch: $ref is cant $version, and a cant reads the file it was given and nothing else"
     ;;
   *) usage ;;
