@@ -281,7 +281,8 @@ Allow? [y/N]
 
   A policy may also **require reports** (`cant` 0.0.44): the newest report of a scanner, for
   this can and platform, must exist and be within limits, or the can is refused
-  ([Scanning a can](scan-a-can.md#requiring-reports)).
+  ([Scanning a can](scan-a-can.md#requiring-reports)). An incomplete report is refused too
+  (`cant` 0.0.68).
 
   ```toml
   [[require.report]]

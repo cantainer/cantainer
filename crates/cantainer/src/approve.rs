@@ -293,6 +293,8 @@ pub struct ReportFacts {
     /// Results by security-severity band, and by SARIF level.
     pub severities: std::collections::BTreeMap<String, u64>,
     pub levels: std::collections::BTreeMap<String, u64>,
+    /// Why the scan didn't cover everything; empty for a complete one.
+    pub incomplete: Vec<String>,
 }
 
 /// Results counted above `max` in `order`: `2 high, 1 critical`; empty when none are.
@@ -425,6 +427,13 @@ impl Within {
                 };
                 return Err(format!("has no {} report{whose}", rule.scanner));
             };
+            // An incomplete scan vouches for nothing it didn't cover.
+            if let Some(why) = r.incomplete.first() {
+                return Err(format!(
+                    "has an incomplete report from {} ({why}): it can't show what wasn't scanned",
+                    rule.scanner
+                ));
+            }
             if let Some(max) = rule.max_age_days {
                 match r.age_days {
                     Some(age) if age <= i64::from(max) => {}
@@ -981,6 +990,14 @@ mod tests {
                 facts("osv", Some(0), true, &[("high", 2), ("critical", 1)])
             ]),
             "has a report from osv with 2 high, 1 critical (at most medium allowed)"
+        );
+        // An incomplete report vouches for nothing, whatever its counts.
+        let mut partial = facts("gitleaks", Some(1), true, &[]);
+        partial.incomplete = vec!["OMG didn't answer".into()];
+        let refused = check(&[partial]);
+        assert!(
+            refused.contains("incomplete report from gitleaks (OMG didn't answer)"),
+            "{refused}"
         );
     }
 

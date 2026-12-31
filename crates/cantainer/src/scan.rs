@@ -269,11 +269,47 @@ pub struct Summary {
     /// Results whose rule or result has a `security-severity` (GitHub's convention), by
     /// critical / high / medium / low.
     pub severities: BTreeMap<String, u64>,
+    /// Why the scan didn't cover everything, when a run says so (`invocations[]`
+    /// `executionSuccessful: false`, its notifications as reasons). An incomplete report is
+    /// never a clean one: it shows as incomplete, and no approval policy accepts it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub incomplete: Vec<String>,
+}
+
+/// At most this many reasons of an incomplete report are kept, each at most this long.
+const INCOMPLETE_REASONS: usize = 5;
+const REASON_CHARS: usize = 200;
+
+/// A reason as printable text: control characters dropped, cut to [`REASON_CHARS`].
+fn reason_text(text: &str) -> String {
+    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim();
+    match clean.char_indices().nth(REASON_CHARS) {
+        Some((cut, _)) => format!("{}…", &clean[..cut]),
+        None => clean.to_string(),
+    }
 }
 
 impl Summary {
-    /// `no results`, or `3 results: 2 error, 1 warning; security severity: 1 high`.
+    /// `no results`, or `3 results: 2 error, 1 warning; security severity: 1 high`; an
+    /// incomplete report starts with `incomplete (REASON): `.
     pub fn line(&self) -> String {
+        let counts = self.counts();
+        match self.incomplete.first() {
+            None => counts,
+            Some(first) => {
+                let more = self.incomplete.len() - 1;
+                let more = if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                };
+                format!("incomplete ({first}{more}): {counts}")
+            }
+        }
+    }
+
+    fn counts(&self) -> String {
         if self.results == 0 {
             return "no results".into();
         }
@@ -335,6 +371,7 @@ pub fn check_sarif(bytes: &[u8]) -> Result<Summary, String> {
         .ok_or("not SARIF: no `runs`")?;
     let mut summary = Summary::default();
     for run in runs {
+        incomplete_of(run, &mut summary.incomplete);
         let driver = run.pointer("/tool/driver");
         let name = driver
             .and_then(|d| d.get("name"))
@@ -397,6 +434,42 @@ pub fn check_sarif(bytes: &[u8]) -> Result<Summary, String> {
         }
     }
     Ok(summary)
+}
+
+/// A run's reasons for being incomplete, added to `out`: each invocation that says
+/// `executionSuccessful: false` gives its notifications' texts, or one general reason.
+fn incomplete_of(run: &serde_json::Value, out: &mut Vec<String>) {
+    use serde_json::Value;
+    let invocations = run
+        .get("invocations")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for inv in invocations {
+        if inv.get("executionSuccessful").and_then(Value::as_bool) != Some(false) {
+            continue;
+        }
+        let said: Vec<String> = inv
+            .get("toolExecutionNotifications")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|n| n.pointer("/message/text").and_then(Value::as_str))
+            .map(reason_text)
+            .filter(|t| !t.is_empty())
+            .collect();
+        let said = if said.is_empty() {
+            vec!["the scanner says it didn't finish (executionSuccessful: false)".to_string()]
+        } else {
+            said
+        };
+        for r in said {
+            if out.len() < INCOMPLETE_REASONS && !out.contains(&r) {
+                out.push(r);
+            }
+        }
+    }
 }
 
 /// Everything `r` yields, refusing more than `cap` bytes.
@@ -653,6 +726,15 @@ impl Summary {
             results: record["results"].as_u64().unwrap_or(0),
             levels: counts("levels"),
             severities: counts("security_severity"),
+            incomplete: record["incomplete"]
+                .as_array()
+                .map(|t| {
+                    t.iter()
+                        .filter_map(|x| x.as_str().map(reason_text))
+                        .take(INCOMPLETE_REASONS)
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }
@@ -699,13 +781,22 @@ fn read_record(path: &Path, digest: &str) -> Result<Stored, String> {
         );
     }
     let sarif = path.with_extension("sarif");
+    let mut summary = Summary::from_record(&value);
+    // A record written before `cant` kept `incomplete` (0.0.67 and older): its SARIF says.
+    if value.get("incomplete").is_none()
+        && let Some(log) = std::fs::read(&sarif)
+            .ok()
+            .and_then(|b| check_sarif(&b).ok())
+    {
+        summary.incomplete = log.incomplete;
+    }
     Ok(Stored {
         record: path.to_path_buf(),
         sarif: sarif.is_file().then_some(sarif),
         started: value["started"].as_str().unwrap_or_default().to_string(),
         label,
         tool,
-        summary: Summary::from_record(&value),
+        summary,
         signer: value["from"]["signer"].as_str().map(str::to_owned),
         value,
     })
@@ -1389,6 +1480,95 @@ mod tests {
         );
         // Not attested again by whoever pulled them.
         assert!(predicates(&kept).expect("predicates").is_empty());
+    }
+
+    #[test]
+    fn an_incomplete_scan_says_so_and_is_never_clean() {
+        let sarif = |inv: &str| {
+            format!(
+                r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"omg"}}}},
+                "invocations":[{inv}],"results":[]}}]}}"#
+            )
+        };
+        let complete =
+            check_sarif(sarif(r#"{"executionSuccessful":true}"#).as_bytes()).expect("ok");
+        assert!(complete.incomplete.is_empty());
+        assert_eq!(complete.line(), "no results");
+        let said = check_sarif(
+            sarif(
+                r#"{"executionSuccessful":false,"toolExecutionNotifications":[
+                {"message":{"text":"OMG didn't answer\u0007"}},{"message":{"text":"OMG didn't answer"}},
+                {"message":{"text":"2 packages unknown"}},{"message":{}}]}"#,
+            )
+            .as_bytes(),
+        )
+        .expect("ok");
+        assert_eq!(said.incomplete, ["OMG didn't answer", "2 packages unknown"]);
+        assert_eq!(
+            said.line(),
+            "incomplete (OMG didn't answer and 1 more): no results"
+        );
+        let bare = check_sarif(sarif(r#"{"executionSuccessful":false}"#).as_bytes()).expect("ok");
+        assert!(bare.incomplete[0].contains("didn't finish"), "{bare:?}");
+        assert_eq!(
+            bare.line(),
+            format!("incomplete ({}): no results", bare.incomplete[0])
+        );
+        // Kept to a few short reasons.
+        let many: Vec<String> = (0..9)
+            .map(|i| format!(r#"{{"message":{{"text":"{i}{}"}}}}"#, "x".repeat(300)))
+            .collect();
+        let capped = check_sarif(
+            sarif(&format!(
+                r#"{{"executionSuccessful":false,"toolExecutionNotifications":[{}]}}"#,
+                many.join(",")
+            ))
+            .as_bytes(),
+        )
+        .expect("ok");
+        assert_eq!(capped.incomplete.len(), INCOMPLETE_REASONS);
+        assert!(capped.incomplete[0].ends_with('…'));
+        assert_eq!(capped.incomplete[0].chars().count(), REASON_CHARS + 1);
+        // Through a record and back; a complete summary writes no `incomplete` at all.
+        let v = serde_json::to_value(&said).expect("json");
+        assert_eq!(v["incomplete"][1], "2 packages unknown");
+        assert!(
+            serde_json::to_value(&complete)
+                .expect("json")
+                .get("incomplete")
+                .is_none()
+        );
+        let r = serde_json::json!({"results": 0, "incomplete": ["a\u{1}b", 3]});
+        assert_eq!(Summary::from_record(&r).incomplete, ["ab"]);
+    }
+
+    #[test]
+    fn a_record_without_incomplete_is_read_from_its_sarif() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let d = "sha256:abc";
+        // As cant 0.0.67 stored it: the counts only; the SARIF beside it says incomplete.
+        let r = record(d, "2026-12-15T10:00:00Z", Some("omg"), false);
+        let sarif = br#"{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"omg"}},
+            "invocations":[{"executionSuccessful":false,"toolExecutionNotifications":[
+            {"message":{"text":"partial"}}]}],"results":[]}]}"#;
+        store(&dir.path().join("reports"), "omg", 1_797_337_845, sarif, &r).expect("stored");
+        let (kept, bad) = stored(dir.path(), d);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(kept[0].summary.incomplete, ["partial"]);
+        // A record that says it (cant 0.0.68 on) is believed as written.
+        let mut r2 = record(d, "2026-12-16T10:00:00Z", Some("omg2"), false);
+        r2["incomplete"] = serde_json::json!(["said in the record"]);
+        store(
+            &dir.path().join("reports"),
+            "omg2",
+            1_797_424_245,
+            sarif,
+            &r2,
+        )
+        .expect("stored");
+        let (kept, _) = stored(dir.path(), d);
+        let omg2 = kept.iter().find(|k| k.label == "omg2").expect("omg2");
+        assert_eq!(omg2.summary.incomplete, ["said in the record"]);
     }
 
     #[test]

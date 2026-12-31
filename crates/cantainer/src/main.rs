@@ -2640,6 +2640,7 @@ fn report_facts((dir, digest): (&Path, &str)) -> Vec<approve::ReportFacts> {
             publisher: r.signer.is_some(),
             severities: r.summary.severities,
             levels: r.summary.levels,
+            incomplete: r.summary.incomplete,
             scanner: r.label,
         })
         .collect()
@@ -3067,7 +3068,7 @@ fn scan_command(can: &str, how: ScanArgs, out: &mut String) -> Result<ExitCode, 
     let done = result?;
 
     let summary = scan::check_sarif(&done.sarif).map_err(scan_failed)?;
-    let record = serde_json::json!({
+    let mut record = serde_json::json!({
         "record_version": 1,
         "can": {
             "reference": shown,
@@ -3093,6 +3094,9 @@ fn scan_command(can: &str, how: ScanArgs, out: &mut String) -> Result<ExitCode, 
         "levels": summary.levels,
         "security_severity": summary.severities,
     });
+    if !summary.incomplete.is_empty() {
+        record["incomplete"] = serde_json::json!(summary.incomplete);
+    }
     let stored = scan::store(
         &can.dir.join("reports"),
         &label,

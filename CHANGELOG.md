@@ -8,6 +8,13 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- An incomplete scan is never a clean one. A report whose SARIF says the scan didn't finish
+  (`executionSuccessful: false`) is kept with its reasons and shown as incomplete by `cant scan`,
+  `cant scan --list` and `cant inspect`, and `[[require.report]]` refuses it whatever its counts.
+  Before, it read as "no results". Reports stored by older versions are read from their SARIF.
+
 ## [0.0.67] - 2026-12-31
 
 ### Added

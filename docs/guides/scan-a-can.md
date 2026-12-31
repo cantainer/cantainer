@@ -112,6 +112,13 @@ A report is about one digest: a new version of the can starts with none, and the
 when `cant gc` removes the can. `cant scan` exits 1 when the scan failed and stores nothing; it
 exits 0 when the report was stored, whatever it found.
 
+**Incomplete reports** (`cant` 0.0.68). A scanner can say that it didn't cover everything: a
+SARIF run whose invocation has `executionSuccessful: false`. For example, an advisory service
+didn't answer, or a package couldn't be looked up. Such a report is kept with its reasons (the
+invocation's notifications, up to five) and shown as **incomplete** wherever it appears, never as
+clean: `incomplete (OMG didn't answer): no results`. No approval policy accepts it. Reports
+stored by an older `cant` are read the same way, from their SARIF.
+
 ## Reports from the publisher
 
 A report can also travel with the can, signed by whoever made it. The publisher scans the can,
@@ -186,6 +193,9 @@ canx: ghcr.io/cantainer/github-mcp-server:latest has a report from gitleaks with
 - `max_severity` counts results by their `security-severity` (GitHub's convention: low,
   medium, high, critical); a result without one isn't counted. `max_level` counts SARIF levels.
 - Only the newest report of the scanner counts: a newer clean scan replaces an older one.
+- An **incomplete** report never meets a requirement, whatever its counts (`cant` 0.0.68): the
+  can is refused with the report's reason, because a scan that didn't cover everything can't
+  show that nothing is there.
 - `from = "publisher"` takes only reports pulled with the can and signed by its own signer. For
   an agent that is the safer choice: a report scanned here is trusted as much as the person who
   ran `cant scan`.
