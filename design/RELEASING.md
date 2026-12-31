@@ -23,6 +23,8 @@ builds and publishes everything after a maintainer approves.
    For a stable release it also starts `obs-spec.yml` on that commit (the 16 OBS package
    builds, ~20 minutes, which run only before releases: maintainer, 2026-12-23) and tags only
    when they pass; a passed run on the commit counts. `RELEASE_SKIP_OBS_CHECK=1` skips it.
+   The Nix builds (`nix.yml`) are asked for and waited for the same way, Linux only;
+   `RELEASE_SKIP_NIX_CHECK=1` skips them (see "Nix User Repository").
 3. Review the commit (`git show`), then push both:
 
    ```sh
@@ -257,20 +259,34 @@ CI short.
 
 Design and decisions: [OBS.md](OBS.md).
 
-## NUR (by hand until step 22.6)
+## Nix User Repository (NUR)
 
-After a stable release, from a checkout of its tag, with a clone of
-[cantainer/nur-packages](https://github.com/cantainer/nur-packages) beside it
-([NIX.md](NIX.md), "NUR"):
+[cantainer/nur-packages](https://github.com/cantainer/nur-packages) holds the package NUR offers;
+`packaging/nix/nur.sh` writes every file in it ([NIX.md](NIX.md), "NUR"). Like OBS, nothing about
+it can fail a release:
+
+1. **Before the tag**, `dev/release.sh` has `nix.yml` build the package on that commit
+   (`dev/nix-check.sh`). Its Linux jobs must pass; macOS doesn't decide, because its runners are
+   often missing. `RELEASE_SKIP_NIX_CHECK=1` skips it.
+2. **At the end of `publish`** (stable releases), `packaging/nix/nur-publish.sh` commits the
+   release to `nur-packages` with `NUR_DEPLOY_KEY` and asks NUR to look at it. A failure is a
+   warning on the release run: then run **nur** by hand (Actions → nur → Run workflow, with the
+   version). It waits for approval, and a version already there adds no commit.
+3. **After the release**, `nix-watch.yml` installs it on the three platforms, from the flake at the
+   tag and from NUR (it waits up to 2 hours for NUR to offer the version), and runs a cant. A red
+   run is a report about Nix only. For a missing macOS runner: `gh run rerun ID --failed`.
+
+**Setup, once (maintainer):** a deploy key that can write to `nur-packages` and nothing else.
 
 ```sh
-gh release download vX.Y.Z --dir dist --pattern 'cantainer-*.tar.xz' --pattern 'SHA256SUMS*'
-gpg --verify dist/SHA256SUMS.asc dist/SHA256SUMS     # the package signing key below
-(cd dist && sha256sum --check --ignore-missing SHA256SUMS)
-packaging/nix/nur.sh X.Y.Z dist ../nur-packages
+ssh-keygen -t ed25519 -N '' -C 'cantainer release -> nur-packages' -f nur_key
+gh repo deploy-key add nur_key.pub -R cantainer/nur-packages --title 'cantainer release' --allow-write
+gh secret set NUR_DEPLOY_KEY -R cantainer/cantainer --env release < nur_key
+rm nur_key nur_key.pub
 ```
 
-Commit and push `nur-packages`; its own CI builds it. NUR looks for updates by itself.
+**`flake.lock`**: on the 1st of each month `flake-lock.yml` proposes a newer Nixpkgs as a pull
+request from the `cantainer-bot` App (below). Merge it once `nix` is green.
 
 ## One-time setup (done 2026-11-12)
 
@@ -281,6 +297,7 @@ Commit and push `nur-packages`; its own CI builds it. NUR looks for updates by i
 | `release` environment secret `PACKAGE_SIGNING_KEY` | private half of `packaging/signing-key.asc` (armored) |
 | `release` environment secret `HOMEBREW_TAP_DEPLOY_KEY` | SSH deploy key with write access to `cantainer/homebrew-tap` |
 | `release` environment secret `PACKAGES_DEPLOY_KEY` | SSH deploy key with write access to `cantainer/packages` |
+| `release` environment secret `NUR_DEPLOY_KEY` | SSH deploy key with write access to `cantainer/nur-packages` ("Nix User Repository" above) |
 | `cantainer/packages` → Settings → Pages | deploy from branch `main`, `/` |
 | `ghcr.io/cantainer/cant` → Package settings (after the first release that pushes it) | visibility **public**; linked to `cantainer/cantainer` (the image's source label does this) |
 | `release` environment secret `AUR_SSH_KEY` | **not set yet**: AUR registration was closed on 2026-11-12 |
@@ -407,15 +424,23 @@ A release needs nothing for it: `mirror-notify.yml` runs after `release` and `do
 asks cantainer/cans's `mirror.yml` to update the mirror. If that run fails, the release and
 GitHub Pages are unaffected; the mirror keeps serving what it did and tries again.
 
-**Setup, once (maintainer), optional:** the `cantainer-bot` App's id and key (the ones
-cantainer/cans has), in an environment only `main` may use. Without them the mirror follows
-within the hour instead of at once.
+Without the App's credentials (next section) the mirror follows within the hour instead of at once.
+
+## The cantainer-bot App
+
+`mirror-notify.yml` (the mirror, above) and `flake-lock.yml` (its pull requests) use the GitHub App
+cantainer/cans has. Both do without it: the mirror waits for its hourly run, and flake-lock leaves
+the new file as an artifact.
+
+**Setup, once (maintainer):** in the App's installation settings (organization → Settings → GitHub
+Apps → cantainer-bot → Configure) add `cantainer/cantainer` to its repositories. Then put its id and
+key in an environment only `main` may use:
 
 ```sh
-gh api -X PUT repos/cantainer/cantainer/environments/mirror-notify --input - <<'JSON'
+gh api -X PUT repos/cantainer/cantainer/environments/cantainer-bot --input - <<'JSON'
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
-gh api -X POST repos/cantainer/cantainer/environments/mirror-notify/deployment-branch-policies -f name=main
-gh secret set CANS_BOT_APP_ID -R cantainer/cantainer --env mirror-notify
-gh secret set CANS_BOT_PRIVATE_KEY -R cantainer/cantainer --env mirror-notify < the-app-key.pem
+gh api -X POST repos/cantainer/cantainer/environments/cantainer-bot/deployment-branch-policies -f name=main
+gh secret set CANS_BOT_APP_ID -R cantainer/cantainer --env cantainer-bot
+gh secret set CANS_BOT_PRIVATE_KEY -R cantainer/cantainer --env cantainer-bot < the-app-key.pem
 ```

@@ -18,12 +18,12 @@ jobs:
   notify:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: mirror-notify
+    environment: cantainer-bot # shared with flake-lock.yml; only main may use it
     env:
       HAVE_APP: ${{ secrets.CANS_BOT_APP_ID != '' && secrets.CANS_BOT_PRIVATE_KEY != '' }}
     steps:
       - if: env.HAVE_APP != 'true'
-        run: echo "::notice::No App credentials in the mirror-notify environment; the mirror's hourly run will see the change (design/RELEASING.md, \"The Cloudflare mirror\")"
+        run: echo "::notice::No App credentials in the cantainer-bot environment; the mirror's hourly run will see the change (design/RELEASING.md, \"The cantainer-bot App\")"
       - id: token
         name: Token of the cantainer-bot App, for cantainer/cans only
         if: env.HAVE_APP == 'true'

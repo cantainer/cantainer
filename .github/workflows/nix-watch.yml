@@ -1,0 +1,109 @@
+name: nix-watch
+
+# Installs a stable release with Nix as a user does, from the flake at its tag and from the Nix
+# User Repository, and runs a cant (packaging/nix/watch.sh; design/NIX.md). Started when a stable
+# release's run succeeds, by nur.yml, or by hand. It needs no secret and touches nothing: a red run
+# here is a report about Nix, never about the release's other channels. macOS runners are often
+# missing; `gh run rerun --failed` asks for one again.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version, without the v (e.g. 0.0.68)"
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-watch-${{ inputs.version || github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    # After release.yml: only a stable release (a tag vX.Y.Z) whose run succeeded.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+        && startsWith(github.event.workflow_run.head_branch, 'v')
+        && !contains(github.event.workflow_run.head_branch, '-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: The version (an input, or the release's tag)
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          [ -n "$VERSION" ] || VERSION="${TAG#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::'$VERSION' isn't a stable release version (X.Y.Z)"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  flake:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: packaging/nix/watch.sh install "github:cantainer/cantainer/v$VERSION" "$VERSION"
+
+  # Here, not in the three jobs below, so no macOS runner is held while NUR catches up.
+  nur-ready:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    outputs:
+      nur: ${{ steps.nur.outputs.nur }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: NUR offers this version (waits up to 2 hours)
+        id: nur
+        run: |
+          nur=$(packaging/nix/watch.sh nur "$VERSION")
+          echo "nur=$nur" >> "$GITHUB_OUTPUT"
+          [ "$nur" = listed ] || echo "::notice::NUR doesn't list cantainer yet; its installs are skipped"
+
+  nur:
+    needs: [version, nur-ready]
+    if: needs.nur-ready.outputs.nur == 'listed'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: packaging/nix/watch.sh install "github:nix-community/NUR#repos.cantainer.cantainer" "$VERSION"

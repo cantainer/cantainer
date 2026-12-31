@@ -2221,7 +2221,8 @@ silicon: a flake here, NUR and Nixpkgs, updated by each release, at no hosting c
   tested in two NixOS virtual machines in `nix.yml` on x86_64, by hand on arm64)
 - [ ] 22.4 (#203) NUR: publish and register
 - [ ] 22.5 (#204) Nixpkgs: the package and the maintainer entry
-- [ ] 22.6 (#205) Releases update and check the Nix packages
+- [ ] 22.6 (#205) Releases update and check the Nix packages (built 2026-12-31; done when a
+  release has gone to NUR by itself and `nix-watch.yml` passed)
 - [ ] 22.7 (#206) Documentation
 
 ## Backlog touched by this plan

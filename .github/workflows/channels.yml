@@ -46,8 +46,8 @@ jobs:
             || { echo "::error::PACKAGE_SIGNING_KEY is not the key $SIGNING_KEY_FPR"; exit 1; }
       - name: Download and verify the release files
         run: |
-          gh release download "v$VERSION" --dir dist \
-            --pattern '*.tar.gz' --pattern '*.deb' --pattern '*.rpm' --pattern 'SHA256SUMS*'
+          # Every file, as release.yml's publish job has them: SHA256SUMS lists them all.
+          gh release download "v$VERSION" --dir dist
           gpg --batch --verify dist/SHA256SUMS.asc dist/SHA256SUMS
           (cd dist && sha256sum --check SHA256SUMS)
           rm dist/SHA256SUMS dist/SHA256SUMS.asc

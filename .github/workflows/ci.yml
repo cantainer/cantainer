@@ -596,8 +596,12 @@ jobs:
       - run: packaging/homebrew-test.sh
       # OMG Security's report script (omg.yml runs it against the API).
       - run: python3 -I dev/omg.py --self-test
-      # The NUR repository's files (nix.yml evaluates and builds them).
+      # The NUR repository's files (nix.yml evaluates and builds them), their publishing, the wait
+      # for them after a release (nix-watch.yml), and the check before one (dev/release.sh).
       - run: packaging/nix/nur-test.sh
+      - run: packaging/nix/nur-publish-test.sh
+      - run: packaging/nix/watch-test.sh
+      - run: dev/nix-check-test.sh
       - name: Packages
         run: |
           version="$(ls dist | sed -n 's/^cant-v\(.*\)-x86_64-unknown-linux-musl\.tar\.gz$/\1/p')"
