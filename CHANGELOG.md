@@ -8,6 +8,14 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- `cant build` strips a native file inside `node_modules` (an npm add-on that still has its
+  symbols, such as DuckDB's or a bundled `bun`). It failed with "Read-only file system": since
+  0.0.21 a cant that may write a directory gets the `node_modules` in it mounted read-only, and
+  `strip` ran as one. Now `strip` only reads the staged files and writes each stripped copy into
+  a scratch directory beside the stage, and `cant build` moves it into place.
+
 ## [0.0.68] - 2026-12-31
 
 ### Security

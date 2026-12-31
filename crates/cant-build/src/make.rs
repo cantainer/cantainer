@@ -273,8 +273,11 @@ fn interpreter(path: &Path) -> Option<PathBuf> {
 
 /// Strips every ELF file under `staged.app` that still has its symbols with the pinned `strip` (binutils from the lock's
 /// Debian snapshot, unpacked at `tools`), started through the snapshot's own loader so no
-/// host library is involved, inside a cant: it may read `tools`, write the staging directory,
-/// and nothing else; no network. Executables lose all symbols (`--strip-all`); shared objects,
+/// host library is involved, inside a cant: it may read `tools` and the staged app, write a
+/// scratch directory beside the stage (each stripped copy, `-o`, which this process then moves
+/// over the original), and nothing else; no network. It never writes the app itself: a
+/// `node_modules` there is mounted read-only for a cant that may write around it (native
+/// add-ons, cant-launch's readonly.rs). Executables lose all symbols (`--strip-all`); shared objects,
 /// which other code links against, keep what linking needs (`--strip-unneeded`). Files whose
 /// path in the can matches one of `exclude` (`[build] exclude`) aren't packed, so they're left
 /// alone: they may be programs for another architecture, which this `strip` can't read.
@@ -305,13 +308,16 @@ fn strip(
             lib_dirs.push(d);
         }
     }
+    let scratch = Scratch::new(&staged.root)?;
     let body = format!(
         "description = \"strip, for cant build\"\n[entrypoint]\npath = {}\n\
-         [capabilities]\nfs.ro = [{}]\nfs.rw = [{}]\n",
+         [capabilities]\nfs.ro = [{}, {}]\nfs.rw = [{}]\n",
         toml_string(&loader.to_string_lossy()),
         toml_string(&tools.to_string_lossy()),
-        toml_string(&staged.app.to_string_lossy())
+        toml_string(&staged.app.to_string_lossy()),
+        toml_string(&scratch.0.to_string_lossy())
     );
+    let stripped = scratch.0.join("stripped");
     let lib_path = lib_dirs.join(":");
     // The upstream digest of every file stripped, by its path in the can, for the SBOM.
     let mut pedigree = std::collections::BTreeMap::new();
@@ -344,20 +350,55 @@ fn strip(
         } else {
             "--strip-all"
         };
-        let args: [&std::ffi::OsStr; 5] = [
+        let args: [&std::ffi::OsStr; 7] = [
             "--library-path".as_ref(),
             lib_path.as_ref(),
             exe.as_os_str(),
             flag.as_ref(),
+            "-o".as_ref(),
+            stripped.as_os_str(),
             file.as_os_str(),
         ];
         let out = run_in_cant(staged, "strip", &body, &args, &staged.root)?;
         if !out.status.success() {
             return Err(strip_failed(&rel, &String::from_utf8_lossy(&out.stderr)));
         }
+        replace_keeping_mode(&stripped, &file)?;
         pedigree.insert(in_can, upstream.hex().to_string());
     }
     Ok(pedigree)
+}
+
+/// A scratch directory beside the stage (`<stage>.strip`, on its file system, so a rename moves
+/// a file out of it), removed with its contents when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(stage: &Path) -> Result<Self, String> {
+        let mut name = stage.as_os_str().to_os_string();
+        name.push(".strip");
+        let dir = PathBuf::from(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Moves `new` over `file`, which keeps its own permission bits (the stripped copy's are
+/// whatever `strip` gave it).
+fn replace_keeping_mode(new: &Path, file: &Path) -> Result<(), String> {
+    let mode = std::fs::metadata(file)
+        .map_err(|e| format!("{}: {e}", file.display()))?
+        .permissions();
+    std::fs::set_permissions(new, mode)
+        .and_then(|()| std::fs::rename(new, file))
+        .map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// `[build] beside_loader`: copies of the staged files the patterns match, in the directory
@@ -1768,6 +1809,47 @@ pub(super) mod tests {
         assert!(e.contains("install binutils"), "{e}");
         let e = strip_failed(Path::new("bin/x"), "  file format not recognized\n");
         assert_eq!(e, "strip bin/x: file format not recognized");
+    }
+
+    #[test]
+    fn strip_writes_into_a_scratch_directory_beside_the_stage_that_goes_away() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let stage = tmp.path().join("tool-1-2");
+        std::fs::create_dir(&stage).expect("mkdir");
+        // An earlier run's leftover is replaced.
+        let leftover = tmp.path().join("tool-1-2.strip");
+        std::fs::create_dir(&leftover).expect("mkdir");
+        std::fs::write(leftover.join("stripped"), "old").expect("write");
+        let s = Scratch::new(&stage).expect("scratch");
+        assert_eq!(s.0, leftover);
+        assert!(!s.0.join("stripped").exists());
+        drop(s);
+        assert!(!leftover.exists());
+        // A stage whose directory is gone: the error names the scratch directory.
+        let e = Scratch::new(&tmp.path().join("gone/stage"))
+            .err()
+            .expect("refused");
+        assert!(e.contains("gone/stage.strip"), "{e}");
+    }
+
+    #[test]
+    fn a_stripped_copy_replaces_the_file_and_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let file = tmp.path().join("addon.node");
+        let new = tmp.path().join("stripped");
+        std::fs::write(&file, "unstripped").expect("write");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        std::fs::write(&new, "stripped").expect("write");
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+        replace_keeping_mode(&new, &file).expect("replace");
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "stripped");
+        let mode = std::fs::metadata(&file).expect("meta").permissions().mode();
+        assert_eq!(mode & 0o777, 0o644);
+        assert!(!new.exists());
+        // The original is gone: the error names it.
+        let e = replace_keeping_mode(&new, &tmp.path().join("missing")).expect_err("refused");
+        assert!(e.contains("missing"), "{e}");
     }
 
     #[test]
