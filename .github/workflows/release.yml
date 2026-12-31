@@ -5,7 +5,7 @@ name: release
 #   verify  ─┐   (at the same time: the builds don't wait for verify, publish waits for both)
 #   build   ─┴─> publish (environment `release`: waits for approval)
 #                  crates.io -> GitHub release -> image -> APT/RPM repos -> Homebrew tap -> AUR
-#                  -> npm -> PyPI
+#                  -> npm -> PyPI -> NUR
 #                ─> docs (docs-publish.yml: this version's documentation site)
 #
 # Every publish step can be re-run: anything already published is skipped or replaced. A re-run
@@ -298,6 +298,23 @@ jobs:
         with:
           packages-dir: ${{ runner.temp }}/pypi/
           skip-existing: true
+
+      # --- Nix User Repository: cantainer/nur-packages (design/NIX.md) ------------------------
+      # Stable releases only, and never in the release's way: a failure is a warning naming
+      # nur.yml, which does the same by hand. Nothing is built here: dev/release.sh had it built
+      # before the tag, nur-packages' own CI builds what is pushed, and nix-watch.yml installs it.
+      - name: NUR - nur-packages
+        id: nur
+        if: env.PRERELEASE == 'false'
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          NUR_DEPLOY_KEY: ${{ secrets.NUR_DEPLOY_KEY }}
+        run: packaging/nix/nur-publish.sh "$VERSION" dist
+      - name: NUR - not done (the release is)
+        if: env.PRERELEASE == 'false' && steps.nur.outcome != 'success'
+        run: |
+          echo "::warning::NUR didn't get $VERSION (see the step above). Run nur.yml by hand with version $VERSION."
 
       # --- openSUSE Build Service: fire and forget (design/OBS.md) ---------------------------
       # After every channel above, stable releases only. Nothing here can fail the release:

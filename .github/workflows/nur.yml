@@ -1,0 +1,58 @@
+name: nur
+
+# Publishes an existing stable release to the Nix User Repository by hand (design/NIX.md): what
+# release.yml's publish job does by itself, for when its NUR step warned. Then nix-watch.yml. A
+# release cantainer/nur-packages already has adds no commit; an older one is left out.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version, without the v (e.g. 0.0.68)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nur
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  # Fingerprint of packaging/signing-key.asc, which signs SHA256SUMS.
+  SIGNING_KEY_FPR: 93B111A25A4873A32AFAEF6DDEC03DB83F0D540B
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The release's source, signed in its SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::'$VERSION' isn't a stable release version (X.Y.Z)"; exit 1; }
+          mkdir inputs && cd inputs
+          gh release download "v$VERSION" --pattern "cantainer-$VERSION.tar.xz" --pattern 'SHA256SUMS*'
+          gpg --batch --quiet --import ../packaging/signing-key.asc
+          grep -q "VALIDSIG $SIGNING_KEY_FPR " <<<"$(gpg --batch --status-fd 1 --verify SHA256SUMS.asc SHA256SUMS)" \
+            || { echo "::error::SHA256SUMS isn't signed by $SIGNING_KEY_FPR"; exit 1; }
+          grep -E " cantainer-$VERSION\.tar\.xz\$" SHA256SUMS > nur.sums \
+            || { echo "::error::SHA256SUMS doesn't list cantainer-$VERSION.tar.xz"; exit 1; }
+          sha256sum --check nur.sums
+      - name: nur-packages, and NUR's refresh
+        env:
+          NUR_DEPLOY_KEY: ${{ secrets.NUR_DEPLOY_KEY }}
+        run: packaging/nix/nur-publish.sh "$VERSION" inputs
+
+  watch:
+    needs: publish
+    uses: ./.github/workflows/nix-watch.yml
+    with:
+      version: ${{ inputs.version }}
