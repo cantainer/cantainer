@@ -182,22 +182,73 @@ def channel_files(get=github_get):
 
 
 PURL_ECOSYSTEMS = {"cargo": "crates.io", "npm": "npm", "pypi": "PyPI", "golang": "Go"}
+DEBIAN_RELEASES = {"bookworm": "12", "trixie": "13", "forky": "14"}
+
+
+def prop(c, name):
+    for p in c.get("properties") or []:
+        if p.get("name") == name:
+            return p.get("value")
+    return None
+
+
+def debian_source(c):
+    """(source name, source version) of a Debian package in a can's SBOM: its
+    `cantainer:source-package`/`-version` (cant 0.0.40+), else its `.dsc` reference, else its
+    own name and version (as the cans' ci/osv.py does)."""
+    name, version = prop(c, "cantainer:source-package"), prop(c, "cantainer:source-version")
+    if name and version:
+        return name, version
+    for ref in c.get("externalReferences") or []:
+        m = re.search(r"/([^/_]+)_([^/]+)\.dsc$", ref.get("url", ""))
+        if m:
+            src, ver = m.group(1), m.group(2)
+            binary = c.get("version") or ""
+            if ":" in binary and ":" not in ver:
+                epoch, rest = binary.split(":", 1)
+                if rest == ver or rest.startswith(ver + "+b"):
+                    ver = f"{epoch}:{ver}"
+            return src, ver
+    return c.get("name"), c.get("version")
+
+
+def debian_ecosystem(distro):
+    """"Debian:13" for distro=debian-13 or debian-trixie; bare "Debian" when the release can't
+    be told, which the scan then reports as a gap (a distribution needs its release)."""
+    release = (distro or "").removeprefix("debian-")
+    release = DEBIAN_RELEASES.get(release, release)
+    return f"Debian:{release}" if release.isdigit() else "Debian"
 
 
 def sbom_packages(sbom):
-    """Packages of a CycloneDX SBOM by purl ([coordinate], [not checkable label])."""
-    found, other = [], []
+    """Packages of a CycloneDX SBOM by purl ([coordinate], [not checkable label]): crates, npm,
+    PyPI and Go packages by name and version, Debian packages by their source package and
+    release. A file that names its package (`cantainer:package`) is that package's."""
+    found, other, seen = [], [], set()
     todo = list(sbom.get("components", []))
     while todo:
         c = todo.pop(0)
-        todo.extend(c.get("components", []))
-        m = re.match(r"^pkg:([^/]+)/([^@?#]+)@([^?#]+)", c.get("purl", ""))
-        eco = PURL_ECOSYSTEMS.get(m.group(1)) if m else None
-        if not eco:
-            other.append(f"{c.get('name', '?')} {c.get('version', '')} ({c.get('purl') or 'no purl'})")
+        todo.extend(c.get("components") or [])
+        purl = c.get("purl") or ""
+        if not purl and prop(c, "cantainer:package"):
             continue
-        name = urllib.request.unquote(m.group(2))
-        found.append({"ecosystem": eco, "name": name, "version": urllib.request.unquote(m.group(3))})
+        m = re.match(r"^pkg:([^/]+)/([^@?#]+)@([^?#]+)(?:\?([^#]*))?", purl)
+        kind = m.group(1) if m else None
+        if kind == "deb":
+            qualifiers = dict(q.split("=", 1) for q in (m.group(4) or "").split("&") if "=" in q)
+            name, version = debian_source(c)
+            coordinate = {"ecosystem": debian_ecosystem(qualifiers.get("distro")), "name": name,
+                          "version": version}
+        elif kind in PURL_ECOSYSTEMS:
+            coordinate = {"ecosystem": PURL_ECOSYSTEMS[kind], "name": urllib.request.unquote(m.group(2)),
+                          "version": urllib.request.unquote(m.group(3))}
+        else:
+            other.append(f"{c.get('name', '?')} {c.get('version') or ''} ({purl or 'no purl'})".replace("  ", " "))
+            continue
+        key = (coordinate["ecosystem"], coordinate["name"], coordinate["version"])
+        if key not in seen:
+            seen.add(key)
+            found.append(coordinate)
     return found, other
 
 
@@ -380,17 +431,30 @@ def pins_checked(pins, ask=osv_commit):
     return findings, reasons, notes
 
 
+CANONICAL = {"crates.io": "crates.io", "npm": "npm", "pypi": "PyPI", "go": "Go"}
+
+
+def canonical(ecosystem):
+    """An ecosystem as OSV spells it: OMG echoes some advisories as `debian:13` or `pypi`, which
+    OSV refuses (HTTP 400)."""
+    e = (ecosystem or "").strip()
+    if e.lower().startswith("debian:"):
+        return "Debian:" + e.split(":", 1)[1]
+    return CANONICAL.get(e.lower(), e)
+
+
 def settle(scoped, ask):
     """Advisories OMG couldn't resolve for a version, settled by OSV for that exact version:
     (those that affect it, as findings; those OSV couldn't settle; a note)."""
-    keys = sorted({(a.get("ecosystem"), a.get("package_name"), a.get("queried_version")) for a in scoped})
+    key = lambda a: (canonical(a.get("ecosystem")), a.get("package_name"), a.get("queried_version"))
+    keys = sorted({key(a) for a in scoped})
     try:
         ids = dict(zip(keys, ask([{"ecosystem": e, "name": n, "version": v} for e, n, v in keys])))
     except Incomplete:
         return [], scoped, ""
     affects, cleared = [], 0
     for a in scoped:
-        known = ids[(a.get("ecosystem"), a.get("package_name"), a.get("queried_version"))]
+        known = ids[key(a)]
         if {a.get("id"), *(a.get("aliases") or [])} & known:
             affects.append(dict(a, settled_by="OSV"))
         else:
@@ -607,6 +671,28 @@ source = "git+https://example.com/forked#abc"
     assert found == [{"ecosystem": "crates.io", "name": "serde", "version": "1"},
                      {"ecosystem": "npm", "name": "@a/x", "version": "2"}], found
     assert len(other) == 1 and "generic" in other[0], other
+    # A can's SBOM: Debian packages by source and release, files by their package, one ask each.
+    can = {"components": [
+        {"name": "libc6", "version": "2.41-12+deb13u6",
+         "purl": "pkg:deb/debian/libc6@2.41-12+deb13u6?arch=arm64&distro=debian-trixie",
+         "properties": [{"name": "cantainer:source-package", "value": "glibc"},
+                        {"name": "cantainer:source-version", "value": "2.41-12+deb13u6"}]},
+        {"name": "libc-bin", "version": "2.41-12+deb13u6",
+         "purl": "pkg:deb/debian/libc-bin@2.41-12+deb13u6?arch=arm64&distro=debian-13",
+         "properties": [{"name": "cantainer:source-package", "value": "glibc"},
+                        {"name": "cantainer:source-version", "value": "2.41-12+deb13u6"}]},
+        {"name": "zlib1g", "version": "1:1.3.dfsg-3+b1", "purl": "pkg:deb/debian/zlib1g@1:1.3.dfsg-3+b1?distro=debian-trixie",
+         "externalReferences": [{"url": "https://snapshot.debian.org/x/zlib_1.3.dfsg-3.dsc"}]},
+        {"name": "old", "version": "1", "purl": "pkg:deb/debian/old@1?distro=debian-hamm"},
+        {"name": "lib/ld-linux-aarch64.so.1", "version": None,
+         "properties": [{"name": "cantainer:package", "value": "pkg:deb/debian/libc6@2.41"}]},
+        {"name": "node", "version": "24.1.0", "purl": "pkg:generic/node@24.1.0"},
+        {"name": "model", "purl": "pkg:generic/model?checksum=sha256:aa"}]}
+    found, other = sbom_packages(can)
+    assert found == [{"ecosystem": "Debian:13", "name": "glibc", "version": "2.41-12+deb13u6"},
+                     {"ecosystem": "Debian:13", "name": "zlib", "version": "1:1.3.dfsg-3"},
+                     {"ecosystem": "Debian", "name": "old", "version": "1"}], found
+    assert [o.split(" ")[0] for o in other] == ["node", "model"], other
 
     good = {"x-omg-audit-partial": "false", "x-omg-match-scope": "exact_version",
             "x-omg-result-limit-reached": "false"}
@@ -640,6 +726,15 @@ source = "git+https://example.com/forked#abc"
     assert s["invocations"][0]["toolExecutionNotifications"], s
     named = [{"ecosystem": "Debian:13", "name": "glibc", "version": "2.41-12"}]
     assert packages_report("t", named, [], answering(good, {"queried": 1}))["verdict"] == "clean"
+    # OMG's lowercase echoes are asked about as OSV spells the ecosystem, once.
+    asked = []
+    echo = {"aliases": [], "package_name": "time", "queried_version": "0.1.43"}
+    mixed = {"queried": 1, "findings": [], "scoped_advisories": [
+        dict(echo, ecosystem="debian:13", id="A"), dict(echo, ecosystem="Debian:13", id="B")]}
+    rep = packages_report("t", one, [], answering(good, mixed), osv=lambda q: (asked.append(q), [set()])[1])
+    assert asked == [[{"ecosystem": "Debian:13", "name": "time", "version": "0.1.43"}]], asked
+    assert rep["verdict"] == "clean", rep
+    assert canonical("pypi") == "PyPI" and canonical("crates.io") == "crates.io" and canonical("Go") == "Go"
     # A partial audit is OMG's behaviour sampling: a note, the advisory lookup still counts.
     partial = dict(good, **{"x-omg-audit-partial": "true"})
     sampled = {"queried": 1, "findings": [], "behavior": [
