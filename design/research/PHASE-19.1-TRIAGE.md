@@ -144,3 +144,34 @@ The four database cans have no darwin build until macOS has TCP endpoints. Can H
 | 2 | Chrome DevTools | npm `chrome-devtools-mcp` 1.17.0 | launches the user's installed Chrome: a host program in a can (6.8) and the user's profile, or a pinned Chrome for Testing |
 | 11 | Google Workspace | PyPI `workspace-mcp` 2.11.0 | OAuth with a loopback callback server: can a cant listen on loopback? |
 | 21 | Azure MCP Server | GitHub release zips per platform (self-contained .NET), 4.0.0-beta.14 | `binary` preset with a zip and no checksums file; only beta versions |
+
+## Batch D/E results (2026-12-31, cantainer/cans#185)
+
+| Rank | Server | Result |
+|---|---|---|
+| 20 | DBHub 2.9.0 | can, Linux. `postgres://` and `mysql://` DSNs only: `allow_env` doesn't read `sqlserver://` or `mariadb://`. Writable as upstream ships it: its read-only mode is only in a `dbhub.toml`, whose DSN the label can't read. Its SQLite and DuckDB modes need a file, which isn't granted, so rank 6 stays open. oracledb's add-ons and DuckDB's engine excluded. |
+| 9 | GitLab 3.6.1 | can, Linux and macOS; `--permission-mode=readonly` by default. |
+| 25 | Obsidian 0.2.3 | can, Linux (two variables need a TCP endpoint on macOS). |
+| 18 | MotherDuck 1.1.1 | can, Linux and macOS, local DuckDB only: `md:` and S3 make DuckDB download an extension at run time. A file is read-only (DuckDB's `FILE.wal` isn't granted). DuckDB crashes without `/proc/self/cgroup`. |
+| 3 | MongoDB 3.6.0 | **waiting on the maintainer**: see below. |
+
+Found on the way, fixed in cantainer (unreleased after 0.0.68): `cant build` couldn't strip
+native files in `node_modules` (8c36dd86), and an `allow_env` URL with an unknown scheme was
+quoted, password and all, in its refusal (db770b9b).
+
+**Open decision: MongoDB's SSPL dependencies.** `mongodb-mcp-server` 3.6.0 (Apache-2.0)
+depends on `@mongodb-js/hadron-document` 8.13.4 and `@mongodb-js/hadron-type-checker`, both
+`SSPL` (from MongoDB Compass). `ci/licenses.py` has never reviewed SSPL: it isn't OSI-approved,
+and its section 13 asks anyone offering the program as a service to publish the source of the
+whole service stack. A can redistributes the package. It isn't offered as a service, and the
+lock pins its source (npm tarball). Npm overrides can only change versions, so the packages
+can't be dropped from the recipe. Options:
+
+1. Accept SSPL for this recipe only (an exception in `recipes/mongodb-mcp-server/`, with the
+   source pinned like copyleft), and say so on its Can Hub page.
+2. Add SSPL to `KNOWN` for every recipe. Not recommended: it would let any SSPL package in
+   without a look.
+3. Don't publish MongoDB's server, and record why in cans#113.
+
+Recommendation: 1, if the maintainer is content to redistribute SSPL code in a public can.
+Otherwise 3. The decision is the maintainer's; nothing is built until then.
