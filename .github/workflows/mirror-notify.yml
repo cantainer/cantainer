@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 5
     environment: cantainer-bot # shared with flake-lock.yml; only main may use it
     env:
-      HAVE_APP: ${{ secrets.CANS_BOT_APP_ID != '' && secrets.CANS_BOT_PRIVATE_KEY != '' }}
+      HAVE_APP: ${{ secrets.CANTAINER_BOT_APP_ID != '' && secrets.CANTAINER_BOT_PRIVATE_KEY != '' }}
     steps:
       - if: env.HAVE_APP != 'true'
         run: echo "::notice::No App credentials in the cantainer-bot environment; the mirror's hourly run will see the change (design/RELEASING.md, \"The cantainer-bot App\")"
@@ -29,8 +29,8 @@ jobs:
         if: env.HAVE_APP == 'true'
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.CANS_BOT_APP_ID }}
-          private-key: ${{ secrets.CANS_BOT_PRIVATE_KEY }}
+          app-id: ${{ secrets.CANTAINER_BOT_APP_ID }}
+          private-key: ${{ secrets.CANTAINER_BOT_PRIVATE_KEY }}
           owner: cantainer
           repositories: cans
           permission-contents: write # what repository_dispatch needs

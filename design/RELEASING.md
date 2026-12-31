@@ -441,6 +441,6 @@ gh api -X PUT repos/cantainer/cantainer/environments/cantainer-bot --input - <<'
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
 JSON
 gh api -X POST repos/cantainer/cantainer/environments/cantainer-bot/deployment-branch-policies -f name=main
-gh secret set CANS_BOT_APP_ID -R cantainer/cantainer --env cantainer-bot
-gh secret set CANS_BOT_PRIVATE_KEY -R cantainer/cantainer --env cantainer-bot < the-app-key.pem
+gh secret set CANTAINER_BOT_APP_ID -R cantainer/cantainer --env cantainer-bot
+gh secret set CANTAINER_BOT_PRIVATE_KEY -R cantainer/cantainer --env cantainer-bot < the-app-key.pem
 ```
