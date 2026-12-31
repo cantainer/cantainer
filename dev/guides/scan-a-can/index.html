@@ -2505,6 +2505,12 @@ beside the definition (here GuardDog is a can you built yourself):</p>
 <p>A report is about one digest: a new version of the can starts with none, and the reports go
 when <code>cant gc</code> removes the can. <code>cant scan</code> exits 1 when the scan failed and stores nothing; it
 exits 0 when the report was stored, whatever it found.</p>
+<p><strong>Incomplete reports</strong> (<code>cant</code> 0.0.68). A scanner can say that it didn't cover everything: a
+SARIF run whose invocation has <code>executionSuccessful: false</code>. For example, an advisory service
+didn't answer, or a package couldn't be looked up. Such a report is kept with its reasons (the
+invocation's notifications, up to five) and shown as <strong>incomplete</strong> wherever it appears, never as
+clean: <code>incomplete (OMG didn't answer): no results</code>. No approval policy accepts it. Reports
+stored by an older <code>cant</code> are read the same way, from their SARIF.</p>
 <h2 id="reports-from-the-publisher">Reports from the publisher<a class="headerlink" href="#reports-from-the-publisher" title="Permanent link">&para;</a></h2>
 <p>A report can also travel with the can, signed by whoever made it. The publisher scans the can,
 then attests each report with cosign:</p>
@@ -2561,6 +2567,9 @@ newest report of it for this can and platform must exist and stay within the lim
 <li><code>max_severity</code> counts results by their <code>security-severity</code> (GitHub's convention: low,
   medium, high, critical); a result without one isn't counted. <code>max_level</code> counts SARIF levels.</li>
 <li>Only the newest report of the scanner counts: a newer clean scan replaces an older one.</li>
+<li>An <strong>incomplete</strong> report never meets a requirement, whatever its counts (<code>cant</code> 0.0.68): the
+  can is refused with the report's reason, because a scan that didn't cover everything can't
+  show that nothing is there.</li>
 <li><code>from = "publisher"</code> takes only reports pulled with the can and signed by its own signer. For
   an agent that is the safer choice: a report scanned here is trusted as much as the person who
   ran <code>cant scan</code>.</li>

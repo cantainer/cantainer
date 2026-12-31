@@ -2855,7 +2855,8 @@ asks, on the terminal:</p>
 </code></pre></div>
 <p>A policy may also <strong>require reports</strong> (<code>cant</code> 0.0.44): the newest report of a scanner, for
   this can and platform, must exist and be within limits, or the can is refused
-  (<a href="../scan-a-can/#requiring-reports">Scanning a can</a>).</p>
+  (<a href="../scan-a-can/#requiring-reports">Scanning a can</a>). An incomplete report is refused too
+  (<code>cant</code> 0.0.68).</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">[[require.report]]</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">scanner</span><span class="w">      </span><span class="o">=</span><span class="w"> </span><span class="s2">"gitleaks"</span><span class="w">   </span><span class="c1"># the scanner definition's name ("lint" too)</span>
 <a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">max_age_days</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">30</span>
