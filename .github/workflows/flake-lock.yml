@@ -1,0 +1,99 @@
+name: flake-lock
+
+# Proposes a newer Nixpkgs for the flake once a month (design/NIX.md): flake.lock decides the
+# compiler and the system libraries of everyone who installs from the flake, and nothing else
+# moves it. The pull request comes from the cantainer-bot App, so CI (nix.yml) starts on it like on
+# any other; nothing is merged automatically. There is one branch, flake-lock, and one pull
+# request: a later run brings an open one up to date, replacing what the branch had.
+#
+# The job that runs Nix has no secret; the one that has the App's token runs nothing but git and gh.
+
+on:
+  schedule:
+    - cron: "23 5 1 * *" # the 1st, 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flake-lock
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: flake.lock with today's nixpkgs-unstable
+        id: update
+        run: |
+          nix flake update
+          git diff --stat | tee -a "$GITHUB_STEP_SUMMARY"
+          if git diff --quiet -- flake.lock; then echo changed=false; else echo changed=true; fi >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.update.outputs.changed == 'true'
+        with:
+          name: flake-lock
+          path: flake.lock
+          if-no-files-found: error
+
+  propose:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cantainer-bot # shared with mirror-notify.yml; only main may use it
+    env:
+      HAVE_APP: ${{ secrets.CANS_BOT_APP_ID != '' && secrets.CANS_BOT_PRIVATE_KEY != '' }}
+    steps:
+      - if: env.HAVE_APP != 'true'
+        run: echo "::warning::No App credentials in the cantainer-bot environment, so no pull request; the new flake.lock is this run's artifact (design/RELEASING.md, \"The cantainer-bot App\")"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAVE_APP == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.HAVE_APP == 'true'
+        with:
+          name: flake-lock
+          path: ${{ runner.temp }}/new
+      - id: token
+        name: Token of the cantainer-bot App, for this repository only
+        if: env.HAVE_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.CANS_BOT_APP_ID }}
+          private-key: ${{ secrets.CANS_BOT_PRIVATE_KEY }}
+          owner: cantainer
+          repositories: cantainer
+          permission-contents: write
+          permission-pull-requests: write
+      - name: The pull request
+        if: env.HAVE_APP == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          nixpkgs() { jq -r '.nodes.nixpkgs.locked | "\(.rev[:12]) (\(.lastModified | todate[:10]))"' "$1"; }
+          old=$(nixpkgs flake.lock)
+          cp "$RUNNER_TEMP/new/flake.lock" flake.lock
+          new=$(nixpkgs flake.lock)
+          git config user.name "cantainer-bot[bot]"
+          git config user.email "cantainer-bot[bot]@users.noreply.github.com"
+          git checkout -q -b flake-lock
+          git commit -q -m "flake.lock: nixpkgs $new" -- flake.lock
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" flake-lock
+          printf 'Nixpkgs, which the flake builds Cantainer with, from %s to %s.\n\nMade by flake-lock.yml. Check that the nix workflow is green, then merge.\n' \
+            "$old" "$new" > "$RUNNER_TEMP/body.md"
+          open=$(gh pr list --head flake-lock --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$open" --silent \
+              -f title="flake.lock: nixpkgs $new" -F body=@"$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head flake-lock --title "flake.lock: nixpkgs $new" --body-file "$RUNNER_TEMP/body.md"
+          fi
