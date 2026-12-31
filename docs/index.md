@@ -48,7 +48,7 @@ OCI artifact, so a tool or an MCP server arrives with its permissions attached.
 
 <div class="grid cards" markdown>
 
-- **[Install](getting-started/install.md)**: APT, DNF, Homebrew, cargo, npm, PyPI or a static
+- **[Install](getting-started/install.md)**: APT, DNF, Homebrew, Nix, cargo, npm, PyPI or a static
   binary.
 - **[Your first cant](getting-started/first-cant.md)**: a ten-minute tutorial, from the first
   denial to your own manifest.

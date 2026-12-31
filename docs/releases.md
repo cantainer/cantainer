@@ -26,14 +26,18 @@ What's planned, in rough order. None of it is available yet.
 - **Package-manager install scripts as cants** (npm, pip): the code a package runs at install,
   confined.
 - **A stable Canfile format** (`canfile_version = 1`).
-- **A catalog of cans** to search and browse (`canx search`, a page per can).
 - **Windows**, natively.
 
 Already shipped from earlier versions of this list: public, signed official cans with the
 sources of their GPL and LGPL programs (0.0.33); AI models as cans (`canx qwen3-0.6b`, 0.0.34
 to 0.0.36); can reports, known vulnerabilities and licenses (0.0.40 to 0.0.44); and macOS
 (0.0.45 to 0.0.49: cants, cans, `cant lint`, watched cants, Homebrew's programs and
-`cant build`; [Cantainer on a Mac](getting-started/macos.md)).
+`cant build`; [Cantainer on a Mac](getting-started/macos.md)); a catalog of cans,
+[Can Hub](https://cantainer.github.io/cans/), with `canx search` and `canx info` and other
+publishers' catalogs (0.0.51); `cant import` from npm, PyPI and GitHub releases (0.0.59 and
+0.0.60); Nix and NixOS (0.0.65 and 0.0.66, [Nix and NixOS](getting-started/install.md#nix-and-nixos));
+and a signed SBOM with every release, scanned for known advisories (0.0.67,
+[Dependency scanning](security/index.md#dependency-scanning-omg-security)).
 
 ## The long-term vision
 

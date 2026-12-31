@@ -15,6 +15,12 @@ Security-relevant changes are listed under **Security**.
   `cant scan --list` and `cant inspect`, and `[[require.report]]` refuses it whatever its counts.
   Before, it read as "no results". Reports stored by older versions are read from their SARIF.
 
+### Documentation
+
+- Installing with Nix and on NixOS: the flake (`nix run github:cantainer/cantainer`, or as an
+  input), the NUR repository, and what works on NixOS. The README lists it. The examples pin
+  0.0.68.
+
 ## [0.0.67] - 2026-12-31
 
 ### Added

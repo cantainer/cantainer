@@ -267,8 +267,8 @@ exact version. A dependency pinned to a git commit is looked up by its commit in
 To check a release's SBOM yourself:
 
 ```console
-$ curl -fsSLO https://github.com/cantainer/cantainer/releases/download/v0.0.67/cantainer-0.0.67.cdx.json
-$ curl -fsSLO https://github.com/cantainer/cantainer/releases/download/v0.0.67/SHA256SUMS
+$ curl -fsSLO https://github.com/cantainer/cantainer/releases/download/v0.0.68/cantainer-0.0.68.cdx.json
+$ curl -fsSLO https://github.com/cantainer/cantainer/releases/download/v0.0.68/SHA256SUMS
 $ sha256sum --check --ignore-missing SHA256SUMS     # and SHA256SUMS.asc as in Install
 ```
 

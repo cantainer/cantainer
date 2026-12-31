@@ -1,6 +1,6 @@
 ---
 description: >-
-  Install Cantainer with one command (curl | sh), APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.
+  Install Cantainer with curl | sh, APT, DNF, Homebrew, Nix, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.
 ---
 
 # Installing Cantainer
@@ -18,6 +18,7 @@ binary under another name for running published cans ([canx](../canx.md)).
 | Fedora, RHEL, openSUSE | [RPM repository](#fedora-rhel-opensuse-rpm) → `sudo dnf install cantainer` |
 | openSUSE, Fedora, AlmaLinux 10, Debian 13, Ubuntu 24.04 and 26.04, built from source | [Open Build Service](#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service) → `zypper`, `dnf` or `apt` (0.0.52 and later) |
 | Homebrew (Linux, WSL, Apple silicon Macs) | `brew install cantainer/tap/cantainer` |
+| Nix, NixOS (Linux, Apple silicon Macs), built from source | [`nix run github:cantainer/cantainer -- check`](#nix-and-nixos) (0.0.65 and later) |
 | Arch Linux | `cantainer-bin` on the AUR (coming soon) |
 | Rust's cargo | `cargo binstall cantainer` (prebuilt) or `cargo install cantainer` |
 | Node.js (npm, npx) | [`npx -y -p @cantainer/canx cant install`](#npm) (puts `cant` and `canx` in `~/.local/bin`) |
@@ -26,10 +27,10 @@ binary under another name for running published cans ([canx](../canx.md)).
 | GitHub Actions | [`uses: cantainer/setup-cant@v0`](#github-actions) |
 | Anything else | [static binary](#static-binary) |
 
-Every channel but one installs the same static binary, built and signed by the
+Every channel but two installs the same static binary, built and signed by the
 [release workflow](https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md), with shell completions and man pages (except cargo, npm and
-PyPI). The exception is the [Open Build Service](#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service),
-which builds each release from its source for each distribution. On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
+PyPI). The exceptions build each release from its source: the [Open Build Service](#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service)
+for each distribution, and [Nix](#nix-and-nixos) on your machine. On Ubuntu 24.04 and later, prefer the `.deb`: it also loads the AppArmor profile that
 network allow lists need ([below](#network-allow-lists-apparmor-and-docker)).
 
 ## Install script
@@ -190,6 +191,57 @@ Mac or macOS 13 Homebrew refuses it. Before 0.0.46 the formula was Linux-only: i
 with [npm](#npm), [PyPI](#pypi) or the [binary](#static-binary).
 [Cantainer on a Mac](macos.md) goes on from the install.
 
+## Nix and NixOS
+
+On Linux (x86_64, arm64) and on macOS 14 or later on Apple silicon, with
+[Nix](https://nixos.org) and flakes (`cant` 0.0.65 and later). Nix compiles Cantainer on your
+machine from the release's source, running its unit tests; there is no binary cache of ours, so
+the first build takes a few minutes. The package has `cant`, `canx`, completions, man pages and
+`cant-seccomp.json`.
+
+```sh
+nix run github:cantainer/cantainer -- check            # try it: is this kernel able to sandbox cants?
+nix run github:cantainer/cantainer/v0.0.68 -- check    # a release, by its tag
+```
+
+On NixOS, or with Home Manager, take the flake as an input, pinned to a release tag:
+
+```nix
+# flake.nix
+inputs.cantainer.url = "github:cantainer/cantainer/v0.0.68";
+
+# configuration.nix (or home.packages)
+environment.systemPackages = [ inputs.cantainer.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+```
+
+The flake also has `overlays.default` (adds `pkgs.cantainer`) and the apps `cant` and `canx`.
+
+**NUR.** [cantainer/nur-packages](https://github.com/cantainer/nur-packages) builds each release
+from its source tarball, whose hash is the one in the release's signed `SHA256SUMS` (0.0.66 and
+later). Its listing in the [Nix User Repository](https://github.com/nix-community/NUR), as
+`nur.repos.cantainer.cantainer`, is waiting for NUR's review; until then, build it from the
+repository itself:
+
+```sh
+nix-build https://github.com/cantainer/nur-packages/archive/main.tar.gz -A cantainer
+```
+
+**On NixOS** (tested in NixOS virtual machines, with and without AppArmor, whenever the package changes):
+- The built-in cants work, but not the `cargo` ones (they expect rustup and `/usr`'s compilers).
+  Cans work, and so do host allow lists.
+- A bare program name (`cat`, `git`) is looked up in `/run/current-system/sw/bin` and
+  `/etc/profiles/per-user/USER/bin` too, never in `~/.nix-profile/bin`, which any program running
+  as you can change. Name anything else by its full path.
+- A label's `/usr/X` (`/usr/share/vim`, `/usr/libexec/git-core`) also means `X` in the program's
+  own package in `/nix/store`, with the same access, never the rest of the store.
+- Programs behind Nix's wrapper scripts are refused, like any script: name the program the
+  script starts.
+- A cant that passes `TZ` needs `TZDIR` too.
+
+`cant install` won't copy a `cant` out of `/nix/store` (the copy would lose its libraries), and
+`cant setup apparmor` refuses one there, since Nix's build users can write the store. On Ubuntu
+with Nix, use the [`.deb`](#debian-and-ubuntu-apt) for host allow lists.
+
 ## npm
 
 For MCP clients and anyone who has Node.js (18 or newer) on Linux, or on macOS 14 or later on
@@ -281,7 +333,7 @@ arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless
 
 ```dockerfile
 FROM debian:trixie
-COPY --from=ghcr.io/cantainer/cant:0.0.57 /usr/bin/cant /usr/bin/cant
+COPY --from=ghcr.io/cantainer/cant:0.0.68 /usr/bin/cant /usr/bin/cant
 RUN ln -s cant /usr/bin/canx    # optional: COPY --from of /usr/bin/canx would copy the binary again
 ```
 
@@ -292,8 +344,8 @@ signed by the release workflow with Sigstore (keyless). To check one with
 doesn't read the newer signature format and says "no signatures found"):
 
 ```sh
-cosign verify ghcr.io/cantainer/cant:0.0.57 \
-  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.57 \
+cosign verify ghcr.io/cantainer/cant:0.0.68 \
+  --certificate-identity https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.68 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -306,7 +358,7 @@ job's `PATH`:
 ```yaml
 steps:
   - uses: actions/checkout@v4
-  - uses: cantainer/setup-cant@v0        # @v0 follows every release; @v0.0.57 stays on one
+  - uses: cantainer/setup-cant@v0        # @v0 follows every release; @v0.0.68 stays on one
   - run: cant run cat README.md
 ```
 

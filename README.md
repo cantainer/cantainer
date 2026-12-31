@@ -83,6 +83,7 @@ or later on Apple silicon. The package is
 | Fedora, RHEL, openSUSE | `sudo dnf install cantainer` after [adding the RPM repository](https://cantainer.github.io/cantainer/latest/getting-started/install/#fedora-rhel-opensuse-rpm) |
 | openSUSE, Fedora, AlmaLinux 10, Debian 13, Ubuntu 24.04/26.04, built from source | `zypper`, `dnf` or `apt` after adding the [Open Build Service repository](https://software.opensuse.org/download.html?project=home%3Aarieradle%3Acantainer&package=cantainer) (0.0.52 and later) |
 | Homebrew (Linux, WSL; macOS on Apple silicon from 0.0.46) | `brew install cantainer/tap/cantainer` |
+| Nix, NixOS (built from source) | `nix run github:cantainer/cantainer -- check`, or the flake as an input ([Nix and NixOS](https://cantainer.github.io/cantainer/latest/getting-started/install/#nix-and-nixos); 0.0.65 and later) |
 | cargo | `cargo binstall cantainer` or `cargo install cantainer` |
 | npm (Node.js) | `npx -y -p @cantainer/canx cant install`: `cant` and `canx` in `~/.local/bin` ([npm](https://cantainer.github.io/cantainer/latest/getting-started/install/#npm)) |
 | PyPI (pip, pipx, uv) | `uvx --from canx cant install`: `cant` and `canx` in `~/.local/bin` ([PyPI](https://cantainer.github.io/cantainer/latest/getting-started/install/#pypi)) |
