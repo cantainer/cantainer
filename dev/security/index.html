@@ -1560,6 +1560,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#dependency-scanning-omg-security" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Dependency scanning (OMG Security)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#known-limitations" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2251,6 +2262,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#dependency-scanning-omg-security" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Dependency scanning (OMG Security)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#known-limitations" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2609,6 +2631,79 @@ macOS services included. Its limits, beyond those listed below:</p>
   (Seatbelt allows signals only within the cant's own sandbox). On a disk that ignores case,
   <code>.ENVRC</code> is <code>.envrc</code>, and the session sees it as such.</li>
 </ul>
+<h2 id="dependency-scanning-omg-security">Dependency scanning (OMG Security)<a class="headerlink" href="#dependency-scanning-omg-security" title="Permanent link">&para;</a></h2>
+<p>Cantainer's own dependencies, workflows and releases are scanned by
+<a href="https://security.getomg.dev">OMG Security</a>, a free supply-chain API. The scans run on every
+change that touches them and weekly, and the results go to GitHub code scanning. This is
+<strong>monitoring mode</strong>: nothing blocks a build or release yet. Blocking rules come after a few
+weeks' results are measured. These scans run beside CodeQL and the cans' own scanners
+(OSV, gitleaks, GuardDog); they replace nothing.</p>
+<p>What is scanned, and how each channel is covered:</p>
+<table>
+<thead>
+<tr>
+<th>Scan</th>
+<th>What</th>
+<th>Channels it covers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>deps</code></td>
+<td><code>Cargo.lock</code>'s crates, the documentation's pinned Python packages, the <code>@cantainer/canx</code> launcher</td>
+<td>the source of every build</td>
+</tr>
+<tr>
+<td><code>release-sbom</code></td>
+<td>the release's SBOM, <code>cantainer-X.Y.Z.cdx.json</code> (CycloneDX 1.6, signed in <code>SHA256SUMS</code>, from 0.0.67): the crates linked into <code>cant</code></td>
+<td>the GitHub release, <code>.deb</code>, <code>.rpm</code>, the APT/RPM repositories, Homebrew, the container image, OBS, NUR, setup-cant: they all ship this binary</td>
+</tr>
+<tr>
+<td><code>published</code></td>
+<td>what crates.io, npm and PyPI serve for the last release</td>
+<td>crates.io, npm, PyPI</td>
+</tr>
+<tr>
+<td><code>workflows</code></td>
+<td>this repository's GitHub workflows</td>
+<td>the release pipeline</td>
+</tr>
+<tr>
+<td><code>channel-workflows</code></td>
+<td>the workflows of setup-cant, homebrew-tap, packages and nur-packages, and setup-cant's <code>action.yml</code></td>
+<td>the GitHub Action, Homebrew, APT/RPM and <code>install.sh</code>, NUR</td>
+</tr>
+</tbody>
+</table>
+<p>Each scan has one of three results:</p>
+<ul>
+<li><strong>clean:</strong> every package was looked up by its exact version and nothing was found;</li>
+<li><strong>findings:</strong> something was found;</li>
+<li><strong>incomplete:</strong> the answer doesn't cover everything. For example the service didn't answer,
+  a match wasn't by exact version, or a package can't be looked up. An incomplete scan is
+  reported as such, <strong>never as clean</strong>.</li>
+</ul>
+<p>Advisories that OMG can't resolve for a version are settled by <a href="https://osv.dev">OSV</a> for that
+exact version. A dependency pinned to a git commit is looked up by its commit in OSV.</p>
+<p><strong>Limitations:</strong>
+- OMG is a third-party service. Its documentation names no company, publishes no terms, and
+  claims no certifications. Uptime is best effort. A scan that can't reach it is incomplete,
+  and nothing else depends on it.
+- What leaves our CI: only public package names and versions, and the public repositories'
+  workflow files. OMG says it keeps none of it.
+- OMG's malware heuristics analyse only a sample of each batch. Known malware records are looked
+  up for every package.
+- <strong>The badges</strong> in the README and on npm and PyPI are OMG's live view of a package by name.
+  They show "clean" for names it doesn't know too, so they're no evidence on their own. These
+  scans are the record.
+- A distribution package is only placed correctly with its release (Debian 13, not "Debian").
+  Without it the service answers with no advisories, which would read as clean. The scans always
+  name the release, and treat any package they can't place as incomplete.</p>
+<p>To check a release's SBOM yourself:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/cantainer/cantainer/releases/download/v0.0.67/cantainer-0.0.67.cdx.json
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">$ </span>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/cantainer/cantainer/releases/download/v0.0.67/SHA256SUMS
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="gp">$ </span>sha256sum<span class="w"> </span>--check<span class="w"> </span>--ignore-missing<span class="w"> </span>SHA256SUMS<span class="w">     </span><span class="c1"># and SHA256SUMS.asc as in Install</span>
+</code></pre></div>
 <h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
 <p>(Functional limitations, such as <code>git config</code> in the <code>git</code> cant and programs that check
 <code>/proc/self/exe</code> inside a can, are listed in <a href="../guides/using-cans/#limitations-today">Using cans</a>.)</p>
