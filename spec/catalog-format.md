@@ -162,7 +162,7 @@ with digests only.
 | `platforms[].manifest` | yes | that platform's image manifest digest |
 | `platforms[].built` | no | the SBOM's timestamp |
 | `platforms[].size` | no | bytes a pull of that platform downloads: its manifest's config and layers (added 2026-12-20; a minor addition) |
-| `platforms[].reports` | no | the newest signed report per scanner: `label`, `tool`, `started`, `results`, `levels` (SARIF level → count), `severities` (security severity → count) |
+| `platforms[].reports` | no | the newest signed report per scanner: `label`, `tool`, `started`, `results`, `levels` (SARIF level → count), `severities` (security severity → count), and `incomplete` (up to five reasons, each at most 200 characters) when the scan didn't cover everything; such a report must never be shown as clean |
 
 Digests are `sha256:` followed by 64 lowercase hexadecimal digits. Only `latest` needs
 `platforms[].built` and `reports`. Older versions MAY omit them.
