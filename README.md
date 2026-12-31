@@ -13,12 +13,10 @@
 [![Docs](https://img.shields.io/badge/docs-cantainer.github.io-a3e635)](https://cantainer.github.io/cantainer/)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-red)](SECURITY.md)
 [![OMG Security: cantainer on crates.io](https://security.getomg.dev/badge/crates.io/cantainer.svg)](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security)
-[![OMG Security: @cantainer/canx on npm](https://security.getomg.dev/badge/npm/@cantainer/canx.svg)](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security)
-[![OMG Security: canx on PyPI](https://security.getomg.dev/badge/PyPI/canx.svg)](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security)
 
-<sub>The OMG Security badges are OMG's live view of the published packages by name. They show
-"clean" for names OMG doesn't know too, so they're no evidence on their own. The record is our own
-scans of every channel, each change and weekly: [how and what](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security),
+<sub>The OMG Security badge is OMG's live view of the crates.io package by name (npm's and PyPI's
+are on those pages). It shows "clean" for names OMG doesn't know too, so it's no evidence on its
+own. The record is our own scans of every channel, each change and weekly: [how and what](https://cantainer.github.io/cantainer/latest/security/#dependency-scanning-omg-security),
 [the runs](https://github.com/cantainer/cantainer/actions/workflows/omg.yml).</sub>
 
 ![Cantainer. By default, you can't. Run native executables in lightweight, locked-down capsules with explicitly declared permissions: cant run cat notes.txt reaches notes.txt, and nothing in /etc, /home, /proc, /sys or the network.](misc/banner.png)
