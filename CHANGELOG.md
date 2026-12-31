@@ -8,6 +8,12 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, a cant that runs other cants finds `cant` when it was installed through symlinks, as
+  Homebrew and Nix do. It failed with `cant: command not found`. Such a cant may now read those
+  links themselves, and nothing beside them.
+
 ## [0.0.68] - 2026-12-31
 
 ### Security

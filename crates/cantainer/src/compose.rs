@@ -84,9 +84,21 @@ pub fn include_cants(
     let launcher = Origin::Cant {
         name: "cant".into(),
     };
-    let exe = std::env::current_exe()
-        .and_then(std::fs::canonicalize)
-        .map_err(|e| format!("cannot find the cant executable: {e}"))?;
+    let cannot_find = |e| format!("cannot find the cant executable: {e}");
+    let started_as = std::env::current_exe().map_err(cannot_find)?;
+    let exe = std::fs::canonicalize(&started_as).map_err(cannot_find)?;
+    // Homebrew and Nix put `cant` on PATH through symlinks, and Seatbelt checks each one:
+    // without them the inner `cant` isn't found. Each link alone, never what's beside it.
+    #[cfg(target_os = "macos")]
+    for link in cant_policy::links_on(&started_as) {
+        built.policy.add(Grant {
+            path: link,
+            access: Access::R,
+            origin: launcher.clone(),
+            create: false,
+            dir: false,
+        });
+    }
     built.policy.add(Grant {
         path: exe.clone(),
         access: Access::RX,

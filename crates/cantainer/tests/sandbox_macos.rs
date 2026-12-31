@@ -67,7 +67,12 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(cant_exe());
+        self.command_of(Path::new(&cant_exe()), args)
+    }
+
+    /// `cant` started as `exe`, such as through a symlink.
+    fn command_of(&self, exe: &Path, args: &[&str]) -> Command {
+        let mut c = Command::new(exe);
         c.args(args)
             .current_dir(&self.work)
             .env_clear()
@@ -710,6 +715,56 @@ fn a_cant_inside_a_cant_keeps_the_enclosing_sandbox() {
     assert!(out.contains("hello"), "{out}\n{err}");
     assert!(out.contains("nested private: refused"), "{out}\n{err}");
     assert!(err.contains("keeps the enclosing cant's sandbox"), "{err}");
+}
+
+/// Homebrew links the program into its `bin`, Nix links the whole directory: `cant` is found
+/// inside a cant either way, and nothing beside the links is readable.
+#[test]
+fn a_cant_inside_a_cant_is_found_through_symlinks() {
+    if !supported() {
+        return;
+    }
+    let f = Fixture::new();
+    let outer = f.manifest(
+        "outer",
+        "[entrypoint]\npath = \"/bin/bash\"\n[capabilities]\nfs.ro = [\"$CWD\"]\ncants = [\"cat\"]\n[env]\npass = [\"PATH\", \"HOME\"]\n",
+    );
+    let real = std::fs::canonicalize(cant_exe()).expect("cant's path");
+    let link = |to: &Path, at: &Path| std::os::unix::fs::symlink(to, at).expect("symlink");
+    let brew = f.root.join("brew/bin");
+    std::fs::create_dir_all(&brew).expect("mkdir");
+    link(&real, &brew.join("cant"));
+    std::fs::write(brew.join("beside.txt"), "beside\n").expect("write");
+    let profile = f.root.join("profile");
+    link(real.parent().expect("cant's directory"), &profile);
+    link(&profile, &f.home.join("profile")); // a link to a link
+    for bin in [brew, f.home.join("profile")] {
+        let script = format!(
+            "cant run cat notes.txt; echo \"beside: $(<{}/beside.txt)\"",
+            bin.display()
+        );
+        let args = ["run", outer.to_str().expect("utf-8"), "-c", &script];
+        let o = f
+            .command_of(&bin.join("cant"), &args)
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .output()
+            .expect("run");
+        let (out, err) = (stdout(&o), stderr(&o));
+        assert!(
+            out.starts_with("hello\n"),
+            "{}: {out}\n{err}",
+            bin.display()
+        );
+        assert!(
+            out.ends_with("beside: \n"),
+            "{}: {out}\n{err}",
+            bin.display()
+        );
+        // The file is there: the sandbox kept it back.
+        if bin.ends_with("brew/bin") {
+            assert!(err.contains("beside.txt: Operation not permitted"), "{err}");
+        }
+    }
 }
 
 #[test]
