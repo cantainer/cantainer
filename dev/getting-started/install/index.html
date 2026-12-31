@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   
-    <meta name="description" content="Install Cantainer with one command (curl | sh), APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.">
+    <meta name="description" content="Install Cantainer with curl | sh, APT, DNF, Homebrew, Nix, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.">
   
   
     <meta name="author" content="The Cantainer authors">
@@ -68,7 +68,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Cantainer">
   <meta property="og:title" content="Install - Cantainer">
-  <meta property="og:description" content="Install Cantainer with one command (curl | sh), APT, DNF, Homebrew, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.">
+  <meta property="og:description" content="Install Cantainer with curl | sh, APT, DNF, Homebrew, Nix, cargo, npm, PyPI, a container image or a signed binary, on Linux and Apple silicon Macs.">
   <meta property="og:url" content="https://cantainer.pages.dev/docs/latest/getting-started/install/">
   <meta property="og:image" content="https://cantainer.github.io/cantainer/latest/assets/social.jpg">
   <meta property="og:image:alt" content="Cantainer. By default, you can't.">
@@ -521,6 +521,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         Homebrew
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#nix-and-nixos" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Nix and NixOS
       </span>
     </span>
   </a>
@@ -2297,6 +2308,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#nix-and-nixos" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Nix and NixOS
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#npm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2516,6 +2538,10 @@ binary under another name for running published cans (<a href="../../canx/">canx
 <td><code>brew install cantainer/tap/cantainer</code></td>
 </tr>
 <tr>
+<td>Nix, NixOS (Linux, Apple silicon Macs), built from source</td>
+<td><a href="#nix-and-nixos"><code>nix run github:cantainer/cantainer -- check</code></a> (0.0.65 and later)</td>
+</tr>
+<tr>
 <td>Arch Linux</td>
 <td><code>cantainer-bin</code> on the AUR (coming soon)</td>
 </tr>
@@ -2545,10 +2571,10 @@ binary under another name for running published cans (<a href="../../canx/">canx
 </tr>
 </tbody>
 </table>
-<p>Every channel but one installs the same static binary, built and signed by the
+<p>Every channel but two installs the same static binary, built and signed by the
 <a href="https://github.com/cantainer/cantainer/blob/main/design/RELEASING.md">release workflow</a>, with shell completions and man pages (except cargo, npm and
-PyPI). The exception is the <a href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service">Open Build Service</a>,
-which builds each release from its source for each distribution. On Ubuntu 24.04 and later, prefer the <code>.deb</code>: it also loads the AppArmor profile that
+PyPI). The exceptions build each release from its source: the <a href="#opensuse-fedora-almalinux-debian-and-ubuntu-open-build-service">Open Build Service</a>
+for each distribution, and <a href="#nix-and-nixos">Nix</a> on your machine. On Ubuntu 24.04 and later, prefer the <code>.deb</code>: it also loads the AppArmor profile that
 network allow lists need (<a href="#network-allow-lists-apparmor-and-docker">below</a>).</p>
 <h2 id="install-script">Install script<a class="headerlink" href="#install-script" title="Permanent link">&para;</a></h2>
 <p>One command, on any Linux (x86_64, aarch64) or a Mac with Apple silicon, with nothing but a
@@ -2712,12 +2738,50 @@ update it too, trust it once: <code>brew trust --formula cantainer/tap/cantainer
 Mac or macOS 13 Homebrew refuses it. Before 0.0.46 the formula was Linux-only: install 0.0.45
 with <a href="#npm">npm</a>, <a href="#pypi">PyPI</a> or the <a href="#static-binary">binary</a>.
 <a href="../macos/">Cantainer on a Mac</a> goes on from the install.</p>
+<h2 id="nix-and-nixos">Nix and NixOS<a class="headerlink" href="#nix-and-nixos" title="Permanent link">&para;</a></h2>
+<p>On Linux (x86_64, arm64) and on macOS 14 or later on Apple silicon, with
+<a href="https://nixos.org">Nix</a> and flakes (<code>cant</code> 0.0.65 and later). Nix compiles Cantainer on your
+machine from the release's source, running its unit tests; there is no binary cache of ours, so
+the first build takes a few minutes. The package has <code>cant</code>, <code>canx</code>, completions, man pages and
+<code>cant-seccomp.json</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>nix<span class="w"> </span>run<span class="w"> </span>github:cantainer/cantainer<span class="w"> </span>--<span class="w"> </span>check<span class="w">            </span><span class="c1"># try it: is this kernel able to sandbox cants?</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>nix<span class="w"> </span>run<span class="w"> </span>github:cantainer/cantainer/v0.0.68<span class="w"> </span>--<span class="w"> </span>check<span class="w">    </span><span class="c1"># a release, by its tag</span>
+</code></pre></div>
+<p>On NixOS, or with Home Manager, take the flake as an input, pinned to a release tag:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1"># flake.nix</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>inputs<span class="o">.</span>cantainer<span class="o">.</span><span class="ss">url</span> <span class="o">=</span> <span class="s2">"github:cantainer/cantainer/v0.0.68"</span><span class="p">;</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># configuration.nix (or home.packages)</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>environment<span class="o">.</span><span class="ss">systemPackages</span> <span class="o">=</span> <span class="p">[</span> inputs<span class="o">.</span>cantainer<span class="o">.</span>packages<span class="o">.</span><span class="si">${</span>pkgs<span class="o">.</span>stdenv<span class="o">.</span>hostPlatform<span class="o">.</span>system<span class="si">}</span><span class="o">.</span>default <span class="p">];</span>
+</code></pre></div>
+<p>The flake also has <code>overlays.default</code> (adds <code>pkgs.cantainer</code>) and the apps <code>cant</code> and <code>canx</code>.</p>
+<p><strong>NUR.</strong> <a href="https://github.com/cantainer/nur-packages">cantainer/nur-packages</a> builds each release
+from its source tarball, whose hash is the one in the release's signed <code>SHA256SUMS</code> (0.0.66 and
+later). Its listing in the <a href="https://github.com/nix-community/NUR">Nix User Repository</a>, as
+<code>nur.repos.cantainer.cantainer</code>, is waiting for NUR's review; until then, build it from the
+repository itself:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>nix-build<span class="w"> </span>https://github.com/cantainer/nur-packages/archive/main.tar.gz<span class="w"> </span>-A<span class="w"> </span>cantainer
+</code></pre></div>
+<p><strong>On NixOS</strong> (tested in NixOS virtual machines, with and without AppArmor, whenever the package changes):
+- The built-in cants work, but not the <code>cargo</code> ones (they expect rustup and <code>/usr</code>'s compilers).
+  Cans work, and so do host allow lists.
+- A bare program name (<code>cat</code>, <code>git</code>) is looked up in <code>/run/current-system/sw/bin</code> and
+  <code>/etc/profiles/per-user/USER/bin</code> too, never in <code>~/.nix-profile/bin</code>, which any program running
+  as you can change. Name anything else by its full path.
+- A label's <code>/usr/X</code> (<code>/usr/share/vim</code>, <code>/usr/libexec/git-core</code>) also means <code>X</code> in the program's
+  own package in <code>/nix/store</code>, with the same access, never the rest of the store.
+- Programs behind Nix's wrapper scripts are refused, like any script: name the program the
+  script starts.
+- A cant that passes <code>TZ</code> needs <code>TZDIR</code> too.</p>
+<p><code>cant install</code> won't copy a <code>cant</code> out of <code>/nix/store</code> (the copy would lose its libraries), and
+<code>cant setup apparmor</code> refuses one there, since Nix's build users can write the store. On Ubuntu
+with Nix, use the <a href="#debian-and-ubuntu-apt"><code>.deb</code></a> for host allow lists.</p>
 <h2 id="npm">npm<a class="headerlink" href="#npm" title="Permanent link">&para;</a></h2>
 <p>For MCP clients and anyone who has Node.js (18 or newer) on Linux, or on macOS 14 or later on
 Apple silicon (experimental, <code>cant</code> 0.0.45 and later). npm fetches the binary; <code>cant install</code>
 then copies it onto your <code>PATH</code>, so later runs don't go through Node:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">     </span><span class="c1"># cant and canx in ~/.local/bin</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>npx<span class="w"> </span>-y<span class="w"> </span>-p<span class="w"> </span>@cantainer/canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">     </span><span class="c1"># cant and canx in ~/.local/bin</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
 </code></pre></div>
 <p>An MCP client's configuration then names the command: <code>{"command": "canx", "args":
 ["server-memory"]}</code>. To update, run the first line again with <code>@cantainer/canx@latest</code>; <code>cant
@@ -2749,8 +2813,8 @@ binary. (macOS doesn't run such cants yet.)</p>
 <p>For MCP clients and anyone who has Python (3.8 or newer) on Linux, or on macOS 14 or later on
 Apple silicon (experimental, <code>cant</code> 0.0.45 and later, an arm64 Python). The <code>canx</code> wheel holds
 the binary as the <code>canx</code> command itself; <code>cant install</code> copies it onto your <code>PATH</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">               </span><span class="c1"># cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>uvx<span class="w"> </span>--from<span class="w"> </span>canx<span class="w"> </span>cant<span class="w"> </span>install<span class="w">               </span><span class="c1"># cant and canx in ~/.local/bin (or: pipx run --spec canx cant install)</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>sudo<span class="w"> </span>~/.local/bin/cant<span class="w"> </span>install<span class="w"> </span>--system<span class="w">    </span><span class="c1"># optional, Linux: /usr/local/bin, with the AppArmor profile</span>
 </code></pre></div>
 <p>An MCP client's configuration then names the command: <code>{"command": "canx", "args":
 ["server-memory"]}</code>. <strong>Try it without installing:</strong> <code>uvx canx server-memory</code> (or <code>pipx run canx
@@ -2782,27 +2846,27 @@ doesn't yet: <a href="../requirements/">Requirements</a>.</p>
 <h2 id="container-image">Container image<a class="headerlink" href="#container-image" title="Permanent link">&para;</a></h2>
 <p><code>ghcr.io/cantainer/cant:VERSION</code> (and <code>:latest</code>) holds only the static binary, for amd64 and
 arm64, so the same layer works in a Debian, Ubuntu, Fedora, Alpine or distroless image:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">debian:trixie</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.57<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx<span class="w">    </span>#<span class="w"> </span>optional:<span class="w"> </span>COPY<span class="w"> </span>--from<span class="w"> </span>of<span class="w"> </span>/usr/bin/canx<span class="w"> </span>would<span class="w"> </span>copy<span class="w"> </span>the<span class="w"> </span>binary<span class="w"> </span>again
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">debian:trixie</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>ghcr.io/cantainer/cant:0.0.68<span class="w"> </span>/usr/bin/cant<span class="w"> </span>/usr/bin/cant
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="k">RUN</span><span class="w"> </span>ln<span class="w"> </span>-s<span class="w"> </span>cant<span class="w"> </span>/usr/bin/canx<span class="w">    </span>#<span class="w"> </span>optional:<span class="w"> </span>COPY<span class="w"> </span>--from<span class="w"> </span>of<span class="w"> </span>/usr/bin/canx<span class="w"> </span>would<span class="w"> </span>copy<span class="w"> </span>the<span class="w"> </span>binary<span class="w"> </span>again
 </code></pre></div>
 <p>The image also has <code>/usr/share/cantainer/cant-seccomp.json</code>; run the container with it to
 enforce network allow lists (<a href="#network-allow-lists-apparmor-and-docker">below</a>). Each image is
 signed by the release workflow with Sigstore (keyless). To check one with
 <a href="https://docs.sigstore.dev/cosign/system_config/installation/">cosign</a> 3 or later (cosign 2
 doesn't read the newer signature format and says "no signatures found"):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/cantainer/cant:0.0.57<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.57<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>cosign<span class="w"> </span>verify<span class="w"> </span>ghcr.io/cantainer/cant:0.0.68<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">  </span>--certificate-identity<span class="w"> </span>https://github.com/cantainer/cantainer/.github/workflows/release.yml@refs/tags/v0.0.68<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="w">  </span>--certificate-oidc-issuer<span class="w"> </span>https://token.actions.githubusercontent.com
 </code></pre></div>
 <h2 id="github-actions">GitHub Actions<a class="headerlink" href="#github-actions" title="Permanent link">&para;</a></h2>
 <p>The <a href="https://github.com/marketplace/actions/setup-cantainer">Setup Cantainer</a> action
 (<a href="https://github.com/cantainer/setup-cant">cantainer/setup-cant</a>) puts <code>cant</code> and <code>canx</code> on the
 job's <code>PATH</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="nt">steps</span><span class="p">:</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.57 stays on one</span>
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">steps</span><span class="p">:</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v4</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cantainer/setup-cant@v0</span><span class="w">        </span><span class="c1"># @v0 follows every release; @v0.0.68 stays on one</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cant run cat README.md</span>
 </code></pre></div>
 <p>It checks <code>SHA256SUMS</code> against the package key and the download against it, installs the
 <code>.deb</code> where it can and otherwise the static binary (with root through <code>cant install --system</code>),
@@ -2816,8 +2880,8 @@ and host allow lists are always enforced.</p>
 on: run <code>cant approve REF</code> first (it prints what it approved), or use
 <code>canx --approve-if-within NAME</code> (<a href="../../guides/using-cans/#approval">approval</a>).</p>
 <h2 id="check-it-works">Check it works<a class="headerlink" href="#check-it-works" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>cant<span class="w"> </span>check<span class="w">      </span><span class="c1"># can this kernel sandbox cants? are network allow lists enforced?</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>cant<span class="w"> </span>list<span class="w">       </span><span class="c1"># the cants you can run by name</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>cant<span class="w"> </span>check<span class="w">      </span><span class="c1"># can this kernel sandbox cants? are network allow lists enforced?</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>cant<span class="w"> </span>list<span class="w">       </span><span class="c1"># the cants you can run by name</span>
 </code></pre></div>
 <h2 id="network-allow-lists-apparmor-and-docker">Network allow lists: AppArmor and Docker<a class="headerlink" href="#network-allow-lists-apparmor-and-docker" title="Permanent link">&para;</a></h2>
 <p>A can whose label lists hosts (<code>network = { allow = ["api.github.com"] }</code>) runs in its own

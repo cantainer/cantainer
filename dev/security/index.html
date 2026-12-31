@@ -2700,8 +2700,8 @@ exact version. A dependency pinned to a git commit is looked up by its commit in
   Without it the service answers with no advisories, which would read as clean. The scans always
   name the release, and treat any package they can't place as incomplete.</p>
 <p>To check a release's SBOM yourself:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/cantainer/cantainer/releases/download/v0.0.67/cantainer-0.0.67.cdx.json
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">$ </span>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/cantainer/cantainer/releases/download/v0.0.67/SHA256SUMS
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">$ </span>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/cantainer/cantainer/releases/download/v0.0.68/cantainer-0.0.68.cdx.json
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">$ </span>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/cantainer/cantainer/releases/download/v0.0.68/SHA256SUMS
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="gp">$ </span>sha256sum<span class="w"> </span>--check<span class="w"> </span>--ignore-missing<span class="w"> </span>SHA256SUMS<span class="w">     </span><span class="c1"># and SHA256SUMS.asc as in Install</span>
 </code></pre></div>
 <h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
