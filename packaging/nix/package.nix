@@ -36,10 +36,11 @@ rustPlatform.buildRustPackage {
 
   nativeBuildInputs = [ installShellFiles ];
 
-  # Panic messages carry source paths. On Linux Nix always builds in /build; on macOS in a
-  # directory with a new name each time, which would make every build differ (rebuild.sh).
+  # On Linux Nix always builds in /build; on macOS in a directory with a new name each time, which
+  # would make every build differ (rebuild.sh). Its name is in panic messages, and in the linker's
+  # debug entries: those are stripped later anyway, but the program's LC_UUID is a hash over them.
   preBuild = lib.optionalString stdenv.hostPlatform.isDarwin ''
-    export RUSTFLAGS="--remap-path-prefix=$NIX_BUILD_TOP=/build ''${RUSTFLAGS-}"
+    export RUSTFLAGS="--remap-path-prefix=$NIX_BUILD_TOP=/build -Clink-arg=-Wl,-S ''${RUSTFLAGS-}"
   '';
 
   # The unit tests, as in the OBS packages: the sandbox tests need a kernel that enforces, not a

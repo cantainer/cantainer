@@ -134,8 +134,10 @@ How it runs and its setup are in RELEASING.md ("Nix User Repository"). The decis
   bit (`packaging/nix/rebuild.sh`; `diffoscope` says what differs). It doesn't show differences
   between machines. It runs weekly, by hand and when a release asks, not on pull requests; a
   difference doesn't stop a release, because the package still works.
-- **macOS builds in a directory with a new name each time**, and panic messages carry source paths,
-  so no two builds were the same. `package.nix` maps the directory to `/build`, its name on Linux.
+- **macOS builds in a directory with a new name each time**, so no two builds were the same.
+  `package.nix` maps it to `/build`, its name on Linux, for the paths in panic messages, and has the
+  linker leave out its debug entries (`-S`; Nix strips them later anyway): `LC_UUID` is a hash
+  over them, and the ad hoc signature covers it. Rejected: `-no_uuid`, since macOS expects one.
 - **Found:** on macOS a cant that runs other cants didn't find a `cant` installed through symlinks
   (Homebrew's too). Fixed; ARCHITECTURE.md, the macOS backend.
 - **When:** also on changes to `cant-launch`, `cant-policy` and the sandbox tests, and weekly. Runs on
