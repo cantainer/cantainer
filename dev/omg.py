@@ -841,8 +841,10 @@ source = "git+https://example.com/forked#abc"
     assert rep["verdict"] == "incomplete" and len(rep["reasons"]) == 2, rep
     assert "Incomplete, so not clean" in markdown(rep)
     # Published packages: the workspace's crates that are published, and every npm/PyPI package.
-    names = {p["name"] for p in published_packages(root, "1.0.0")}
-    assert {"cantainer", "@cantainer/canx", "@cantainer/canx-darwin-arm64", "canx"} <= names, names
+    # Only in cantainer: the copy in cans (ci/omg.py) has no workspace to read.
+    if os.path.isdir(os.path.join(root, "crates")):
+        names = {p["name"] for p in published_packages(root, "1.0.0")}
+        assert {"cantainer", "@cantainer/canx", "@cantainer/canx-darwin-arm64", "canx"} <= names, names
     # Channel repositories: listed workflows and extra files read; a repository without workflows
     # (404) is fine; another error is a gap.
     def get(url):
