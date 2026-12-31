@@ -108,8 +108,22 @@ file in it for a release: nothing there is edited by hand.
 - 0.0.66 is the first version for it: 0.0.64 has none of the Nix fixes, and a unit test of 0.0.65
   fails at random (about 1 build in 150), which would fail a user's install.
 - The repository's files are MIT, which NUR's form asks contributors to confirm.
-- Until 22.6 a release is brought to NUR by hand (RELEASING.md, "NUR"). The deploy key comes with
-  22.6, where it's first used.
+- 0.0.66 to 0.0.68 were brought there by hand; since 22.6 a release does it.
+
+## Releases (22.6, approved 2026-12-31)
+
+How it runs and its setup are in RELEASING.md ("Nix User Repository"). The decisions:
+
+- **Built before the tag, not in `publish`.** That job holds the signing key, so it gets no Nix and
+  no build; it only commits text to `nur-packages`. Rejected: building there first, as #205 said.
+- **Linux decides before a tag; macOS is only reported.** Its runners are missing too often.
+- **`nur.yml` publishes a release again, not `channels.yml`**, which goes through npm first.
+- **The watch has no secrets** and installs what users install. One Linux job waits for NUR, so no
+  macOS runner is held meanwhile. While NUR doesn't list Cantainer, that part is skipped.
+- **`flake.lock` moves monthly**, by a pull request from `cantainer-bot` (maintainer, 2026-12-31).
+  Rejected: GitHub's own token, which may not open pull requests here and whose pull requests start
+  no CI. The job that runs Nix never holds the App's key.
+- Watching and updating Nixpkgs moved to 22.5: there is no package there yet.
 
 ## Nixpkgs' rules (read 2026-12-30)
 
