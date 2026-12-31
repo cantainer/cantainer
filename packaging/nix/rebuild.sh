@@ -24,7 +24,7 @@ if [ ! -e "$out.check" ]; then
   exit 2
 fi
 echo "rebuild: the two builds differ; comparing them" >&2
-diffoscope="$(nix build --no-link --print-out-paths --inputs-from "$root" nixpkgs#diffoscopeMinimal)"
+diffoscope="$(nix build --no-link --print-out-paths --inputs-from "$root" "nixpkgs#diffoscopeMinimal^out")"
 "$diffoscope/bin/diffoscope" --text "$report" "$out" "$out.check" || true
 head -n 60 "$report" >&2
 exit 1
