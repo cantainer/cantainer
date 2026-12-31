@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.67] - 2026-12-31
+
 ### Added
 
 - Each release has an SBOM, `cantainer-X.Y.Z.cdx.json` (CycloneDX 1.6): the crates linked into
@@ -1413,7 +1415,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.66...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.67...HEAD
+[0.0.67]: https://github.com/cantainer/cantainer/compare/v0.0.66...v0.0.67
 [0.0.66]: https://github.com/cantainer/cantainer/compare/v0.0.65...v0.0.66
 [0.0.65]: https://github.com/cantainer/cantainer/compare/v0.0.64...v0.0.65
 [0.0.64]: https://github.com/cantainer/cantainer/compare/v0.0.63...v0.0.64
