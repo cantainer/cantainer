@@ -2216,7 +2216,8 @@ silicon: a flake here, NUR and Nixpkgs, updated by each release, at no hosting c
 
 - [x] 22.1 (#200) The flake: a source-based package for three platforms (done 2026-12-30;
   `nix.yml` builds, tests and installs it on all three; findings for 22.3 in NIX.md)
-- [ ] 22.2 (#201) CI: every platform, reproducibility
+- [x] 22.2 (#201) CI: every platform, reproducibility (done 2026-12-31; the sandbox tests run
+  against the Nix-built `cant`, two builds are compared bit by bit; both found macOS faults)
 - [x] 22.3 (#202) NixOS: the sandbox enforced, `/nix/store` programs working (done 2026-12-30;
   tested in two NixOS virtual machines in `nix.yml` on x86_64, by hand on arm64)
 - [ ] 22.4 (#203) NUR: publish and register

@@ -1393,6 +1393,9 @@ the macOS test registry):
   `../Cellar/NAME/VERSION`) also grants reading each link, at its real location: Seatbelt
   checks every link a lookup follows, Landlock none. A link's path is never a directory, so
   the grant covers the link alone. Linux grants are unchanged.
+- So are the symlinks `cant` itself was started through, for a cant with `cants` (2026-12-31):
+  Homebrew links the program, Nix the directory, and the inner `cant` wasn't found. Each link
+  alone, read-only. Rejected: telling users to name `cant` by its real path.
 
 darwin cans from `cant build` (12.7, decisions by the maintainer 2026-12-17: opt in with
 `[build.darwin]`; the same rights on every platform, `[pack]` may differ):

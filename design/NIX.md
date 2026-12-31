@@ -125,6 +125,25 @@ How it runs and its setup are in RELEASING.md ("Nix User Repository"). The decis
   no CI. The job that runs Nix never holds the App's key.
 - Watching and updating Nixpkgs moved to 22.5: there is no package there yet.
 
+## CI (22.2, approved 2026-12-31)
+
+- **The sandbox tests run against the installed Nix build** in `nix.yml`'s `build` jobs (82 on
+  Linux, with host allow lists enforced; 37 on macOS). `cant check` must pass first: the tests skip
+  where cants can't run. One needs `cosign` and skips here, as in `ci.yml`'s sandbox job.
+- **Reproducible.** The `rebuild` job builds the package twice on one machine and compares bit by
+  bit (`packaging/nix/rebuild.sh`; `diffoscope` says what differs). It doesn't show differences
+  between machines. It runs weekly, by hand and when a release asks, not on pull requests; a
+  difference doesn't stop a release, because the package still works.
+- **macOS builds in a directory with a new name each time**, and panic messages carry source paths,
+  so no two builds were the same. `package.nix` maps the directory to `/build`, its name on Linux.
+- **Found:** on macOS a cant that runs other cants didn't find a `cant` installed through symlinks
+  (Homebrew's too). Fixed; ARCHITECTURE.md, the macOS backend.
+- **When:** also on changes to `cant-launch`, `cant-policy` and the sandbox tests, and weekly. Runs on
+  `main` don't cancel each other: `dev/release.sh` may be waiting for one.
+- **Cost** (2026-12-31): the sandbox tests add about 2 minutes to a `build` job. A pull request that
+  starts `nix.yml` waits 10 to 16 minutes, against `ci.yml`'s 6; others pay nothing. In the week
+  before, 10 of 171 commits touched `cant-launch` or `cant-policy`. `rebuild` takes 14 to 25.
+
 ## Nixpkgs' rules (read 2026-12-30)
 
 From its [Automation/AI policy](https://github.com/NixOS/nixpkgs/blob/master/CONTRIBUTING.md#automationai-policy)
