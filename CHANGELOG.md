@@ -8,8 +8,21 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- An `allow_env` value is never quoted in a message, as the manifest reference says. When a
+  value was a URL `cant` couldn't read, the refusal quoted it whole, with its login or token:
+  a database URL with an unknown scheme (`sqlserver://user:password@host`, DBHub's), an
+  `https://` URL with a login, or a bad host with a token in the query. Now the message names
+  the variable and the scheme only.
+
 ### Fixed
 
+- `cant build` strips a native file inside `node_modules` (an npm add-on that still has its
+  symbols, such as DuckDB's or a bundled `bun`). It failed with "Read-only file system": since
+  0.0.21 a cant that may write a directory gets the `node_modules` in it mounted read-only, and
+  `strip` ran as one. Now `strip` only reads the staged files and writes each stripped copy into
+  a scratch directory beside the stage, and `cant build` moves it into place.
 - On macOS, a cant that runs other cants finds `cant` when it was installed through symlinks, as
   Homebrew and Nix do. It failed with `cant: command not found`. Such a cant may now read those
   links themselves, and nothing beside them.
