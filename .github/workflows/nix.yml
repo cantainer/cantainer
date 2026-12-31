@@ -3,23 +3,30 @@ name: nix
 # The flake (flake.nix, packaging/nix/package.nix; design/NIX.md): Cantainer built from source
 # with Nix on every system it offers, its unit tests run in Nix's build sandbox, then installed
 # as a user would. On x86_64 also on NixOS, in virtual machines (packaging/nix/nixos-test.nix).
-# `nur` does the same for the package NUR gets.
+# Then the sandbox tests run against that installed `cant`. `nur` builds the package NUR gets.
+# `rebuild` builds the package twice and compares; it takes a while and changes rarely, so it runs
+# weekly, by hand and before a release (dev/nix-check.sh, which doesn't wait for it), not on
+# pushes and pull requests.
 # A workflow of its own, like macos.yml: macOS runners are often unavailable,
 # and a missing one must not hold up ci.yml.
 
 on:
   push:
     branches: [main]
-    paths: &paths ["flake.nix", "flake.lock", "packaging/nix/**", "packaging/obs/sources.sh", "Cargo.lock", ".github/workflows/nix.yml"]
+    paths: &paths ["flake.nix", "flake.lock", "packaging/nix/**", "packaging/obs/sources.sh", "Cargo.lock", "crates/cant-launch/**", "crates/cant-policy/**", "crates/cantainer/tests/sandbox*.rs", ".github/workflows/nix.yml"]
   pull_request:
     paths: *paths
+  schedule:
+    - cron: "47 3 * * 1" # weekly: the other crates change without starting it
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Only a pull request's older run is cancelled. On main a release may be waiting for a run
+# (dev/nix-check.sh), so a push or the weekly run must not end it.
 concurrency:
-  group: nix-${{ github.ref }}
+  group: nix-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -79,6 +86,29 @@ jobs:
           echo '{"a": 41}' > a.json
           "$cant" run --explain nix-jq a.json
           [ "$("$cant" run nix-jq . a.json | tr -d ' \n')" = '{"a":41}' ]
+      # The sandbox tests, as ci.yml and macos.yml run them, against the `cant` Nix built. They
+      # skip where cants can't run, which would pass: `cant check` has to be satisfied first.
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: A registry for the tests
+        run: dev/registry.sh install && dev/registry.sh start
+      - name: "Linux: programs the tests use, and user namespaces"
+        if: runner.os == 'Linux'
+        run: |
+          dev/apt-install.sh vim curl jq tree ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          "$HOME/.nix-profile/bin/cant" check | tee "$RUNNER_TEMP/check.txt"
+          grep -q "host allowlists are enforced" "$RUNNER_TEMP/check.txt"
+      - name: Sandbox tests
+        env:
+          CANT_TEST_REGISTRY: 127.0.0.1:5000
+          TESTS: ${{ runner.os == 'macOS' && 'sandbox_macos' || 'sandbox' }}
+        run: |
+          export CANT_TEST_BIN=$HOME/.nix-profile/bin/cant CANT_TEST_CANX=$HOME/.nix-profile/bin/canx
+          "$CANT_TEST_BIN" check
+          cargo test --locked -p cantainer --test "$TESTS" -- --include-ignored --nocapture
 
   # The Nix User Repository's package (packaging/nix/nur.sh), as the next release would write it:
   # from this commit's own source tarball, checked and built by the repository's own check.sh. The
@@ -104,4 +134,26 @@ jobs:
           packaging/nix/nur.sh "$version" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/nur-packages"
           nix-store --add-fixed sha256 "$RUNNER_TEMP/dist/cantainer-$version.tar.xz"
       - name: NUR's evaluation, the build, and a cant
-        run: $RUNNER_TEMP/nur-packages/check.sh
+        run: '"$RUNNER_TEMP/nur-packages/check.sh"'
+
+  # Two builds of the package on one machine, compared bit by bit.
+  rebuild:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: packaging/nix/rebuild.sh "$RUNNER_TEMP/differences.txt" .#cantainer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: differences-${{ matrix.os }}
+          path: ${{ runner.temp }}/differences.txt
+          if-no-files-found: ignore
