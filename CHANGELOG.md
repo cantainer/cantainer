@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.68] - 2026-12-31
+
 ### Security
 
 - An incomplete scan is never a clean one. A report whose SARIF says the scan didn't finish
@@ -1428,7 +1430,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.67...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.68...HEAD
+[0.0.68]: https://github.com/cantainer/cantainer/compare/v0.0.67...v0.0.68
 [0.0.67]: https://github.com/cantainer/cantainer/compare/v0.0.66...v0.0.67
 [0.0.66]: https://github.com/cantainer/cantainer/compare/v0.0.65...v0.0.66
 [0.0.65]: https://github.com/cantainer/cantainer/compare/v0.0.64...v0.0.65
