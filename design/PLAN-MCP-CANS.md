@@ -2223,8 +2223,8 @@ silicon: a flake here, NUR and Nixpkgs, updated by each release, at no hosting c
 - [ ] 22.4 (#203) NUR: publish and register
 - [ ] 22.5 (#204) Nixpkgs: the package and the maintainer entry (prepared 2027-01-01 and built
   weekly in current Nixpkgs; submitted once it has users, NIX.md)
-- [ ] 22.6 (#205) Releases update and check the Nix packages (built 2026-12-31; done when a
-  release has gone to NUR by itself and `nix-watch.yml` passed)
+- [x] 22.6 (#205) Releases update and check the Nix packages (done 2027-01-01: 0.0.69 went to
+  `nur-packages` by itself and `nix-watch.yml` passed; its NUR installs start once 22.4 is merged)
 - [ ] 22.7 (#206) Documentation
 
 ## Backlog touched by this plan
