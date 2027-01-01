@@ -39,6 +39,30 @@ pub fn tarball_url(version: &str, arch: &str) -> String {
     )
 }
 
+/// This machine's Node, which runs npm: the lock's, or, when the Canfile doesn't build for this
+/// machine (no `[build.darwin]`, locked on a Mac), fetched and checked against the release's
+/// `SHASUMS256.txt` (`sums`, read from `sums_url`), for `--lock` only (never pinned). `here` is
+/// [`super::make::tools_key`].
+fn own_node(
+    version: &str,
+    sums: &str,
+    sums_url: &str,
+    runtime: &BTreeMap<String, Pinned>,
+    here: &str,
+    env: &Env,
+) -> Result<Pinned, String> {
+    if let Some(p) = runtime.get(here) {
+        return Ok(p.clone());
+    }
+    let url = tarball_url(version, here);
+    let got = env.fetch(&url, &Expect::Anything)?;
+    check_listed(sums, &url, &got.sha256).map_err(|e| format!("{sums_url}: {e}"))?;
+    Ok(Pinned {
+        url,
+        sha256: got.sha256,
+    })
+}
+
 /// Pins Node for every architecture and resolves the package's tree.
 pub fn lock(
     r: &Recipe,
@@ -63,7 +87,8 @@ pub fn lock(
             },
         );
     }
-    let tools = tools(env, node_version, arch, &runtime[arch])?;
+    let own = own_node(node_version, &sums, &sums_url, &runtime, arch, env)?;
+    let tools = tools(env, node_version, arch, &own)?;
 
     // npm resolves the tree in a scratch project, inside a cant: the network, but not `~`.
     let staged = Staged::new(env, &r.canfile.name)?;
@@ -571,6 +596,35 @@ pub fn rebuilt_lock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Canfile without [build.darwin] locked on a Mac: the Mac's Node isn't in the lock, so it
+    /// is fetched and checked against the release's SHASUMS256.txt (a file it doesn't list fails).
+    #[test]
+    #[ignore = "needs the network"]
+    fn own_node_is_fetched_when_the_lock_has_none() {
+        let home = tempfile::tempdir().expect("home");
+        let env = Env::new(home.path(), &super::super::make::tests::test_context());
+        let mine = Pinned {
+            url: "https://example.invalid/node.tar.xz".into(),
+            sha256: "a".repeat(64),
+        };
+        let runtime = BTreeMap::from([("arm64".to_string(), mine.clone())]);
+        let sums_url = "https://nodejs.org/dist/v24.22.3/SHASUMS256.txt";
+        let got = env.fetch(sums_url, &Expect::Anything).expect("sums");
+        let sums = std::fs::read_to_string(&got.path).expect("read");
+        // In the lock: taken from it, nothing fetched.
+        assert_eq!(
+            own_node("24.22.3", &sums, sums_url, &runtime, "arm64", &env).expect("lock's"),
+            mine
+        );
+        let p =
+            own_node("24.22.3", &sums, sums_url, &runtime, "darwin/arm64", &env).expect("fetched");
+        assert_eq!(p.url, tarball_url("24.22.3", "darwin/arm64"));
+        assert_eq!(p.sha256.len(), 64);
+        let e = own_node("24.22.3", "", sums_url, &runtime, "darwin/arm64", &env)
+            .expect_err("not listed");
+        assert!(e.contains(sums_url), "{e}");
+    }
 
     #[test]
     fn the_servers_own_package_keeps_its_markdown_and_typescript() {
