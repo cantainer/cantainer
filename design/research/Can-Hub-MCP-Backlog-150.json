@@ -1394,7 +1394,10 @@
       "source_path": "src/aws-documentation-mcp-server",
       "source_readme_url": "https://github.com/awslabs/mcp/blob/main/src/aws-documentation-mcp-server/README.md",
       "packaging_route": "Python",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "pypi",
+        "identifier": "awslabs.aws-documentation-mcp-server"
+      },
       "local_transport_evidence": "explicit_stdio_in_upstream_docs",
       "review_note": "Read-only AWS docs; easy demonstration",
       "status": "candidate",
@@ -1711,7 +1714,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/ihor-sokoliuk/mcp-searxng#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "mcp-searxng"
+      },
       "local_transport_evidence": "explicit_stdio_in_upstream_docs",
       "review_note": "Self-hosted search; no commercial key needed",
       "status": "candidate",
@@ -1992,7 +1998,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/chroma-core/chroma-mcp#readme",
       "packaging_route": "Python",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "pypi",
+        "identifier": "chroma-mcp"
+      },
       "local_transport_evidence": "local_client_command_in_upstream_docs",
       "review_note": "Local vector data; persist only explicit directory",
       "status": "candidate",
@@ -2013,7 +2022,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/pinecone-io/pinecone-mcp#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "@pinecone-database/mcp"
+      },
       "local_transport_evidence": "local_client_command_in_upstream_docs",
       "review_note": "Vector database; scoped API keys",
       "status": "candidate",
@@ -2118,7 +2130,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/tacticlaunch/mcp-linear#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "@tacticlaunch/mcp-linear"
+      },
       "local_transport_evidence": "explicit_stdio_in_upstream_docs",
       "review_note": "Issue tracking; scoped API key",
       "status": "candidate",
@@ -2139,7 +2154,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/domdomegg/airtable-mcp-server#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "airtable-mcp-server"
+      },
       "local_transport_evidence": "local_install_documented",
       "review_note": "Base data protection; restrict token",
       "status": "candidate",
@@ -2160,7 +2178,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/delorenj/mcp-server-trello#readme",
       "packaging_route": "npm/Bun",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "@delorenj/mcp-server-trello"
+      },
       "local_transport_evidence": "local_client_command_in_upstream_docs",
       "review_note": "Task management; scoped key",
       "status": "candidate",
@@ -2181,7 +2202,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/abhiz123/todoist-mcp-server#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "@abhiz123/todoist-mcp-server"
+      },
       "local_transport_evidence": "local_client_command_in_upstream_docs",
       "review_note": "Task management; scoped token",
       "status": "candidate",
@@ -2227,7 +2251,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/Rudra-ravi/wikipedia-mcp#readme",
       "packaging_route": "Python",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "pypi",
+        "identifier": "wikipedia-mcp"
+      },
       "local_transport_evidence": "explicit_stdio_in_upstream_docs",
       "review_note": "Public encyclopedia access; low-risk demo",
       "status": "candidate",
@@ -2294,7 +2321,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/GeLi2001/datadog-mcp-server#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "datadog-mcp-server"
+      },
       "local_transport_evidence": "local_client_command_in_upstream_docs",
       "review_note": "Metrics/logs; community source and scoped credentials",
       "status": "candidate",
@@ -2403,7 +2433,10 @@
       "source_path": null,
       "source_readme_url": "https://github.com/argoproj-labs/mcp-for-argocd#readme",
       "packaging_route": "npm",
-      "package_candidate": null,
+      "package_candidate": {
+        "registry": "npm",
+        "identifier": "argocd-mcp"
+      },
       "local_transport_evidence": "explicit_stdio_in_upstream_docs",
       "review_note": "GitOps operations; project and read-only roles",
       "status": "candidate",
