@@ -93,6 +93,8 @@ const COPYLEFT_IDS: &[&str] = &[
     "MS-RL",
     "CC-BY-SA",
     "Sleepycat",
+    // MongoDB's Server Side Public License: AGPL-3.0 with a wider service clause; not OSI-approved.
+    "SSPL",
 ];
 
 /// Whether an SPDX expression names a copyleft license anywhere in it (`MIT OR GPL-2.0` too:
@@ -776,6 +778,8 @@ mod tests {
             "EPL-2.0",
             "CC-BY-SA-4.0",
             "GPL2",
+            "SSPL-1.0",
+            "Apache-2.0 AND SSPL-1.0",
         ] {
             assert!(e(yes), "{yes}");
         }
@@ -786,6 +790,7 @@ mod tests {
             "CC-BY-4.0",
             "LicenseRef-GPLish",
             "MPLX",
+            "SSPLX",
             "",
         ] {
             assert!(!e(no), "{no}");

@@ -18,6 +18,9 @@ Security-relevant changes are listed under **Security**.
 
 ### Fixed
 
+- A package under MongoDB's Server Side Public License (`SSPL-1.0`) counts as copyleft: the lock
+  pins its source, the SBOM points to it and `cant push` refuses the can without one, as for
+  AGPL. It was treated like a permissive license.
 - `cant build` strips a native file inside `node_modules` (an npm add-on that still has its
   symbols, such as DuckDB's or a bundled `bun`). It failed with "Read-only file system": since
   0.0.21 a cant that may write a directory gets the `node_modules` in it mounted read-only, and
