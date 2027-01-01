@@ -8,6 +8,8 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+## [0.0.69] - 2027-01-01
+
 ### Security
 
 - An `allow_env` value is never quoted in a message, as the manifest reference says. When a
@@ -1455,7 +1457,8 @@ First release.
   path-based metadata changes, `TIOCSTI`, x32 syscalls, and sockets the policy doesn't allow.
 - Refuses to run on kernels below Landlock ABI 3.
 
-[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.68...HEAD
+[Unreleased]: https://github.com/cantainer/cantainer/compare/v0.0.69...HEAD
+[0.0.69]: https://github.com/cantainer/cantainer/compare/v0.0.68...v0.0.69
 [0.0.68]: https://github.com/cantainer/cantainer/compare/v0.0.67...v0.0.68
 [0.0.67]: https://github.com/cantainer/cantainer/compare/v0.0.66...v0.0.67
 [0.0.66]: https://github.com/cantainer/cantainer/compare/v0.0.65...v0.0.66
