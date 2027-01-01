@@ -23,6 +23,9 @@ Security-relevant changes are listed under **Security**.
   0.0.21 a cant that may write a directory gets the `node_modules` in it mounted read-only, and
   `strip` ran as one. Now `strip` only reads the staged files and writes each stripped copy into
   a scratch directory beside the stage, and `cant build` moves it into place.
+- On macOS, a cant that runs other cants finds `cant` when it was installed through symlinks, as
+  Homebrew and Nix do. It failed with `cant: command not found`. Such a cant may now read those
+  links themselves, and nothing beside them.
 
 ## [0.0.68] - 2026-12-31
 
