@@ -596,8 +596,10 @@ jobs:
       - run: packaging/homebrew-test.sh
       # OMG Security's report script (omg.yml runs it against the API).
       - run: python3 -I dev/omg.py --self-test
-      # The NUR repository's files (nix.yml evaluates and builds them), their publishing, the wait
-      # for them after a release (nix-watch.yml), and the check before one (dev/release.sh).
+      # The Nixpkgs package's place in a checkout and the NUR repository's files (nix.yml evaluates
+      # and builds both), NUR's publishing, the wait for it after a release (nix-watch.yml), and the
+      # check before one (dev/release.sh).
+      - run: packaging/nix/nixpkgs-test.sh
       - run: packaging/nix/nur-test.sh
       - run: packaging/nix/nur-publish-test.sh
       - run: packaging/nix/watch-test.sh

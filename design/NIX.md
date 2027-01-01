@@ -18,7 +18,7 @@ Nixpkgs. Releases update it automatically. Nothing costs anything to host.
 | 22.2 | #201 | CI on the three platforms, reproducibility | 22.1 |
 | 22.3 | #202 | NixOS: enforcement tested in a VM, `/nix/store` programs | 22.1 |
 | 22.4 | #203 | NUR: the repository and the registration | 22.1, 22.3 |
-| 22.5 | #204 | Nixpkgs: the package, `arieradle` as maintainer | 22.1, 22.3; better after 22.4 |
+| 22.5 | #204 | Nixpkgs: the package, `arieradle` as maintainer | 22.1, 22.3; submitted once it has users |
 | 22.6 | #205 | Releases update and check all of it | 22.2, 22.4 (22.5 for its part) |
 | 22.7 | #206 | Documentation, alongside each channel as it goes live | |
 
@@ -146,7 +146,29 @@ How it runs and its setup are in RELEASING.md ("Nix User Repository"). The decis
   starts `nix.yml` waits 10 to 16 minutes, against `ci.yml`'s 6; others pay nothing. In the week
   before, 10 of 171 commits touched `cant-launch` or `cant-policy`. `rebuild` takes 14 to 25.
 
-## Nixpkgs' rules (read 2026-12-30)
+## Nixpkgs: prepared, not submitted (22.5, approved 2027-01-01)
+
+Everything technical is done and kept working here; submitting waits until Cantainer has users.
+
+- **Why wait.** `pkgs/README.md` asks for a package ready for general use with a user base, and tells
+  authors: "Consider waiting for another user of your project to submit it instead." Cantainer is
+  two months old, experimental and unaudited. A refusal now would be on record at the next try.
+- **Submit when** someone else asks for it there or offers to submit it; or people we don't know use
+  it (issues, pull requests, packages by others); or 0.1.0 is out and the maintainer considers it
+  ready for general use. Each submission needs the maintainer's yes.
+- **`packaging/nix/nixpkgs/`** holds the package and its NixOS test as they'd be in Nixpkgs, and
+  `packaging/nix/nixpkgs.sh CHECKOUT` puts them there with the maintainer entry (no email). It's a
+  second recipe beside `package.nix`: Nixpkgs wants one that names its own source, hashes and
+  maintainer. A change to how `cant` is built goes into both.
+- **The `nixpkgs` job in `nix.yml`** tries it in that day's Nixpkgs, weekly and by hand, with their
+  formatter and maintainer check, and runs the NixOS test on x86_64. It stops no release. It builds
+  the version the file names, which releases don't change: `nix-update` moves it before submitting.
+- **Submitting:** update the version and hashes, run `nixpkgs-review`, then two commits
+  (`maintainers: add arieradle`, `cantainer: init at X.Y.Z`), each with an `Assisted-by:` trailer.
+  The maintainer reads the package and writes the PR's text and every reply.
+- **After a merge,** `nix-watch.yml` gets a check that Nixpkgs isn't behind; its bot does the updates.
+
+## Nixpkgs' rules (read 2026-12-30, again 2027-01-01)
 
 From its [Automation/AI policy](https://github.com/NixOS/nixpkgs/blob/master/CONTRIBUTING.md#automationai-policy)
 and `pkgs/README.md`:
@@ -162,7 +184,8 @@ and `pkgs/README.md`:
 
 ## Open decision (maintainer)
 
-1. **When to submit to Nixpkgs.** Recommended: once 22.3 passes and NUR is live.
+1. **When to submit to Nixpkgs.** Recommended: when it has users, by the signs in "Nixpkgs:
+   prepared, not submitted".
 
 External PRs (NUR, Nixpkgs) each need the maintainer's OK before they're sent.
 

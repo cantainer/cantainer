@@ -4,9 +4,9 @@ name: nix
 # with Nix on every system it offers, its unit tests run in Nix's build sandbox, then installed
 # as a user would. On x86_64 also on NixOS, in virtual machines (packaging/nix/nixos-test.nix).
 # Then the sandbox tests run against that installed `cant`. `nur` builds the package NUR gets.
-# `rebuild` builds the package twice and compares; it takes a while and changes rarely, so it runs
-# weekly, by hand and before a release (dev/nix-check.sh, which doesn't wait for it), not on
-# pushes and pull requests.
+# `rebuild` builds the package twice and compares, and `nixpkgs` builds the package for Nixpkgs in
+# today's Nixpkgs. They take a while and change rarely, so they run weekly, by hand and before a
+# release (dev/nix-check.sh, which doesn't wait for them), not on pushes and pull requests.
 # A workflow of its own, like macos.yml: macOS runners are often unavailable,
 # and a missing one must not hold up ci.yml.
 
@@ -45,7 +45,7 @@ jobs:
       - name: The lock file is complete, the files are formatted
         run: |
           nix flake lock --no-update-lock-file
-          nix fmt -- --ci flake.nix packaging/nix/*.nix packaging/nix/nur/*.nix
+          nix fmt -- --ci flake.nix packaging/nix/*.nix packaging/nix/nur/*.nix packaging/nix/nixpkgs/*.nix
       - name: Build, unit tests, installed files
         run: nix flake check --print-build-logs
       - name: Install it and use it
@@ -157,3 +157,48 @@ jobs:
           name: differences-${{ matrix.os }}
           path: ${{ runner.temp }}/differences.txt
           if-no-files-found: ignore
+
+  # The package for Nixpkgs (packaging/nix/nixpkgs.sh), not submitted yet, in Nixpkgs as it is today:
+  # their formatting, their check of the maintainer list, the build, and on x86_64 its NixOS test.
+  nixpkgs:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      NIXPKGS: ${{ github.workspace }}/../nixpkgs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Nixpkgs with Cantainer in it
+        run: |
+          git clone --quiet --depth 1 https://github.com/NixOS/nixpkgs "$NIXPKGS"
+          git -C "$NIXPKGS" log -1 --format='Nixpkgs %H, %cd'
+          packaging/nix/nixpkgs.sh "$NIXPKGS"
+      - name: Their formatting and maintainer checks
+        run: |
+          cd "$NIXPKGS"
+          nix run -f ci fmt.pkg -- --ci pkgs/by-name/ca/cantainer/package.nix nixos/tests/cantainer.nix \
+            nixos/tests/all-tests.nix maintainers/maintainer-list.nix
+          nix-build --no-out-link lib/tests/maintainers.nix
+      - name: Build, unit tests, installed files
+        run: |
+          cd "$NIXPKGS"
+          out=$(nix-build --no-out-link --arg config '{ allowAliases = false; }' -A cantainer)
+          for c in cant canx; do
+            "$out/bin/$c" --version
+            for f in bash-completion/completions/$c.bash zsh/site-functions/_$c \
+              fish/vendor_completions.d/$c.fish man/man1/$c.1.gz; do
+              [ -s "$out/share/$f" ] || { echo "::error::missing or empty: $f"; exit 1; }
+            done
+          done
+          "$out/bin/cant" check
+      # Virtual machines need KVM, which GitHub's arm64 runners don't offer.
+      - name: Its NixOS test
+        if: matrix.os == 'ubuntu-latest'
+        run: nix-build --no-out-link "$NIXPKGS" -A cantainer.tests
