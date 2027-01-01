@@ -159,7 +159,7 @@ Found on the way, fixed in cantainer (unreleased after 0.0.68): `cant build` cou
 native files in `node_modules` (8c36dd86), and an `allow_env` URL with an unknown scheme was
 quoted, password and all, in its refusal (db770b9b).
 
-**Open decision: MongoDB's SSPL dependencies.** `mongodb-mcp-server` 3.6.0 (Apache-2.0)
+**Decided 2027-01-01: MongoDB's SSPL dependencies** (option 1). `mongodb-mcp-server` 3.6.0 (Apache-2.0)
 depends on `@mongodb-js/hadron-document` 8.13.4 and `@mongodb-js/hadron-type-checker`, both
 `SSPL` (from MongoDB Compass). `ci/licenses.py` has never reviewed SSPL: it isn't OSI-approved,
 and its section 13 asks anyone offering the program as a service to publish the source of the
@@ -175,3 +175,14 @@ can't be dropped from the recipe. Options:
 
 Recommendation: 1, if the maintainer is content to redistribute SSPL code in a public can.
 Otherwise 3. The decision is the maintainer's; nothing is built until then.
+
+**Decision (maintainer, 2027-01-01): option 1.** Checked first: `hadron-document` can't be
+left out. `@mongodb-js/mcp-tools-mongodb`'s `bsonToJson` uses its `objectToIdiomaticEJSON`
+for every `find`, `aggregate` and `dbStats` result, and avoiding it would mean patching
+upstream code. Building the recipe found that `cant` didn't treat SSPL as copyleft, so no
+source was pinned and `cant push` didn't check for one. 0.0.69 fixes that (cb9f5355), and the
+lock now pins both packages' npm tarballs. `hadron-document`'s tarball holds the compiled
+JavaScript, not the TypeScript; its exception records the Compass commit (`gitHead`). It also
+found `cant build --lock` panicking on a Mac for a node Canfile without `[build.darwin]`
+(17bd4ee1). The recipe is in cantainer/cans#186: read-only, telemetry off, logs to the client
+only, Bun excluded; db-test against `mongo:8`.
