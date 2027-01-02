@@ -2709,6 +2709,16 @@ exact version. A dependency pinned to a git commit is looked up by its commit in
 <code>/proc/self/exe</code> inside a can, are listed in <a href="../guides/using-cans/#limitations-today">Using cans</a>.)</p>
 <p>These are current gaps. Most are kernel limits, and some are planned work.</p>
 <ul>
+<li><strong>A supervisor killed with SIGKILL.</strong> A watched cant, or one with a host allow list on Linux,
+  runs under a supervisor: the <code>cant</code> you started, which stays to check files or run the
+  proxy. It passes the signals you send it on to the program. It can't pass on SIGKILL, so on
+  Linux (from 0.0.70) the program dies with it instead. Two cases aren't covered:</li>
+<li>Processes the program started itself run on after such a kill.</li>
+<li>On macOS, the program runs on too: macOS has no parent-death signal.</li>
+</ul>
+<p>Both lose what the supervisor gave them: an allow-listed cant loses its network, and a
+  watched cant's changes aren't checked. Stop a cant with SIGTERM when you can.</p>
+<ul>
 <li>
 <p><strong><code>cant gc --now</code> and running programs.</strong> gc removes a can no pin keeps once it went unused
   for 14 days, or at once with <code>--now</code>. A program still running from that can keeps the files
