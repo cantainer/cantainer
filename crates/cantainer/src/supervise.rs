@@ -163,7 +163,7 @@ pub(crate) fn forward_signals(
     use std::io::IsTerminal as _;
     use std::sync::atomic::Ordering;
 
-    use rustix::process::{Pid, kill_process};
+    use rustix::process::kill_process;
 
     let tty = std::io::stdin().is_terminal();
     let caught: Vec<i32> = child::CANDIDATES
@@ -173,19 +173,30 @@ pub(crate) fn forward_signals(
     let mut signals = signal_hook::iterator::Signals::new(caught)?;
     std::thread::spawn(move || {
         for raw in signals.forever() {
-            if handling(raw, tty) != Handling::Forward {
-                continue; // the terminal sent it to the child's process group already
+            if let Some((pid, sig)) = forward_to(raw, tty, child_pid.load(Ordering::SeqCst)) {
+                let _ = kill_process(pid, sig);
             }
-            let (Some(pid), Some(sig)) = (
-                Pid::from_raw(child_pid.load(Ordering::SeqCst)),
-                child::to_signal(raw),
-            ) else {
-                continue;
-            };
-            let _ = kill_process(pid, sig);
         }
     });
     Ok(())
+}
+
+/// Where a caught signal `raw` goes: to `child` (its PID, 0 when there is none yet or it's
+/// gone) when [`handling`] forwards it, else nowhere (the terminal sent it to the child's
+/// process group already).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn forward_to(
+    raw: i32,
+    tty: bool,
+    child: i32,
+) -> Option<(rustix::process::Pid, rustix::process::Signal)> {
+    if handling(raw, tty) != Handling::Forward {
+        return None;
+    }
+    Some((
+        rustix::process::Pid::from_raw(child)?,
+        child::to_signal(raw)?,
+    ))
 }
 
 /// What both supervisors share: the signals they may catch, and starting `cant` again.
@@ -281,6 +292,22 @@ mod child {
             assert_eq!(handling(SIGQUIT, true), Absorb);
             // ^Z must stop this process with the group, or the shell never sees the job stop.
             assert_eq!(handling(SIGTSTP, true), Default);
+        }
+
+        #[test]
+        fn a_forwarded_signal_goes_to_the_child_if_there_is_one() {
+            use super::super::forward_to;
+            use signal_hook::consts::{SIGINT, SIGTERM, SIGWINCH};
+            let to = |raw, tty, child| {
+                forward_to(raw, tty, child).map(|(p, s)| (p.as_raw_nonzero().get(), s))
+            };
+            assert_eq!(to(SIGTERM, true, 42), Some((42, Signal::TERM)));
+            assert_eq!(to(SIGINT, false, 42), Some((42, Signal::INT)));
+            // With a terminal, the group already has it.
+            assert_eq!(to(SIGINT, true, 42), None);
+            // Not a signal the supervisor passes on, and no child yet (or any more).
+            assert_eq!(to(SIGWINCH, false, 42), None);
+            assert_eq!(to(SIGTERM, false, 0), None);
         }
     }
 }

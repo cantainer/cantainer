@@ -969,6 +969,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_missing_path_is_named_from_its_nearest_existing_ancestor() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let real = std::fs::canonicalize(dir.path()).expect("canonical");
+        std::os::unix::fs::symlink(&real, real.join("link")).expect("link");
+        // The existing part is resolved, the rest kept as written.
+        assert_eq!(nearest_canonical(&real.join("link/a/b")), real.join("a/b"));
+        // A relative path none of whose ancestors exist has nothing to resolve: as given.
+        let lone = Path::new("cant-test-no-such-dir-3f9a/child");
+        assert_eq!(nearest_canonical(lone), lone);
+    }
+
+    #[test]
     fn a_can_root_is_used_by_its_real_path() {
         let dir = tempfile::tempdir().expect("tempdir");
         let real = std::fs::canonicalize(dir.path()).expect("canonical");

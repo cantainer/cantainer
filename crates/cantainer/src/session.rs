@@ -987,6 +987,39 @@ mod tests {
     }
 
     #[test]
+    fn revert_recreates_parents_the_watch_never_recorded() {
+        let Some(f) = fx() else { return };
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        // The cant removes the whole .git, whose own directory isn't a watched path: putting
+        // .git/config back has to make it again.
+        std::fs::remove_dir_all(f.work.join(".git")).expect("rm -r .git");
+        finish(s, &before).expect("finish").expect("changes");
+        let id = pending(&f.home, &f.work)[0].short().to_string();
+        revert(find(&f.home, &id).expect("find"), false).expect("revert");
+        assert_eq!(
+            std::fs::read_to_string(f.work.join(".git/config")).expect("recreated"),
+            "[core]\n\tbare = false\n"
+        );
+    }
+
+    #[test]
+    fn revert_removes_what_replaced_a_new_directory() {
+        let Some(f) = fx() else { return };
+        let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
+        // The cant adds a .vscode directory with a task.
+        std::fs::create_dir_all(f.work.join(".vscode")).expect("mkdir");
+        std::fs::write(f.work.join(".vscode/tasks.json"), "evil\n").expect("write");
+        finish(s, &before).expect("finish").expect("changes");
+        let id = pending(&f.home, &f.work)[0].short().to_string();
+        // Then the directory is replaced by a file (forced: it changed since). Revert looks
+        // again, finds no task under a file, and removes the file: .vscode wasn't there.
+        std::fs::remove_dir_all(f.work.join(".vscode")).expect("rm -r");
+        std::fs::write(f.work.join(".vscode"), "a file now\n").expect("write");
+        revert(find(&f.home, &id).expect("find"), true).expect("revert");
+        assert!(!f.work.join(".vscode").exists());
+    }
+
+    #[test]
     fn revert_leaves_a_directory_that_now_holds_other_files() {
         let Some(f) = fx() else { return };
         let (s, before) = begin(&f.home, &f.work, "agent-sh").expect("begin");
