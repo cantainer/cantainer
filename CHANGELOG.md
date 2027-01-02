@@ -8,6 +8,23 @@ Security-relevant changes are listed under **Security**.
 
 ## [Unreleased]
 
+### Security
+
+- On Linux, a cant run under a supervisor (a watched cant, or one with a host allow list)
+  now ends when its supervisor is killed with SIGKILL. The supervisor can't pass that signal
+  on, so the program used to run on by itself, without its proxy, or changing files after the
+  check. The `cant` the supervisor starts now asks the kernel to kill it when its parent dies,
+  and it refuses to run if the supervisor is already gone. `cant scan`'s scanners end with it
+  the same way. What the program started itself, and programs on macOS, still run on (see the
+  security page).
+
+### Fixed
+
+- A supervisor now also passes on `SIGALRM` and `SIGCONT`, and `SIGTSTP` when stdin isn't a
+  terminal. Before, `kill -TSTP` stopped only the supervisor, and `kill -ALRM` killed it,
+  while the program ran on. `cant lint` passes signals on to the program it traces, the same
+  way.
+
 ## [0.0.69] - 2027-01-01
 
 ### Security

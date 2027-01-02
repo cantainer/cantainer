@@ -75,19 +75,136 @@ pub fn exit_like(status: Status) -> std::process::ExitCode {
     }
 }
 
-/// What both supervisors share: forwarding signals to the child, and starting `cant` again.
+/// Set by a `cant` that starts another `cant` and waits for it (a supervisor, `cant scan`):
+/// its own process ID. On Linux the `cant` started asks the kernel to SIGKILL it when that
+/// parent dies ([`die_with_parent`]), so a supervisor killed with SIGKILL, which it can't
+/// forward, doesn't leave the program running without its checks or its proxy.
+pub const PARENT_ENV: &str = "CANT_SUPERVISOR";
+
+/// The `CANT_SUPERVISOR` entry for a child `cant` of this process.
+pub fn parent_env() -> (&'static str, std::ffi::OsString) {
+    (PARENT_ENV, std::process::id().to_string().into())
+}
+
+/// Linux: in a `cant` started with [`PARENT_ENV`], asks for SIGKILL when that parent dies
+/// (`PR_SET_PDEATHSIG`, kept across `execve`, so the program has it), then checks that the
+/// parent is still the one named: if it died before the request, nothing would come. Called
+/// first, on the main thread. Elsewhere (macOS has no parent-death signal) it does nothing.
+pub fn die_with_parent() -> Result<(), String> {
+    let Some(value) = std::env::var_os(PARENT_ENV) else {
+        return Ok(());
+    };
+    let want = value
+        .to_str()
+        .and_then(|v| v.parse::<i32>().ok())
+        .ok_or_else(|| format!("{PARENT_ENV} isn't a process ID"))?;
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{Signal, getppid, set_parent_process_death_signal};
+        set_parent_process_death_signal(Some(Signal::KILL))
+            .map_err(|e| format!("can't ask to end with the cant that started it: {e}"))?;
+        let parent = getppid().map(|p| p.as_raw_nonzero().get());
+        if parent != Some(want) {
+            return Err("the cant that started it is gone".into());
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = want;
+    Ok(())
+}
+
+/// What a `cant` that waits for a child does with a signal sent to it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum Handling {
+    /// Meant for the program: passed on to the child.
+    Forward,
+    /// Caught and dropped: the terminal sent it to the child's process group already, and this
+    /// process stays to report how the program ended.
+    Absorb,
+    /// Left alone: the signal's default action, for this process only.
+    Default,
+}
+
+/// The signals a waiting `cant` passes to its child, and why the rest aren't
+/// (design/ARCHITECTURE.md, "Signals and supervisors"). `tty`: stdin is a terminal, whose `^C`,
+/// `^\` and `^Z` go to the whole process group, the child included.
+///
+/// - Forwarded: TERM, HUP, USR1, USR2 (sent to "this command"), ALRM (this process sets no
+///   timers, so one came from outside), CONT (resuming must reach the program; twice under job
+///   control is harmless); INT, QUIT and TSTP only without a terminal.
+/// - With a terminal, INT and QUIT are absorbed, and TSTP keeps its default, so this process
+///   stops with the group and the shell sees the job stopped.
+/// - Everything else keeps its default: SIGKILL and SIGSTOP can't be caught (the child dies
+///   with its parent instead: [`die_with_parent`]); the terminal sends WINCH, TTIN and TTOU to
+///   the group itself; CHLD, PIPE, URG, IO, XCPU, XFSZ, VTALRM and PROF report this process's
+///   own state, and faults (SEGV, BUS, FPE, ILL, TRAP, SYS, ABRT) are its own. Real-time
+///   signals can't be named without `unsafe`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn handling(raw: i32, tty: bool) -> Handling {
+    use signal_hook::consts::{
+        SIGALRM, SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGUSR1, SIGUSR2,
+    };
+    match raw {
+        SIGTERM | SIGHUP | SIGUSR1 | SIGUSR2 | SIGALRM | SIGCONT => Handling::Forward,
+        SIGINT | SIGQUIT | SIGTSTP if !tty => Handling::Forward,
+        SIGINT | SIGQUIT => Handling::Absorb,
+        _ => Handling::Default,
+    }
+}
+
+/// Forwards signals sent to this process to the process whose PID `child_pid` holds (0: none
+/// yet, or gone), as [`handling`] says. Handlers, not SIG_IGN, so that a child started later
+/// gets default dispositions after exec.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) fn forward_signals(
+    child_pid: std::sync::Arc<std::sync::atomic::AtomicI32>,
+) -> std::io::Result<()> {
+    use std::io::IsTerminal as _;
+    use std::sync::atomic::Ordering;
+
+    use rustix::process::{Pid, kill_process};
+
+    let tty = std::io::stdin().is_terminal();
+    let caught: Vec<i32> = child::CANDIDATES
+        .into_iter()
+        .filter(|&raw| handling(raw, tty) != Handling::Default)
+        .collect();
+    let mut signals = signal_hook::iterator::Signals::new(caught)?;
+    std::thread::spawn(move || {
+        for raw in signals.forever() {
+            if handling(raw, tty) != Handling::Forward {
+                continue; // the terminal sent it to the child's process group already
+            }
+            let (Some(pid), Some(sig)) = (
+                Pid::from_raw(child_pid.load(Ordering::SeqCst)),
+                child::to_signal(raw),
+            ) else {
+                continue;
+            };
+            let _ = kill_process(pid, sig);
+        }
+    });
+    Ok(())
+}
+
+/// What both supervisors share: the signals they may catch, and starting `cant` again.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod child {
-    use std::io::{self, IsTerminal as _};
+    use std::io;
     use std::process::{Child, Command};
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicI32, Ordering};
 
-    use rustix::process::{Pid, Signal, kill_process};
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2};
-    use signal_hook::iterator::Signals;
+    use rustix::process::Signal;
+    use signal_hook::consts::{
+        SIGALRM, SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGUSR1, SIGUSR2,
+    };
 
     use crate::session::SUPERVISED_ENV;
+
+    /// Every signal [`super::handling`] may catch.
+    pub(super) const CANDIDATES: [i32; 9] = [
+        SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM, SIGCONT, SIGTSTP,
+    ];
 
     pub(super) fn to_signal(raw: i32) -> Option<Signal> {
         Some(match raw {
@@ -97,36 +214,16 @@ mod child {
             SIGTERM => Signal::TERM,
             SIGUSR1 => Signal::USR1,
             SIGUSR2 => Signal::USR2,
+            SIGALRM => Signal::ALARM,
+            SIGCONT => Signal::CONT,
+            SIGTSTP => Signal::TSTP,
             _ => return None,
         })
     }
 
-    /// Forwards signals sent to this process to the child whose PID `child_pid` holds (0:
-    /// none yet, or gone). Handlers, not SIG_IGN, so that the child gets default dispositions
-    /// after exec. `^C` and `^\` from a terminal already reach the child's process group, so
-    /// they're forwarded only when stdin isn't a terminal.
-    pub(super) fn forward_signals(child_pid: Arc<AtomicI32>) -> io::Result<()> {
-        let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2])?;
-        let forward_tty_signals = !io::stdin().is_terminal();
-        std::thread::spawn(move || {
-            for raw in signals.forever() {
-                let from_terminal = matches!(raw, SIGINT | SIGQUIT);
-                if from_terminal && !forward_tty_signals {
-                    continue; // the terminal sent it to the child's process group already
-                }
-                let (Some(pid), Some(sig)) = (
-                    Pid::from_raw(child_pid.load(Ordering::SeqCst)),
-                    to_signal(raw),
-                ) else {
-                    continue;
-                };
-                let _ = kill_process(pid, sig);
-            }
-        });
-        Ok(())
-    }
-
     /// Starts `cant` again with the same argv[0] and arguments, plus `env` (and the session).
+    /// Called on the thread that waits for it: Linux sends the parent-death signal when the
+    /// thread that started the child ends, not the process.
     pub(super) fn spawn(
         session: Option<&str>,
         env: Vec<(&'static str, std::ffi::OsString)>,
@@ -138,6 +235,8 @@ mod child {
         use std::os::unix::process::CommandExt as _;
         let argv0 = std::env::args_os().next().unwrap_or_else(|| "cant".into());
         cmd.arg0(argv0).args(std::env::args_os().skip(1)).envs(env);
+        let (name, value) = super::parent_env();
+        cmd.env(name, value);
         if let Some(session) = session {
             cmd.env(SUPERVISED_ENV, session);
         }
@@ -152,11 +251,36 @@ mod child {
         use super::*;
 
         #[test]
-        fn forwarded_signals_and_the_rest() {
-            for raw in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2] {
+        fn every_candidate_has_a_signal() {
+            for raw in CANDIDATES {
                 assert_eq!(to_signal(raw).map(Signal::as_raw), Some(raw));
             }
             assert_eq!(to_signal(signal_hook::consts::SIGWINCH), None);
+        }
+
+        #[test]
+        fn what_is_forwarded_with_and_without_a_terminal() {
+            use super::super::{Handling::*, handling};
+            use signal_hook::consts::*;
+            for tty in [false, true] {
+                for raw in [SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGALRM, SIGCONT] {
+                    assert_eq!(handling(raw, tty), Forward, "{raw} (tty: {tty})");
+                }
+                for raw in [
+                    SIGKILL, SIGSTOP, SIGWINCH, SIGTTIN, SIGTTOU, SIGCHLD, SIGPIPE, SIGURG, SIGIO,
+                    SIGXCPU, SIGXFSZ, SIGVTALRM, SIGPROF, SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP,
+                    SIGSYS, SIGABRT,
+                ] {
+                    assert_eq!(handling(raw, tty), Default, "{raw} (tty: {tty})");
+                }
+            }
+            for raw in [SIGINT, SIGQUIT, SIGTSTP] {
+                assert_eq!(handling(raw, false), Forward, "{raw} without a terminal");
+            }
+            assert_eq!(handling(SIGINT, true), Absorb);
+            assert_eq!(handling(SIGQUIT, true), Absorb);
+            // ^Z must stop this process with the group, or the shell never sees the job stop.
+            assert_eq!(handling(SIGTSTP, true), Default);
         }
     }
 }
@@ -304,7 +428,7 @@ mod macos {
         let (member, other) = (&paths.member, &paths.other);
         env.push((cant_launch::MEMBER_ENV, member.clone().into_os_string()));
         let child_pid = Arc::new(AtomicI32::new(0));
-        child::forward_signals(Arc::clone(&child_pid))?;
+        super::forward_signals(Arc::clone(&child_pid))?;
         let (mut c, pid) = child::spawn(session, env)?;
         child_pid.store(pid, Ordering::SeqCst);
         if let Some(after) = after {
@@ -337,6 +461,13 @@ mod macos {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_parent_variable_names_this_process() {
+        let (name, value) = parent_env();
+        assert_eq!(name, "CANT_SUPERVISOR");
+        assert_eq!(value, std::process::id().to_string().as_str());
+    }
 
     #[test]
     fn ps_lines_give_ids_and_names() {
@@ -481,7 +612,7 @@ mod linux {
         set_child_subreaper(Some(getpid()))?;
 
         let child_pid = Arc::new(AtomicI32::new(0));
-        child::forward_signals(Arc::clone(&child_pid))?;
+        super::forward_signals(Arc::clone(&child_pid))?;
         // Waited for below with `wait`, which also reaps re-parented orphans.
         let (_child, main) = child::spawn(session, env)?;
         child_pid.store(main, Ordering::SeqCst);

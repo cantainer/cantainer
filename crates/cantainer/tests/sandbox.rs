@@ -2069,6 +2069,159 @@ fn a_supervised_cant_passes_on_a_signal_and_dies_from_it() {
     );
 }
 
+/// Starts `cant run MANIFEST -c SCRIPT` with stdin not a terminal, and returns it once the
+/// script has printed its first line (returned too).
+fn start_supervised(f: &Fixture, m: &Path, script: &str) -> (std::process::Child, String) {
+    let mut child = f
+        .command(&["run", m.to_str().expect("utf8"), "-c", script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let mut out = std::io::BufReader::new(child.stdout.take().expect("stdout"));
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut out, &mut line).expect("first line");
+    // Keep reading what follows into the child's pipe, so the script never blocks on it.
+    let rest = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = std::io::Read::read_to_string(&mut out, &mut s);
+        s
+    });
+    std::mem::forget(rest);
+    (child, line.trim().to_string())
+}
+
+/// Whether process `pid` has ended (gone, or a zombie waiting to be reaped).
+fn ended(pid: &str) -> bool {
+    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+        Err(_) => true,
+        Ok(stat) => stat
+            .rsplit(')')
+            .next()
+            .is_some_and(|rest| rest.trim_start().starts_with('Z')),
+    }
+}
+
+/// SIGKILLs the supervisor `child` and checks that the program, process `pid`, ends with it.
+fn program_dies_with_its_supervisor(mut child: std::process::Child, pid: &str) {
+    assert!(!ended(pid), "the program {pid} isn't running");
+    child.kill().expect("SIGKILL the supervisor");
+    let _ = child.wait();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !ended(pid) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the program {pid} outlived its supervisor"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_watched_cant_ends_with_its_supervisor_even_when_that_is_sigkilled() {
+    if !library_ready(&["sh", "git", "sleep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    git_init(&f);
+    let m = project_shell(&f);
+    // `$$` is the program: the `cant` the supervisor started became it, and `exec` keeps it.
+    let (child, pid) = start_supervised(&f, &m, "echo $$; exec sleep 300");
+    program_dies_with_its_supervisor(child, &pid);
+}
+
+#[test]
+fn an_allowlisted_cant_ends_with_its_supervisor_even_when_that_is_sigkilled() {
+    if !library_ready(&["sh", "sleep"]) || !hosts_enforced() {
+        return;
+    }
+    let f = Fixture::new();
+    let m = f.manifest(
+        "sh-allow",
+        "[entrypoint]\npath = \"sh\"\n[args.options]\n\"-c\" = \"value\"\n\
+         [capabilities]\nnetwork = { allow = [\"example.com\"] }\n\
+         exec = [\"/usr/bin\", \"/bin\", \"/usr/lib\"]\n\
+         fs.ro = [\"/usr/lib\", \"/lib\", \"/usr/lib64\", \"/lib64\"]\n",
+    );
+    let (child, pid) = start_supervised(&f, &m, "echo $$; exec sleep 300");
+    program_dies_with_its_supervisor(child, &pid);
+}
+
+#[test]
+fn a_supervisor_passes_on_alrm_tstp_and_cont_without_a_terminal() {
+    if !library_ready(&["sh", "git", "sleep"]) {
+        return;
+    }
+    let f = Fixture::new();
+    git_init(&f);
+    let m = project_shell(&f);
+    // The script records each signal in a file, and ends on CONT; it never sees the
+    // supervisor's own variable.
+    let script = "trap 'echo alrm >> got' ALRM; trap 'echo tstp >> got' TSTP; \
+                  trap 'echo cont >> got; exit 4' CONT; \
+                  echo ${CANT_SUPERVISOR-unset}; while :; do sleep 0.05; done";
+    let (mut child, first) = start_supervised(&f, &m, script);
+    assert_eq!(first, "unset", "the program sees CANT_SUPERVISOR");
+    let got = f.work.join("got");
+    let send = |sig: &str, want: &str| {
+        let sent = Command::new("kill")
+            .args([&format!("-{sig}"), &child.id().to_string()])
+            .status()
+            .expect("kill");
+        assert!(sent.success());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let seen = std::fs::read_to_string(&got).unwrap_or_default();
+            if seen.lines().any(|l| l == want) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{sig} didn't reach the program: {seen:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    send("ALRM", "alrm");
+    send("TSTP", "tstp");
+    send("CONT", "cont");
+    let status = child.wait().expect("wait");
+    assert_eq!(status.code(), Some(4), "{status:?}");
+}
+
+#[test]
+fn a_cant_whose_parent_is_not_the_one_named_refuses_to_run() {
+    if !library_ready(&["cat"]) {
+        return;
+    }
+    let f = Fixture::new();
+    // As if its supervisor had died before the child asked to die with it: the parent is
+    // then someone else (here, the test), so nothing would end the program.
+    let o = f
+        .command(&["run", "cat", "notes.txt"])
+        .env("CANT_SUPERVISOR", "1")
+        .output()
+        .expect("run");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("the cant that started it is gone"),
+        "{}",
+        stderr(&o)
+    );
+    let o = f
+        .command(&["run", "cat", "notes.txt"])
+        .env("CANT_SUPERVISOR", "not-a-pid")
+        .output()
+        .expect("run");
+    assert_eq!(o.status.code(), Some(125), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("CANT_SUPERVISOR isn't a process ID"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 #[test]
 fn watched_cant_changes_are_reported_and_revertible() {
     if !library_ready(&["sh", "git", "cat"]) {

@@ -277,9 +277,46 @@ A watched cant runs under a supervisor (`src/supervise.rs`): the `cant` the user
 outside the sandbox, becomes a child subreaper, and starts `cant` again (same arguments, plus
 `CANT_SUPERVISED`), which restricts itself and execs as usual. No `fork` in Rust code and no
 `unsafe`. The child shares the supervisor's process group, so terminal signals and `^Z` reach it
-directly; `SIGTERM`, `SIGHUP` and `SIGUSR1/2` are forwarded (and `SIGINT`/`SIGQUIT` when stdin
-isn't a terminal). The exit status is passed through, and death by a signal is reproduced.
+directly. The exit status is passed through, and death by a signal is reproduced.
 Two seconds after the program exits, processes it left behind are killed and named.
+
+**Signals and supervisors** (maintainer, 2027-01-02). The same rules hold for every `cant` that
+waits for a child instead of exec'ing: a watched cant's supervisor, an allow-listed cant's
+supervisor (which runs the proxy), `cant lint` and `cant scan`. A signal sent to the `cant` you
+started means the program (`supervise::handling`):
+
+| Signal | Passed to the child | Why |
+|---|---|---|
+| TERM, HUP, USR1, USR2 | yes | sent to "this command" |
+| ALRM | yes | the supervisor sets no timers, so it came from outside |
+| CONT | yes | resuming must reach the program; twice under job control is harmless |
+| INT, QUIT | only when stdin isn't a terminal | a terminal sends them to the whole group; with one, the supervisor catches and drops them so it can report |
+| TSTP | only when stdin isn't a terminal | with a terminal, the supervisor keeps the default and stops with the group, so the shell sees the job stop |
+| KILL | can't be caught | the child dies with its parent instead (below) |
+| STOP | can't be caught | only the supervisor stops; it only waits |
+| WINCH, TTIN, TTOU | no | the terminal sends them to the group itself |
+| CHLD, PIPE, URG, IO, XCPU, XFSZ, VTALRM, PROF | no | the supervisor's own state |
+| SEGV, BUS, FPE, ILL, TRAP, SYS, ABRT | no | the supervisor's own faults |
+| real-time | no | `rustix` and `nix` can't name them without `unsafe`; no cant uses them |
+
+A supervisor killed with SIGKILL can't forward anything, and its program used to run on,
+orphaned: without its proxy, or changing files after the check (the cans CI's test harness left
+a server running for a day). So the parent sets `CANT_SUPERVISOR` to its own PID, and the
+`cant` it starts, first thing, asks Linux for SIGKILL when its parent dies
+(`PR_SET_PDEATHSIG`, kept across `execve`; through `rustix`, no `unsafe`). It then checks that
+its parent is still the one named; if the parent died before the request, it refuses to run.
+SIGKILL, not TERM: a supervisor dies before its child only when it was killed or crashed, and
+nothing would follow a TERM the program ignored with a KILL. Linux sends the signal when the
+*thread* that started the child ends, so the child is started on the thread that waits for it.
+The variable never reaches the program (the environment allow list drops it).
+
+*Limits:*
+- Processes the program started itself don't inherit the parent-death signal, and go to init
+  as before. Catching those would take a PID namespace with an init of its own (backlog).
+- macOS has no parent-death signal, and after `exec` nothing of `cant` is left in the child to
+  watch for one. A SIGKILLed supervisor's program runs on there.
+- `cant lint`'s tracees already died with it (`PTRACE_O_EXITKILL`); forwarding lets a TERM end
+  the program cleanly instead.
 
 Around the run, `src/watch.rs` snapshots the watched files (contents compared byte for byte,
 plus mode and type; symlinks recorded, never followed) and `src/session.rs` records a session in

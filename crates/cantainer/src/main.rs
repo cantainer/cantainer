@@ -1467,6 +1467,9 @@ fn resolve_can(name: &str) -> Result<String, Failure> {
 /// `strict`: refuse an allow list whose hosts can't be enforced here, instead of running with
 /// its ports only (`canx`).
 fn run(args: RunArgs, strict: bool, out: &mut String) -> Result<ExitCode, Failure> {
+    // Started by a `cant` that waits for it: end with it (Linux), even if it's SIGKILLed.
+    supervise::die_with_parent()
+        .map_err(|e| Failure::new(format!("{} can't run: {e}", args.cant)))?;
     // Started by a supervisor for an allowlisted cant: enter the network namespace first,
     // while this process has a single thread.
     let netns = std::env::var_os(netjoin::NETNS_ENV);

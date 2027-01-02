@@ -2229,6 +2229,11 @@ silicon: a flake here, NUR and Nixpkgs, updated by each release, at no hosting c
 
 ## Backlog touched by this plan
 
+- **A supervised cant's whole process tree ends with its supervisor (2027-01-02).** Since 0.0.70
+  the program dies with a SIGKILLed supervisor on Linux (`PR_SET_PDEATHSIG`, ARCHITECTURE.md
+  "Signals and supervisors"), but what the program started itself goes to init. A PID
+  namespace with an init of its own (it reaps and forwards, since PID 1 ignores signals it has
+  no handler for) would end them all. On macOS no equivalent is known.
 - **darwin: a dynamic can's library looked up from its store blob (seen once, 2026-12-28).**
   After cans#138, qwen3-0.6b's darwin test failed once in `canx` after push and pull: dyld
   looked for `@rpath/libllama-completion-impl.dylib` relative to the hardlinked blob's path,

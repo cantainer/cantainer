@@ -279,6 +279,16 @@ $ sha256sum --check --ignore-missing SHA256SUMS     # and SHA256SUMS.asc as in I
 
 These are current gaps. Most are kernel limits, and some are planned work.
 
+- **A supervisor killed with SIGKILL.** A watched cant, or one with a host allow list on Linux,
+  runs under a supervisor: the `cant` you started, which stays to check files or run the
+  proxy. It passes the signals you send it on to the program. It can't pass on SIGKILL, so on
+  Linux (from 0.0.70) the program dies with it instead. Two cases aren't covered:
+  - Processes the program started itself run on after such a kill.
+  - On macOS, the program runs on too: macOS has no parent-death signal.
+
+  Both lose what the supervisor gave them: an allow-listed cant loses its network, and a
+  watched cant's changes aren't checked. Stop a cant with SIGTERM when you can.
+
 - **`cant gc --now` and running programs.** gc removes a can no pin keeps once it went unused
   for 14 days, or at once with `--now`. A program still running from that can keeps the files
   it has open, but loading another library or program from the can later fails. Nothing is

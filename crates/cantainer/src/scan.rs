@@ -522,7 +522,10 @@ impl ChildRun<'_> {
         capture: bool,
     ) -> Result<(Option<i32>, Vec<u8>), String> {
         let mut cmd = Command::new(self.exe);
+        // It ends with `cant scan` (Linux), killed or not; started on this thread, which waits.
+        let (name, value) = crate::supervise::parent_env();
         cmd.args(self.argv())
+            .env(name, value)
             .stdin(if stdin.is_some() {
                 Stdio::piped()
             } else {

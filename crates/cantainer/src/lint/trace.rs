@@ -376,6 +376,12 @@ pub fn run(mut child: std::process::Command, cant_exe: &Path) -> Result<Traced, 
         return Err(format!("can't trace cant: {e}"));
     }
     kill(root, Signal::SIGCONT).map_err(|e| format!("can't continue cant: {e}"))?;
+    // Signals for `cant lint` are the program's, as under a supervisor; the tracees die with
+    // the tracer anyway (PTRACE_O_EXITKILL), but a TERM lets the program end by itself.
+    crate::supervise::forward_signals(std::sync::Arc::new(std::sync::atomic::AtomicI32::new(
+        root.as_raw(),
+    )))
+    .map_err(|e| format!("can't pass signals on to cant: {e}"))?;
 
     let mut procs: HashMap<Pid, Proc> = HashMap::new();
     procs.insert(root, Proc::default());
